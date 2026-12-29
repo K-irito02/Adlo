@@ -65,6 +65,15 @@ pub(crate) fn open_file(state: &mut State, workspace_path: String, relative_path
     state.workspace.outline_error = None;
     state.shell.open_center(CenterTabKind::File);
     state.shell.open_tool(crate::shell::ToolId::Files);
+    if crate::editor::is_media_path(&relative_path) {
+        state.editor.open_media_tab(&workspace_path, &relative_path);
+        state.editor.begin_media(&workspace_path, &relative_path);
+        crate::request_workspace_op(
+            state,
+            WorkspaceOp::LoadMedia { workspace_path, relative_path },
+        );
+        return;
+    }
     if state.editor.activate_existing(&workspace_path, &relative_path) {
         return;
     }
@@ -1089,6 +1098,10 @@ pub(crate) fn apply_update(
         },
         crate::transport::WorkspaceUpdate::Diff { workspace_path, relative_path, result } => {
             state.editor.apply_diff(&workspace_path, &relative_path, result);
+            state.workspace.generation = state.workspace.generation.saturating_add(1);
+        },
+        crate::transport::WorkspaceUpdate::Media { workspace_path, relative_path, result } => {
+            state.editor.apply_media(&workspace_path, &relative_path, result);
             state.workspace.generation = state.workspace.generation.saturating_add(1);
         },
         crate::transport::WorkspaceUpdate::Search {

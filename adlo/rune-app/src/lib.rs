@@ -3639,6 +3639,24 @@ mod tests {
     }
 
     #[test]
+    fn editor_media_preview_renders_meta_and_image() {
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_center(CenterTabKind::File);
+        state.editor.open_media_tab("/repo", "assets/logo.png");
+        state.editor.begin_media("/repo", "assets/logo.png");
+        let png = rune::image::encode_png_rgba8(2, 2, &[255, 0, 0, 255].repeat(4))
+            .expect("encode png fixture");
+        state.editor.apply_media("/repo", "assets/logo.png", Ok(("image/png".into(), png)));
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in ["editor-panel", "media-preview", "media-meta", "media-image"] {
+            assert!(by_key(&tree, key).is_some(), "missing media key {key}");
+        }
+    }
+
+    #[test]
     fn git_visibility_toggle_and_view_expose_chart_sections() {
         let mut state = State::new(None);
         state.shell.wizard_open = false;

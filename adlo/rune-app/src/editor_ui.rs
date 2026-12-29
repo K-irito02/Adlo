@@ -2,7 +2,7 @@
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
 use rune::tok::type_;
-use rune::{Color, El, Tx, col, el, icon, row, text_input};
+use rune::{Color, El, SurfaceFit, Tx, col, el, icon, row, text_input};
 
 use crate::State;
 use crate::components::{ICON_CLOSE, ICON_FILE, ICON_REFRESH, icon_button};
@@ -108,6 +108,7 @@ pub fn editor_view(state: &State, t: &Theme, lang: Lang) -> El {
     let dirty = tab.dirty;
     let markdown = tab.is_markdown();
     let markdown_preview = tab.markdown_preview;
+    let is_media = tab.media_kind().is_some();
     let outline = tab.outline.clone();
 
     let mut tabs_bar = row().key("editor-tabs").w_full().center_y().gap(2.0);
@@ -173,10 +174,16 @@ pub fn editor_view(state: &State, t: &Theme, lang: Lang) -> El {
         toolbar =
             toolbar.child(raw_text("*").key("editor-dirty").font(type_::LABEL).color(t.accent));
     }
+    if !is_media {
+        toolbar = toolbar.child(text_button(
+            "editor-save".to_string(),
+            save_label,
+            true,
+            t,
+            |state, _tx| save_active_editor(state),
+        ));
+    }
     toolbar = toolbar
-        .child(text_button("editor-save".to_string(), save_label, true, t, |state, _tx| {
-            save_active_editor(state)
-        }))
         .child(text_button(
             "editor-word-wrap".to_string(),
             label(lang, "fileWordWrap"),
@@ -242,7 +249,9 @@ pub fn editor_view(state: &State, t: &Theme, lang: Lang) -> El {
                 .color(t.text_secondary),
         );
 
-    let body = if markdown && markdown_preview {
+    let body = if is_media {
+        media_view(state, t, &workspace_path, &relative_path)
+    } else if markdown && markdown_preview {
         markdown_view(
             &state.editor.active_tab().map(|tab| tab.edit.text.clone()).unwrap_or_default(),
             t,
@@ -345,6 +354,60 @@ pub fn editor_view(state: &State, t: &Theme, lang: Lang) -> El {
                 .child(outline_col.scroll(rune::ScrollSpec { stick_bottom: false })),
         )
         .child(status)
+}
+
+fn media_view(state: &State, t: &Theme, workspace_path: &str, relative_path: &str) -> El {
+    let media = &state.editor.media;
+    if !media.matches(workspace_path, relative_path) {
+        return col().key("media-preview").w_full().h_full().center().child(
+            raw_text("媒体尚未加载").key("media-idle").font(type_::LABEL).color(t.text_secondary),
+        );
+    }
+    if media.loading {
+        return col().key("media-preview").w_full().h_full().center().child(
+            raw_text("媒体加载中…").key("media-loading").font(type_::LABEL).color(t.text_secondary),
+        );
+    }
+    if let Some(error) = &media.error {
+        return col()
+            .key("media-preview")
+            .w_full()
+            .h_full()
+            .center()
+            .child(raw_text(error.clone()).key("media-error").font(type_::LABEL).color(t.danger));
+    }
+    let meta = if media.width > 0 && media.height > 0 {
+        format!(
+            "{} · {} · {}×{} · {} 字节",
+            media.kind, media.content_type, media.width, media.height, media.bytes_len
+        )
+    } else {
+        format!("{} · {} · {} 字节", media.kind, media.content_type, media.bytes_len)
+    };
+    let mut view = col()
+        .key("media-preview")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .gap(8.0)
+        .padding(8.0)
+        .child(raw_text(meta).key("media-meta").font(type_::LABEL).color(t.text_secondary));
+    if let Some(pixels) = &media.pixels {
+        view = view.child(
+            el().key("media-image")
+                .w_full()
+                .grow(1.0)
+                .radius(8.0)
+                .clip_rounded(8.0)
+                .pixels_fit(pixels, SurfaceFit::Fit),
+        );
+    }
+    if let Some(note) = &media.note {
+        view = view.child(
+            raw_text(note.clone()).key("media-note").font(type_::LABEL).color(t.text_secondary),
+        );
+    }
+    view
 }
 
 fn markdown_view(content: &str, t: &Theme) -> El {

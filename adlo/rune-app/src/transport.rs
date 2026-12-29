@@ -92,6 +92,10 @@ pub enum WorkspaceOp {
         workspace_path: String,
         relative_path: String,
     },
+    LoadMedia {
+        workspace_path: String,
+        relative_path: String,
+    },
 }
 
 impl WorkspaceOp {
@@ -111,6 +115,7 @@ impl WorkspaceOp {
             Self::Delete { .. } => "删除",
             Self::SaveFile { .. } => "保存文件",
             Self::ChangePreview { .. } => "读取变更预览",
+            Self::LoadMedia { .. } => "读取媒体文件",
         }
     }
 }
@@ -161,6 +166,11 @@ pub enum WorkspaceUpdate {
         workspace_path: String,
         relative_path: String,
         result: Result<ChangePreview, String>,
+    },
+    Media {
+        workspace_path: String,
+        relative_path: String,
+        result: Result<(String, Vec<u8>), String>,
     },
     Error(String),
 }
@@ -482,6 +492,44 @@ mod native {
         Ok(WorkspaceBundle { recent, current, trees, tree_errors, git, git_errors })
     }
 
+    fn encode_query(value: &str) -> String {
+        let mut out = String::with_capacity(value.len());
+        for byte in value.bytes() {
+            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+                out.push(byte as char);
+            } else {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        }
+        out
+    }
+
+    fn fetch_media(
+        client: &reqwest::blocking::Client,
+        base_url: &str,
+        workspace_path: &str,
+        relative_path: &str,
+    ) -> Result<(String, Vec<u8>), String> {
+        let url = format!(
+            "{base_url}/workspace/media?path={}&workspacePath={}",
+            encode_query(relative_path),
+            encode_query(workspace_path)
+        );
+        let response = client.get(&url).send().map_err(|e| format!("请求媒体文件：{e}"))?;
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_string();
+        let bytes = response.bytes().map_err(|e| format!("读取媒体文件：{e}"))?;
+        if !status.is_success() {
+            return Err(format!("媒体文件读取失败：HTTP {}", status.as_u16()));
+        }
+        Ok((content_type, bytes.to_vec()))
+    }
+
     fn mutation_then_bundle(
         client: &reqwest::blocking::Client,
         base_url: &str,
@@ -614,6 +662,14 @@ mod native {
                     post_json(&client, &format!("{base_url}/workspace/change-preview"), &body)
                         .and_then(|body| parse_change_preview(&body));
                 WorkspaceUpdate::Diff {
+                    workspace_path: workspace_path.clone(),
+                    relative_path: relative_path.clone(),
+                    result,
+                }
+            },
+            WorkspaceOp::LoadMedia { workspace_path, relative_path } => {
+                let result = fetch_media(&client, base_url, workspace_path, relative_path);
+                WorkspaceUpdate::Media {
                     workspace_path: workspace_path.clone(),
                     relative_path: relative_path.clone(),
                     result,

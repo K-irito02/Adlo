@@ -28,6 +28,87 @@ pub fn is_markdown_path(path: &str) -> bool {
     matches!(ext.as_str(), "md" | "markdown")
 }
 
+pub fn media_kind_for(path: &str) -> Option<&'static str> {
+    let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" => Some("image"),
+        "pdf" => Some("pdf"),
+        "mp3" | "wav" | "ogg" | "flac" | "m4a" => Some("audio"),
+        "mp4" | "webm" | "mov" | "mkv" => Some("video"),
+        "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "odt" | "ods" | "odp" => Some("office"),
+        _ => None,
+    }
+}
+
+pub fn is_media_path(path: &str) -> bool {
+    media_kind_for(path).is_some()
+}
+
+#[derive(Default)]
+pub struct MediaPreview {
+    pub loading: bool,
+    pub error: Option<String>,
+    pub workspace_path: String,
+    pub relative_path: String,
+    pub kind: String,
+    pub content_type: String,
+    pub bytes_len: usize,
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Option<rune::Pixels>,
+    pub note: Option<String>,
+}
+
+impl MediaPreview {
+    pub fn matches(&self, workspace_path: &str, relative_path: &str) -> bool {
+        self.workspace_path == workspace_path && self.relative_path == relative_path
+    }
+}
+
+pub fn decode_media_preview(relative_path: &str, content_type: &str, bytes: &[u8]) -> MediaPreview {
+    let kind = media_kind_for(relative_path).unwrap_or("binary").to_string();
+    let mut preview = MediaPreview {
+        loading: false,
+        error: None,
+        workspace_path: String::new(),
+        relative_path: relative_path.to_string(),
+        kind: kind.clone(),
+        content_type: content_type.to_string(),
+        bytes_len: bytes.len(),
+        width: 0,
+        height: 0,
+        pixels: None,
+        note: None,
+    };
+    let ext = relative_path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if ext == "png" {
+        match rune::image::png_rgba_bytes(bytes) {
+            Some((width, height, rgba)) => {
+                preview.width = width;
+                preview.height = height;
+                preview.pixels = Some(rune::Pixels::from_rgba(width, height, rgba));
+            },
+            None => {
+                preview.note = Some("PNG 解码失败".to_string());
+            },
+        }
+    } else if ext == "svg" {
+        match rune::image::svg_rgba(bytes, 512) {
+            Ok((width, height, rgba)) => {
+                preview.width = width;
+                preview.height = height;
+                preview.pixels = Some(rune::Pixels::from_rgba(width, height, rgba));
+            },
+            Err(_) => {
+                preview.note = Some("SVG 渲染失败".to_string());
+            },
+        }
+    } else {
+        preview.note = Some(format!("{kind} 媒体元数据（内联渲染待后续切片）"));
+    }
+    preview
+}
+
 pub struct EditorTab {
     pub id: u64,
     pub workspace_path: String,
@@ -48,6 +129,10 @@ impl EditorTab {
     pub fn is_markdown(&self) -> bool {
         is_markdown_path(&self.relative_path)
     }
+
+    pub fn media_kind(&self) -> Option<&'static str> {
+        media_kind_for(&self.relative_path)
+    }
 }
 
 #[derive(Default)]
@@ -65,6 +150,7 @@ pub struct EditorState {
     pub active: Option<u64>,
     next_id: u64,
     pub diff: DiffState,
+    pub media: MediaPreview,
     pub word_wrap: bool,
     pub line_numbers: bool,
     pub find_input: TextEdit,
@@ -78,6 +164,7 @@ impl Default for EditorState {
             active: None,
             next_id: 1,
             diff: DiffState { side_by_side: true, ..Default::default() },
+            media: MediaPreview::default(),
             word_wrap: false,
             line_numbers: true,
             find_input: TextEdit::new(""),
@@ -158,6 +245,61 @@ impl EditorState {
         });
         self.active = Some(id);
         id
+    }
+
+    pub fn open_media_tab(&mut self, workspace_path: &str, relative_path: &str) -> u64 {
+        if self.activate_existing(workspace_path, relative_path) {
+            if let Some(id) = self.active {
+                return id;
+            }
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        self.tabs.push(EditorTab {
+            id,
+            workspace_path: workspace_path.to_string(),
+            relative_path: relative_path.to_string(),
+            edit: TextEdit::new(""),
+            saved_content: String::new(),
+            dirty: false,
+            outline: Vec::new(),
+            markdown_preview: false,
+            last_modified_at: 0,
+        });
+        self.active = Some(id);
+        id
+    }
+
+    pub fn begin_media(&mut self, workspace_path: &str, relative_path: &str) {
+        self.media = MediaPreview {
+            loading: true,
+            workspace_path: workspace_path.to_string(),
+            relative_path: relative_path.to_string(),
+            kind: media_kind_for(relative_path).unwrap_or("binary").to_string(),
+            ..Default::default()
+        };
+    }
+
+    pub fn apply_media(
+        &mut self,
+        workspace_path: &str,
+        relative_path: &str,
+        result: Result<(String, Vec<u8>), String>,
+    ) {
+        if !self.media.matches(workspace_path, relative_path) {
+            return;
+        }
+        match result {
+            Ok((content_type, bytes)) => {
+                let mut preview = decode_media_preview(relative_path, &content_type, &bytes);
+                preview.workspace_path = workspace_path.to_string();
+                self.media = preview;
+            },
+            Err(error) => {
+                self.media.loading = false;
+                self.media.error = Some(error);
+            },
+        }
     }
 
     pub fn close_tab(&mut self, id: u64) {
@@ -381,6 +523,36 @@ mod tests {
         assert!(lines.iter().any(|l| l.tag == DiffTag::Added && l.text == "x"));
         let big = diff_lines(&"x\n".repeat(600), &"y\n".repeat(600));
         assert_eq!(big.len(), 1200);
+    }
+
+    #[test]
+    fn media_kinds_and_png_preview_decode() {
+        assert!(is_media_path("assets/logo.png"));
+        assert!(is_media_path("docs/spec.pdf"));
+        assert!(is_media_path("media/clip.mp4"));
+        assert!(is_media_path("report.docx"));
+        assert!(!is_media_path("src/main.rs"));
+        assert_eq!(media_kind_for("notes.md"), None);
+        let png = rune::image::encode_png_rgba8(2, 1, &[255, 0, 0, 255, 0, 255, 0, 255])
+            .expect("encode png fixture");
+        let preview = decode_media_preview("assets/a.png", "image/png", &png);
+        assert_eq!(preview.kind, "image");
+        assert_eq!(preview.width, 2);
+        assert_eq!(preview.height, 1);
+        assert!(preview.pixels.is_some());
+        assert!(preview.note.is_none());
+
+        let mut editor = EditorState::default();
+        editor.begin_media("/repo", "assets/a.png");
+        assert!(editor.media.loading);
+        let id = editor.open_media_tab("/repo", "assets/a.png");
+        assert_eq!(editor.active, Some(id));
+        editor.apply_media("/repo", "assets/a.png", Ok(("image/png".into(), png)));
+        assert!(!editor.media.loading);
+        assert!(editor.media.matches("/repo", "assets/a.png"));
+        assert!(editor.media.pixels.is_some());
+        editor.apply_media("/repo", "other.png", Err("ignored".into()));
+        assert!(editor.media.error.is_none());
     }
 
     #[test]
