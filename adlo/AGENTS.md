@@ -1,6 +1,6 @@
 # Adlo - 实现工作区规则
 
-本目录是 `Adlo` 的真实实现工作区，基于 **Rust + Tauri 2.x**。
+本目录是 `Adlo` 的真实实现工作区，基于 **Rust + Rune**。
 
 > 本文件中的 `pnpm` / `cargo` 命令默认在 `adlo/` 下执行；需要从仓库根执行时写明 `pnpm --dir adlo ...`。
 
@@ -8,36 +8,35 @@
 
 | 层级      | 技术                                                                                                                                                                                                                             |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 后端      | Rust stable + Tauri 2.x + tokio + rusqlite + serde + tracing                                                                                                                                                                     |
-| 前端      | React 19 + Vite + Zustand + TypeScript + CodeMirror 6；终端由 libghostty-vt 引擎（Rust）驱动 + 自建 WebGL2/Canvas2D 渲染器；Markdown 预览 markdown-it + starry-night（高亮）+ github-markdown-css |
-| 桥接      | `#[tauri::command]` + `@tauri-apps/api`                                                                                                                                                                                          |
-| 打包      | `cargo tauri build`                                                                                                                                                                                                              |
-| 包管理    | pnpm（前端）/ Cargo（Rust）                                                                                                                                                                                                      |
-| 质量      | `cargo clippy` + `cargo fmt` + ESLint v9（flat）+ Prettier + TypeScript-ESLint + React Hooks plugin                                                                                                                              |
-| 门禁      | 唯一真源：[`.agents/rules/quality-gates.md`](../.agents/rules/quality-gates.md)。日常 `pnpm --dir frontend run check:changed`；合并/发布前 `pnpm run check:all`（含仓库卫生 `check:repo` 与前端 `check:full`）。全量必须先获用户批准；按 `parallel-branch-development` 技能合并/对齐分支时，其规定的 `check:all` 视为随合并请求预先批准 |
+| 后端      | Rust stable + tokio + rusqlite + serde + tracing；`adl-server` 经本地 HTTP/WS 提供能力 |
+| 界面      | Rune（`rune-app/`，Rust 原生桌面/Web 同源）；终端由 libghostty-vt 引擎（Rust）驱动，Rune 侧自建帧解码与渲染 |
+| 桥接      | `adl-server` HTTP/WS + `rune-app/src/transport.rs` 等 Rune 客户端 |
+| 打包      | Rune 独立打包链（`pnpm run rune:package[:release]`、`rune:nsis`、`rune:release`） |
+| 包管理    | pnpm（脚本）/ Cargo（Rust） |
+| 质量      | `cargo clippy` + `cargo fmt` + `check:fast` + `check:repo` + `test:scripts` |
+| 门禁      | 唯一真源：[`.agents/rules/quality-gates.md`](../.agents/rules/quality-gates.md)。日常 `pnpm --dir adlo run check:fast`；合并/发布前 `pnpm run check:all`（含仓库卫生 `check:repo`）。全量必须先获用户批准；按 `parallel-branch-development` 技能合并/对齐分支时，其规定的 `check:all` 视为随合并请求预先批准 |
 | 凭据存储  | `crates/credential/`（keyring + 加密文件降级）                                                                                                                                                                                   |
 
 应用存储（Locator / 启动期迁移 Plan B / 设置组 Plan C）的实现参考见 [docs/architecture/core/storage-locations.md](../docs/architecture/current/storage.md)；统一根、日志目录与 `ADL_STORAGE_LOCATOR_PATH` 落点也以该文为准。
 
 ## 项目形态
 
-当前形态：**桌面应用宿主**（Rust + Tauri 2.x + React 19 WebView）。
+当前形态：**桌面应用宿主**（Rust + Rune 桌面/Web 同源壳 + `adl-server` 后端）。
 
 - 能力清单与实现落点：[system-overview.md](../docs/architecture/current/system-overview.md#分层与启动)（AGENTS 不复制清单，只保留边界与约束）。
 - 终端子系统文件地图与 PTY 生命周期：[terminal.md](../docs/architecture/current/terminal.md)。
 - 应用更新子系统文件地图：[update.md](../docs/architecture/current/update.md)。
 - 架构概念与文件落点：[CONTEXT.md](../CONTEXT.md)；并行 / 运行：技能 [parallel-branch-development](../.agents/skills/parallel-branch-development/SKILL.md)（唯一真源）；调试见 [调试工具](#调试工具) 与根 [root-cause-to-close](../.agents/skills/root-cause-to-close/SKILL.md)。
-- Tauri capability / internals 排查：[tauri-capability-window-webview-remote.md](../docs/knowledge-base/tauri-backend/tauri-capability-window-webview-remote.md)。
-- 测试计数不在此维护，运行 `pnpm run cargo:test` / `pnpm --dir frontend run test` 获取。
+- 测试计数不在此维护，运行 `pnpm run cargo:test` / `cargo test -p adlo-rune --lib` 获取。
 
 ## 安全边界
 
 | 层           | 允许                             | 禁止                             |
 | ------------ | -------------------------------- | -------------------------------- |
 | Rust Backend | 文件系统、SQLite、模型请求、凭据 | 直接操作 DOM                     |
-| WebView      | UI 渲染、状态编排、订阅事件      | 直接访问系统能力、密钥、原始 SQL |
+| Rune 客户端  | UI 渲染、状态编排、订阅事件      | 直接访问系统能力、密钥、原始 SQL |
 
-跨进程能力通过 `#[tauri::command]` + `capabilities/*.json` 白名单暴露。
+跨进程能力通过 `adl-server` HTTP/WS 端点与 Rune 客户端隔离；敏感能力仅经后端执行。
 
 ## 双端一致性
 
@@ -45,7 +44,7 @@
 
 ## 命令规范
 
-- 新 Tauri Command 必须类型化（`serde`）、登记到 `capabilities/*.json`
+- 新 HTTP/WS 端点必须类型化（`serde`），并同步 Rune 客户端
 - 返回 `Result<T, AppError>` 结构化错误
 - SQLite schema 变更必须附带迁移脚本
 
@@ -70,9 +69,9 @@ pnpm run e2e         # 必须经 e2e/run-e2e.mjs 包装器
 
 CSS 选择器/层叠/布局/主题变更：按 [desktop-ui-verification.md](../.agents/rules/desktop-ui-verification.md) 用 `ui-probe.mjs` 读取计算样式（亮暗两套）；主观 UI/UX 验收仍由用户完成。详见 [docs/design-system/](../docs/design-system/)。
 
-## Stores 架构（Zustand 切片合并模式）
+## 状态架构（Rune）
 
-- 真源：`frontend/src/app/stores/slicedStore.ts`（切片合并 Store）；完整类型接口 `StoreState.ts`；性能选择器 `selectors.ts`（`useShallow`）。
+- 真源：`rune-app/src/lib.rs` 的 `State` 与各域状态模块（`workspace_ui.rs`、`editor.rs`、`terminal_ui.rs`、`browser.rs`、`periph.rs` 等）。
 - 切片（`slices/`）与跨切片 action 模块（`actions/`）的数量与清单以 `slicedStore.ts` 实测为准，本文件不复制；localStorage 持久化走 `persisted/registry.ts` 中心登记表。
 
 ## 调试工具

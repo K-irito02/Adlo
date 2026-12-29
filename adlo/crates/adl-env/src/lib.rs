@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 /// Hosted-install providers plus detect-only probes.
 pub mod providers;
 
-/// Canonical dependency descriptors (shared manifest `frontend/src/shared/env-deps.json`).
+/// Canonical dependency descriptors (shared manifest `resources/env-deps.json`).
 pub mod deps;
 
 /// Source preferences (`env-sources.json`, Task 11).

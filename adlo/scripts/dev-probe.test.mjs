@@ -174,9 +174,4 @@ test("probeInstancePorts probes both ranges and resolves pids from one snapshot"
   );
 });
 
-test("dev-status consumes one listener snapshot instead of per-port netstat", () => {
-  const source = fs.readFileSync(new URL("./dev-status.mjs", import.meta.url), "utf8");
-  assert.match(source, /probeInstancePorts\(/);
-  assert.doesNotMatch(source, /netstat/);
-  assert.doesNotMatch(source, /function isOpen\b/);
-});
+

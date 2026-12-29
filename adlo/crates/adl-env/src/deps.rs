@@ -1,6 +1,6 @@
 //! Canonical environment dependency descriptors.
 //!
-//! The descriptor table is `frontend/src/shared/env-deps.json`, included at
+//! The descriptor table is `resources/env-deps.json`, included at
 //! compile time and shared with the frontend via a direct JSON import. Each
 //! descriptor declares capabilities (source modes, hosted install location,
 //! baseline field, installability, versionless signal, wire shape, copy keys,
@@ -14,7 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::SourceMode;
 
-const DESCRIPTORS_JSON: &str = include_str!("../../../frontend/src/shared/env-deps.json");
+const DESCRIPTORS_JSON: &str = include_str!("../../../resources/env-deps.json");
 
 /// Wire shape of a dependency section in `EnvStatus`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

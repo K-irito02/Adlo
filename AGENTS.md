@@ -1,13 +1,13 @@
 # Adlo - 项目治理规则
 
-本仓库是 Adlo 的单一仓库：根目录承载规划与治理，`adlo/` 是基于 Rust + Tauri 2.x 的桌面应用实现工作区。
+本仓库是 Adlo 的单一仓库：根目录承载规划与治理，`adlo/` 是基于 Rust + Rune 的桌面应用实现工作区。
 
 ## 双根结构
 
 | 目录       | 职责                                                                                            |
 | ---------- | ----------------------------------------------------------------------------------------------- |
 | 仓库根目录 | 规划与治理：`AGENTS.md`、`docs/`、`CONTRIBUTING.md`、`GLOSSARY.md`、`CONTEXT.md`、`SECURITY.md` |
-| `adlo/`    | 实现工作区：Rust + Tauri 桌面应用 + WebView 前端                                                |
+| `adlo/`    | 实现工作区：Rust + Rune 同源桌面/Web 壳 + adl-server 后端                                        |
 
 > `references/`（本地，未入库）：`ghostty`、`bklit-ui` 参考源码在三个工作树中对齐；新参考项目先向用户确认范围。详见 [local-worktrees.md](./docs/development/local-worktrees.md)。
 
@@ -42,7 +42,7 @@
 
 - **文件枚举 / 读取 / 检索**：列文件用 `glob` / `git ls-files`，读文本用 `read`，写文件用 `write` / `edit`，检索用 `grep`；shell 只跑命令（`Select-String` / `rg -n` / `findstr` / `Get-Content` / `Get-ChildItem -Recurse` / `writeFileSync` / `git grep` 等被拒，清单见 `.opencode/opencode.json`，产品差异见 [agent-products.md](./docs/agents/agent-products.md)）。临时日志/长输出用 `>` 重定向到 `$env:TEMP` 后用 `read`/`grep`（不用 `Out-File`/`Tee-Object`）。
 - **短输出**用工具参数（如 `--reporter=dot`）；**长门禁 / 开发服务器**先落盘再读 tail（管道会缓冲到进程退出，看似挂起）；长驻 dev server 的启动与收尾见 [commands.md](.agents/rules/commands.md#开发命令adlo)。
-- **多候选 / 长重构按项收口**：每项用 `pnpm --dir adlo/frontend run check:slice`（未提交改动，`--base HEAD --skip-tests`）+ 定向 `test:one`；完整 `check:changed`（merge-base）只在轮次收口跑一次。长门禁走 `check:changed:log` + `wait:logged`，不要前台等。
+- **多候选 / 长重构按项收口**：每项用 `pnpm --dir adlo run check:fast` + 定向 `cargo test`；完整 `check:all` 只在轮次收口跑一次。长门禁走 `check:all:log` + `wait:logged`，不要前台等。
 - **批量改源码 / 文档**用 `edit` / `write`；同一文件并行 `edit` 前确保 `oldString` 唯一（多处用 `replaceAll`）；shell 内联改写会破坏 CJK，提交信息含这些字样时用 `git commit -F <文件>`（见 [shell-encoding.md](.agents/rules/shell-encoding.md)）。
 - **上下文阶段边界**：跨阶段 / 新请求或 P4 每 2 个 review rev 时，先把决策落盘，再 handoff / 开新会话（不等 token 压缩；见 `ask-matt` PHASE-BOUNDARIES）。
 - **站点元数据**、**外部调研**、**长文档取证**：入口与命令见 [commands.md#调试与取证入口](.agents/rules/commands.md#调试与取证入口)。
@@ -57,19 +57,17 @@
 
 ## 双端一致性
 
-所有功能必须在 **Tauri 桌面应用** 和 **浏览器模式** 中保持**功能行为一致**；实现策略可因环境而异（Tauri 有 Rust 后端 + SQLite，浏览器仅 WebView + Web API）：
+所有功能必须在 **Rune 桌面应用** 和 **Rune 浏览器模式** 中保持**功能行为一致**；实现策略可因环境而异（桌面有原生辅助进程，浏览器按能力降级）：
 
-- **行为一致，策略可异**：用户可感知的输入→输出、交互与结果相同；存储后端（SQLite vs IndexedDB）、系统能力（原生对话框 vs Web API）可不同。
-- **统一接口隔离差异**：经 `TerminalOutputStore`、`PreviewBridge` 等抽象，消费端不感知实现。
-- **新增 IPC 方法必须同步实现** `tauri-bridge.ts` / `preview-bridge/` / `mock-bridge.ts`
-
-> **桌面 E2E（opt-in）**：在 `adlo/` 下运行 `pnpm run e2e`，用 `@wdio/tauri-service` 驱动真实 Tauri 窗口，作为桌面-only 交互的补充冒烟；**不替代**双端人工验证，不属于 `check:all`。入口见技能 `desktop-e2e-wdio`。
+- **行为一致，策略可异**：用户可感知的输入→输出、交互与结果相同；系统能力（原生对话框 vs Web API）可不同。
+- **统一接口隔离差异**：经 `adl-server` HTTP/WS 端点与 Rune 客户端抽象，消费端不感知实现。
+- **新增 HTTP/WS 端点必须同步实现** Rune 客户端与 `adl-server` 路由。
 
 ## 编码规范
 
 - 分支命名：kebab-case，最多 3 个单词（不带斜杠 / 类型前缀；示例：`session-recovery`）
-- Commit：`type(scope): summary`，常用 scope：`core`、`frontend`、`rust`、`stores`、`browser`、`terminal`、`ipc`、`docs`、`deps`
-- TypeScript/Rust 风格、Commit 与分支细则见 [dev-rules.md](.agents/rules/dev-rules.md)；测试规范见 [mandatory-testing.md](.agents/rules/mandatory-testing.md)
+- Commit：`type(scope): summary`，常用 scope：`core`、`rune`、`rust`、`browser`、`terminal`、`ipc`、`docs`、`deps`
+- Rust 风格、Commit 与分支细则见 [dev-rules.md](.agents/rules/dev-rules.md)；测试规范见 [mandatory-testing.md](.agents/rules/mandatory-testing.md)
 
 ## Agent skills
 

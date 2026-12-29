@@ -11,7 +11,7 @@ Gitee：[发布页](https://gitee.com/K_irito/Adlo/releases) · [问题反馈](h
 
 ## 它是什么
 
-Adlo · 阿洛 是基于 Rust + Tauri 2.x 构建的桌面应用。打开一个工作区后，可以在同一界面里查看文件树、编辑代码、运行终端命令、浏览网页，并审阅 Git 变更。
+Adlo · 阿洛 是基于 Rust + Rune 构建的桌面应用。打开一个工作区后，可以在同一界面里查看文件树、编辑代码、运行终端命令、浏览网页，并审阅 Git 变更。
 
 ## 主要能力
 
@@ -19,7 +19,7 @@ Adlo · 阿洛 是基于 Rust + Tauri 2.x 构建的桌面应用。打开一个�
 
 - 多工作区管理、文件树、大纲解析
 - 文件检索：分页结果窗口、忽略规则、按工作区绑定
-- CodeMirror 编辑器、文件预览、差异查看（inline / side-by-side）
+- Rune 文本编辑器、文件预览、差异查看（inline / side-by-side）
 - Markdown 预览内嵌图片 / 音频 / 视频 / PDF（相对路径、工作区根、绝对路径、`file://`）
 - 存盘链：Ctrl+S、空闲自动保存、外部变更守卫
 
@@ -61,23 +61,23 @@ Adlo · 阿洛 是基于 Rust + Tauri 2.x 构建的桌面应用。打开一个�
 
 | 模式 | 命令（在 `adlo/` 执行） | 说明 |
 | --- | --- | --- |
-| Tauri 桌面 | `pnpm run dev:tauri` | 生产级桌面应用 |
-| 浏览器预览 | `pnpm run dev:browser` | 快速开发迭代 |
-| 双端同时 | `pnpm run dev:both` | Tauri 桌面 + 浏览器 Vite 页（真实双端验证用 `dev:tauri` + `dev:preview`） |
+| Rune 桌面 | `pnpm run dev` | 启动隔离 `adl-server` 并运行 Rune 桌面壳 |
+| 发布构建 | `pnpm run build` | 暂存 release 版服务端、Rune 壳与辅助进程 |
+| 安装包 | `pnpm run rune:package:release && pnpm run rune:nsis -- --package rune-app/package` | 生成 Rune NSIS 安装包 |
 
 ## 技术栈
 
 | 层级 | 技术 |
 | --- | --- |
-| 桌面框架 | Tauri 2.x |
-| 后端 | Rust + tokio + rusqlite |
-| 前端 | React 19 + Vite + Zustand + TypeScript |
+| 桌面壳 | Rune（Rust 原生，桌面/Web 同源） |
+| 后端 | Rust + tokio + rusqlite + adl-server |
+| 界面 | Rune 组件与 `adl-server` HTTP/WS 契约 |
 
 ## 仓库结构
 
 | 目录 | 职责 |
 | --- | --- |
-| [adlo/](./adlo/) | 实现工作区：Rust + Tauri 2.x 桌面应用 |
+| [adlo/](./adlo/) | 实现工作区：Rust + Rune 桌面/Web 壳与 `adl-server` 后端 |
 | [docs/](./docs/) | 架构设计、开发约束、知识库 |
 | [docs/analysis/adlo/](./docs/analysis/adlo/) | Adlo 源码地图（渐进式索引） |
 | `references/` | 外部参考源码（需本地拉取，默认不入库） |

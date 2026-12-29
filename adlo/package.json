@@ -5,8 +5,6 @@
   "scripts": {
     "dev": "node ./scripts/run-rune-surface.mjs",
     "dev:rune": "node ./scripts/run-rune-surface.mjs",
-    "prototype:serve": "node ./scripts/serve-prototype.mjs",
-    "prototype:stop": "node ./scripts/stop-prototype.mjs",
     "worktree:env": "node ./scripts/worktree-env.mjs",
     "codegraph:status": "codegraph status",
     "codegraph:sync": "codegraph sync",

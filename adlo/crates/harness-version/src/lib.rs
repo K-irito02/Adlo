@@ -1920,9 +1920,7 @@ mod tests {
     /// 改字段/改 camelCase 命名时，两侧测试会同时失败（夹具是唯一真源）。
     #[test]
     fn version_status_matches_shared_frontend_fixture() {
-        let raw = include_str!(
-            "../../../frontend/src/shared/ipc/__fixtures__/harness-version-status.json"
-        );
+        let raw = include_str!("harness-version-status.fixture.json");
         let expected: serde_json::Value = serde_json::from_str(raw).expect("parse fixture");
         let status = VersionStatus {
             current_selected: Some("1.19.5".into()),
@@ -1940,7 +1938,7 @@ mod tests {
     /// `parse_catalog` / `merge_catalog` / `resolve_effective_source` / semver 排序一致。
     #[test]
     fn frontend_harness_rules_fixture_parity() {
-        let raw = include_str!("../../../frontend/src/mock/__fixtures__/harness-rules-parity.json");
+        let raw = include_str!("harness-rules-parity.fixture.json");
         let fixture: serde_json::Value = serde_json::from_str(raw).expect("parse parity fixture");
         let policy_of = |value: &serde_json::Value| -> &spec::CatalogPolicy {
             match value.as_str() {

@@ -108,28 +108,4 @@ test("waitForPortClosed detects a live listener and a closed port", async () => 
   }
 });
 
-test("dev scripts wire ownership and status helpers", () => {
-  const source = (file) => fs.readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
-  const runProject = source("run-project-surface.mjs");
-  const status = source("dev-status.mjs");
-  const stop = source("stop-project-surface.mjs");
-  assert.match(status, /describeDevServer\(marker, port\)/);
-  assert.match(status, /row\.warnMockFallback/);
-  assert.match(status, /markerState\.status === "corrupt"/);
-  assert.match(runProject, /writeInstanceMarker\(instanceMarker, markerOwner\)/);
-  assert.match(runProject, /vite\.once\("exit"/);
-  assert.match(runProject, /shouldClearMarker\(markerOwner, currentMarker\)/);
-  assert.match(stop, /waitForPortClosed\(Number\(before\.port\)\)/);
-  assert.match(stop, /shouldClearMarker\(before, finalMarker\)/);
-  assert.match(runProject, /isExeLocked\(serverDevExePath\)/);
-  assert.match(runProject, /dev:preview -- --ephemeral/);
-  assert.match(runProject, /devStopHint\(\)/);
-  // 自定义实例的显式 CDP 端口必须透传并写入 marker，dev:status 据此归属。
-  assert.match(runProject, /explicitCdpPort\(process\.env\)/);
-  assert.match(runProject, /appEnv\.ADL_WEBVIEW_DEBUG_PORT = cdpPort/);
-  assert.match(runProject, /cdpPort: cdpPort/);
-  assert.match(runProject, /instanceSuffix: instance\.suffix/);
-  assert.match(status, /ownCdpContext\(adloRoot\)/);
-  assert.match(status, /evaluateCdpRowOwnership\(row, ownershipOptions\)/);
-  assert.match(status, /marker 的 cdpPort\/port\/instanceSuffix/);
-});
+

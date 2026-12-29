@@ -11,7 +11,7 @@ Gitee: [Releases](https://gitee.com/K_irito/Adlo/releases) · [Issues](https://g
 
 ## What it is
 
-Adlo · 阿洛 is a desktop app built with Rust + Tauri 2.x. After opening a workspace, you can browse the file tree, edit code, run terminal commands, use the built-in browser, and review Git changes in one interface.
+Adlo · 阿洛 is a desktop app built with Rust + Rune. After opening a workspace, you can browse the file tree, edit code, run terminal commands, use the built-in browser, and review Git changes in one interface.
 
 ## Highlights
 
@@ -19,7 +19,7 @@ Adlo · 阿洛 is a desktop app built with Rust + Tauri 2.x. After opening a wor
 
 - Multiple workspaces, file tree, and outline parsing
 - File search with paged results, ignore rules, and workspace binding
-- CodeMirror editor, file preview, and diff view (inline / side-by-side)
+- Rune text editor, file preview, and diff view (inline / side-by-side)
 - Markdown preview embeds images, audio, video, and PDF (relative, workspace-root, absolute, and `file://` paths)
 - Save flow: Ctrl+S, idle autosave, and external change guards
 
@@ -61,23 +61,23 @@ Requirements: Node.js 24.15+, pnpm 12.x+, Rust 1.85+
 
 | Mode | Command (run in `adlo/`) | Description |
 | --- | --- | --- |
-| Tauri desktop | `pnpm run dev:tauri` | Production-grade desktop app |
-| Browser preview | `pnpm run dev:browser` | Fast iteration in the browser |
-| Both | `pnpm run dev:both` | Tauri desktop + browser Vite page (real cross-surface checks use `dev:tauri` + `dev:preview`) |
+| Rune desktop | `pnpm run dev` | Starts isolated `adl-server` and runs the Rune desktop shell |
+| Release build | `pnpm run build` | Stages release `adl-server`, Rune shell and helper binaries |
+| Installer | `pnpm run rune:package:release && pnpm run rune:nsis -- --package rune-app/package` | Generates the Rune NSIS installer |
 
 ## Tech stack
 
 | Layer | Technology |
 | --- | --- |
-| Desktop shell | Tauri 2.x |
-| Backend | Rust + tokio + rusqlite |
-| Frontend | React 19 + Vite + Zustand + TypeScript |
+| Desktop shell | Rune (Rust native, desktop/Web shared source) |
+| Backend | Rust + tokio + rusqlite + adl-server |
+| UI | Rune components + `adl-server` HTTP/WS contracts |
 
 ## Repository layout
 
 | Directory | Purpose |
 | --- | --- |
-| [adlo/](./adlo/) | Implementation workspace: Rust + Tauri 2.x desktop app |
+| [adlo/](./adlo/) | Implementation workspace: Rust + Rune desktop/Web shell and `adl-server` |
 | [docs/](./docs/) | Architecture, development constraints, knowledge base |
 | [docs/analysis/adlo/](./docs/analysis/adlo/) | Source map for Adlo (progressive index) |
 | `references/` | External reference sources (fetched locally, not tracked) |
