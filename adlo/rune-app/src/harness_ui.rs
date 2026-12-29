@@ -111,7 +111,7 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
                 .center_y()
                 .gap(6.0)
                 .child(action_button(k("open"), "启动 DSH", t.accent, move |state, _tx| {
-                    crate::request_harness(state, HarnessOp::OpenDsh);
+                    crate::request_harness(state, HarnessOp::OpenDsh { force: false });
                 }))
                 .child(action_button(k("restart"), "重启 DSH", t.accent, move |state, _tx| {
                     crate::request_harness(state, HarnessOp::RestartDsh);

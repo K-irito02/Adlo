@@ -119,6 +119,7 @@ struct State {
     harness_inflight: bool,
     #[cfg(not(target_arch = "wasm32"))]
     harness_latest: Latest<(harness::HarnessOp, harness::HarnessUpdate)>,
+    dsh_port_conflict: Option<harness::DshPortConflict>,
     env_custom_input: TextEdit,
     settings_search_input: TextEdit,
     update_progress: Option<update::DownloadProgress>,
@@ -181,6 +182,7 @@ impl State {
             harness_queue: VecDeque::new(),
             harness_inflight: false,
             harness_latest: Latest::default(),
+            dsh_port_conflict: None,
             env_custom_input: TextEdit::new(""),
             settings_search_input: TextEdit::new(""),
             update_progress: None,
@@ -232,6 +234,7 @@ impl State {
             harness: harness_ui::HarnessUiState::default(),
             harness_queue: VecDeque::new(),
             harness_inflight: false,
+            dsh_port_conflict: None,
             env_custom_input: TextEdit::new(""),
             settings_search_input: TextEdit::new(""),
             update_progress: None,
@@ -672,7 +675,7 @@ fn submit_browser_navigate(state: &mut State) {
     }
     if crate::browser::is_dsh_local_app_url(&url) {
         state.last_message = Some("正在获取 DSH 认证入口…".to_string());
-        request_harness(state, harness::HarnessOp::OpenDsh);
+        request_harness(state, harness::HarnessOp::OpenDsh { force: false });
         return;
     }
     navigate_browser(state, &url);
@@ -786,8 +789,13 @@ fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
         if let Some((_op, update)) = state.harness_latest.take() {
             state.harness_inflight = false;
             let opened_url = update.bundle.opened_url.clone();
+            let port_conflict = update.bundle.port_conflict.clone();
             harness_ui::apply_update(state, update);
+            if let Some(conflict) = port_conflict {
+                state.dsh_port_conflict = Some(conflict);
+            }
             if let Some(url) = opened_url {
+                state.dsh_port_conflict = None;
                 navigate_browser(state, &url);
             }
             start_next_harness(state);
@@ -1910,7 +1918,87 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     if state.periph.sysmon_open {
         root = root.child(periph_ui::sysmon_overlay(state, &t, lang));
     }
+    if state.dsh_port_conflict.is_some() {
+        root = root.child(dsh_port_conflict_overlay(state, &t));
+    }
     root
+}
+
+fn dsh_port_conflict_overlay(state: &State, t: &Theme) -> El {
+    let Some(conflict) = &state.dsh_port_conflict else {
+        return el().key("dsh-conflict-overlay-empty");
+    };
+    let mut processes = col().key("dsh-conflict-list").w_full().gap(2.0);
+    for (idx, process) in conflict.processes.iter().enumerate() {
+        let suffix = if process.is_dsh { " · DSH" } else { "" };
+        processes = processes.child(
+            raw_text(format!("{} (pid {}){}", process.name, process.pid, suffix))
+                .key(format!("dsh-conflict-process-{idx}"))
+                .font(type_::LABEL)
+                .color(t.text),
+        );
+    }
+    el().key("dsh-conflict-overlay")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(t.bg_overlay)
+        .center()
+        .child(
+            col()
+                .key("dsh-conflict-dialog")
+                .w(420.0)
+                .padding(16.0)
+                .gap(10.0)
+                .radius(10.0)
+                .fill(t.surface_raised)
+                .border(1.0, t.border)
+                .child(
+                    raw_text(format!("DSH 端口 {} 被占用", conflict.port))
+                        .key("dsh-conflict-title")
+                        .font(type_::BODY)
+                        .color(t.text),
+                )
+                .child(processes)
+                .child(
+                    raw_text("确认后将结束占用进程并重新启动 DSH。")
+                        .key("dsh-conflict-hint")
+                        .font(type_::LABEL)
+                        .color(t.text_secondary)
+                        .wrap(),
+                )
+                .child(
+                    row()
+                        .key("dsh-conflict-actions")
+                        .w_full()
+                        .justify_end()
+                        .gap(8.0)
+                        .child(
+                            raw_text("取消")
+                                .key("dsh-conflict-cancel")
+                                .role("button")
+                                .focusable(true)
+                                .font(type_::LABEL)
+                                .color(t.text_secondary)
+                                .on_press(|state: &mut State, _tx: &mut Tx| {
+                                    state.dsh_port_conflict = None;
+                                }),
+                        )
+                        .child(
+                            raw_text("结束占用进程并重启")
+                                .key("dsh-conflict-confirm")
+                                .role("button")
+                                .focusable(true)
+                                .font(type_::LABEL)
+                                .color(t.danger)
+                                .on_press(|state: &mut State, _tx: &mut Tx| {
+                                    state.dsh_port_conflict = None;
+                                    request_harness(
+                                        state,
+                                        harness::HarnessOp::OpenDsh { force: true },
+                                    );
+                                }),
+                        ),
+                ),
+        )
 }
 
 fn titlebar(state: &State, t: &Theme, lang: Lang, insets: rune::ChromeInsets) -> El {
@@ -3686,6 +3774,7 @@ mod tests {
             }),
             test_error: None,
             opened_url: None,
+            port_conflict: None,
             errors: Vec::new(),
         };
         let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
@@ -3729,6 +3818,56 @@ mod tests {
         ] {
             assert!(by_key(&tree, key).is_some(), "missing harness key {key}");
         }
+    }
+
+    #[test]
+    fn dsh_port_conflict_overlay_confirms_or_cancels() {
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.dsh_port_conflict = Some(harness::DshPortConflict {
+            port: 3080,
+            processes: vec![harness::DshPortProcess {
+                pid: 42,
+                name: "node.exe".into(),
+                is_dsh: true,
+            }],
+        });
+        let view = |state: &State, _cx: &mut rune::Cx<State>| {
+            let t = Theme::new(true);
+            dsh_port_conflict_overlay(state, &t)
+        };
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "dsh-conflict-overlay",
+            "dsh-conflict-dialog",
+            "dsh-conflict-title",
+            "dsh-conflict-process-0",
+            "dsh-conflict-cancel",
+            "dsh-conflict-confirm",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing conflict key {key}");
+        }
+        rt.click("dsh-conflict-cancel");
+        rt.frame(0.0);
+        assert!(by_key(&rt.accessibility_json(), "dsh-conflict-overlay").is_none());
+
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.dsh_port_conflict = Some(harness::DshPortConflict {
+            port: 3080,
+            processes: vec![harness::DshPortProcess {
+                pid: 7,
+                name: "other.exe".into(),
+                is_dsh: false,
+            }],
+        });
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        rt.click("dsh-conflict-confirm");
+        rt.frame(0.0);
+        assert!(by_key(&rt.accessibility_json(), "dsh-conflict-overlay").is_none());
     }
 
     #[test]

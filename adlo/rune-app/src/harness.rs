@@ -103,7 +103,22 @@ pub struct HarnessBundle {
     /// Authenticated launch URL returned by `/dsh/open` or `/dsh/restart`
     /// (for example `http://127.0.0.1:3080/?token=...`).
     pub opened_url: Option<String>,
+    /// Port occupants returned by `/dsh/open` when the port is busy.
+    pub port_conflict: Option<DshPortConflict>,
     pub errors: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DshPortProcess {
+    pub pid: u32,
+    pub name: String,
+    pub is_dsh: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DshPortConflict {
+    pub port: u32,
+    pub processes: Vec<DshPortProcess>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -147,7 +162,9 @@ pub enum HarnessOp {
     SetIsolatedSessionDb {
         enabled: bool,
     },
-    OpenDsh,
+    OpenDsh {
+        force: bool,
+    },
     RestartDsh,
 }
 
@@ -163,7 +180,7 @@ impl HarnessOp {
             | Self::CancelTask { id } => *id,
             Self::SaveDshSource { .. }
             | Self::TestDshSource { .. }
-            | Self::OpenDsh
+            | Self::OpenDsh { .. }
             | Self::RestartDsh => HarnessId::Dsh,
             Self::SaveOpencodeSource { .. } | Self::SetIsolatedSessionDb { .. } => {
                 HarnessId::Opencode
@@ -185,7 +202,7 @@ impl HarnessOp {
             Self::TestDshSource { .. } => "测试 DSH 下载源".to_string(),
             Self::SaveOpencodeSource { .. } => "保存 OpenCode 版本来源".to_string(),
             Self::SetIsolatedSessionDb { .. } => "设置 OpenCode 会话库隔离".to_string(),
-            Self::OpenDsh => "启动 DSH".to_string(),
+            Self::OpenDsh { .. } => "启动 DSH".to_string(),
             Self::RestartDsh => "重启 DSH".to_string(),
         }
     }
@@ -323,6 +340,7 @@ pub fn parse_opencode_source_status(body: &str) -> Result<DshSourceStatusView, S
 pub struct DshOpenResult {
     pub note: String,
     pub url: Option<String>,
+    pub conflict: Option<DshPortConflict>,
 }
 
 pub fn parse_dsh_open_result(body: &str) -> Result<DshOpenResult, String> {
@@ -334,23 +352,28 @@ pub fn parse_dsh_open_result(body: &str) -> Result<DshOpenResult, String> {
             Some(url) => format!("DSH 已启动：{url}"),
             None => "DSH 已启动".to_string(),
         };
-        return Ok(DshOpenResult { note, url });
+        return Ok(DshOpenResult { note, url, conflict: None });
     }
-    let mut occupants = Vec::new();
-    if let Some(processes) = data.pointer("/occupant/processes").and_then(|v| v.as_array()) {
-        for process in processes {
-            let pid = process.get("pid").and_then(|v| v.as_u64()).unwrap_or(0);
-            let name = process.get("name").and_then(|v| v.as_str()).unwrap_or("?");
-            occupants.push(format!("{name}(pid {pid})"));
+    let mut processes = Vec::new();
+    if let Some(list) = data.pointer("/occupant/processes").and_then(|v| v.as_array()) {
+        for process in list {
+            let pid = process.get("pid").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let name = process.get("name").and_then(|v| v.as_str()).unwrap_or("?").to_string();
+            let is_dsh = process.get("isDsh").and_then(|v| v.as_bool()).unwrap_or(false);
+            processes.push(DshPortProcess { pid, name, is_dsh });
         }
     }
-    let port = data.pointer("/occupant/port").and_then(|v| v.as_u64()).unwrap_or(3080);
-    let note = if occupants.is_empty() {
+    let port = data.pointer("/occupant/port").and_then(|v| v.as_u64()).unwrap_or(3080) as u32;
+    let note = if processes.is_empty() {
         format!("DSH 端口 {port} 被占用")
     } else {
-        format!("DSH 端口 {port} 被占用：{}", occupants.join(", "))
+        let names: Vec<String> =
+            processes.iter().map(|p| format!("{}(pid {})", p.name, p.pid)).collect();
+        format!("DSH 端口 {port} 被占用：{}", names.join(", "))
     };
-    Ok(DshOpenResult { note, url: None })
+    let conflict =
+        if processes.is_empty() { None } else { Some(DshPortConflict { port, processes }) };
+    Ok(DshOpenResult { note, url: None, conflict })
 }
 
 #[cfg(test)]
@@ -367,9 +390,11 @@ pub fn parse_dsh_restart_result(body: &str) -> Result<DshOpenResult, String> {
             Some(url) => format!("DSH 已重启：{url}"),
             None => "DSH 已重启".to_string(),
         };
-        return Ok(DshOpenResult { note, url });
+        return Ok(DshOpenResult { note, url, conflict: None });
     }
-    Ok(DshOpenResult { note: "DSH 未运行或无可用来源".to_string(), url: None })
+    Ok(DshOpenResult {
+        note: "DSH 未运行或无可用来源".to_string(), url: None, conflict: None
+    })
 }
 
 #[cfg(test)]
@@ -472,14 +497,18 @@ mod native {
         let mut test_error: Option<String> = None;
         let mut action_note: Option<String> = None;
         let mut opened_url: Option<String> = None;
+        let mut port_conflict: Option<DshPortConflict> = None;
         let result: Result<(), String> = match op {
             HarnessOp::Load { .. } => Ok(()),
-            HarnessOp::OpenDsh => post(&client, base_url, "/dsh/open", &serde_json::json!({}))
-                .and_then(|body| parse_dsh_open_result(&body))
-                .map(|open| {
-                    action_note = Some(open.note);
-                    opened_url = open.url;
-                }),
+            HarnessOp::OpenDsh { force } => {
+                post(&client, base_url, "/dsh/open", &serde_json::json!({ "force": force }))
+                    .and_then(|body| parse_dsh_open_result(&body))
+                    .map(|open| {
+                        action_note = Some(open.note);
+                        opened_url = open.url;
+                        port_conflict = open.conflict;
+                    })
+            },
             HarnessOp::RestartDsh => {
                 post(&client, base_url, "/dsh/restart", &serde_json::json!({}))
                     .and_then(|body| parse_dsh_restart_result(&body))
@@ -581,6 +610,7 @@ mod native {
         bundle.test_error = test_error;
         bundle.action_note = action_note;
         bundle.opened_url = opened_url;
+        bundle.port_conflict = port_conflict;
         HarnessUpdate { id, bundle, error }
     }
 }
@@ -648,7 +678,16 @@ mod tests {
         let occupied = r#"{"ok":true,"data":{"status":"port_occupied","url":null,"occupant":{"port":3080,"processes":[{"pid":42,"name":"node.exe","cmdline":"node dsh","isDsh":true}]}}}"#;
         let note = parse_dsh_open(occupied).unwrap();
         assert!(note.contains("3080") && note.contains("node.exe") && note.contains("42"));
-        assert_eq!(parse_dsh_open_result(occupied).unwrap().url, None);
+        let occupied_result = parse_dsh_open_result(occupied).unwrap();
+        assert_eq!(occupied_result.url, None);
+        let conflict = occupied_result.conflict.expect("port conflict");
+        assert_eq!(conflict.port, 3080);
+        assert_eq!(conflict.processes.len(), 1);
+        assert_eq!(conflict.processes[0].pid, 42);
+        assert_eq!(conflict.processes[0].name, "node.exe");
+        assert!(conflict.processes[0].is_dsh);
+        let unidentified = r#"{"ok":true,"data":{"status":"port_occupied","url":null,"occupant":{"port":3080,"processes":[]}}}"#;
+        assert_eq!(parse_dsh_open_result(unidentified).unwrap().conflict, None);
         let restarted = r#"{"ok":true,"data":{"restarted":true,"url":"http://127.0.0.1:3080/"}}"#;
         assert!(parse_dsh_restart(restarted).unwrap().contains("已重启"));
         assert_eq!(
