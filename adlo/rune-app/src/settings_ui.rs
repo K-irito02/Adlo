@@ -1,0 +1,249 @@
+//! Settings group content for the Rune shell (Slice 5 incremental).
+
+use rune::tok::type_;
+use rune::{Color, El, col, row};
+
+use crate::State;
+use crate::commands::{CommandId, display_keybind};
+use crate::i18n::{Lang, t_lang};
+use crate::model::Snapshot;
+use crate::shell::SettingsGroup;
+use crate::theme::{Theme, ThemeMode};
+
+fn raw_text(value: impl Into<String>) -> El {
+    rune::text(value.into())
+}
+
+fn label(lang: Lang, key: &str) -> String {
+    t_lang(lang, key)
+}
+
+fn heading(text: String, t: &Theme) -> El {
+    raw_text(text).font(type_::BODY).color(t.text)
+}
+
+fn note(text: String, t: &Theme) -> El {
+    raw_text(text).font(type_::LABEL).color(t.text_secondary)
+}
+
+fn choice_button(
+    key: String,
+    text: String,
+    active: bool,
+    t: &Theme,
+    on_press: impl Fn(&mut State, &mut rune::Tx) + 'static,
+) -> El {
+    let accessible = text.clone();
+    raw_text(text)
+        .key(key)
+        .role("button")
+        .label(accessible)
+        .checked(active)
+        .focusable(true)
+        .h(28.0)
+        .px(8.0)
+        .center_y()
+        .radius(6.0)
+        .fill(if active { t.bg_active } else { Color::TRANSPARENT })
+        .hover(t.bg_hover)
+        .press(t.bg_active)
+        .on_press(on_press)
+        .font(type_::LABEL)
+        .color(if active { t.text } else { t.text_secondary })
+}
+
+fn placeholder(key: &'static str, lang: Lang, t: &Theme) -> El {
+    col().key(key).gap(6.0).child(heading(label(lang, "quickSkillsComingSoon"), t))
+}
+
+pub fn group_content(
+    state: &State,
+    snapshot: Option<&Snapshot>,
+    group: SettingsGroup,
+    t: &Theme,
+    lang: Lang,
+) -> El {
+    match group {
+        SettingsGroup::General => general_view(state, t, lang),
+        SettingsGroup::Shortcuts => shortcuts_view(t, lang),
+        SettingsGroup::Workspace => workspace_group_view(state, t, lang),
+        SettingsGroup::Storage => storage_view(snapshot, t, lang),
+        SettingsGroup::Dsh => harness_view(state, SettingsGroup::Dsh, t, lang),
+        SettingsGroup::Opencode => harness_view(state, SettingsGroup::Opencode, t, lang),
+        SettingsGroup::About => about_view(t, lang),
+        SettingsGroup::Browser => placeholder("settings-browser-placeholder", lang, t),
+        SettingsGroup::OpenMethod => placeholder("settings-open-method-placeholder", lang, t),
+        SettingsGroup::Terminal => placeholder("settings-terminal-placeholder", lang, t),
+        SettingsGroup::Network => placeholder("settings-network-placeholder", lang, t),
+        SettingsGroup::Environment => placeholder("settings-environment-placeholder", lang, t),
+    }
+}
+
+fn general_view(state: &State, t: &Theme, lang: Lang) -> El {
+    let mut theme_row = row()
+        .key("settings-theme-row")
+        .w_full()
+        .center_y()
+        .gap(6.0)
+        .child(note(label(lang, "settingsTheme"), t));
+    for mode in [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark] {
+        let active = state.theme_mode == mode;
+        theme_row = theme_row.child(choice_button(
+            format!("theme-mode-{mode:?}").to_ascii_lowercase(),
+            label(lang, mode.label_key()),
+            active,
+            t,
+            move |state, _tx| state.theme_mode = mode,
+        ));
+    }
+    let mut language_row = row()
+        .key("settings-language-row")
+        .w_full()
+        .center_y()
+        .gap(6.0)
+        .child(note(label(lang, "settingsLanguage"), t));
+    for (lang_value, key, label_text) in [
+        (Lang::ZhCn, "language-zh", label(lang, "languageChinese")),
+        (Lang::EnUs, "language-en", "English".to_string()),
+    ] {
+        language_row = language_row.child(choice_button(
+            key.to_string(),
+            label_text,
+            state.lang == lang_value,
+            t,
+            move |state, _tx| state.lang = lang_value,
+        ));
+    }
+    col()
+        .key("settings-general")
+        .w_full()
+        .gap(10.0)
+        .child(heading(label(lang, "settingsGeneral"), t))
+        .child(note(label(lang, "settingsThemeDesc"), t))
+        .child(theme_row)
+        .child(note(label(lang, "settingsLanguageDesc"), t))
+        .child(language_row)
+}
+
+fn shortcuts_view(t: &Theme, lang: Lang) -> El {
+    let mac = cfg!(target_os = "macos");
+    let mut list = col()
+        .key("settings-shortcuts")
+        .w_full()
+        .gap(4.0)
+        .child(heading(label(lang, "settingsShortcuts"), t));
+    for command in CommandId::ALL {
+        let shortcut = command
+            .default_keybind()
+            .map(|keybind| display_keybind(keybind, mac))
+            .unwrap_or_else(|| "—".to_string());
+        list = list.child(
+            row()
+                .key(format!("shortcut-{}", command.id()))
+                .w_full()
+                .justify_between()
+                .center_y()
+                .gap(8.0)
+                .child(raw_text(label(lang, command.title_key())).font(type_::LABEL).color(t.text))
+                .child(raw_text(shortcut).font(type_::LABEL).color(t.text_secondary)),
+        );
+    }
+    list
+}
+
+fn workspace_group_view(state: &State, t: &Theme, lang: Lang) -> El {
+    let mut list = col()
+        .key("settings-workspace-group")
+        .w_full()
+        .gap(6.0)
+        .child(heading(label(lang, "settingsWorkspace"), t));
+    let visible = state.workspace.visible_workspaces();
+    if visible.is_empty() {
+        list = list.child(note(label(lang, "workspaceRecentEmpty"), t));
+    }
+    for (idx, workspace) in visible.iter().enumerate() {
+        list = list.child(
+            raw_text(format!("{} — {}", workspace.name, workspace.path))
+                .key(format!("settings-workspace-{idx}"))
+                .font(type_::LABEL)
+                .color(t.text),
+        );
+    }
+    list
+}
+
+fn storage_view(snapshot: Option<&Snapshot>, t: &Theme, lang: Lang) -> El {
+    let data_dir = snapshot.map(|snap| snap.data_dir.clone()).unwrap_or_default();
+    col()
+        .key("settings-storage")
+        .w_full()
+        .gap(6.0)
+        .child(heading(label(lang, "storageTitle"), t))
+        .child(
+            raw_text(format!("{}: {}", label(lang, "environmentDiagnosticDataDir"), data_dir))
+                .key("storage-data-dir")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        )
+}
+
+fn harness_view(state: &State, group: SettingsGroup, t: &Theme, lang: Lang) -> El {
+    let (key, title_key, ready, note_text) = match group {
+        SettingsGroup::Dsh => (
+            "settings-dsh",
+            "settingsDsh",
+            state.snapshot().map(|s| s.dsh_ready).unwrap_or(false),
+            state.snapshot().map(|s| s.dsh_note.clone()).unwrap_or_default(),
+        ),
+        _ => (
+            "settings-opencode",
+            "settingsOpencode",
+            state.snapshot().map(|s| s.opencode_ready).unwrap_or(false),
+            state.snapshot().map(|s| s.opencode_note.clone()).unwrap_or_default(),
+        ),
+    };
+    let status = if ready {
+        format!("{} · {}", label(lang, "statusReady"), note_text)
+    } else {
+        label(lang, "approvalPendingCount")
+    };
+    col()
+        .key(key)
+        .w_full()
+        .gap(6.0)
+        .child(heading(label(lang, title_key), t))
+        .child(raw_text(status).key(format!("{key}-status")).font(type_::LABEL).color(if ready {
+            t.success
+        } else {
+            t.text_secondary
+        }))
+        .child(
+            raw_text(label(lang, "refresh"))
+                .key(format!("{key}-refresh"))
+                .role("button")
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.accent)
+                .on_press(|state: &mut State| crate::request_probe(state, false)),
+        )
+}
+
+fn about_view(t: &Theme, lang: Lang) -> El {
+    col()
+        .key("settings-about")
+        .w_full()
+        .gap(6.0)
+        .child(heading(label(lang, "settingsAbout"), t))
+        .child(note(label(lang, "aboutTagline"), t))
+        .child(note(label(lang, "aboutLicenseLine"), t))
+        .child(
+            raw_text(format!(
+                "{} · {}",
+                label(lang, "aboutRepository"),
+                label(lang, "aboutIssues")
+            ))
+            .key("about-links")
+            .font(type_::LABEL)
+            .color(t.text_secondary),
+        )
+}

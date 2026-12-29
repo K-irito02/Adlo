@@ -67,6 +67,7 @@
 - [0053 默认浏览器接管仅限 http/https/.html，必须经系统确认并保留外部打开兜底](./0053-default-browser-takeover.md) — HKCU 候选注册 + UserChoiceLatest 回显；中心/面板内部与外部打开分离；移除外部/文件打开设置
 - [0071 桌面壳迁 Rune（桌面 + Web 同期），立即移除 WebView2 与旧浏览器数据](./0071-rune-shell-and-immediate-webview2-removal.md) — 不迁移旧数据，Web 端浏览器保留 iframe 降级，CEF 仅桌面
 - [0072 桌面浏览器使用 CEF 158.1.0 OSR sidecar，由 Adlo 自建引擎发布链并裁剪移植 OpenCode MIT 源码](./0072-cef-osr-engine-and-adlo-release-chain.md) — 底层取 anomalyco/cef-builds 钉版 158.1.0；Windows x64 先行
+- [0074 全面迁移 Rune：1:1 对等基线、分片顺序与冻结 React 新功能](./0074-full-rune-migration-parity-and-milestones.md) — 移除 Tauri/React 壳保留 adl-server；壳基座先行；桌面优先、Web 跟随；去 Tauri 依赖
 
 ## 品牌、工具链与 Git 可视化
 

@@ -4,10 +4,18 @@
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TerminalOptions {
+    pub shell: Option<String>,
+    pub cwd: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TerminalState {
     pub connected: bool,
     pub status: String,
     pub session_id: Option<String>,
+    pub cwd: Option<String>,
+    pub title: Option<String>,
     pub cols: u16,
     pub rows: u16,
     pub lines: Vec<String>,
@@ -143,6 +151,8 @@ pub struct ServerText {
     pub kind: String,
     pub session_id: Option<String>,
     pub message: Option<String>,
+    pub cwd: Option<String>,
+    pub title: Option<String>,
     pub cols: Option<u16>,
     pub rows: Option<u16>,
 }
@@ -153,6 +163,8 @@ pub fn parse_server_text(text: &str) -> ServerText {
         kind: value.get("kind").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         session_id: value.get("sessionId").and_then(|v| v.as_str()).map(str::to_string),
         message: value.get("message").and_then(|v| v.as_str()).map(str::to_string),
+        cwd: value.get("cwd").and_then(|v| v.as_str()).map(str::to_string),
+        title: value.get("title").and_then(|v| v.as_str()).map(str::to_string),
         cols: value.get("cols").and_then(|v| v.as_u64()).and_then(|v| u16::try_from(v).ok()),
         rows: value.get("rows").and_then(|v| v.as_u64()).and_then(|v| u16::try_from(v).ok()),
     }
@@ -192,11 +204,12 @@ mod native {
     }
 
     impl TerminalClient {
-        pub fn start(base_url: &str, waker: Waker) -> Self {
+        pub fn start_with_options(base_url: &str, waker: Waker, options: TerminalOptions) -> Self {
             let state = Arc::new(Mutex::new(TerminalState {
                 status: "连接中…".to_string(),
                 cols: 80,
                 rows: 24,
+                cwd: options.cwd.clone(),
                 ..TerminalState::default()
             }));
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -210,7 +223,7 @@ mod native {
                         return;
                     },
                 };
-                rt.block_on(run_worker(base, shared, rx, waker));
+                rt.block_on(run_worker(base, shared, rx, waker, options));
             });
             Self { state, tx }
         }
@@ -260,6 +273,7 @@ mod native {
         shared: Arc<Mutex<TerminalState>>,
         mut rx: tokio::sync::mpsc::UnboundedReceiver<Cmd>,
         waker: Waker,
+        options: TerminalOptions,
     ) {
         let ws_url = to_ws_url(&base_url);
         loop {
@@ -283,11 +297,17 @@ mod native {
             let mut pending_inputs: Vec<String> = Vec::new();
             let initial_dims =
                 shared.lock().map(|s| (s.cols.max(20), s.rows.max(5))).unwrap_or((80, 24));
-            let create = serde_json::json!({
+            let mut create = serde_json::json!({
                 "kind": "create",
                 "cols": initial_dims.0,
                 "rows": initial_dims.1,
             });
+            if let Some(shell) = &options.shell {
+                create["shell"] = serde_json::Value::String(shell.clone());
+            }
+            if let Some(cwd) = &options.cwd {
+                create["cwd"] = serde_json::Value::String(cwd.clone());
+            }
             if let Err(error) = send_json(&mut socket, create).await {
                 set_error(&shared, &error, &waker);
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
@@ -309,6 +329,7 @@ mod native {
                                             state.error = None;
                                             if let Some(cols) = parsed.cols { state.cols = cols; }
                                             if let Some(rows_n) = parsed.rows { state.rows = rows_n; }
+                                            if let Some(cwd) = parsed.cwd.clone() { state.cwd = Some(cwd); }
                                             state.generation = state.generation.saturating_add(1);
                                         }
                                         wake(&waker);
@@ -340,7 +361,25 @@ mod native {
                                         wake(&waker);
                                         break "会话已结束".to_string();
                                     }
-                                    "title" | "pwd" | "bell" | "pong" => {}
+                                    "title" => {
+                                        if let Some(title) = parsed.title {
+                                            if let Ok(mut state) = shared.lock() {
+                                                state.title = Some(title);
+                                                state.generation = state.generation.saturating_add(1);
+                                            }
+                                            wake(&waker);
+                                        }
+                                    }
+                                    "pwd" => {
+                                        if let Some(cwd) = parsed.cwd {
+                                            if let Ok(mut state) = shared.lock() {
+                                                state.cwd = Some(cwd);
+                                                state.generation = state.generation.saturating_add(1);
+                                            }
+                                            wake(&waker);
+                                        }
+                                    }
+                                    "bell" | "pong" => {}
                                     _ => {}
                                 }
                             }
@@ -417,7 +456,11 @@ pub struct TerminalClient {
 
 #[cfg(target_arch = "wasm32")]
 impl TerminalClient {
-    pub fn start(_base_url: &str, _waker: rune::Waker) -> Self {
+    pub fn start_with_options(
+        _base_url: &str,
+        _waker: rune::Waker,
+        _options: TerminalOptions,
+    ) -> Self {
         Self {
             state: std::sync::Arc::new(std::sync::Mutex::new(TerminalState {
                 status: "Web 端终端待接入".to_string(),
@@ -520,12 +563,16 @@ mod tests {
 
     #[test]
     fn parse_server_text_reads_created_and_error() {
-        let created =
-            parse_server_text(r#"{"kind":"created","sessionId":"term-1","cols":120,"rows":30}"#);
+        let created = parse_server_text(
+            r#"{"kind":"created","sessionId":"term-1","cols":120,"rows":30,"cwd":"/repo"}"#,
+        );
         assert_eq!(created.kind, "created");
         assert_eq!(created.session_id.as_deref(), Some("term-1"));
         assert_eq!(created.cols, Some(120));
         assert_eq!(created.rows, Some(30));
+        assert_eq!(created.cwd.as_deref(), Some("/repo"));
+        let pwd = parse_server_text(r#"{"kind":"pwd","cwd":"/next"}"#);
+        assert_eq!(pwd.cwd.as_deref(), Some("/next"));
         let error = parse_server_text(r#"{"kind":"error","message":"boom"}"#);
         assert_eq!(error.kind, "error");
         assert_eq!(error.message.as_deref(), Some("boom"));

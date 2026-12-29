@@ -250,6 +250,33 @@ const EN_REPLACE: &[(&str, &str)] = &[
     ("宿主 ", "Hosted "),
 ];
 
+/// The full generated translation catalog: `(key, zh-CN, en-US)` sorted by key.
+pub fn keys() -> &'static [(&'static str, &'static str, &'static str)] {
+    crate::i18n_catalog::CATALOG
+}
+
+/// Look up one catalog entry by key.
+pub fn lookup(key: &str) -> Option<&'static (&'static str, &'static str, &'static str)> {
+    keys().binary_search_by(|entry| entry.0.cmp(key)).ok().map(|index| &keys()[index])
+}
+
+/// Translate a catalog key for `lang`; unknown keys fall back to the key itself.
+pub fn t_lang(lang: Lang, key: &str) -> String {
+    let Some((_, zh, en)) = lookup(key) else {
+        return key.to_string();
+    };
+    match lang {
+        Lang::ZhCn => zh.to_string(),
+        Lang::EnUs if !en.is_empty() => en.to_string(),
+        Lang::EnUs => zh.to_string(),
+    }
+}
+
+/// Translate a catalog key using the active locale.
+pub fn t(key: &str) -> String {
+    t_lang(detect_lang(), key)
+}
+
 /// Translate one user-visible message using the active locale.
 pub fn tr(text: &str) -> String {
     translate(detect_lang(), text)
@@ -342,6 +369,61 @@ mod tests {
             "Engine not connected; cannot navigate"
         );
         assert_eq!(translate(Lang::EnUs, "引擎未连接，无法"), "Engine not connected; cannot ");
+    }
+
+    #[test]
+    fn catalog_is_sorted_and_key_lookup_translates_shell_labels() {
+        let catalog = keys();
+        assert!(catalog.len() >= 2000, "catalog has {} keys", catalog.len());
+        assert!(catalog.windows(2).all(|w| w[0].0 < w[1].0));
+        assert_eq!(t_lang(Lang::ZhCn, "menuFile"), "文件");
+        assert_eq!(t_lang(Lang::EnUs, "menuFile"), "File");
+        assert_eq!(t_lang(Lang::ZhCn, "settingsLanguage"), "语言");
+        assert_eq!(t_lang(Lang::EnUs, "settingsLanguage"), "Language");
+        assert_eq!(t_lang(Lang::ZhCn, "toolFiles"), "文件");
+        assert_eq!(t_lang(Lang::EnUs, "toolFiles"), "Files");
+        assert_eq!(t_lang(Lang::EnUs, "panelToggleLeft"), "Toggle sidebar");
+        assert_eq!(t_lang(Lang::EnUs, "not-a-real-key"), "not-a-real-key");
+    }
+
+    #[test]
+    fn catalog_has_shell_settings_and_menu_keys() {
+        for key in [
+            "menuFile",
+            "menuView",
+            "menuHelp",
+            "themeLight",
+            "themeDark",
+            "themeSystem",
+            "panelToggleLeft",
+            "panelToggleRight",
+            "panelToggleBoth",
+            "toolFiles",
+            "toolChanges",
+            "toolBrowser",
+            "toolTerminal",
+            "toolPlugins",
+            "toolSettings",
+            "settingsGeneral",
+            "settingsWorkspace",
+            "storageTitle",
+            "settingsShortcuts",
+            "settingsTerminal",
+            "settingsBrowser",
+            "settingsOpenMethod",
+            "settingsDsh",
+            "settingsOpencode",
+            "settingsNetwork",
+            "settingsEnvironment",
+            "settingsAbout",
+            "centerLauncherOpenBrowser",
+            "centerLauncherOpenTerminal",
+            "centerLauncherOpenDsh",
+        ] {
+            let (_, zh, en) = lookup(key).unwrap_or_else(|| panic!("missing key {key}"));
+            assert!(!zh.is_empty(), "empty zh for {key}");
+            assert!(!en.is_empty(), "empty en for {key}");
+        }
     }
 
     #[test]

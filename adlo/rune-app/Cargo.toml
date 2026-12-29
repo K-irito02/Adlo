@@ -20,6 +20,9 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "5696bba4", default-fe
     "dx12-backend",
     "a11y-tree",
     "text-edit",
+    "icons",
+    "svg",
+    "virtual-list",
 ] }
 serde = { workspace = true }
 serde_json = { workspace = true }

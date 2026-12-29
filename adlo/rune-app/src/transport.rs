@@ -1,7 +1,12 @@
 //! HTTP transport and environment operations against `adl-server`.
 
+use std::collections::BTreeMap;
+
 use crate::model::{Snapshot, combine_probe};
-use crate::workspace::WorkspaceView;
+use crate::workspace::{
+    ChangePreview, FileDocument, FileNameHit, GitView, OutlineItem, RecentWorkspace, SearchHit,
+    SearchMode, TreeNode, WorkspaceSummary, WorkspaceView,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Op {
@@ -21,6 +26,137 @@ impl Op {
             Op::SelectHost { deps } => format!("钉定来源 {}", deps.join("/")),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkspaceOp {
+    Refresh,
+    Open {
+        workspace_path: String,
+        create: bool,
+    },
+    Add {
+        workspace_path: String,
+    },
+    Remove {
+        workspace_id: String,
+    },
+    Reorder {
+        ordered_ids: Vec<String>,
+    },
+    LoadDir {
+        workspace_path: String,
+        relative_path: String,
+    },
+    OpenFile {
+        workspace_path: String,
+        relative_path: String,
+    },
+    Search {
+        mode: SearchMode,
+        query: String,
+        offset: usize,
+        limit: usize,
+        workspace_path: Option<String>,
+        match_case: bool,
+    },
+    CreateFile {
+        workspace_path: String,
+        relative_path: String,
+    },
+    CreateFolder {
+        workspace_path: String,
+        relative_path: String,
+    },
+    Rename {
+        workspace_path: String,
+        relative_path: String,
+        new_name: String,
+    },
+    Delete {
+        workspace_path: String,
+        relative_path: String,
+    },
+    SaveFile {
+        workspace_path: String,
+        relative_path: String,
+        content: String,
+    },
+    ChangePreview {
+        workspace_path: String,
+        relative_path: String,
+    },
+}
+
+impl WorkspaceOp {
+    pub fn busy_label(&self) -> &'static str {
+        match self {
+            Self::Refresh => "刷新工作区",
+            Self::Open { .. } => "打开工作区",
+            Self::Add { .. } => "添加工作区",
+            Self::Remove { .. } => "移出工作区",
+            Self::Reorder { .. } => "重排工作区",
+            Self::LoadDir { .. } => "读取目录",
+            Self::OpenFile { .. } => "读取文件",
+            Self::Search { .. } => "检索工作区",
+            Self::CreateFile { .. } => "新建文件",
+            Self::CreateFolder { .. } => "新建文件夹",
+            Self::Rename { .. } => "重命名",
+            Self::Delete { .. } => "删除",
+            Self::SaveFile { .. } => "保存文件",
+            Self::ChangePreview { .. } => "读取变更预览",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WorkspaceBundle {
+    pub recent: Vec<RecentWorkspace>,
+    pub current: Option<WorkspaceSummary>,
+    pub trees: BTreeMap<String, Vec<TreeNode>>,
+    pub tree_errors: BTreeMap<String, String>,
+    pub git: BTreeMap<String, GitView>,
+    pub git_errors: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SearchPageResult {
+    Content { hits: Vec<SearchHit>, has_more: bool },
+    FileName { hits: Vec<FileNameHit>, has_more: bool },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkspaceUpdate {
+    Bundle(Result<WorkspaceBundle, String>),
+    Dir {
+        workspace_path: String,
+        relative_path: String,
+        result: Result<Vec<TreeNode>, String>,
+    },
+    File {
+        workspace_path: String,
+        relative_path: String,
+        result: Result<FileDocument, String>,
+        outline: Result<Vec<OutlineItem>, String>,
+    },
+    Search {
+        mode: SearchMode,
+        query: String,
+        offset: usize,
+        workspace_path: Option<String>,
+        result: Result<SearchPageResult, String>,
+    },
+    Saved {
+        workspace_path: String,
+        relative_path: String,
+        result: Result<FileDocument, String>,
+    },
+    Diff {
+        workspace_path: String,
+        relative_path: String,
+        result: Result<ChangePreview, String>,
+    },
+    Error(String),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -213,10 +349,261 @@ mod native {
             Op::SelectHost { deps } => select_host(base_url, deps),
         }
     }
+
+    fn workspace_client() -> Result<reqwest::blocking::Client, String> {
+        reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|e| format!("http client: {e}"))
+    }
+
+    fn fetch_bundle(
+        client: &reqwest::blocking::Client,
+        base_url: &str,
+    ) -> Result<WorkspaceBundle, String> {
+        use crate::workspace::{
+            parse_git_status, parse_recent_workspaces, parse_tree_children, parse_workspace_current,
+        };
+        let current = get_json(client, &format!("{base_url}/workspace/current"))
+            .and_then(|body| parse_workspace_current(&body))?;
+        let mut recent =
+            post_json(client, &format!("{base_url}/sidebar/list"), &serde_json::json!({}))
+                .and_then(|body| parse_recent_workspaces(&body))?;
+        if let Some(current) = &current
+            && !recent.iter().any(|w| w.visible() && w.path == current.root_path)
+        {
+            recent.insert(
+                0,
+                RecentWorkspace {
+                    id: current.root_path.clone(),
+                    path: current.root_path.clone(),
+                    root_path: current.root_path.clone(),
+                    name: current.name.clone(),
+                    available: true,
+                    ..Default::default()
+                },
+            );
+        }
+        let mut trees = BTreeMap::new();
+        let mut tree_errors = BTreeMap::new();
+        let mut git = BTreeMap::new();
+        let mut git_errors = BTreeMap::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let paths: Vec<String> = recent
+            .iter()
+            .filter(|w| w.visible())
+            .map(|w| w.path.clone())
+            .filter(|path| seen.insert(path.clone()))
+            .collect();
+        for path in paths {
+            let tree_body = serde_json::json!({ "workspacePath": path, "relativePath": "" });
+            match post_json(client, &format!("{base_url}/workspace/tree-children"), &tree_body)
+                .and_then(|body| parse_tree_children(&body))
+            {
+                Ok(children) => {
+                    trees.insert(path.clone(), children);
+                },
+                Err(error) => {
+                    tree_errors.insert(path.clone(), error);
+                },
+            }
+            let git_body = serde_json::json!({ "workspacePath": path });
+            match post_json(client, &format!("{base_url}/workspace/git/status"), &git_body)
+                .and_then(|body| parse_git_status(&body))
+            {
+                Ok(view) => {
+                    git.insert(path.clone(), view);
+                },
+                Err(error) => {
+                    git_errors.insert(path, error);
+                },
+            }
+        }
+        Ok(WorkspaceBundle { recent, current, trees, tree_errors, git, git_errors })
+    }
+
+    fn mutation_then_bundle(
+        client: &reqwest::blocking::Client,
+        base_url: &str,
+        url: &str,
+        body: &serde_json::Value,
+    ) -> WorkspaceUpdate {
+        match post_json(client, url, body) {
+            Ok(_) => WorkspaceUpdate::Bundle(fetch_bundle(client, base_url)),
+            Err(error) => WorkspaceUpdate::Error(error),
+        }
+    }
+
+    pub fn run_workspace_op(base_url: &str, op: &WorkspaceOp) -> Result<WorkspaceUpdate, String> {
+        use crate::workspace::{
+            parse_change_preview, parse_file_document, parse_outline, parse_search_content,
+            parse_search_file_names, parse_tree_children,
+        };
+        let client = workspace_client()?;
+        let update = match op {
+            WorkspaceOp::Refresh => WorkspaceUpdate::Bundle(fetch_bundle(&client, base_url)),
+            WorkspaceOp::Open { workspace_path, create } => mutation_then_bundle(
+                &client,
+                base_url,
+                &format!("{base_url}/workspace/open"),
+                &serde_json::json!({ "workspacePath": workspace_path, "create": create }),
+            ),
+            WorkspaceOp::Add { workspace_path } => mutation_then_bundle(
+                &client,
+                base_url,
+                &format!("{base_url}/workspace/add"),
+                &serde_json::json!({ "workspacePath": workspace_path }),
+            ),
+            WorkspaceOp::Remove { workspace_id } => mutation_then_bundle(
+                &client,
+                base_url,
+                &format!("{base_url}/sidebar/remove"),
+                &serde_json::json!({ "workspaceId": workspace_id }),
+            ),
+            WorkspaceOp::Reorder { ordered_ids } => mutation_then_bundle(
+                &client,
+                base_url,
+                &format!("{base_url}/sidebar/reorder"),
+                &serde_json::json!({ "orderedIds": ordered_ids }),
+            ),
+            WorkspaceOp::CreateFile { workspace_path, relative_path } => mutation_then_bundle(
+                &client,
+                base_url,
+                &format!("{base_url}/workspace/file"),
+                &serde_json::json!({
+                    "relativePath": relative_path,
+                    "content": "",
+                    "workspacePath": workspace_path,
+                }),
+            ),
+            WorkspaceOp::CreateFolder { workspace_path, relative_path } => mutation_then_bundle(
+                &client,
+                base_url,
+                &format!("{base_url}/workspace/folder"),
+                &serde_json::json!({ "relativePath": relative_path, "workspacePath": workspace_path }),
+            ),
+            WorkspaceOp::Rename { workspace_path, relative_path, new_name } => {
+                mutation_then_bundle(
+                    &client,
+                    base_url,
+                    &format!("{base_url}/workspace/rename"),
+                    &serde_json::json!({
+                        "relativePath": relative_path,
+                        "newName": new_name,
+                        "workspacePath": workspace_path,
+                    }),
+                )
+            },
+            WorkspaceOp::Delete { workspace_path, relative_path } => mutation_then_bundle(
+                &client,
+                base_url,
+                &format!("{base_url}/workspace/delete"),
+                &serde_json::json!({ "relativePath": relative_path, "workspacePath": workspace_path }),
+            ),
+            WorkspaceOp::LoadDir { workspace_path, relative_path } => {
+                let body = serde_json::json!({
+                    "workspacePath": workspace_path,
+                    "relativePath": relative_path,
+                });
+                let result =
+                    post_json(&client, &format!("{base_url}/workspace/tree-children"), &body)
+                        .and_then(|body| parse_tree_children(&body));
+                WorkspaceUpdate::Dir {
+                    workspace_path: workspace_path.clone(),
+                    relative_path: relative_path.clone(),
+                    result,
+                }
+            },
+            WorkspaceOp::OpenFile { workspace_path, relative_path } => {
+                let body = serde_json::json!({
+                    "relativePath": relative_path,
+                    "workspacePath": workspace_path,
+                });
+                let result = post_json(&client, &format!("{base_url}/workspace/read"), &body)
+                    .and_then(|body| parse_file_document(&body));
+                let outline = post_json(&client, &format!("{base_url}/workspace/outline"), &body)
+                    .and_then(|body| parse_outline(&body));
+                WorkspaceUpdate::File {
+                    workspace_path: workspace_path.clone(),
+                    relative_path: relative_path.clone(),
+                    result,
+                    outline,
+                }
+            },
+            WorkspaceOp::SaveFile { workspace_path, relative_path, content } => {
+                let body = serde_json::json!({
+                    "relativePath": relative_path,
+                    "content": content,
+                    "workspacePath": workspace_path,
+                });
+                let result =
+                    post_json(&client, &format!("{base_url}/workspace/update-file"), &body)
+                        .and_then(|body| parse_file_document(&body));
+                WorkspaceUpdate::Saved {
+                    workspace_path: workspace_path.clone(),
+                    relative_path: relative_path.clone(),
+                    result,
+                }
+            },
+            WorkspaceOp::ChangePreview { workspace_path, relative_path } => {
+                let body = serde_json::json!({
+                    "relativePath": relative_path,
+                    "workspacePath": workspace_path,
+                });
+                let result =
+                    post_json(&client, &format!("{base_url}/workspace/change-preview"), &body)
+                        .and_then(|body| parse_change_preview(&body));
+                WorkspaceUpdate::Diff {
+                    workspace_path: workspace_path.clone(),
+                    relative_path: relative_path.clone(),
+                    result,
+                }
+            },
+            WorkspaceOp::Search { mode, query, offset, limit, workspace_path, match_case } => {
+                let mut body = serde_json::json!({
+                    "query": query,
+                    "offset": offset,
+                    "limit": limit,
+                    "excludedPaths": [],
+                    "useGitignore": true,
+                });
+                if let Some(path) = workspace_path {
+                    body["workspacePath"] = serde_json::Value::String(path.clone());
+                }
+                let result = match mode {
+                    SearchMode::Content => {
+                        post_json(&client, &format!("{base_url}/workspace/search"), &body)
+                            .and_then(|body| parse_search_content(&body))
+                            .map(|(hits, has_more)| SearchPageResult::Content { hits, has_more })
+                    },
+                    SearchMode::FileName => {
+                        body["matchCase"] = serde_json::Value::Bool(*match_case);
+                        post_json(
+                            &client,
+                            &format!("{base_url}/workspace/search-file-names"),
+                            &body,
+                        )
+                        .and_then(|body| parse_search_file_names(&body))
+                        .map(|(hits, has_more)| SearchPageResult::FileName { hits, has_more })
+                    },
+                };
+                WorkspaceUpdate::Search {
+                    mode: *mode,
+                    query: query.clone(),
+                    offset: *offset,
+                    workspace_path: workspace_path.clone(),
+                    result,
+                }
+            },
+        };
+        Ok(update)
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::run_op;
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::run_workspace_op;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm {
@@ -309,3 +696,8 @@ mod wasm {
 
 #[cfg(target_arch = "wasm32")]
 pub use wasm::{probe_snapshot as wasm_probe_snapshot, recheck as wasm_recheck};
+
+#[cfg(target_arch = "wasm32")]
+pub async fn wasm_workspace_op(_base_url: &str, _op: &WorkspaceOp) -> WorkspaceUpdate {
+    WorkspaceUpdate::Error("浏览器模式暂不支持工作区操作，请在桌面端执行".to_string())
+}

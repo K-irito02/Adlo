@@ -1,9 +1,35 @@
 # adlo-rune
 
-Adlo Rune 壳骨架（Slice 4）：同一份 `src/lib.rs` 同时面向桌面与 `wasm32`，通过
-`ADL_SERVER_URL`（或 `ADL_SERVER_PORT`）连接本地 `adl-server`，使用
+Adlo Rune 壳（全面迁移首个切片：壳基座 + 既有迁移屏）：同一份 `src/lib.rs` 同时面向桌面与
+`wasm32`，通过 `ADL_SERVER_URL`（或 `ADL_SERVER_PORT`）连接本地 `adl-server`，使用
 `/health`、`/env/status`、`/env/install`、`/env/recheck`、`/env/select-source`
 以及 `/dsh/source-status`、`/opencode/source-status`：
+
+- **壳布局（壳基座）**：标题栏（汉堡菜单 / 中心标签条 / 拖拽车道 / 添加工作区 / 左右+双侧面板切换 /
+  Rune 原生窗口控件）+ 左侧栏（剪贴板历史、系统监控槽位）+ 中心区（统一入口页三入口：deepseek
+  harness / 浏览器 / 终端；Launcher / 终端 / 浏览器中心标签）+ 右侧工具面板（文件 / 变更 / 浏览器 /
+  终端 / 插件 / 设置）+ 底部状态栏（adl-server 连接状态、刷新、错误与浮层通知）。
+- **主题与 i18n**：`theme.rs` 逐值对照 `frontend/src/styles/{tokens,themes}.css` 亮/暗 token；
+  `i18n_catalog.rs` 由 `node adlo/scripts/gen-rune-i18n.mjs` 从
+  `frontend/src/app/i18n/{zh-CN,en-US}` 生成（`--check` 校验漂移），`i18n::t`/`t_lang` 按 key 查词；
+  旧 `tr*` 兼容层保留给已迁移屏。
+- **快捷键**：`commands.rs` 对齐 `frontend/src/app/commands/defaultCommands.ts`（`mod+n/o`、
+  `mod+shift+comma/e/g/b/x/`、`mod+shift+plus`、`mod+-`、`mod+0`），`App::on_key_capture` 分派；
+  文本输入优先，不吞普通字符。
+- **设置导航**：12 组设置导航壳（environment 已接入环境基础依赖内容；general 主题/语言、shortcuts 快捷键清单、
+  workspace 列表、storage 数据根、dsh/opencode 就绪态与刷新、about 信息已接入；其余组为占位面板）。
+- **编辑器 / 差异 / 预览（Slice 3 进行中）**：多标签 `TextEdit` 编辑器（保存 `mod+s` → `/workspace/update-file`、脏标记、
+  自动换行/行号/查找栏、大纲面板）、Markdown 轻量预览切换；Changes 点击变更节点打开 diff（`/workspace/change-preview`，
+  并排/内联切换、刷新）；语法高亮/折叠、PDF/Office/媒体预览与 patch 审查待续。
+- **终端（Slice 4）**：多标签/多 pane（`TerminalManager`）与镜像/分屏布局（Single/SplitV/SplitH）、壳选择
+  （Default/PowerShell/cmd/Bash/WSL）+ 工作区 cwd 随 `/pty` create 下发、标签关闭/新建、菜单弹出层、
+  查找过滤+计数、每 pane 标题/状态/尺寸/帧数/cwd、100×30 resize、重连、文本帧渲染与末 200 行；wasm 显式降级提示。
+- **工作区与文件（Slice 2）**：多工作区侧栏/文件树（`/workspace/tree-children` 按目录懒加载、展开/收起、错误与加载态）、
+  打开/创建/添加/移出/上移下移工作区（`/workspace/open|add`、`/sidebar/remove|reorder`）、文件新建/重命名/删除
+  （`/workspace/file|folder|rename|delete`）、文件读取与大纲（`/workspace/read|outline`）、内容/文件名检索
+  （`/workspace/search`、`/workspace/search-file-names`，支持加载更多）、多工作区 Git 变更列表（`/workspace/git/status`）、
+  文件预览中心标签 + 大纲面板、对话框与浮层通知；native 后台队列按序执行工作区操作，`/ws/workspace` watcher
+  事件（`files-changed`/重连 overflow）自动触发刷新；wasm 端显式降级（桌面模式可用提示）。
 
 - **首启运行准备**：固定顺序 `node → git → bash → cef → dsh → opencode`；
   node/git/cef 由宿主托管安装（`/env/install` + 轮询 `/env/status`），bash 在宿主 Git 就绪后验证，
@@ -27,9 +53,11 @@ Adlo Rune 壳骨架（Slice 4）：同一份 `src/lib.rs` 同时面向桌面与 
   （`browser-history`/`browser-history-*`）、站点规则（`browser-site-rules`/`browser-site-rule-*`）
   与 CDP 账本摘要（`browser-cdp`），`browser-add-bookmark` 收藏当前页、`browser-clear-history`
   清空历史；断线自动 1s 重连。
-- **无头场景**：`--scene wizard`（待处理项）、`--scene ready`（设置页就绪态）、
-  `--scene workspace`（文件与变更）、`--scene terminal`（终端场景输出）、`--scene browser`（浏览器帧场景）、`--scene error`。
-- 依赖钉版：`rune = { git = "https://github.com/anomalyco/rune", rev = "5696bba4" }`（Rune 为 MIT 许可）。
+- **无头场景**：`--scene shell`（壳基座默认态：中心入口页 + 文件工具）、`--scene ready`（壳 + 设置环境就绪态）、`--scene workspace`（壳 + 文件工具）、`--scene terminal`（中心终端）、`--scene browser`（中心浏览器）、`--scene wizard`（首启向导浮层）、`--scene error`（连接失败状态栏）。
+- 依赖钉版：`rune = { git = "https://github.com/anomalyco/rune", rev = "5696bba4" }`（Rune 为 MIT 许可）；
+  启用 `icons`/`svg`/`virtual-list` 供壳内联 SVG 图标与后续列表切片使用。
+- 迁移规格 / 计划：`docs/superpowers/specs/2026-12-30-adlo-full-rune-migration-design.md`、
+  `docs/superpowers/plans/2026-12-30-adlo-full-rune-migration.md`。
 - 桌面运行：`cargo run -p adlo-rune`（需要 `ADL_SERVER_URL` 或 `ADL_SERVER_PORT`）。
 - 无头验证：`adlo-rune --tree tree.json --scene wizard`、`adlo-rune --snap snap.png --scene ready --settle`；
   真实服务器：`ADL_SERVER_URL=http://127.0.0.1:<port> adlo-rune --realtime --script script.json --duration 2.5 --tree tree.json`。

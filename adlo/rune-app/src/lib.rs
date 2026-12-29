@@ -9,26 +9,55 @@
 //! environment settings.
 
 mod browser;
+mod commands;
+mod components;
+mod editor;
+mod editor_ui;
 mod i18n;
+mod i18n_catalog;
 mod model;
+mod settings_ui;
+mod shell;
 mod terminal;
+mod terminal_ui;
+mod theme;
 mod transport;
 mod workspace;
+mod workspace_events;
+mod workspace_ui;
 
 use browser::{
     BookmarkView, BrowserClient, BrowserState, DownloadEntry, EngineLaunch, HistoryView,
     SiteRuleView,
 };
+use commands::{CommandId, command_for, display_shortcut, step_zoom};
+use components::{
+    ICON_ACTIVITY, ICON_CLIPBOARD, ICON_CLOSE, ICON_FILES, ICON_FOLDER_PLUS, ICON_GIT_FORK,
+    ICON_GLOBE, ICON_MENU, ICON_PANEL_LEFT, ICON_PANEL_RIGHT, ICON_PANELS_COLLAPSE,
+    ICON_PANELS_EXPAND, ICON_PLUG, ICON_SETTINGS, ICON_TERMINAL, icon_button, panel_card,
+    toast_card,
+};
+use editor::EditorState;
+use i18n::Lang;
 use model::*;
 #[cfg(target_arch = "wasm32")]
 use rune::AppHandle;
 #[cfg(not(target_arch = "wasm32"))]
 use rune::Latest;
-use rune::tok::{self, type_};
-use rune::{AppSpec, Cx, El, ScrollSpec, SurfaceFit, TextEdit, Tx, col, el, row, text_input};
-use terminal::{TerminalClient, TerminalState};
-use transport::Op;
-use workspace::{FileNode, GitView, WorkspaceView};
+use rune::tok::type_;
+use rune::{
+    AppSpec, Color, Cx, El, Key, KeyEvent, SurfaceFit, TextEdit, Titlebar, Tx, col, el, icon, row,
+    text_input,
+};
+use shell::{CenterTabKind, SettingsGroup, ShellState, ToastKind, ToolId};
+use std::collections::VecDeque;
+use terminal_ui::TerminalManager;
+use theme::{SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_WIDTH, TITLEBAR_HEIGHT, Theme, ThemeMode};
+use transport::{Op, WorkspaceOp, WorkspaceUpdate};
+use workspace::{
+    FileDocument, FileNode, GitView, OutlineItem, RecentWorkspace, SelectedFile, TreeNode,
+    WorkspaceDialog, WorkspaceState, WorkspaceView, dir_key,
+};
 
 const DEFAULT_TITLE: &str = "Adlo";
 
@@ -39,16 +68,6 @@ fn text(value: impl Into<String>) -> El {
 fn raw_text(value: impl Into<String>) -> El {
     let rendered: String = value.into();
     rune::text(rendered)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum Screen {
-    #[default]
-    Wizard,
-    Settings,
-    Workspace,
-    Terminal,
-    Browser,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -63,21 +82,30 @@ enum Status {
 struct State {
     base_url: Option<String>,
     status: Status,
-    screen: Screen,
+    shell: ShellState,
+    theme_mode: ThemeMode,
+    lang: Lang,
+    zoom: f32,
+    workspace: WorkspaceState,
+    editor: EditorState,
+    workspace_queue: VecDeque<WorkspaceOp>,
+    workspace_inflight: bool,
+    workspace_events_last_gen: u64,
+    #[cfg(not(target_arch = "wasm32"))]
+    workspace_events: Option<workspace_events::WorkspaceEventsClient>,
     busy: Option<String>,
     last_error: Option<(String, String)>,
     last_message: Option<String>,
     waker: Option<rune::Waker>,
-    terminal: Option<TerminalClient>,
-    terminal_fixture: Option<TerminalState>,
-    terminal_input: TextEdit,
-    terminal_last_gen: u64,
+    terminals: TerminalManager,
     browser: Option<BrowserClient>,
     browser_fixture: Option<BrowserState>,
     browser_url_input: TextEdit,
     browser_last_gen: u64,
     #[cfg(not(target_arch = "wasm32"))]
     latest: Latest<(Op, Result<Snapshot, String>)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    workspace_latest: Latest<(WorkspaceOp, Result<WorkspaceUpdate, String>)>,
     #[cfg(target_arch = "wasm32")]
     handle: AppHandle<State>,
     #[cfg(target_arch = "wasm32")]
@@ -91,20 +119,27 @@ impl State {
         Self {
             base_url,
             status,
-            screen: Screen::Wizard,
+            shell: ShellState::new(),
+            theme_mode: ThemeMode::from_env(),
+            lang: i18n::detect_lang(),
+            zoom: 1.0,
+            workspace: WorkspaceState::default(),
+            editor: EditorState::default(),
+            workspace_queue: VecDeque::new(),
+            workspace_inflight: false,
+            workspace_events_last_gen: 0,
+            workspace_events: None,
             busy: None,
             last_error: None,
             last_message: None,
             waker: None,
-            terminal: None,
-            terminal_fixture: None,
-            terminal_input: TextEdit::new(""),
-            terminal_last_gen: 0,
+            terminals: TerminalManager::default(),
             browser: None,
             browser_fixture: None,
             browser_url_input: TextEdit::new(""),
             browser_last_gen: 0,
             latest: Latest::default(),
+            workspace_latest: Latest::default(),
         }
     }
 
@@ -114,15 +149,20 @@ impl State {
         Self {
             base_url,
             status,
-            screen: Screen::Wizard,
+            shell: ShellState::new(),
+            theme_mode: ThemeMode::from_env(),
+            lang: i18n::detect_lang(),
+            zoom: 1.0,
+            workspace: WorkspaceState::default(),
+            editor: EditorState::default(),
+            workspace_queue: VecDeque::new(),
+            workspace_inflight: false,
+            workspace_events_last_gen: 0,
             busy: None,
             last_error: None,
             last_message: None,
             waker: None,
-            terminal: None,
-            terminal_fixture: None,
-            terminal_input: TextEdit::new(""),
-            terminal_last_gen: 0,
+            terminals: TerminalManager::default(),
             browser: None,
             browser_fixture: None,
             browser_url_input: TextEdit::new(""),
@@ -211,15 +251,73 @@ fn request_op(state: &mut State, op: Op) {
     });
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn start_next_workspace_op(state: &mut State) {
+    if state.workspace_inflight {
+        return;
+    }
+    let Some(base_url) = state.base_url.clone() else {
+        return;
+    };
+    let Some(op) = state.workspace_queue.pop_front() else {
+        return;
+    };
+    state.workspace_inflight = true;
+    state.workspace_latest.request((op, base_url), |(op, base_url)| {
+        let result = transport::run_workspace_op(&base_url, &op);
+        (op, result)
+    });
+}
+
+fn request_workspace_op(state: &mut State, op: WorkspaceOp) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if state.base_url.is_none() {
+            state.workspace.banner_error = Some(i18n::tr_status(&status_line(state)));
+            return;
+        }
+        state.workspace.loading = true;
+        state.last_message = Some(op.busy_label().to_string());
+        state.workspace_queue.push_back(op);
+        start_next_workspace_op(state);
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = op;
+        state.workspace.banner_error =
+            Some(i18n::t_lang(state.lang, "settingsAgentDesktopOnlyHint"));
+    }
+}
+
 fn apply_op_result(state: &mut State, op: Op, result: Result<Snapshot, String>) {
     state.busy = None;
     match result {
         Ok(snapshot) => {
             state.status = Status::Ready(Box::new(snapshot));
-            state.last_message = Some(format!("{}完成", op.busy_label()));
+            let message = format!("{}完成", op.busy_label());
+            state.last_message = Some(message.clone());
             state.last_error = None;
             if matches!(&op, Op::SelectHost { .. }) {
-                state.screen = Screen::Settings;
+                state.shell.wizard_open = false;
+                state.shell.open_settings_group(SettingsGroup::Environment);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if matches!(&op, Op::Probe { .. })
+                && state.workspace.recent.is_empty()
+                && state.base_url.is_some()
+            {
+                request_workspace_op(state, WorkspaceOp::Refresh);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if matches!(&op, Op::Probe { .. })
+                && state.workspace_events.is_none()
+                && let (Some(base_url), Some(waker)) = (state.base_url.clone(), state.waker.clone())
+            {
+                state.workspace_events =
+                    Some(workspace_events::WorkspaceEventsClient::start(&base_url, waker));
+            }
+            if !matches!(&op, Op::Probe { .. }) {
+                state.shell.push_toast(message, ToastKind::Success);
             }
         },
         Err(error) => {
@@ -232,6 +330,7 @@ fn apply_op_result(state: &mut State, op: Op, result: Result<Snapshot, String>) 
                     Op::Recheck { dep: Some(dep) } => dep.clone(),
                     _ => "server".to_string(),
                 };
+                state.shell.push_toast(error.clone(), ToastKind::Error);
                 state.last_error = Some((key, error));
             }
         },
@@ -271,43 +370,8 @@ fn request_select_host(state: &mut State) {
 }
 
 fn open_terminal(state: &mut State) {
-    state.screen = Screen::Terminal;
-    if state.terminal.is_none() {
-        if let (Some(base_url), Some(waker)) = (state.base_url.clone(), state.waker.clone()) {
-            state.terminal_last_gen = 0;
-            state.terminal = Some(TerminalClient::start(&base_url, waker));
-        }
-    }
-}
-
-fn submit_terminal_input(state: &mut State) {
-    let line = state.terminal_input.text.trim_end_matches(['\r', '\n']).to_string();
-    if let Some(client) = &state.terminal {
-        client.send_input(format!("{line}\r"));
-    }
-    state.terminal_input.clear();
-}
-
-fn terminal_snapshot(state: &State) -> TerminalState {
-    if let Some(client) = &state.terminal {
-        let shared = client.state();
-        if let Ok(guard) = shared.lock() {
-            return guard.clone();
-        }
-    }
-    if let Some(fixture) = &state.terminal_fixture {
-        return fixture.clone();
-    }
-    TerminalState {
-        status: if state.base_url.is_some() {
-            "尚未连接".to_string()
-        } else {
-            "未配置服务器".to_string()
-        },
-        cols: 80,
-        rows: 24,
-        ..TerminalState::default()
-    }
+    state.shell.open_center(CenterTabKind::Terminal);
+    terminal_ui::ensure_terminal(state);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -394,7 +458,7 @@ fn browser_default_url() -> String {
 }
 
 fn open_browser(state: &mut State) {
-    state.screen = Screen::Browser;
+    state.shell.open_center(CenterTabKind::Browser);
     if state.browser.is_none() {
         if let Some(waker) = state.waker.clone() {
             let typed = state.browser_url_input.text.trim().to_string();
@@ -474,17 +538,8 @@ fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
             }
             changed = true;
         }
-        let terminal_gen = state.terminal.as_ref().and_then(|client| {
-            let shared = client.state();
-            shared.lock().ok().map(|guard| guard.generation)
-        });
-        let fixture_gen = state.terminal_fixture.as_ref().map(|fixture| fixture.generation);
-        let generation = terminal_gen.or(fixture_gen);
-        if let Some(generation) = generation {
-            if generation != state.terminal_last_gen {
-                state.terminal_last_gen = generation;
-                changed = true;
-            }
+        if state.terminals.poll_generation() {
+            changed = true;
         }
         let browser_gen = state.browser.as_ref().and_then(|client| {
             let shared = client.state();
@@ -497,6 +552,25 @@ fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
                 state.browser_last_gen = generation;
                 changed = true;
             }
+        }
+        if let Some((op, result)) = state.workspace_latest.take() {
+            state.workspace_inflight = false;
+            workspace_ui::apply_update(state, &op, result);
+            start_next_workspace_op(state);
+            changed = true;
+        }
+        let events_gen = state
+            .workspace_events
+            .as_ref()
+            .and_then(|client| client.state().lock().ok().map(|guard| guard.generation));
+        if let Some(generation) = events_gen
+            && generation != state.workspace_events_last_gen
+        {
+            state.workspace_events_last_gen = generation;
+            if !state.workspace_queue.iter().any(|op| matches!(op, WorkspaceOp::Refresh)) {
+                request_workspace_op(state, WorkspaceOp::Refresh);
+            }
+            changed = true;
         }
         changed
     }
@@ -545,7 +619,7 @@ fn wizard_status_text(state: &State, snapshot: &Snapshot, id: WizardItemId) -> S
     if installing { "进行中…".to_string() } else { "待处理".to_string() }
 }
 
-fn wizard_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) -> El {
+fn wizard_view(state: &State, snapshot: &Snapshot, t: &Theme) -> El {
     let mut list = col().key("wizard-list").w_full().gap(8.0);
     for id in WIZARD_ORDER {
         let ready = wizard_item_ready(snapshot, id);
@@ -584,7 +658,7 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) ->
                     text("安装")
                         .key(format!("wizard-install-{}", id.key()))
                         .font(type_::LABEL)
-                        .color(tok::accent(0, dark))
+                        .color(t.accent)
                         .on_press(move |state: &mut State| request_install(state, dep.clone())),
                 );
             } else if id == WizardItemId::Bash {
@@ -592,7 +666,7 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) ->
                     text("验证")
                         .key("wizard-verify-bash")
                         .font(type_::LABEL)
-                        .color(tok::accent(0, dark))
+                        .color(t.accent)
                         .on_press(|state: &mut State| {
                             request_recheck(state, Some("bash".to_string()))
                         }),
@@ -614,7 +688,7 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) ->
                 text("钉定宿主来源并进入设置")
                     .key("wizard-finish")
                     .font(type_::LABEL)
-                    .color(tok::accent(0, dark))
+                    .color(t.accent)
                     .on_press(|state: &mut State| request_select_host(state)),
             )
     } else {
@@ -630,8 +704,10 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) ->
                 text("前往环境设置")
                     .key("wizard-goto-settings")
                     .font(type_::LABEL)
-                    .color(tok::accent(0, dark))
-                    .on_press(|state: &mut State| state.screen = Screen::Settings),
+                    .color(t.accent)
+                    .on_press(|state: &mut State| {
+                        state.shell.open_settings_group(SettingsGroup::Environment)
+                    }),
             )
     };
     col()
@@ -649,7 +725,7 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) ->
         .child(footer)
 }
 
-fn settings_view(snapshot: &Snapshot, t: tok::Theme, dark: bool) -> El {
+fn settings_env_content(_state: &State, snapshot: &Snapshot, t: &Theme, _lang: Lang) -> El {
     let deps = [
         ("node", "Node.js"),
         ("git", "Git"),
@@ -709,7 +785,7 @@ fn settings_view(snapshot: &Snapshot, t: tok::Theme, dark: bool) -> El {
                         text("刷新")
                             .key("env-refresh-cef")
                             .font(type_::LABEL)
-                            .color(tok::accent(0, dark))
+                            .color(t.accent)
                             .on_press(|state: &mut State| {
                                 request_recheck(state, Some("cef".to_string()))
                             }),
@@ -741,7 +817,7 @@ fn settings_view(snapshot: &Snapshot, t: tok::Theme, dark: bool) -> El {
                     text("重新检测全部")
                         .key("env-refresh-all")
                         .font(type_::LABEL)
-                        .color(tok::accent(0, dark))
+                        .color(t.accent)
                         .on_press(|state: &mut State| request_recheck(state, None)),
                 ),
         )
@@ -759,259 +835,11 @@ fn settings_view(snapshot: &Snapshot, t: tok::Theme, dark: bool) -> El {
         )
 }
 
-fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) -> El {
-    let ws = &snapshot.workspace;
-    let header = row()
-        .key("workspace-header")
-        .w_full()
-        .justify_between()
-        .center_y()
-        .gap(8.0)
-        .child(
-            col()
-                .gap(4.0)
-                .child(
-                    raw_text(if ws.open {
-                        format!("{}{}", i18n::tr("工作区 · "), ws.name)
-                    } else {
-                        i18n::tr("工作区")
-                    })
-                    .key("workspace-name")
-                    .font(type_::BODY)
-                    .color(t.text),
-                )
-                .child(
-                    raw_text(if ws.open { ws.root_path.clone() } else { i18n::tr_note(&ws.note) })
-                        .key("workspace-root")
-                        .font(type_::LABEL)
-                        .color(t.text_secondary),
-                ),
-        )
-        .child(
-            text("刷新")
-                .key("workspace-refresh")
-                .font(type_::LABEL)
-                .color(tok::accent(0, dark))
-                .on_press(|state: &mut State| request_probe(state, false)),
-        );
-    if !ws.open {
-        return col().key("workspace").w_full().shrink().gap(8.0).child(header).child(
-            raw_text(i18n::tr_note(&ws.note))
-                .key("workspace-empty")
-                .font(type_::LABEL)
-                .color(t.text_secondary),
-        );
-    }
-    let mut files_col = col().key("workspace-files").grow(1.0).shrink().h(380.0).gap(4.0).child(
-        // i18n-allow: count-only template
-        text(format!("文件（{}）", ws.files.len()))
-            .key("workspace-files-title")
-            .font(type_::LABEL)
-            .color(t.text_secondary),
-    );
-    for (idx, node) in ws.files.iter().enumerate() {
-        let indent = "  ".repeat(node.depth);
-        let prefix = if node.kind == "dir" { "> " } else { "- " };
-        files_col = files_col.child(
-            raw_text(format!("{indent}{prefix}{}", node.name))
-                .key(format!("file-node-{idx}"))
-                .font(type_::LABEL)
-                .color(t.text),
-        );
-    }
-    let git = &ws.git;
-    let mut changes_col = col().key("workspace-changes").w(320.0).h(380.0).shrink().gap(4.0).child(
-        // i18n-allow: count-only template
-        text(format!("变更（{}）", git.total_changes()))
-            .key("workspace-changes-title")
-            .font(type_::LABEL)
-            .color(t.text_secondary),
-    );
-    if !git.is_repo {
-        changes_col = changes_col.child(
-            text("非 Git 仓库").key("git-not-repo").font(type_::LABEL).color(t.text_secondary),
-        );
-    } else {
-        changes_col = changes_col.child(
-            raw_text(format!("{}{}", i18n::tr("分支："), git.branch.as_deref().unwrap_or("—")))
-                .key("git-branch")
-                .font(type_::LABEL)
-                .color(t.text),
-        );
-        let groups: [(&str, &str, &[String]); 4] = [
-            ("staged", "已暂存", &git.staged),
-            ("unstaged", "未暂存", &git.unstaged),
-            ("untracked", "未跟踪", &git.untracked),
-            ("conflicts", "冲突", &git.conflicts),
-        ];
-        for (code, label, list) in groups {
-            if list.is_empty() {
-                continue;
-            }
-            changes_col = changes_col.child(
-                // i18n-allow: static change-group label with count
-                text(format!("{label}（{}）", list.len()))
-                    .key(format!("git-{code}-title"))
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
-            );
-            for (idx, path) in list.iter().enumerate() {
-                changes_col = changes_col.child(
-                    raw_text(format!("  {path}"))
-                        .key(format!("git-{code}-{idx}"))
-                        .font(type_::LABEL)
-                        .color(t.text),
-                );
-            }
-        }
-        if git.total_changes() == 0 {
-            changes_col = changes_col.child(
-                text("无未提交变更").key("git-clean").font(type_::LABEL).color(t.text_secondary),
-            );
-        }
-    }
-    let mut body = col().key("workspace").w_full().shrink().gap(8.0).child(header).child(
-        row()
-            .key("workspace-body")
-            .w_full()
-            .gap(16.0)
-            .child(files_col.scroll(ScrollSpec { stick_bottom: false }))
-            .child(changes_col),
-    );
-    if !ws.note.is_empty() {
-        body = body.child(
-            raw_text(i18n::tr_note(&ws.note))
-                .key("workspace-note")
-                .font(type_::LABEL)
-                .color(t.text_secondary),
-        );
-    }
-    body
-}
-
-fn terminal_view(state: &State, t: tok::Theme, dark: bool) -> El {
-    let ts = terminal_snapshot(state);
-    let status = if ts.connected {
-        format!("已连接 · session {}", ts.session_id.as_deref().unwrap_or("—"))
-    } else {
-        ts.status.clone()
-    };
-    let header = row()
-        .key("terminal-header")
-        .w_full()
-        .justify_between()
-        .center_y()
-        .gap(8.0)
-        .child(
-            col()
-                .gap(4.0)
-                .child(
-                    text("终端 · /pty WebSocket")
-                        .key("terminal-title")
-                        .font(type_::BODY)
-                        .color(t.text),
-                )
-                .child(
-                    raw_text(format!(
-                        "{}×{} · {}{}",
-                        ts.cols,
-                        ts.rows,
-                        i18n::tr("帧 "),
-                        ts.frame_count
-                    ))
-                    .key("terminal-dims")
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
-                ),
-        )
-        .child(
-            row()
-                .key("terminal-actions")
-                .gap(8.0)
-                .center_y()
-                .child(
-                    text("调整尺寸 100×30")
-                        .key("terminal-resize")
-                        .font(type_::LABEL)
-                        .color(tok::accent(0, dark))
-                        .on_press(|state: &mut State| {
-                            if let Some(client) = &state.terminal {
-                                client.resize(100, 30);
-                            }
-                        }),
-                )
-                .child(
-                    text("重连")
-                        .key("terminal-reconnect")
-                        .font(type_::LABEL)
-                        .color(tok::accent(0, dark))
-                        .on_press(|state: &mut State| {
-                            if let Some(client) = &state.terminal {
-                                client.reconnect();
-                            }
-                        }),
-                ),
-        );
-    let mut output = col()
-        .key("terminal-output")
-        .w_full()
-        .h(360.0)
-        .shrink()
-        .padding(12.0)
-        .radius(10.0)
-        .fill(t.card)
-        .gap(2.0)
-        .child(
-            raw_text(i18n::tr_status(&status))
-                .key("terminal-status")
-                .font(type_::LABEL)
-                .color(if ts.connected { tok::accent(0, dark) } else { t.text_secondary }),
-        );
-    if ts.lines.is_empty() {
-        output = output.child(
-            text("等待终端输出…")
-                .key("terminal-output-empty")
-                .font(type_::BODY.mono())
-                .color(t.text_secondary),
-        );
-    } else {
-        let skip = ts.lines.len().saturating_sub(80);
-        for (idx, line) in ts.lines.iter().skip(skip).enumerate() {
-            let display = if line.is_empty() { " ".to_string() } else { line.clone() };
-            output = output.child(
-                raw_text(display)
-                    .key(format!("terminal-line-{idx}"))
-                    .font(type_::BODY.mono())
-                    .color(t.text),
-            );
-        }
-    }
-    let input = text_input(&state.terminal_input, type_::BODY)
-        .key("terminal-input")
-        .label(i18n::tr("终端输入"))
-        .placeholder(i18n::tr("输入命令后回车（支持 IME 组合输入）"), t.text_secondary)
-        .color(t.text)
-        .grow(1.0)
-        .h(44.0)
-        .padding(12.0)
-        .radius(10.0)
-        .fill(t.card)
-        .on_edit(|state: &mut State| &mut state.terminal_input)
-        .on_submit(|state: &mut State, _| submit_terminal_input(state));
-    col()
-        .key("terminal")
-        .w_full()
-        .shrink()
-        .gap(8.0)
-        .child(header)
-        .child(output.scroll(ScrollSpec { stick_bottom: true }))
-        .child(row().key("terminal-input-row").w_full().gap(8.0).child(input))
-}
-
-fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
+fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
+    let k = |name: &str| format!("{prefix}{name}");
     let bs = browser_snapshot(state);
     let header = row()
-        .key("browser-header")
+        .key(k("browser-header"))
         .w_full()
         .justify_between()
         .center_y()
@@ -1021,7 +849,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
                 .gap(4.0)
                 .child(
                     text("浏览器 · CEF OSR sidecar")
-                        .key("browser-title")
+                        .key(k("browser-title"))
                         .font(type_::BODY)
                         .color(t.text),
                 )
@@ -1035,7 +863,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
                         bs.width,
                         bs.height
                     ))
-                    .key("browser-metrics")
+                    .key(k("browser-metrics"))
                     .font(type_::LABEL)
                     .color(t.text_secondary),
                 ),
@@ -1045,24 +873,20 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
                 .gap(4.0)
                 .child(
                     raw_text(i18n::tr_status(&bs.status))
-                        .key("browser-status")
+                        .key(k("browser-status"))
                         .font(type_::LABEL)
-                        .color(if bs.connected { tok::accent(0, dark) } else { t.text_secondary }),
+                        .color(if bs.connected { t.accent } else { t.text_secondary }),
                 )
                 .child(
                     row()
-                        .key("browser-nav")
+                        .key(k("browser-nav"))
                         .gap(8.0)
                         .center_y()
                         .child(
                             text("后退")
-                                .key("browser-back")
+                                .key(k("browser-back"))
                                 .font(type_::LABEL)
-                                .color(if bs.can_go_back {
-                                    tok::accent(0, dark)
-                                } else {
-                                    t.text_secondary
-                                })
+                                .color(if bs.can_go_back { t.accent } else { t.text_secondary })
                                 .on_press(|state: &mut State| {
                                     if let Some(client) = &state.browser {
                                         client.go_back();
@@ -1071,13 +895,9 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
                         )
                         .child(
                             text("前进")
-                                .key("browser-forward")
+                                .key(k("browser-forward"))
                                 .font(type_::LABEL)
-                                .color(if bs.can_go_forward {
-                                    tok::accent(0, dark)
-                                } else {
-                                    t.text_secondary
-                                })
+                                .color(if bs.can_go_forward { t.accent } else { t.text_secondary })
                                 .on_press(|state: &mut State| {
                                     if let Some(client) = &state.browser {
                                         client.go_forward();
@@ -1086,9 +906,9 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
                         )
                         .child(
                             text("刷新")
-                                .key("browser-reload")
+                                .key(k("browser-reload"))
                                 .font(type_::LABEL)
-                                .color(tok::accent(0, dark))
+                                .color(t.accent)
                                 .on_press(|state: &mut State| {
                                     if let Some(client) = &state.browser {
                                         client.reload();
@@ -1097,14 +917,14 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
                         )
                         .child(
                             text("收藏")
-                                .key("browser-add-bookmark")
+                                .key(k("browser-add-bookmark"))
                                 .font(type_::LABEL)
-                                .color(tok::accent(0, dark))
+                                .color(t.accent)
                                 .on_press(bookmark_current),
                         )
                         .child(
                             text("清空历史")
-                                .key("browser-clear-history")
+                                .key(k("browser-clear-history"))
                                 .font(type_::LABEL)
                                 .color(t.text_secondary)
                                 .on_press(clear_browser_history),
@@ -1112,7 +932,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
                 ),
         );
     let input = text_input(&state.browser_url_input, type_::BODY)
-        .key("browser-url-input")
+        .key(k("browser-url-input"))
         .label(i18n::tr("地址栏"))
         .placeholder(i18n::tr("输入网址后回车"), t.text_secondary)
         .color(t.text)
@@ -1124,14 +944,19 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
         .on_edit(|state: &mut State| &mut state.browser_url_input)
         .on_submit(|state: &mut State, _| submit_browser_navigate(state));
     let open_button = text("打开")
-        .key("browser-open")
+        .key(k("browser-open"))
         .font(type_::LABEL)
-        .color(tok::accent(0, dark))
+        .color(t.accent)
         .on_press(submit_browser_navigate);
-    let url_row =
-        row().key("browser-url-row").w_full().gap(8.0).center_y().child(input).child(open_button);
+    let url_row = row()
+        .key(k("browser-url-row"))
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(input)
+        .child(open_button);
     let mut frame = col()
-        .key("browser-frame-wrap")
+        .key(k("browser-frame-wrap"))
         .w_full()
         .h(420.0)
         .shrink()
@@ -1141,7 +966,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
         .gap(4.0);
     if let Some(pixels) = &bs.pixels {
         frame = frame.child(
-            el().key("browser-frame")
+            el().key(k("browser-frame"))
                 .w_full()
                 .grow(1.0)
                 .radius(8.0)
@@ -1152,20 +977,20 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
         frame = frame.child(
             // i18n-allow: numeric texture handle template
             text(format!("共享纹理帧（D3D11）：{texture}"))
-                .key("browser-shared-texture")
+                .key(k("browser-shared-texture"))
                 .font(type_::BODY.mono())
                 .color(t.text),
         );
     } else {
         frame = frame.child(
             text("等待 CEF 首帧…")
-                .key("browser-frame-empty")
+                .key(k("browser-frame-empty"))
                 .font(type_::BODY)
                 .color(t.text_secondary),
         );
     }
     let mut content = col()
-        .key("browser")
+        .key(k("browser"))
         .w_full()
         .shrink()
         .gap(8.0)
@@ -1178,14 +1003,14 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
             } else {
                 format!("{}{} — {}", i18n::tr("当前标签："), bs.tab_title, bs.tab_url)
             })
-            .key("browser-tab-url")
+            .key(k("browser-tab-url"))
             .font(type_::LABEL)
             .color(t.text_secondary),
         );
     if let Some(error) = &bs.error {
         content = content.child(
             raw_text(format!("{}{}", i18n::tr("错误："), error))
-                .key("browser-error")
+                .key(k("browser-error"))
                 .font(type_::LABEL)
                 .color(t.text_secondary),
         );
@@ -1194,7 +1019,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
         content = content.child(
             // i18n-allow: numeric texture handle template
             text(format!("共享纹理：{texture}"))
-                .key("browser-texture")
+                .key(k("browser-texture"))
                 .font(type_::LABEL)
                 .color(t.text_secondary),
         );
@@ -1203,7 +1028,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
     for (idx, event) in bs.events.iter().skip(skip).enumerate() {
         content = content.child(
             raw_text(event.clone())
-                .key(format!("browser-event-{idx}"))
+                .key(format!("{}browser-event-{idx}", prefix))
                 .font(type_::LABEL)
                 .color(t.text_secondary),
         );
@@ -1212,7 +1037,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
         content = content.child(
             // i18n-allow: count-only template
             text(format!("下载（{}）", bs.downloads.len()))
-                .key("browser-downloads")
+                .key(k("browser-downloads"))
                 .font(type_::LABEL)
                 .color(t.text),
         );
@@ -1226,7 +1051,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
             };
             content = content.child(
                 raw_text(detail)
-                    .key(format!("browser-download-{idx}"))
+                    .key(format!("{}browser-download-{idx}", prefix))
                     .font(type_::LABEL)
                     .color(t.text_secondary),
             );
@@ -1236,7 +1061,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
         content = content.child(
             // i18n-allow: count-only template
             text(format!("书签（{}）", bs.bookmarks.len()))
-                .key("browser-bookmarks")
+                .key(k("browser-bookmarks"))
                 .font(type_::LABEL)
                 .color(t.text),
         );
@@ -1249,7 +1074,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
             };
             content = content.child(
                 raw_text(detail)
-                    .key(format!("browser-bookmark-{idx}"))
+                    .key(format!("{}browser-bookmark-{idx}", prefix))
                     .font(type_::LABEL)
                     .color(t.text_secondary),
             );
@@ -1259,7 +1084,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
         content = content.child(
             // i18n-allow: count-only template
             text(format!("历史（{}）", bs.history.len()))
-                .key("browser-history")
+                .key(k("browser-history"))
                 .font(type_::LABEL)
                 .color(t.text),
         );
@@ -1272,7 +1097,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
             };
             content = content.child(
                 raw_text(detail)
-                    .key(format!("browser-history-{idx}"))
+                    .key(format!("{}browser-history-{idx}", prefix))
                     .font(type_::LABEL)
                     .color(t.text_secondary),
             );
@@ -1282,7 +1107,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
         content = content.child(
             // i18n-allow: count-only template
             text(format!("站点规则（{}）", bs.site_rules.len()))
-                .key("browser-site-rules")
+                .key(k("browser-site-rules"))
                 .font(type_::LABEL)
                 .color(t.text),
         );
@@ -1291,7 +1116,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
             let decision = if rule.allow { "允许" } else { "拒绝" };
             content = content.child(
                 raw_text(format!("{} · {} · {}", rule.origin, rule.kind, i18n::tr(decision)))
-                    .key(format!("browser-site-rule-{idx}"))
+                    .key(format!("{}browser-site-rule-{idx}", prefix))
                     .font(type_::LABEL)
                     .color(t.text_secondary),
             );
@@ -1300,7 +1125,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
     content = content.child(
         // i18n-allow: count-only template
         text(format!("CDP 账本：pending {} · events {}", bs.cdp_pending, bs.cdp_events))
-            .key("browser-cdp")
+            .key(k("browser-cdp"))
             .font(type_::LABEL)
             .color(t.text_secondary),
     );
@@ -1308,84 +1133,428 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
 }
 
 fn view(state: &State, cx: &mut Cx<State>) -> El {
-    let dark = cx.system_dark();
-    let t = tok::theme(dark);
-    let header = row()
-        .key("header")
+    let t = Theme::for_mode(state.theme_mode, cx.system_dark());
+    let dark = t.dark;
+    let lang = state.lang;
+    cx.zoom(state.zoom);
+    cx.titlebar_height(TITLEBAR_HEIGHT);
+    cx.caption_color(if dark { Color::WHITE } else { Color::BLACK });
+    let insets = cx.chrome_insets();
+    let mut root = col()
+        .key("root")
         .w_full()
-        .justify_between()
+        .h_full()
+        .fill(t.bg)
+        .child(titlebar(state, &t, lang, insets))
+        .child(el().key("titlebar-border").w_full().h(1.0).fill(t.border))
+        .child(shell_body(state, &t, lang, dark))
+        .child(status_bar(state, &t, lang));
+    if state.shell.hamburger_open {
+        root = root.child(hamburger_menu(state, &t, lang));
+    }
+    if state.shell.wizard_open && state.snapshot().is_some() {
+        root = root.child(wizard_overlay(state, &t, lang));
+    }
+    if !state.shell.toasts.is_empty() {
+        root = root.child(toast_region(state, &t, lang));
+    }
+    if state.workspace.dialog.is_open() {
+        root = root.child(workspace_ui::dialog_overlay(state, &t, lang));
+    }
+    root
+}
+
+fn titlebar(state: &State, t: &Theme, lang: Lang, insets: rune::ChromeInsets) -> El {
+    let leading = insets.leading.max(8.0);
+    let trailing = insets.trailing.max(8.0);
+    let both_collapsed = state.shell.left_collapsed && state.shell.right_collapsed;
+    let mut tabs = row().key("center-tab-strip").gap(4.0).center_y().grow(1.0).min_w(0.0).h_full();
+    for tab in &state.shell.center_tabs {
+        let active = tab.id == state.shell.center_active;
+        let label = i18n::t_lang(lang, tab.kind.label_key());
+        let id = tab.id;
+        let mut tab_el = row()
+            .key(format!("center-tab-{}", tab.id))
+            .role("tab")
+            .label(label.clone())
+            .checked(active)
+            .focusable(true)
+            .h(26.0)
+            .px(10.0)
+            .center_y()
+            .gap(6.0)
+            .radius(6.0)
+            .fill(if active { t.bg_active } else { Color::TRANSPARENT })
+            .hover(t.bg_hover)
+            .press(t.bg_active)
+            .on_press(move |state: &mut State, _tx: &mut Tx| {
+                state.shell.select_center(id);
+                state.shell.close_hamburger();
+            })
+            .child(raw_text(label).font(type_::LABEL).color(if active {
+                t.text
+            } else {
+                t.text_secondary
+            }));
+        if tab.kind != CenterTabKind::Launcher {
+            tab_el = tab_el.child(icon_button(
+                format!("center-tab-close-{}", tab.id),
+                &ICON_CLOSE,
+                i18n::t_lang(lang, "close"),
+                false,
+                t,
+                move |state: &mut State, _tx: &mut Tx| state.shell.close_center(id),
+            ));
+        }
+        tabs = tabs.child(tab_el);
+    }
+    tabs = tabs.child(icon_button(
+        "center-tab-new",
+        &ICON_FOLDER_PLUS,
+        i18n::t_lang(lang, "centerNewTab"),
+        false,
+        t,
+        |state: &mut State, _tx: &mut Tx| {
+            state.shell.open_center(CenterTabKind::Launcher);
+        },
+    ));
+    row()
+        .key("titlebar")
+        .w_full()
+        .h(TITLEBAR_HEIGHT)
+        .fill(t.surface)
         .center_y()
-        .gap(8.0)
-        .child(
-            // i18n-allow: constant product name
-            col().gap(4.0).child(text(DEFAULT_TITLE).font(type_::TITLE).color(t.text)).child(
-                text("Rune 壳 · 首启准备与环境设置")
-                    .key("subtitle")
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
-            ),
-        )
+        .pl(leading + 8.0)
+        .pr(trailing + 8.0)
+        .gap(6.0)
+        .window_drag()
+        .child(row().key("titlebar-left").center_y().gap(4.0).no_window_drag().child(icon_button(
+            "shell-menu-button",
+            &ICON_MENU,
+            i18n::t_lang(lang, "appMenu"),
+            state.shell.hamburger_open,
+            t,
+            |state: &mut State, _tx: &mut Tx| state.shell.toggle_hamburger(),
+        )))
+        .child(el().key("titlebar-drag-lane").w(16.0).h_full().window_drag())
+        .child(tabs)
         .child(
             row()
-                .key("nav")
-                .gap(8.0)
+                .key("titlebar-right")
                 .center_y()
+                .gap(4.0)
+                .no_window_drag()
+                .child(icon_button(
+                    "titlebar-add-workspace",
+                    &ICON_FOLDER_PLUS,
+                    i18n::t_lang(lang, "addWorkspace"),
+                    false,
+                    t,
+                    |state: &mut State, _tx: &mut Tx| {
+                        state.workspace.start_dialog(WorkspaceDialog::AddWorkspace, "");
+                    },
+                ))
+                .child(icon_button(
+                    "titlebar-toggle-both",
+                    if both_collapsed { &ICON_PANELS_EXPAND } else { &ICON_PANELS_COLLAPSE },
+                    i18n::t_lang(lang, "panelToggleBoth"),
+                    both_collapsed,
+                    t,
+                    |state: &mut State, _tx: &mut Tx| state.shell.toggle_both(),
+                ))
+                .child(icon_button(
+                    "titlebar-toggle-left",
+                    &ICON_PANEL_LEFT,
+                    i18n::t_lang(lang, "panelToggleLeft"),
+                    state.shell.left_collapsed,
+                    t,
+                    |state: &mut State, _tx: &mut Tx| state.shell.toggle_left(),
+                ))
+                .child(icon_button(
+                    "titlebar-toggle-right",
+                    &ICON_PANEL_RIGHT,
+                    i18n::t_lang(lang, "panelToggleRight"),
+                    state.shell.right_collapsed,
+                    t,
+                    |state: &mut State, _tx: &mut Tx| state.shell.toggle_right(),
+                )),
+        )
+}
+
+fn shell_body(state: &State, t: &Theme, lang: Lang, dark: bool) -> El {
+    row()
+        .key("shell-body")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(left_sidebar(state, t, lang))
+        .child(center_pane(state, t, lang))
+        .child(right_panel(state, t, lang, dark))
+}
+
+fn left_sidebar(state: &State, t: &Theme, lang: Lang) -> El {
+    let collapsed = state.shell.left_collapsed;
+    let width = if collapsed { SIDEBAR_COLLAPSED_WIDTH } else { SIDEBAR_WIDTH };
+    let mut sidebar =
+        col().key("leftbar").w(width).h_full().shrink().padding(8.0).gap(8.0).fill(t.bg_secondary);
+    if collapsed {
+        sidebar = sidebar
+            .child(icon(&ICON_CLIPBOARD, 16.0).color(t.text_secondary))
+            .child(icon(&ICON_ACTIVITY, 16.0).color(t.text_secondary));
+    } else {
+        sidebar = sidebar
+            .child(sidebar_card(
+                "leftbar-clipboard",
+                &ICON_CLIPBOARD,
+                i18n::t_lang(lang, "clipboardHistory"),
+                t,
+            ))
+            .child(sidebar_card(
+                "leftbar-sysmon",
+                &ICON_ACTIVITY,
+                i18n::t_lang(lang, "systemMonitor"),
+                t,
+            ));
+    }
+    sidebar
+}
+
+fn sidebar_card(key: &'static str, glyph: &'static rune::Icon, label: String, t: &Theme) -> El {
+    panel_card(t).key(key).w_full().padding(10.0).gap(6.0).child(
+        row()
+            .center_y()
+            .gap(8.0)
+            .child(icon(glyph, 16.0).color(t.text_secondary))
+            .child(raw_text(label).font(type_::LABEL).color(t.text)),
+    )
+}
+
+fn center_pane(state: &State, t: &Theme, lang: Lang) -> El {
+    let content = match state.shell.active_center_kind() {
+        CenterTabKind::Launcher => launcher_view(state, t, lang),
+        CenterTabKind::Terminal => col()
+            .key("center-terminal")
+            .w_full()
+            .h_full()
+            .padding(16.0)
+            .child(terminal_ui::terminal_view(state, t, lang, "")),
+        CenterTabKind::Browser => col()
+            .key("center-browser")
+            .w_full()
+            .h_full()
+            .padding(16.0)
+            .child(browser_view(state, t, lang, "")),
+        CenterTabKind::File => editor_ui::editor_view(state, t, lang),
+        CenterTabKind::Diff => editor_ui::diff_view(state, t, lang),
+    };
+    col().key("center-pane").grow(1.0).min_w(0.0).h_full().min_h(0.0).fill(t.bg).child(content)
+}
+
+fn launcher_view(_state: &State, t: &Theme, lang: Lang) -> El {
+    col().key("center-launcher").w_full().h_full().center().fill(t.bg).child(
+        col()
+            .key("launcher-entries")
+            .w(320.0)
+            .gap(8.0)
+            .child(launcher_entry(
+                "center-launcher-dsh",
+                &ICON_PLUG,
+                i18n::t_lang(lang, "centerLauncherOpenDsh"),
+                t,
+                |state: &mut State, _tx: &mut Tx| {
+                    let message = i18n::t_lang(state.lang, "quickSkillsComingSoon");
+                    state.shell.push_toast(message, ToastKind::Info);
+                },
+            ))
+            .child(launcher_entry(
+                "center-launcher-browser",
+                &ICON_GLOBE,
+                i18n::t_lang(lang, "centerLauncherOpenBrowser"),
+                t,
+                |state: &mut State, _tx: &mut Tx| open_browser(state),
+            ))
+            .child(launcher_entry(
+                "center-launcher-terminal",
+                &ICON_TERMINAL,
+                i18n::t_lang(lang, "centerLauncherOpenTerminal"),
+                t,
+                |state: &mut State, _tx: &mut Tx| open_terminal(state),
+            )),
+    )
+}
+
+fn launcher_entry<S: 'static>(
+    key: &'static str,
+    glyph: &'static rune::Icon,
+    label: String,
+    t: &Theme,
+    on_press: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(true)
+        .w_full()
+        .h(44.0)
+        .px(14.0)
+        .center_y()
+        .gap(10.0)
+        .radius(8.0)
+        .fill(t.surface_raised)
+        .border(1.0, t.border)
+        .hover(t.bg_hover)
+        .press(t.bg_active)
+        .on_press(on_press)
+        .child(icon(glyph, 16.0).color(t.text))
+        .child(raw_text(label).font(type_::BODY).color(t.text))
+}
+
+fn right_panel(state: &State, t: &Theme, lang: Lang, dark: bool) -> El {
+    let mut switcher =
+        row().key("tool-switcher").w_full().center_y().gap(2.0).padding(4.0).fill(t.surface);
+    for tool in ToolId::ALL {
+        let active = state.shell.active_tool == tool;
+        let glyph = match tool {
+            ToolId::Files => &ICON_FILES,
+            ToolId::Changes => &ICON_GIT_FORK,
+            ToolId::Browser => &ICON_GLOBE,
+            ToolId::Terminal => &ICON_TERMINAL,
+            ToolId::Plugins => &ICON_PLUG,
+            ToolId::Settings => &ICON_SETTINGS,
+        };
+        switcher = switcher.child(icon_button(
+            format!("tool-{}", tool.id()),
+            glyph,
+            i18n::t_lang(lang, tool.label_key()),
+            active,
+            t,
+            move |state: &mut State, _tx: &mut Tx| state.shell.open_tool(tool),
+        ));
+    }
+    let content = tool_content(state, t, lang, dark);
+    col()
+        .key("rightpanel")
+        .w(360.0)
+        .min_w(theme::RIGHT_PANEL_MIN)
+        .h_full()
+        .shrink()
+        .fill(t.surface)
+        .child(switcher)
+        .child(el().w_full().h(1.0).fill(t.border_subtle))
+        .child(
+            col()
+                .key("rightpanel-content")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .padding(12.0)
+                .child(content),
+        )
+}
+
+fn tool_content(state: &State, t: &Theme, lang: Lang, dark: bool) -> El {
+    let snapshot = state.snapshot();
+    match state.shell.active_tool {
+        ToolId::Files => {
+            let _ = snapshot;
+            workspace_ui::files_view(state, t, lang)
+        },
+        ToolId::Changes => {
+            let _ = snapshot;
+            workspace_ui::changes_view(state, t, lang)
+        },
+        ToolId::Browser => browser_view(state, t, lang, "panel-"),
+        ToolId::Terminal => terminal_ui::terminal_view(state, t, lang, "panel-"),
+        ToolId::Plugins => placeholder_panel("plugins-placeholder", "toolPlugins", t, lang),
+        ToolId::Settings => settings_view(state, snapshot, t, lang, dark),
+    }
+}
+
+fn status_placeholder(state: &State, t: &Theme, lang: Lang) -> El {
+    let message = if state.busy.is_some() {
+        i18n::t_lang(lang, "loading")
+    } else if matches!(state.status, Status::Unconfigured) {
+        // i18n-allow: legacy translated status hint
+        i18n::tr("启动 adl-server 后设置 ADL_SERVER_URL 或 ADL_SERVER_PORT")
+    } else {
+        status_line(state)
+    };
+    col()
+        .key("panel-empty")
+        .padding(12.0)
+        .gap(6.0)
+        .child(raw_text(message).font(type_::LABEL).color(t.text_secondary))
+}
+
+fn placeholder_panel(key: &'static str, label_key: &'static str, t: &Theme, lang: Lang) -> El {
+    col()
+        .key(key)
+        .gap(6.0)
+        .child(raw_text(i18n::t_lang(lang, label_key)).font(type_::BODY).color(t.text))
+        .child(
+            raw_text(i18n::t_lang(lang, "quickSkillsComingSoon"))
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        )
+}
+
+fn settings_view(
+    state: &State,
+    snapshot: Option<&Snapshot>,
+    t: &Theme,
+    lang: Lang,
+    _dark: bool,
+) -> El {
+    let mut nav = col().key("settings-nav").w(150.0).shrink().gap(2.0);
+    for group in SettingsGroup::ALL {
+        let active = state.shell.settings_group == group;
+        nav = nav.child(
+            el().key(format!("settings-group-{}", group.id()))
+                .role("tab")
+                .label(i18n::t_lang(lang, group.label_key()))
+                .checked(active)
+                .focusable(true)
+                .h(28.0)
+                .px(8.0)
+                .center_y()
+                .radius(6.0)
+                .fill(if active { t.bg_active } else { Color::TRANSPARENT })
+                .hover(t.bg_hover)
+                .press(t.bg_active)
+                .on_press(move |state: &mut State, _tx: &mut Tx| {
+                    state.shell.open_settings_group(group);
+                })
                 .child(
-                    text("首启准备")
-                        .key("nav-wizard")
+                    raw_text(i18n::t_lang(lang, group.label_key()))
                         .font(type_::LABEL)
-                        .color(if state.screen == Screen::Wizard {
-                            tok::accent(0, dark)
-                        } else {
-                            t.text_secondary
-                        })
-                        .on_press(|state: &mut State| state.screen = Screen::Wizard),
-                )
-                .child(
-                    text("环境设置")
-                        .key("nav-settings")
-                        .font(type_::LABEL)
-                        .color(if state.screen == Screen::Settings {
-                            tok::accent(0, dark)
-                        } else {
-                            t.text_secondary
-                        })
-                        .on_press(|state: &mut State| state.screen = Screen::Settings),
-                )
-                .child(
-                    text("文件与变更")
-                        .key("nav-workspace")
-                        .font(type_::LABEL)
-                        .color(if state.screen == Screen::Workspace {
-                            tok::accent(0, dark)
-                        } else {
-                            t.text_secondary
-                        })
-                        .on_press(|state: &mut State| state.screen = Screen::Workspace),
-                )
-                .child(
-                    text("终端")
-                        .key("nav-terminal")
-                        .font(type_::LABEL)
-                        .color(if state.screen == Screen::Terminal {
-                            tok::accent(0, dark)
-                        } else {
-                            t.text_secondary
-                        })
-                        .on_press(open_terminal),
-                )
-                .child(
-                    text("浏览器")
-                        .key("nav-browser")
-                        .font(type_::LABEL)
-                        .color(if state.screen == Screen::Browser {
-                            tok::accent(0, dark)
-                        } else {
-                            t.text_secondary
-                        })
-                        .on_press(open_browser),
+                        .color(if active { t.text } else { t.text_secondary }),
                 ),
         );
+    }
+    let group = state.shell.settings_group;
+    let content = if group == SettingsGroup::Environment {
+        match snapshot {
+            Some(snapshot) => settings_env_content(state, snapshot, t, lang),
+            None => status_placeholder(state, t, lang),
+        }
+    } else {
+        settings_ui::group_content(state, snapshot, group, t, lang)
+    };
+    row()
+        .key("settings-panel")
+        .w_full()
+        .gap(12.0)
+        .child(nav)
+        .child(col().key("settings-content").grow(1.0).min_w(0.0).child(content))
+}
+
+fn status_bar(state: &State, t: &Theme, lang: Lang) -> El {
+    let status_text = if let Status::Error(error) = &state.status {
+        raw_text(i18n::tr_status(&format!("adl-server：连接失败 · {error}")))
+    } else {
+        raw_text(i18n::tr_status(&status_line(state)))
+    };
     let busy_or_refresh = match &state.busy {
         // i18n-allow: static busy label
         Some(label) => text(format!("进行中：{label}"))
@@ -1395,66 +1564,287 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         None => text("刷新")
             .key("refresh")
             .font(type_::LABEL)
-            .color(tok::accent(0, dark))
+            .color(t.accent)
             .on_press(|state: &mut State| request_recheck(state, None)),
     };
-    let mut body =
-        col().key("root").w_full().h_full().padding(24.0).gap(12.0).fill(t.bg).child(header).child(
-            row()
-                .key("server-status")
-                .w_full()
-                .justify_between()
-                .center_y()
-                .padding(12.0)
-                .radius(10.0)
-                .fill(t.card)
-                .child(
-                    if let Status::Error(error) = &state.status {
-                        raw_text(i18n::tr_status(&format!("adl-server：连接失败 · {error}")))
-                    } else {
-                        raw_text(i18n::tr_status(&status_line(state)))
-                    }
-                    .font(type_::BODY)
-                    .color(t.text),
-                )
-                .child(busy_or_refresh),
-        );
+    let mut status_row = row()
+        .key("status-bar")
+        .w_full()
+        .h(26.0)
+        .px(12.0)
+        .center_y()
+        .justify_between()
+        .gap(12.0)
+        .fill(t.surface)
+        .child(status_text.key("server-status").font(type_::LABEL).color(
+            if matches!(state.status, Status::Error(_)) { t.danger } else { t.text_secondary },
+        ))
+        .child(busy_or_refresh);
     if let Some((dep, error)) = &state.last_error {
-        body = body.child(
-            raw_text(format!("{} [{dep}]: {error}", i18n::tr("操作失败")))
-                .key("last-error")
-                .font(type_::LABEL)
-                .color(t.text_secondary),
-        );
+        let message = format!("{} [{dep}]: {error}", i18n::tr("操作失败"));
+        status_row = status_row
+            .child(raw_text(message).key("last-error").font(type_::LABEL).color(t.danger));
     }
-    if state.screen == Screen::Terminal {
-        body = body.child(terminal_view(state, t, dark));
-    } else if state.screen == Screen::Browser {
-        body = body.child(browser_view(state, t, dark));
-    } else if let Some(snapshot) = state.snapshot() {
-        let content = match state.screen {
-            Screen::Wizard => wizard_view(state, snapshot, t, dark),
-            Screen::Settings => settings_view(snapshot, t, dark),
-            Screen::Workspace => workspace_view(state, snapshot, t, dark),
-            Screen::Terminal => terminal_view(state, t, dark),
-            Screen::Browser => browser_view(state, t, dark),
-        };
-        body = body.child(content);
-    } else if state.busy.is_none() && matches!(state.status, Status::Unconfigured) {
-        body = body.child(
-            text("启动 adl-server 后设置 ADL_SERVER_URL 或 ADL_SERVER_PORT")
-                .key("unconfigured-hint")
-                .font(type_::LABEL)
-                .color(t.text_secondary),
-        );
+    let _ = lang;
+    status_row
+}
+
+fn wizard_overlay(state: &State, t: &Theme, lang: Lang) -> El {
+    let Some(snapshot) = state.snapshot() else {
+        return el().key("wizard-overlay-empty");
+    };
+    el().key("wizard-overlay")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(t.bg_overlay)
+        .center()
+        .child(
+            col()
+                .key("wizard-sheet")
+                .w(680.0)
+                .padding(20.0)
+                .gap(12.0)
+                .radius(12.0)
+                .fill(t.surface_raised)
+                .border(1.0, t.border)
+                .child(wizard_view(state, snapshot, t))
+                .child(
+                    row().key("wizard-sheet-close").w_full().justify_end().child(
+                        raw_text(i18n::t_lang(lang, "close"))
+                            .key("wizard-sheet-close-button")
+                            .font(type_::LABEL)
+                            .color(t.accent)
+                            .on_press(|state: &mut State| state.shell.wizard_open = false),
+                    ),
+                ),
+        )
+}
+
+fn toast_region(state: &State, t: &Theme, lang: Lang) -> El {
+    let mut region = col().key("toast-region").pin(None, None, Some(16.0), Some(40.0)).gap(8.0);
+    for toast in &state.shell.toasts {
+        let id = toast.id;
+        region =
+            region.child(toast_card(toast, lang, t, move |state: &mut State, _tx: &mut Tx| {
+                state.shell.dismiss_toast(id)
+            }));
     }
-    body
+    region
+}
+
+fn menu_item<S: 'static>(
+    key: String,
+    label: String,
+    shortcut: Option<String>,
+    t: &Theme,
+    on_press: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
+    let mut row_el = row()
+        .key(key)
+        .role("menuitem")
+        .label(label.clone())
+        .focusable(true)
+        .w_full()
+        .h(28.0)
+        .px(10.0)
+        .center_y()
+        .justify_between()
+        .gap(12.0)
+        .radius(4.0)
+        .fill(Color::TRANSPARENT)
+        .hover(t.bg_hover)
+        .press(t.bg_active)
+        .on_press(on_press)
+        .child(raw_text(label).font(type_::LABEL).color(t.text));
+    if let Some(shortcut) = shortcut {
+        row_el = row_el.child(raw_text(shortcut).font(type_::LABEL).color(t.text_muted));
+    }
+    row_el
+}
+
+fn menu_separator(key: &'static str, t: &Theme) -> El {
+    el().key(key).w_full().h(1.0).fill(t.border_subtle).my(4.0)
+}
+
+fn hamburger_menu(_state: &State, t: &Theme, lang: Lang) -> El {
+    let mac = cfg!(target_os = "macos");
+    let shortcut = |command: CommandId| display_shortcut(command, mac);
+    let mut menu = col()
+        .key("hamburger-menu")
+        .pin(Some(8.0), Some(TITLEBAR_HEIGHT + 4.0), None, None)
+        .w(240.0)
+        .padding(6.0)
+        .gap(1.0)
+        .radius(8.0)
+        .fill(t.surface_raised)
+        .border(1.0, t.border)
+        .child(
+            raw_text(i18n::t_lang(lang, "menuFile"))
+                .key("hamburger-section-file")
+                .px(10.0)
+                .py(4.0)
+                .font(type_::LABEL)
+                .color(t.text_muted),
+        )
+        .child(menu_item(
+            "menu-item-workspace-new".to_string(),
+            i18n::t_lang(lang, "menuNewWorkspace"),
+            shortcut(CommandId::WorkspaceNew),
+            t,
+            |state: &mut State, tx: &mut Tx| {
+                state.shell.close_hamburger();
+                dispatch_command(state, CommandId::WorkspaceNew, tx);
+            },
+        ))
+        .child(menu_item(
+            "menu-item-workspace-open".to_string(),
+            i18n::t_lang(lang, "menuAddWorkspace"),
+            shortcut(CommandId::WorkspaceOpen),
+            t,
+            |state: &mut State, tx: &mut Tx| {
+                state.shell.close_hamburger();
+                dispatch_command(state, CommandId::WorkspaceOpen, tx);
+            },
+        ))
+        .child(menu_separator("menu-sep-file", t))
+        .child(menu_item(
+            "menu-item-exit".to_string(),
+            i18n::t_lang(lang, "menuExit"),
+            Some(if mac { "⌘Q".to_string() } else { "Alt+F4".to_string() }),
+            t,
+            |state: &mut State, tx: &mut Tx| {
+                state.shell.close_hamburger();
+                tx.close_window();
+            },
+        ))
+        .child(
+            raw_text(i18n::t_lang(lang, "menuView"))
+                .key("hamburger-section-view")
+                .px(10.0)
+                .py(4.0)
+                .font(type_::LABEL)
+                .color(t.text_muted),
+        );
+    for command in [
+        CommandId::ViewFiles,
+        CommandId::ViewChanges,
+        CommandId::ViewBrowser,
+        CommandId::ViewPlugins,
+        CommandId::ViewTerminal,
+    ] {
+        menu = menu.child(menu_item(
+            format!("menu-item-{}", command.id()),
+            i18n::t_lang(lang, command.title_key()),
+            shortcut(command),
+            t,
+            move |state: &mut State, tx: &mut Tx| {
+                state.shell.close_hamburger();
+                dispatch_command(state, command, tx);
+            },
+        ));
+    }
+    menu = menu.child(menu_separator("menu-sep-view", t));
+    for command in [CommandId::ZoomIn, CommandId::ZoomOut, CommandId::ZoomReset] {
+        menu = menu.child(menu_item(
+            format!("menu-item-{}", command.id()),
+            i18n::t_lang(lang, command.title_key()),
+            shortcut(command),
+            t,
+            move |state: &mut State, tx: &mut Tx| {
+                state.shell.close_hamburger();
+                dispatch_command(state, command, tx);
+            },
+        ));
+    }
+    menu = menu
+        .child(menu_separator("menu-sep-view-2", t))
+        .child(menu_item(
+            "menu-item-settings".to_string(),
+            i18n::t_lang(lang, "menuSettings"),
+            shortcut(CommandId::SettingsOpen),
+            t,
+            |state: &mut State, tx: &mut Tx| {
+                state.shell.close_hamburger();
+                dispatch_command(state, CommandId::SettingsOpen, tx);
+            },
+        ))
+        .child(
+            raw_text(i18n::t_lang(lang, "menuHelp"))
+                .key("hamburger-section-help")
+                .px(10.0)
+                .py(4.0)
+                .font(type_::LABEL)
+                .color(t.text_muted),
+        )
+        .child(menu_item(
+            "menu-item-shortcuts".to_string(),
+            i18n::t_lang(lang, "menuShortcuts"),
+            None,
+            t,
+            |state: &mut State, tx: &mut Tx| {
+                state.shell.close_hamburger();
+                dispatch_command(state, CommandId::SettingsShortcuts, tx);
+            },
+        ))
+        .child(menu_item(
+            "menu-item-license".to_string(),
+            i18n::t_lang(lang, "menuLicense"),
+            None,
+            t,
+            |state: &mut State, _tx: &mut Tx| {
+                state.shell.close_hamburger();
+                let message = i18n::t_lang(state.lang, "quickSkillsComingSoon");
+                state.shell.push_toast(message, ToastKind::Info);
+            },
+        ));
+    menu
+}
+
+fn dispatch_command(state: &mut State, command: CommandId, tx: &mut Tx) {
+    match command {
+        CommandId::WorkspaceNew => {
+            state.workspace.start_dialog(WorkspaceDialog::CreateWorkspace, "");
+        },
+        CommandId::WorkspaceOpen => {
+            state.workspace.start_dialog(WorkspaceDialog::OpenWorkspace, "");
+        },
+        CommandId::SettingsOpen => state.shell.open_tool(ToolId::Settings),
+        CommandId::SettingsShortcuts => state.shell.open_settings_group(SettingsGroup::Shortcuts),
+        CommandId::ViewFiles => state.shell.open_tool(ToolId::Files),
+        CommandId::ViewChanges => state.shell.open_tool(ToolId::Changes),
+        CommandId::ViewBrowser => {
+            state.shell.open_tool(ToolId::Browser);
+        },
+        CommandId::ViewPlugins => state.shell.open_tool(ToolId::Plugins),
+        CommandId::ViewTerminal => {
+            state.shell.open_tool(ToolId::Terminal);
+        },
+        CommandId::ZoomIn => state.zoom = step_zoom(state.zoom, 0.1),
+        CommandId::ZoomOut => state.zoom = step_zoom(state.zoom, -0.1),
+        CommandId::ZoomReset => state.zoom = 1.0,
+        CommandId::FileSave => editor_ui::save_active_editor(state),
+    }
+    let _ = tx;
+}
+
+fn on_key_capture(state: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.key == Key::Escape && state.shell.hamburger_open {
+        state.shell.close_hamburger();
+        return true;
+    }
+    if let Some(command) = command_for(ev) {
+        dispatch_command(state, command, tx);
+        return true;
+    }
+    false
 }
 
 fn setup_state(state: &mut State, waker: rune::Waker) {
     state.waker = Some(waker.clone());
     #[cfg(not(target_arch = "wasm32"))]
-    state.latest.set_waker(waker);
+    {
+        state.latest.set_waker(waker.clone());
+        state.workspace_latest.set_waker(waker);
+    }
     #[cfg(target_arch = "wasm32")]
     {
         let _ = waker;
@@ -1463,7 +1853,8 @@ fn setup_state(state: &mut State, waker: rune::Waker) {
 
 fn scene_ready(state: &mut State) {
     state.base_url = Some("http://127.0.0.1:3080".to_string());
-    state.screen = Screen::Settings;
+    state.shell.wizard_open = false;
+    state.shell.open_settings_group(SettingsGroup::Environment);
     let snapshot = Snapshot {
         health_port: Some(3080),
         node: DepSummary {
@@ -1527,12 +1918,82 @@ fn scene_ready(state: &mut State) {
 
 fn scene_workspace(state: &mut State) {
     scene_ready(state);
-    state.screen = Screen::Workspace;
+    state.shell.open_tool(ToolId::Files);
+    let root = "/repo/adlo";
+    state.workspace.recent = vec![RecentWorkspace {
+        id: "ws-1".into(),
+        path: root.into(),
+        root_path: root.into(),
+        name: "Adlo".into(),
+        available: true,
+        ..Default::default()
+    }];
+    state.workspace.current =
+        Some(workspace::WorkspaceSummary { name: "Adlo".into(), root_path: root.into() });
+    state.workspace.selected_workspace = Some(root.into());
+    state.workspace.expanded.insert(dir_key(root, ""));
+    state.workspace.expanded.insert(dir_key(root, "src"));
+    state.workspace.trees.insert(
+        root.into(),
+        vec![
+            TreeNode {
+                path: "src".into(),
+                name: "src".into(),
+                kind: "dir".into(),
+                children: vec![],
+            },
+            TreeNode {
+                path: "README.md".into(),
+                name: "README.md".into(),
+                kind: "file".into(),
+                children: vec![],
+            },
+        ],
+    );
+    state.workspace.children.insert(
+        dir_key(root, "src"),
+        vec![TreeNode {
+            path: "src/main.rs".into(),
+            name: "main.rs".into(),
+            kind: "file".into(),
+            children: vec![],
+        }],
+    );
+    state.workspace.git.insert(
+        root.into(),
+        GitView {
+            is_repo: true,
+            branch: Some("slot-1".into()),
+            staged: vec!["src/main.rs".into()],
+            unstaged: vec!["README.md".into()],
+            untracked: vec!["notes.txt".into()],
+            conflicts: vec![],
+        },
+    );
+    state.workspace.selected_file =
+        Some(SelectedFile { workspace_path: root.into(), relative_path: "src/main.rs".into() });
+    let scene_doc = FileDocument {
+        path: "src/main.rs".into(),
+        content: "fn main() {\n    println!(\"hello\");\n}\n".into(),
+        last_modified_at: 1,
+    };
+    let scene_outline = vec![OutlineItem {
+        id: "1".into(),
+        label: "fn main".into(),
+        kind: "function".into(),
+        line: 1,
+        end_line: Some(3),
+        depth: Some(0),
+    }];
+    state.editor.open_document(root, "src/main.rs", scene_doc.clone(), scene_outline.clone());
+    state.workspace.file_doc = Some(scene_doc);
+    state.workspace.outline = scene_outline;
+    state.shell.open_center(CenterTabKind::File);
     if let Status::Ready(snapshot) = &mut state.status {
         snapshot.workspace = WorkspaceView {
             open: true,
             name: "Adlo".into(),
-            root_path: "/repo/adlo".into(),
+            root_path: root.into(),
             files: vec![
                 FileNode { path: "src".into(), name: "src".into(), kind: "dir".into(), depth: 0 },
                 FileNode {
@@ -1563,7 +2024,7 @@ fn scene_workspace(state: &mut State) {
 
 fn scene_wizard(state: &mut State) {
     scene_ready(state);
-    state.screen = Screen::Wizard;
+    state.shell.wizard_open = true;
     if let Status::Ready(snapshot) = &mut state.status {
         snapshot.node.effective = "system".into();
         snapshot.node.installed_version = Some("24.15.0".into());
@@ -1585,27 +2046,15 @@ fn scene_wizard(state: &mut State) {
 
 fn scene_terminal(state: &mut State) {
     scene_ready(state);
-    state.screen = Screen::Terminal;
-    state.terminal_fixture = Some(TerminalState {
-        connected: true,
-        status: "已连接（场景）".to_string(),
-        session_id: Some("scene-term".to_string()),
-        cols: 80,
-        rows: 24,
-        lines: vec![
-            "PS C:\\dev> echo hi".to_string(),
-            "hi".to_string(),
-            "PS C:\\dev> ".to_string(),
-        ],
-        error: None,
-        frame_count: 3,
-        generation: 1,
-    });
+    state.shell.open_center(CenterTabKind::Terminal);
+    state.shell.open_tool(ToolId::Files);
+    terminal_ui::add_fixture_pane(state);
 }
 
 fn scene_browser(state: &mut State) {
     scene_ready(state);
-    state.screen = Screen::Browser;
+    state.shell.open_center(CenterTabKind::Browser);
+    state.shell.open_tool(ToolId::Files);
     state.browser_url_input = TextEdit::new("https://example.com/");
     let pixels = rune::Pixels::from_rgba(
         4,
@@ -1664,8 +2113,15 @@ fn scene_browser(state: &mut State) {
 
 fn scene_error(state: &mut State) {
     state.base_url = Some("http://127.0.0.1:9".to_string());
-    state.screen = Screen::Wizard;
+    state.shell.wizard_open = false;
+    state.shell.open_tool(ToolId::Files);
     state.status = Status::Error("请求 http://127.0.0.1:9/health 失败".into());
+}
+
+fn scene_shell(state: &mut State) {
+    scene_ready(state);
+    state.shell = ShellState::new();
+    state.shell.wizard_open = false;
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
@@ -1680,10 +2136,13 @@ pub fn start() {
         ("terminal", scene_terminal),
         ("browser", scene_browser),
         ("error", scene_error),
+        ("shell", scene_shell),
     ];
     spec.setup = Some(setup_state);
     spec.poll = Some(poll_state);
-    let app = rune::App::new(spec);
+    let app = rune::App::new(spec)
+        .titlebar(Titlebar::new(TITLEBAR_HEIGHT))
+        .on_key_capture(on_key_capture);
     let handle = app.handle();
     #[cfg(target_arch = "wasm32")]
     let wasm_handle = handle.clone();
@@ -1709,6 +2168,398 @@ pub fn start() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rune::rune_json::Value;
+    use std::collections::BTreeMap;
+
+    fn find_node<'a>(node: &'a Value, pred: &impl Fn(&Value) -> bool) -> Option<&'a Value> {
+        if pred(node) {
+            return Some(node);
+        }
+        node.get("children")?.as_array()?.iter().find_map(|child| find_node(child, pred))
+    }
+
+    fn by_key<'a>(tree: &'a Value, key: &str) -> Option<&'a Value> {
+        find_node(tree, &|n| n.get("key").and_then(Value::as_str) == Some(key))
+    }
+
+    #[test]
+    fn terminal_scene_supports_tabs_split_shell_menu_and_search() {
+        let mut state = State::new(None);
+        scene_terminal(&mut state);
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "terminal-tabs",
+            "terminal-tab-1",
+            "terminal-new",
+            "terminal-shell-row",
+            "terminal-shell-powershell",
+            "terminal-shell-wsl",
+            "terminal-menu",
+            "terminal-search-toggle",
+            "terminal-pane-1",
+            "terminal-output-1",
+            "terminal-input-1",
+            "terminal-line-0",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing terminal key {key}");
+        }
+        rt.click("terminal-shell-wsl");
+        rt.frame(0.016);
+        assert_eq!(rt.state.terminals.shell, "wsl");
+        rt.click("terminal-new");
+        rt.frame(0.016);
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "terminal-tab-2").is_some());
+        assert_eq!(rt.state.terminals.panes.len(), 2);
+        rt.click("terminal-menu");
+        rt.frame(0.016);
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "terminal-menu-popover").is_some());
+        rt.click("terminal-layout-split-v");
+        rt.frame(0.016);
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "terminal-split-v").is_some());
+        rt.click("terminal-search-toggle");
+        rt.frame(0.016);
+        assert!(by_key(&rt.accessibility_json(), "terminal-search-input").is_some());
+        rt.click("terminal-tab-close-2");
+        rt.frame(0.016);
+        assert_eq!(rt.state.terminals.panes.len(), 1);
+    }
+
+    #[test]
+    fn settings_groups_expose_general_shortcuts_harness_and_about_content() {
+        let mut state = State::new(None);
+        scene_ready(&mut state);
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        for (group, expected_key) in [
+            (SettingsGroup::General, "settings-general"),
+            (SettingsGroup::Shortcuts, "settings-shortcuts"),
+            (SettingsGroup::Workspace, "settings-workspace-group"),
+            (SettingsGroup::Storage, "settings-storage"),
+            (SettingsGroup::Dsh, "settings-dsh"),
+            (SettingsGroup::Opencode, "settings-opencode"),
+            (SettingsGroup::About, "settings-about"),
+        ] {
+            rt.click(&format!("settings-group-{}", group.id()));
+            rt.frame(0.016);
+            let tree = rt.accessibility_json();
+            assert!(by_key(&tree, expected_key).is_some(), "missing {expected_key}");
+        }
+        rt.click("settings-group-general");
+        rt.frame(0.016);
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "theme-mode-dark").is_some());
+        assert!(by_key(&tree, "language-en").is_some());
+        rt.click("theme-mode-dark");
+        rt.frame(0.016);
+        assert_eq!(rt.state.theme_mode, ThemeMode::Dark);
+        rt.click("language-en");
+        rt.frame(0.016);
+        assert_eq!(rt.state.lang, Lang::EnUs);
+        rt.click("settings-group-shortcuts");
+        rt.frame(0.016);
+        assert!(by_key(&rt.accessibility_json(), "shortcut-file.save").is_some());
+    }
+
+    #[test]
+    fn shell_scene_exposes_regions_tools_settings_nav_and_menu() {
+        let mut state = State::new(None);
+        scene_shell(&mut state);
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "titlebar",
+            "shell-menu-button",
+            "center-tab-strip",
+            "leftbar",
+            "center-pane",
+            "rightpanel",
+            "tool-files",
+            "tool-changes",
+            "tool-browser",
+            "tool-terminal",
+            "tool-plugins",
+            "tool-settings",
+            "titlebar-toggle-left",
+            "titlebar-toggle-right",
+            "titlebar-toggle-both",
+            "status-bar",
+            "server-status",
+            "center-launcher-browser",
+            "center-launcher-terminal",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing shell key {key}");
+        }
+        assert!(by_key(&tree, "nav-wizard").is_none(), "old top-nav must be gone");
+        rt.click("tool-settings");
+        rt.frame(0.016);
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "settings-nav").is_some());
+        for group in SettingsGroup::ALL {
+            let key = format!("settings-group-{}", group.id());
+            assert!(by_key(&tree, &key).is_some(), "missing {key}");
+        }
+        rt.click("settings-group-browser");
+        rt.frame(0.016);
+        assert!(by_key(&rt.accessibility_json(), "settings-browser-placeholder").is_some());
+        rt.click("shell-menu-button");
+        rt.frame(0.016);
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "hamburger-menu").is_some());
+        assert!(by_key(&tree, "menu-item-view.files").is_some());
+        assert!(by_key(&tree, "menu-item-settings").is_some());
+    }
+
+    #[test]
+    fn workspace_scene_shows_tree_changes_file_preview_and_dialog() {
+        let mut state = State::new(None);
+        scene_workspace(&mut state);
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "files-toolbar",
+            "workspace-search-input",
+            "workspace-root-ws-1",
+            "file-node-/repo/adlo-src",
+            "file-node-/repo/adlo-src/main.rs",
+            "file-node-/repo/adlo-README.md",
+            "file-selected",
+            "editor-panel",
+            "editor-tabs",
+            "editor-input",
+            "editor-path",
+            "editor-save",
+            "outline-panel",
+            "outline-item-0",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing workspace key {key}");
+        }
+        rt.click("workspace-add");
+        rt.frame(0.016);
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "workspace-dialog").is_some());
+        assert!(by_key(&tree, "workspace-dialog-input").is_some());
+        rt.click("workspace-dialog-cancel");
+        rt.frame(0.016);
+        assert!(by_key(&rt.accessibility_json(), "workspace-dialog").is_none());
+        rt.click("tool-changes");
+        rt.frame(0.016);
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "workspace-changes").is_some());
+        assert!(by_key(&tree, "changes-root-ws-1").is_some());
+        assert!(by_key(&tree, "changes-branch-ws-1").is_some());
+        assert!(by_key(&tree, "change-node-ws-1-staged-0").is_some());
+        assert!(by_key(&tree, "change-node-ws-1-unstaged-0").is_some());
+    }
+
+    #[test]
+    fn workspace_updates_apply_bundle_dir_file_and_search() {
+        let mut state = State::new(None);
+        let root = "/repo/demo";
+        let bundle = transport::WorkspaceBundle {
+            recent: vec![RecentWorkspace {
+                id: "ws-1".into(),
+                path: root.into(),
+                root_path: root.into(),
+                name: "demo".into(),
+                available: true,
+                ..Default::default()
+            }],
+            current: Some(workspace::WorkspaceSummary {
+                name: "demo".into(),
+                root_path: root.into(),
+            }),
+            trees: BTreeMap::from([(
+                root.to_string(),
+                vec![TreeNode {
+                    path: "src".into(),
+                    name: "src".into(),
+                    kind: "dir".into(),
+                    children: vec![],
+                }],
+            )]),
+            tree_errors: BTreeMap::new(),
+            git: BTreeMap::from([(
+                root.to_string(),
+                GitView {
+                    is_repo: true,
+                    branch: Some("main".into()),
+                    staged: vec!["a.rs".into()],
+                    ..Default::default()
+                },
+            )]),
+            git_errors: BTreeMap::new(),
+        };
+        workspace_ui::apply_update(
+            &mut state,
+            &WorkspaceOp::Refresh,
+            Ok(WorkspaceUpdate::Bundle(Ok(bundle))),
+        );
+        assert_eq!(state.workspace.selected_workspace.as_deref(), Some(root));
+        assert!(state.workspace.dir_expanded(root, ""));
+        assert_eq!(state.workspace.total_changes(), 1);
+
+        workspace_ui::apply_update(
+            &mut state,
+            &WorkspaceOp::LoadDir { workspace_path: root.into(), relative_path: "src".into() },
+            Ok(WorkspaceUpdate::Dir {
+                workspace_path: root.into(),
+                relative_path: "src".into(),
+                result: Ok(vec![TreeNode {
+                    path: "src/main.rs".into(),
+                    name: "main.rs".into(),
+                    kind: "file".into(),
+                    children: vec![],
+                }]),
+            }),
+        );
+        assert_eq!(state.workspace.children_for(root, "src").map(|c| c.len()), Some(1));
+
+        state.workspace.selected_file =
+            Some(SelectedFile { workspace_path: root.into(), relative_path: "src/main.rs".into() });
+        workspace_ui::apply_update(
+            &mut state,
+            &WorkspaceOp::OpenFile {
+                workspace_path: root.into(),
+                relative_path: "src/main.rs".into(),
+            },
+            Ok(WorkspaceUpdate::File {
+                workspace_path: root.into(),
+                relative_path: "src/main.rs".into(),
+                result: Ok(FileDocument {
+                    path: "src/main.rs".into(),
+                    content: "fn main() {}".into(),
+                    last_modified_at: 1,
+                }),
+                outline: Ok(vec![OutlineItem {
+                    id: "1".into(),
+                    label: "fn main".into(),
+                    kind: "function".into(),
+                    line: 1,
+                    end_line: None,
+                    depth: Some(0),
+                }]),
+            }),
+        );
+        assert!(state.workspace.file_doc.is_some());
+        assert_eq!(state.workspace.outline.len(), 1);
+
+        state.workspace.search_input = TextEdit::new("main");
+        state.workspace.search_query = "main".into();
+        state.workspace.search_mode = workspace::SearchMode::FileName;
+        workspace_ui::apply_update(
+            &mut state,
+            &WorkspaceOp::Search {
+                mode: workspace::SearchMode::FileName,
+                query: "main".into(),
+                offset: 0,
+                limit: 100,
+                workspace_path: Some(root.into()),
+                match_case: false,
+            },
+            Ok(WorkspaceUpdate::Search {
+                mode: workspace::SearchMode::FileName,
+                query: "main".into(),
+                offset: 0,
+                workspace_path: Some(root.into()),
+                result: Ok(transport::SearchPageResult::FileName {
+                    hits: vec![workspace::FileNameHit {
+                        path: "src/main.rs".into(),
+                        name: "main.rs".into(),
+                    }],
+                    has_more: true,
+                }),
+            }),
+        );
+        assert_eq!(state.workspace.search_file_hits.len(), 1);
+        assert!(state.workspace.search_has_more);
+        assert!(!state.workspace.search_loading);
+    }
+
+    #[test]
+    fn editor_diff_and_saved_updates_apply_to_state() {
+        let mut state = State::new(None);
+        let root = "/repo/demo";
+        state.workspace.recent = vec![RecentWorkspace {
+            id: "ws-1".into(),
+            path: root.into(),
+            root_path: root.into(),
+            name: "demo".into(),
+            available: true,
+            ..Default::default()
+        }];
+        state.workspace.selected_workspace = Some(root.into());
+        let id = state.editor.open_document(
+            root,
+            "src/main.rs",
+            FileDocument { path: "src/main.rs".into(), content: "old".into(), last_modified_at: 1 },
+            vec![],
+        );
+        state.editor.edit_for(id).text = "changed".into();
+        state.editor.recompute_dirty(id);
+        assert!(state.editor.active_tab().unwrap().dirty);
+        workspace_ui::apply_update(
+            &mut state,
+            &WorkspaceOp::SaveFile {
+                workspace_path: root.into(),
+                relative_path: "src/main.rs".into(),
+                content: "changed".into(),
+            },
+            Ok(WorkspaceUpdate::Saved {
+                workspace_path: root.into(),
+                relative_path: "src/main.rs".into(),
+                result: Ok(FileDocument {
+                    path: "src/main.rs".into(),
+                    content: "changed".into(),
+                    last_modified_at: 2,
+                }),
+            }),
+        );
+        assert!(!state.editor.active_tab().unwrap().dirty);
+        assert_eq!(state.editor.active_tab().unwrap().saved_content, "changed");
+        editor_ui::open_diff(&mut state, root.into(), "src/main.rs".into());
+        workspace_ui::apply_update(
+            &mut state,
+            &WorkspaceOp::ChangePreview {
+                workspace_path: root.into(),
+                relative_path: "src/main.rs".into(),
+            },
+            Ok(WorkspaceUpdate::Diff {
+                workspace_path: root.into(),
+                relative_path: "src/main.rs".into(),
+                result: Ok(workspace::ChangePreview {
+                    path: "src/main.rs".into(),
+                    change_kind: "modified".into(),
+                    status: "modified".into(),
+                    base_exists: true,
+                    current_exists: true,
+                    base_content: "old".into(),
+                    current_content: "changed".into(),
+                }),
+            }),
+        );
+        assert!(state.editor.diff.preview.is_some());
+        assert_eq!(state.shell.active_center_kind(), CenterTabKind::Diff);
+    }
+
+    #[test]
+    fn workspace_dialog_empty_input_warns_without_network() {
+        let mut state = State::new(None);
+        state
+            .workspace
+            .start_dialog(WorkspaceDialog::CreateFile { workspace_path: "/repo/demo".into() }, "");
+        workspace_ui::confirm_dialog(&mut state);
+        assert!(state.workspace.dialog.is_open());
+        assert!(state.workspace.banner_error.is_some());
+        assert_eq!(state.shell.toasts.len(), 1);
+        assert_eq!(state.shell.toasts[0].kind, ToastKind::Warning);
+    }
 
     #[test]
     fn apply_install_error_records_dep_specific_message() {
@@ -1748,7 +2599,9 @@ mod tests {
             Op::SelectHost { deps: vec!["cef".into()] },
             Ok(Snapshot::default()),
         );
-        assert_eq!(state.screen, Screen::Settings);
+        assert_eq!(state.shell.active_tool, ToolId::Settings);
+        assert_eq!(state.shell.settings_group, SettingsGroup::Environment);
+        assert!(!state.shell.wizard_open);
     }
 
     #[cfg(not(target_arch = "wasm32"))]

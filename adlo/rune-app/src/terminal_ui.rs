@@ -1,0 +1,665 @@
+//! Multi-tab / split terminal workspace for the Rune shell (Slice 4).
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
+use rune::tok::type_;
+use rune::{Color, El, TextEdit, Tx, col, el, row, text_input};
+
+use crate::State;
+use crate::components::{ICON_CLOSE, ICON_FOLDER_PLUS, ICON_TERMINAL, icon_button};
+use crate::i18n::{Lang, t_lang};
+use crate::terminal::{TerminalClient, TerminalOptions, TerminalState};
+use crate::theme::Theme;
+
+fn raw_text(value: impl Into<String>) -> El {
+    rune::text(value.into())
+}
+
+fn label(lang: Lang, key: &str) -> String {
+    t_lang(lang, key)
+}
+
+pub struct TerminalPane {
+    pub id: u64,
+    pub title: String,
+    pub client: Option<TerminalClient>,
+    pub fixture: Option<TerminalState>,
+    pub input: TextEdit,
+    pub last_gen: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TerminalLayout {
+    #[default]
+    Single,
+    SplitV,
+    SplitH,
+}
+
+pub struct TerminalManager {
+    pub panes: Vec<TerminalPane>,
+    pub active: Option<u64>,
+    next_id: u64,
+    pub layout: TerminalLayout,
+    pub shell: String,
+    pub menu_open: bool,
+    pub search_open: bool,
+    pub search_input: TextEdit,
+    pub search_query: String,
+}
+
+impl Default for TerminalManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TerminalManager {
+    pub fn new() -> Self {
+        Self {
+            panes: Vec::new(),
+            active: None,
+            next_id: 1,
+            layout: TerminalLayout::Single,
+            shell: "default".to_string(),
+            menu_open: false,
+            search_open: false,
+            search_input: TextEdit::new(""),
+            search_query: String::new(),
+        }
+    }
+
+    pub fn shell_for_new_pane(&self) -> Option<String> {
+        match self.shell.as_str() {
+            "powershell" => Some("powershell.exe".to_string()),
+            "cmd" => Some("cmd.exe".to_string()),
+            "bash" => Some("bash.exe".to_string()),
+            "wsl" => Some("wsl.exe".to_string()),
+            _ => None,
+        }
+    }
+
+    pub fn active_pane(&self) -> Option<&TerminalPane> {
+        let id = self.active?;
+        self.panes.iter().find(|pane| pane.id == id).or_else(|| self.panes.first())
+    }
+
+    pub fn pane(&self, id: u64) -> Option<&TerminalPane> {
+        self.panes.iter().find(|pane| pane.id == id)
+    }
+
+    pub fn open_pane(
+        &mut self,
+        base_url: Option<&str>,
+        waker: Option<rune::Waker>,
+        options: TerminalOptions,
+        fixture: Option<TerminalState>,
+    ) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        let shell_name = options
+            .shell
+            .as_deref()
+            .map(|shell| shell.trim_end_matches(".exe").to_string())
+            .unwrap_or_else(|| "shell".to_string());
+        let client = match (base_url, waker) {
+            (Some(base), Some(waker)) => {
+                Some(TerminalClient::start_with_options(base, waker, options.clone()))
+            },
+            _ => None,
+        };
+        self.panes.push(TerminalPane {
+            id,
+            title: shell_name,
+            client,
+            fixture,
+            input: TextEdit::new(""),
+            last_gen: 0,
+        });
+        self.active = Some(id);
+        self.menu_open = false;
+        id
+    }
+
+    pub fn close_pane(&mut self, id: u64) {
+        let Some(index) = self.panes.iter().position(|pane| pane.id == id) else {
+            return;
+        };
+        self.panes.remove(index);
+        if self.active == Some(id) {
+            self.active =
+                self.panes.get(index.min(self.panes.len().saturating_sub(1))).map(|pane| pane.id);
+        }
+    }
+
+    pub fn poll_generation(&mut self) -> bool {
+        let mut changed = false;
+        for pane in &mut self.panes {
+            let generation = pane
+                .client
+                .as_ref()
+                .and_then(|client| client.state().lock().ok().map(|guard| guard.generation))
+                .or_else(|| pane.fixture.as_ref().map(|fixture| fixture.generation));
+            if let Some(generation) = generation
+                && generation != pane.last_gen
+            {
+                pane.last_gen = generation;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub fn input_mut(&mut self, id: u64) -> &mut TextEdit {
+        let index = self.panes.iter().position(|pane| pane.id == id).unwrap_or(0);
+        &mut self.panes[index].input
+    }
+}
+
+pub fn ensure_terminal(state: &mut State) {
+    if state.terminals.panes.is_empty() {
+        let options = TerminalOptions {
+            shell: state.terminals.shell_for_new_pane(),
+            cwd: state.workspace.workspace_root_for_selected(),
+        };
+        state.terminals.open_pane(state.base_url.as_deref(), state.waker.clone(), options, None);
+    }
+}
+
+pub(crate) fn open_new_pane(state: &mut State) {
+    let options = TerminalOptions {
+        shell: state.terminals.shell_for_new_pane(),
+        cwd: state.workspace.workspace_root_for_selected(),
+    };
+    state.terminals.open_pane(state.base_url.as_deref(), state.waker.clone(), options, None);
+}
+
+pub(crate) fn submit_input_for(state: &mut State, id: u64) {
+    let Some(pane) = state.terminals.panes.iter_mut().find(|pane| pane.id == id) else {
+        return;
+    };
+    let line = pane.input.text.trim_end_matches(['\r', '\n']).to_string();
+    if let Some(client) = &pane.client {
+        client.send_input(format!("{line}\r"));
+    }
+    pane.input.clear();
+}
+
+fn pane_snapshot(pane: &TerminalPane, base_url: Option<&str>) -> TerminalState {
+    if let Some(client) = &pane.client
+        && let Ok(guard) = client.state().lock()
+    {
+        return guard.clone();
+    }
+    if let Some(fixture) = &pane.fixture {
+        return fixture.clone();
+    }
+    TerminalState {
+        status: if base_url.is_some() {
+            "尚未连接".to_string()
+        } else {
+            "未配置服务器".to_string()
+        },
+        cols: 80,
+        rows: 24,
+        ..TerminalState::default()
+    }
+}
+
+pub fn terminal_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
+    let manager = &state.terminals;
+    let k = |name: &str| format!("{prefix}{name}");
+    let mut root = col().key(k("terminal")).w_full().h_full().min_h(0.0).gap(8.0);
+    if manager.panes.is_empty() {
+        root = root.child(
+            raw_text(label(lang, "noOpenTerminalSessions"))
+                .key(k("terminal-empty"))
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        );
+        root = root.child(
+            raw_text(label(lang, "terminalNewTerminal"))
+                .key(k("terminal-new"))
+                .role("button")
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.accent)
+                .padding(8.0)
+                .on_press(|state: &mut State| open_new_pane(state)),
+        );
+        return root;
+    }
+    let active_id = manager.active_pane().map(|pane| pane.id);
+    let mut tabs = row().key(k("terminal-tabs")).w_full().center_y().gap(2.0);
+    for pane in &manager.panes {
+        let id = pane.id;
+        let active = Some(id) == active_id;
+        let title = pane
+            .fixture
+            .as_ref()
+            .and_then(|f| f.session_id.clone())
+            .or_else(|| {
+                pane.client.as_ref().and_then(|client| {
+                    client.state().lock().ok().and_then(|state| state.session_id.clone())
+                })
+            })
+            .map(|sid| format!("{} · {sid}", pane.title))
+            .unwrap_or_else(|| format!("{} · #{}", pane.title, id));
+        tabs = tabs.child(
+            row()
+                .key(k(&format!("terminal-tab-{id}")))
+                .role("tab")
+                .label(title.clone())
+                .checked(active)
+                .focusable(true)
+                .h(26.0)
+                .px(8.0)
+                .center_y()
+                .gap(4.0)
+                .radius(6.0)
+                .fill(if active { t.bg_active } else { Color::TRANSPARENT })
+                .hover(t.bg_hover)
+                .press(t.bg_active)
+                .on_press(move |state: &mut State| state.terminals.active = Some(id))
+                .child(raw_text(title).font(type_::LABEL).color(if active {
+                    t.text
+                } else {
+                    t.text_secondary
+                }))
+                .child(icon_button(
+                    k(&format!("terminal-tab-close-{id}")),
+                    &ICON_CLOSE,
+                    label(lang, "close"),
+                    false,
+                    t,
+                    move |state: &mut State, _tx: &mut Tx| state.terminals.close_pane(id),
+                )),
+        );
+    }
+    tabs = tabs.child(icon_button(
+        k("terminal-new"),
+        &ICON_FOLDER_PLUS,
+        label(lang, "terminalNewTerminal"),
+        false,
+        t,
+        |state: &mut State, _tx: &mut Tx| open_new_pane(state),
+    ));
+
+    let mut shell_row = row().key(k("terminal-shell-row")).w_full().center_y().gap(4.0).child(
+        raw_text(label(lang, "shellTypeSelect"))
+            .key(k("terminal-shell-label"))
+            .font(type_::LABEL)
+            .color(t.text_secondary),
+    );
+    for (shell, label_text) in [
+        ("default", "shell"),
+        ("powershell", "PowerShell"),
+        ("cmd", "cmd"),
+        ("bash", "Bash"),
+        ("wsl", "WSL"),
+    ] {
+        let active = manager.shell == shell;
+        shell_row = shell_row.child(
+            raw_text(label_text)
+                .key(k(&format!("terminal-shell-{shell}")))
+                .role("button")
+                .label(label_text)
+                .checked(active)
+                .focusable(true)
+                .h(26.0)
+                .px(6.0)
+                .center_y()
+                .radius(6.0)
+                .fill(if active { t.bg_active } else { Color::TRANSPARENT })
+                .hover(t.bg_hover)
+                .press(t.bg_active)
+                .on_press(move |state: &mut State| state.terminals.shell = shell.to_string())
+                .font(type_::LABEL)
+                .color(if active { t.text } else { t.text_secondary }),
+        );
+    }
+    shell_row = shell_row
+        .child(el().grow(1.0))
+        .child(icon_button(
+            k("terminal-menu"),
+            &ICON_TERMINAL,
+            label(lang, "appMenu"),
+            manager.menu_open,
+            t,
+            |state: &mut State, _tx: &mut Tx| {
+                state.terminals.menu_open = !state.terminals.menu_open;
+            },
+        ))
+        .child(icon_button(
+            k("terminal-search-toggle"),
+            &ICON_TERMINAL,
+            label(lang, "searchPanelSearch"),
+            manager.search_open || !manager.search_query.is_empty(),
+            t,
+            |state: &mut State, _tx: &mut Tx| {
+                state.terminals.search_open = !state.terminals.search_open;
+            },
+        ));
+
+    let mut content = col().key(k("terminal-content")).w_full().grow(1.0).min_h(0.0).gap(8.0);
+    let pane_ids: Vec<u64> = match manager.layout {
+        TerminalLayout::Single => active_id.into_iter().collect(),
+        TerminalLayout::SplitV | TerminalLayout::SplitH => {
+            manager.panes.iter().take(2).map(|pane| pane.id).collect()
+        },
+    };
+    let pane_els: Vec<El> = pane_ids
+        .into_iter()
+        .filter_map(|id| manager.pane(id))
+        .map(|pane| pane_view(state, pane, t, lang, &k, Some(pane.id) == active_id))
+        .collect();
+    match manager.layout {
+        TerminalLayout::Single => {
+            if let Some(pane) = pane_els.into_iter().next() {
+                content = content.child(pane);
+            }
+        },
+        TerminalLayout::SplitV => {
+            content = content.child(
+                row()
+                    .key(k("terminal-split-v"))
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .gap(8.0)
+                    .children(pane_els),
+            );
+        },
+        TerminalLayout::SplitH => {
+            content = content.child(
+                col()
+                    .key(k("terminal-split-h"))
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .gap(8.0)
+                    .children(pane_els),
+            );
+        },
+    }
+    let mut toolbar = col().key(k("terminal-toolbar")).w_full().gap(6.0);
+    if manager.menu_open {
+        toolbar = toolbar.child(
+            row()
+                .key(k("terminal-menu-popover"))
+                .w_full()
+                .gap(10.0)
+                .center_y()
+                .child(
+                    raw_text(label(lang, "terminalNewTerminal"))
+                        .key(k("terminal-menu-new"))
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(|state: &mut State| open_new_pane(state)),
+                )
+                .child(
+                    raw_text(label(lang, "terminalLayoutModeLabel"))
+                        .key(k("terminal-layout-single"))
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(if manager.layout == TerminalLayout::Single {
+                            t.accent
+                        } else {
+                            t.text_secondary
+                        })
+                        .on_press(|state: &mut State| {
+                            state.terminals.layout = TerminalLayout::Single;
+                            state.terminals.menu_open = false;
+                        }),
+                )
+                .child(
+                    raw_text(label(lang, "terminalSplitRight"))
+                        .key(k("terminal-layout-split-v"))
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(if manager.layout == TerminalLayout::SplitV {
+                            t.accent
+                        } else {
+                            t.text_secondary
+                        })
+                        .on_press(|state: &mut State| {
+                            state.terminals.layout = TerminalLayout::SplitV;
+                            state.terminals.menu_open = false;
+                        }),
+                )
+                .child(
+                    raw_text(label(lang, "terminalSplitDown"))
+                        .key(k("terminal-layout-split-h"))
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(if manager.layout == TerminalLayout::SplitH {
+                            t.accent
+                        } else {
+                            t.text_secondary
+                        })
+                        .on_press(|state: &mut State| {
+                            state.terminals.layout = TerminalLayout::SplitH;
+                            state.terminals.menu_open = false;
+                        }),
+                ),
+        );
+    }
+    if manager.search_open || !manager.search_query.is_empty() {
+        toolbar = toolbar.child(
+            row()
+                .key(k("terminal-search-bar"))
+                .w_full()
+                .center_y()
+                .gap(6.0)
+                .child(
+                    text_input(&manager.search_input, type_::BODY)
+                        .key(k("terminal-search-input"))
+                        .label(label(lang, "searchPanelSearch"))
+                        .placeholder(label(lang, "searchPlaceholder"), t.text_secondary)
+                        .color(t.text)
+                        .grow(1.0)
+                        .h(28.0)
+                        .padding(6.0)
+                        .radius(6.0)
+                        .fill(t.bg_input)
+                        .on_edit(|state: &mut State| &mut state.terminals.search_input)
+                        .on_submit(|state: &mut State, _| {
+                            state.terminals.search_query =
+                                state.terminals.search_input.text.trim().to_string();
+                        }),
+                )
+                .child(
+                    raw_text(label(lang, "terminalSearchLabel"))
+                        .key(k("terminal-search-label"))
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
+                ),
+        );
+    }
+    root = root.child(tabs).child(shell_row).child(toolbar).child(content);
+    root
+}
+
+fn pane_view(
+    state: &State,
+    pane: &TerminalPane,
+    t: &Theme,
+    lang: Lang,
+    k: &dyn Fn(&str) -> String,
+    active: bool,
+) -> El {
+    let ts = pane_snapshot(pane, state.base_url.as_deref());
+    let status = if ts.connected {
+        format!(
+            "{} · {}",
+            crate::i18n::tr_status(&ts.status),
+            ts.session_id.as_deref().unwrap_or("—")
+        )
+    } else {
+        crate::i18n::tr_status(&ts.status)
+    };
+    let id = pane.id;
+    let header = row()
+        .key(k(&format!("terminal-header-{id}")))
+        .w_full()
+        .justify_between()
+        .center_y()
+        .gap(8.0)
+        .child(
+            col()
+                .gap(2.0)
+                .child(
+                    raw_text(format!(
+                        "{} {}×{}",
+                        ts.cwd.as_deref().unwrap_or(&pane.title),
+                        ts.cols,
+                        ts.rows
+                    ))
+                    .key(k(&format!("terminal-title-{id}")))
+                    .font(type_::LABEL)
+                    .color(if active { t.text } else { t.text_secondary })
+                    .truncate(),
+                )
+                .child(
+                    raw_text(format!("{} · frames {}", status, ts.frame_count))
+                        .key(k(&format!("terminal-status-{id}")))
+                        .font(type_::LABEL)
+                        .color(if ts.connected { t.accent } else { t.text_secondary }),
+                ),
+        )
+        .child(
+            row()
+                .key(k(&format!("terminal-actions-{id}")))
+                .gap(8.0)
+                .center_y()
+                .child(
+                    raw_text("100×30")
+                        .key(k(&format!("terminal-resize-{id}")))
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(move |state: &mut State| {
+                            if let Some(pane) =
+                                state.terminals.panes.iter().find(|pane| pane.id == id)
+                                && let Some(client) = &pane.client
+                            {
+                                client.resize(100, 30);
+                            }
+                        }),
+                )
+                .child(
+                    raw_text(label(lang, "retry"))
+                        .key(k(&format!("terminal-reconnect-{id}")))
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(move |state: &mut State| {
+                            if let Some(pane) =
+                                state.terminals.panes.iter().find(|pane| pane.id == id)
+                                && let Some(client) = &pane.client
+                            {
+                                client.reconnect();
+                            }
+                        }),
+                ),
+        );
+    let query = state.terminals.search_query.to_ascii_lowercase();
+    let matching: Vec<&String> = ts
+        .lines
+        .iter()
+        .filter(|line| query.is_empty() || line.to_ascii_lowercase().contains(&query))
+        .collect();
+    let mut output = col()
+        .key(k(&format!("terminal-output-{id}")))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .padding(12.0)
+        .radius(10.0)
+        .fill(t.card)
+        .gap(2.0)
+        .child(
+            raw_text(format!("{} ({})", label(lang, "terminalOutputLabel"), matching.len()))
+                .key(k(&format!("terminal-output-count-{id}")))
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        );
+    if ts.lines.is_empty() {
+        output = output.child(
+            raw_text(label(lang, "loading"))
+                .key(k(&format!("terminal-output-empty-{id}")))
+                .font(type_::BODY.mono())
+                .color(t.text_secondary),
+        );
+    } else {
+        let skip = matching.len().saturating_sub(200);
+        for (idx, line) in matching.iter().skip(skip).enumerate() {
+            let display = if line.is_empty() { " ".to_string() } else { (*line).clone() };
+            output = output.child(
+                raw_text(display)
+                    .key(k(&format!("terminal-line-{idx}")))
+                    .font(type_::BODY.mono())
+                    .color(if !query.is_empty() { t.accent } else { t.text }),
+            );
+        }
+    }
+    let input = text_input(&pane.input, type_::BODY)
+        .key(k(&format!("terminal-input-{id}")))
+        .label(label(lang, "terminalInputLabel"))
+        .placeholder(label(lang, "terminalInputLabel"), t.text_secondary)
+        .color(t.text)
+        .grow(1.0)
+        .h(42.0)
+        .padding(10.0)
+        .radius(10.0)
+        .fill(t.card)
+        .on_edit(move |state: &mut State| state.terminals.input_mut(id))
+        .on_submit(move |state: &mut State, _| submit_input_for(state, id));
+    col()
+        .key(k(&format!("terminal-pane-{id}")))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(6.0)
+        .child(
+            row()
+                .key(k("terminal-pane-select"))
+                .w_full()
+                .on_press(move |state: &mut State| state.terminals.active = Some(id))
+                .child(header),
+        )
+        .child(output.scroll(rune::ScrollSpec { stick_bottom: true }))
+        .child(row().key(k("terminal-input-row")).w_full().gap(8.0).child(input))
+}
+
+pub(crate) fn add_fixture_pane(state: &mut State) {
+    state.terminals.panes.clear();
+    state.terminals.open_pane(
+        None,
+        None,
+        TerminalOptions::default(),
+        Some(TerminalState {
+            connected: true,
+            status: "已连接（场景）".to_string(),
+            session_id: Some("scene-term".to_string()),
+            cwd: Some("/repo/adlo".to_string()),
+            cols: 80,
+            rows: 24,
+            lines: vec![
+                "PS C:\\dev> echo hi".to_string(),
+                "hi".to_string(),
+                "PS C:\\dev> ".to_string(),
+            ],
+            error: None,
+            frame_count: 3,
+            generation: 1,
+            ..TerminalState::default()
+        }),
+    );
+}
