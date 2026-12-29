@@ -259,6 +259,126 @@ impl MediaPreview {
     }
 }
 
+fn count_pdf_pages(bytes: &[u8]) -> usize {
+    let needle = b"/Type";
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i + needle.len() <= bytes.len() {
+        if &bytes[i..i + needle.len()] == needle {
+            let mut j = i + needle.len();
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if bytes[j..].starts_with(b"/Page")
+                && !bytes.get(j + 5).is_some_and(|byte| byte.is_ascii_alphanumeric())
+            {
+                count += 1;
+            }
+            i = j.min(i + 1);
+        } else {
+            i += 1;
+        }
+    }
+    count
+}
+
+/// Best-effort PDF header metadata (version + page count) for metadata preview.
+pub fn describe_pdf(bytes: &[u8]) -> String {
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]);
+    let version = head
+        .find("%PDF-")
+        .map(|idx| {
+            head[idx + 5..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '.')
+                .collect::<String>()
+        })
+        .filter(|version| !version.is_empty());
+    let pages = count_pdf_pages(bytes);
+    match (version, pages) {
+        (Some(version), pages) => {
+            format!("PDF {version} · {pages} 页（内联光栅化待原生 PDF 后端）")
+        },
+        (None, _) => "PDF（缺少 %PDF- 头）".to_string(),
+    }
+}
+
+fn le_u16(bytes: &[u8], offset: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(bytes.get(offset..offset + 2)?.try_into().ok()?))
+}
+
+fn le_u32(bytes: &[u8], offset: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes.get(offset..offset + 4)?.try_into().ok()?))
+}
+
+/// Parse a RIFF/WAVE header into a readable summary (channels/sample rate/duration).
+pub fn describe_wav(bytes: &[u8]) -> Option<String> {
+    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut offset = 12usize;
+    let mut channels = 0u16;
+    let mut sample_rate = 0u32;
+    let mut bits = 0u16;
+    let mut byte_rate = 0u32;
+    let mut data_size = 0u32;
+    while offset + 8 <= bytes.len() {
+        let id = &bytes[offset..offset + 4];
+        let size = le_u32(bytes, offset + 4)? as usize;
+        let body = offset + 8;
+        if id == b"fmt " && body + 16 <= bytes.len() {
+            channels = le_u16(bytes, body + 2)?;
+            sample_rate = le_u32(bytes, body + 4)?;
+            byte_rate = le_u32(bytes, body + 8)?;
+            bits = le_u16(bytes, body + 14)?;
+        } else if id == b"data" {
+            data_size = size.min(u32::MAX as usize) as u32;
+            break;
+        }
+        offset = body.saturating_add(size).saturating_add(size % 2);
+    }
+    if channels == 0 || sample_rate == 0 {
+        return None;
+    }
+    let seconds = if byte_rate > 0 { f64::from(data_size) / f64::from(byte_rate) } else { 0.0 };
+    Some(format!("WAV 音频 · {} Hz · {channels} 声道 · {bits} bit · {seconds:.1}s", sample_rate))
+}
+
+fn id3v1_tag(bytes: &[u8]) -> Option<String> {
+    if bytes.len() < 128 {
+        return None;
+    }
+    let tail = &bytes[bytes.len() - 128..];
+    if &tail[0..3] != b"TAG" {
+        return None;
+    }
+    let decode = |slice: &[u8]| {
+        let end = slice.iter().position(|b| *b == 0).unwrap_or(slice.len());
+        String::from_utf8_lossy(&slice[..end]).trim().to_string()
+    };
+    let title = decode(&tail[3..33]);
+    let artist = decode(&tail[33..63]);
+    if title.is_empty() && artist.is_empty() {
+        None
+    } else {
+        Some(format!("{artist} - {title}").trim_matches([' ', '-']).to_string())
+    }
+}
+
+pub fn describe_audio(ext: &str, bytes: &[u8]) -> String {
+    if ext == "wav"
+        && let Some(summary) = describe_wav(bytes)
+    {
+        return summary;
+    }
+    if ext == "mp3"
+        && let Some(tag) = id3v1_tag(bytes)
+    {
+        return format!("MP3 音频 · {tag} · {} 字节（内联播放待后续切片）", bytes.len());
+    }
+    format!("{} 音频 · {} 字节（内联播放待后续切片）", ext.to_ascii_uppercase(), bytes.len())
+}
+
 pub fn decode_media_preview(relative_path: &str, content_type: &str, bytes: &[u8]) -> MediaPreview {
     let kind = media_kind_for(relative_path).unwrap_or("binary").to_string();
     let mut preview = MediaPreview {
@@ -308,6 +428,10 @@ pub fn decode_media_preview(relative_path: &str, content_type: &str, bytes: &[u8
                 preview.note = Some(format!("图像解码失败：{error}"));
             },
         }
+    } else if kind == "pdf" {
+        preview.note = Some(describe_pdf(bytes));
+    } else if kind == "audio" {
+        preview.note = Some(describe_audio(&ext, bytes));
     } else {
         preview.note = Some(format!("{kind} 媒体元数据（内联渲染待后续切片）"));
     }
@@ -797,6 +921,49 @@ mod tests {
             assert!(bad.pixels.is_none());
             assert!(bad.note.is_some());
         }
+    }
+
+    #[test]
+    fn pdf_and_audio_metadata_descriptions() {
+        let pdf =
+            b"%PDF-1.7\n1 0 obj\n<< /Type /Page >>\nendobj\n2 0 obj\n<< /Type /Page >>\nendobj\n";
+        let summary = describe_pdf(pdf);
+        assert!(summary.contains("PDF 1.7"), "{summary}");
+        assert!(summary.contains("2 页"), "{summary}");
+        assert!(describe_pdf(b"not a pdf").contains("缺少"));
+
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36u32 + 192_000).to_le_bytes());
+        wav.extend_from_slice(b"WAVE");
+        wav.extend_from_slice(b"fmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        wav.extend_from_slice(&2u16.to_le_bytes()); // stereo
+        wav.extend_from_slice(&48_000u32.to_le_bytes());
+        wav.extend_from_slice(&192_000u32.to_le_bytes()); // byte rate
+        wav.extend_from_slice(&4u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&192_000u32.to_le_bytes());
+        wav.extend_from_slice(&[0u8; 16]);
+        let wav_summary = describe_wav(&wav).expect("wav summary");
+        assert!(wav_summary.contains("48000 Hz"), "{wav_summary}");
+        assert!(wav_summary.contains("2 声道"), "{wav_summary}");
+        assert!(wav_summary.contains("1.0s"), "{wav_summary}");
+
+        let mut mp3 = vec![0u8; 200];
+        mp3[0] = 0xFF;
+        let tail = mp3.len() - 128;
+        mp3[tail..tail + 3].copy_from_slice(b"TAG");
+        mp3[tail + 3..tail + 8].copy_from_slice(b"Song\0");
+        mp3[tail + 33..tail + 39].copy_from_slice(b"Band\0\0");
+        let audio = describe_audio("mp3", &mp3);
+        assert!(audio.contains("Band - Song"), "{audio}");
+
+        let preview = decode_media_preview("docs/spec.pdf", "application/pdf", pdf);
+        assert_eq!(preview.kind, "pdf");
+        assert!(preview.note.unwrap_or_default().contains("PDF 1.7"));
     }
 
     #[test]
