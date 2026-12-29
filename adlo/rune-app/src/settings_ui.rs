@@ -367,14 +367,16 @@ fn storage_view(snapshot: Option<&Snapshot>, t: &Theme, lang: Lang) -> El {
 }
 
 fn harness_view(state: &State, group: SettingsGroup, t: &Theme, lang: Lang) -> El {
-    let (key, title_key, ready, note_text) = match group {
+    let (id, key, title_key, ready, note_text) = match group {
         SettingsGroup::Dsh => (
+            crate::harness::HarnessId::Dsh,
             "settings-dsh",
             "settingsDsh",
             state.snapshot().map(|s| s.dsh_ready).unwrap_or(false),
             state.snapshot().map(|s| s.dsh_note.clone()).unwrap_or_default(),
         ),
         _ => (
+            crate::harness::HarnessId::Opencode,
             "settings-opencode",
             "settingsOpencode",
             state.snapshot().map(|s| s.opencode_ready).unwrap_or(false),
@@ -403,8 +405,12 @@ fn harness_view(state: &State, group: SettingsGroup, t: &Theme, lang: Lang) -> E
                 .focusable(true)
                 .font(type_::LABEL)
                 .color(t.accent)
-                .on_press(|state: &mut State| crate::request_probe(state, false)),
+                .on_press(move |state: &mut State| {
+                    crate::request_probe(state, false);
+                    crate::request_harness(state, crate::harness::HarnessOp::Load { id });
+                }),
         )
+        .child(crate::harness_ui::harness_view(state, id, t, lang))
 }
 
 fn about_view(state: &State, t: &Theme, lang: Lang) -> El {

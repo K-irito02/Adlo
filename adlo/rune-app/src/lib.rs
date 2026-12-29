@@ -15,6 +15,8 @@ mod editor;
 mod editor_ui;
 mod git_vis;
 mod git_vis_ui;
+mod harness;
+mod harness_ui;
 mod i18n;
 mod i18n_catalog;
 mod model;
@@ -105,6 +107,11 @@ struct State {
     git_vis: git_vis_ui::GitVisUiState,
     #[cfg(not(target_arch = "wasm32"))]
     git_vis_latest: Latest<(String, git_vis::GitVisBundle)>,
+    harness: harness_ui::HarnessUiState,
+    harness_queue: VecDeque<harness::HarnessOp>,
+    harness_inflight: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    harness_latest: Latest<(harness::HarnessOp, harness::HarnessUpdate)>,
     periph: periph_ui::PeripheralUiState,
     periph_queue: VecDeque<periph::PeripheralOp>,
     periph_inflight: bool,
@@ -155,6 +162,10 @@ impl State {
             terminals: TerminalManager::default(),
             git_vis: git_vis_ui::GitVisUiState::default(),
             git_vis_latest: Latest::default(),
+            harness: harness_ui::HarnessUiState::default(),
+            harness_queue: VecDeque::new(),
+            harness_inflight: false,
+            harness_latest: Latest::default(),
             periph: periph_ui::PeripheralUiState::default(),
             periph_queue: VecDeque::new(),
             periph_inflight: false,
@@ -196,6 +207,9 @@ impl State {
             waker: None,
             terminals: TerminalManager::default(),
             git_vis: git_vis_ui::GitVisUiState::default(),
+            harness: harness_ui::HarnessUiState::default(),
+            harness_queue: VecDeque::new(),
+            harness_inflight: false,
             periph: periph_ui::PeripheralUiState::default(),
             periph_queue: VecDeque::new(),
             periph_inflight: false,
@@ -366,6 +380,11 @@ fn apply_op_result(state: &mut State, op: Op, result: Result<Snapshot, String>) 
                 if state.periph.plugins.is_empty() {
                     periph_ui::request(state, periph::PeripheralOp::LoadPlugins);
                 }
+                for id in [harness::HarnessId::Dsh, harness::HarnessId::Opencode] {
+                    if !state.harness.panel(id).loaded {
+                        request_harness(state, harness::HarnessOp::Load { id });
+                    }
+                }
             }
             if !matches!(&op, Op::Probe { .. }) {
                 state.shell.push_toast(message, ToastKind::Success);
@@ -418,6 +437,48 @@ fn request_select_host(state: &mut State) {
         deps = vec!["node".into(), "git".into(), "bash".into(), "cef".into()];
     }
     request_op(state, Op::SelectHost { deps });
+}
+
+fn start_next_harness(state: &mut State) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if state.harness_inflight {
+            return;
+        }
+        let Some(base_url) = state.base_url.clone() else {
+            return;
+        };
+        let Some(op) = state.harness_queue.pop_front() else {
+            return;
+        };
+        state.harness_inflight = true;
+        state.harness_latest.request((op, base_url), |(op, base_url)| {
+            let update = harness::run(&base_url, &op);
+            (op, update)
+        });
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = state;
+    }
+}
+
+fn request_harness(state: &mut State, op: harness::HarnessOp) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if state.base_url.is_none() {
+            let panel = state.harness.panel_mut(op.id());
+            panel.error = Some("adl-server 未连接".to_string());
+            return;
+        }
+        state.last_message = Some(op.busy_label());
+        state.harness_queue.push_back(op);
+        start_next_harness(state);
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (state, op);
+    }
 }
 
 fn request_git_vis(state: &mut State, root_path: String) {
@@ -644,6 +705,12 @@ fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
             state.git_vis.root_path = root_path;
             state.git_vis.error = None;
             state.git_vis.bundle = Some(bundle);
+            changed = true;
+        }
+        if let Some((_op, update)) = state.harness_latest.take() {
+            state.harness_inflight = false;
+            harness_ui::apply_update(state, update);
+            start_next_harness(state);
             changed = true;
         }
         let events_gen = state
@@ -2485,7 +2552,8 @@ fn setup_state(state: &mut State, waker: rune::Waker) {
         state.latest.set_waker(waker.clone());
         state.workspace_latest.set_waker(waker.clone());
         state.periph_latest.set_waker(waker.clone());
-        state.git_vis_latest.set_waker(waker);
+        state.git_vis_latest.set_waker(waker.clone());
+        state.harness_latest.set_waker(waker);
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -3462,6 +3530,63 @@ mod tests {
             "sysmon-close",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing sysmon key {key}");
+        }
+    }
+
+    #[test]
+    fn harness_settings_show_version_status_catalog_and_task() {
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_settings_group(SettingsGroup::Dsh);
+        state.harness.dsh.loaded = true;
+        state.harness.dsh.bundle = harness::HarnessBundle {
+            status: Some(harness::HarnessVersionStatus {
+                current_selected: Some("1.0.0".into()),
+                installed: vec!["1.0.0".into(), "0.9.0".into()],
+                latest_available: Some("1.1.0".into()),
+                has_update: true,
+                prerelease_available: Some("1.2.0-beta.1".into()),
+                has_prerelease_update: true,
+            }),
+            catalog: Some(harness::HarnessCatalog {
+                stable: vec!["1.1.0".into(), "1.0.0".into()],
+                prerelease: vec!["1.2.0-beta.1".into()],
+                latest_stable: Some("1.1.0".into()),
+                latest_prerelease: Some("1.2.0-beta.1".into()),
+            }),
+            task: Some(harness::HarnessTask {
+                kind: "dsh-install".into(),
+                version: "1.1.0".into(),
+                phase: "installing".into(),
+                percent: Some(40),
+                done: 4,
+                total: 10,
+                cancellable: true,
+            }),
+            errors: Vec::new(),
+        };
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "settings-dsh",
+            "dsh-settings",
+            "dsh-refresh",
+            "dsh-update",
+            "dsh-reinstall",
+            "dsh-version-status",
+            "dsh-version-prerelease",
+            "dsh-installed-version-0",
+            "dsh-revert-1",
+            "dsh-uninstall-1",
+            "dsh-task",
+            "dsh-task-cancel",
+            "dsh-install-input",
+            "dsh-install-button",
+            "dsh-catalog-stable-0",
+            "dsh-catalog-install-stable-0",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing harness key {key}");
         }
     }
 
