@@ -32,11 +32,11 @@ test("parses the red-proof test, revert list and optional filters", () => {
     "--test",
     "src/a.test.ts",
     "--revert",
-    "adlo/frontend/src/a.ts",
+    "adlo/rune-app/src/a.ts",
     "--revert",
-    "adlo/frontend/src/b.ts",
+    "adlo/rune-app/src/b.ts",
     "--revert-hunk",
-    "adlo/frontend/src/c.ts:2",
+    "adlo/rune-app/src/c.ts:2",
     "--base",
     "HEAD~1",
     "--name",
@@ -45,8 +45,8 @@ test("parses the red-proof test, revert list and optional filters", () => {
     "90000",
   ]);
   assert.equal(options.test, "src/a.test.ts");
-  assert.deepEqual(options.reverts, ["adlo/frontend/src/a.ts", "adlo/frontend/src/b.ts"]);
-  assert.deepEqual(options.revertHunks, ["adlo/frontend/src/c.ts:2"]);
+  assert.deepEqual(options.reverts, ["adlo/rune-app/src/a.ts", "adlo/rune-app/src/b.ts"]);
+  assert.deepEqual(options.revertHunks, ["adlo/rune-app/src/c.ts:2"]);
   assert.equal(options.base, "HEAD~1");
   assert.equal(options.baseExplicit, true);
   assert.equal(options.fromTestsAck, null);
@@ -86,21 +86,21 @@ test("parses the red-proof test, revert list and optional filters", () => {
 test("formats concise revert summaries with path cap for ack evidence", () => {
   const plan = [
     {
-      file: "adlo/frontend/src/a.tsx",
-      labels: ["adlo/frontend/src/a.tsx (whole file, lines 1-20, 30-44)"],
+      file: "adlo/rune-app/src/a.tsx",
+      labels: ["adlo/rune-app/src/a.tsx (whole file, lines 1-20, 30-44)"],
     },
-    { file: "adlo/frontend/src/b.tsx", labels: ["adlo/frontend/src/b.tsx:10-12 [hunk #1]"] },
-    { file: "adlo/frontend/src/c.tsx", labels: ["adlo/frontend/src/c.tsx:3 [hunk #2]"] },
-    { file: "adlo/frontend/src/d.tsx", labels: ["adlo/frontend/src/d.tsx:7 [hunk #3]"] },
+    { file: "adlo/rune-app/src/b.tsx", labels: ["adlo/rune-app/src/b.tsx:10-12 [hunk #1]"] },
+    { file: "adlo/rune-app/src/c.tsx", labels: ["adlo/rune-app/src/c.tsx:3 [hunk #2]"] },
+    { file: "adlo/rune-app/src/d.tsx", labels: ["adlo/rune-app/src/d.tsx:7 [hunk #3]"] },
   ];
   assert.match(formatRevertSummary(plan), /whole file, lines 1-20/);
   assert.equal(
     formatRevertSummary(plan, { concise: true }),
-    "adlo/frontend/src/a.tsx; adlo/frontend/src/b.tsx; adlo/frontend/src/c.tsx 等 4 个文件",
+    "adlo/rune-app/src/a.tsx; adlo/rune-app/src/b.tsx; adlo/rune-app/src/c.tsx 等 4 个文件",
   );
   assert.equal(
     formatRevertSummary(plan.slice(0, 2), { concise: true }),
-    "adlo/frontend/src/a.tsx; adlo/frontend/src/b.tsx",
+    "adlo/rune-app/src/a.tsx; adlo/rune-app/src/b.tsx",
   );
   assert.equal(formatRevertSummary([], { concise: true }), "");
 });
@@ -108,23 +108,23 @@ test("formats concise revert summaries with path cap for ack evidence", () => {
 test("records isolated red-proof evidence into unchecked ack lines only", () => {
   const ack = [
     "# New tests ack — rev2",
-    "- [ ] adlo/frontend/src/a.test.ts::first case — 待填：删掉哪行会变红",
-    "- [x] adlo/frontend/src/a.test.ts::second case — 人工证据保留",
-    "- [ ] adlo/frontend/src/b.test.ts::third case — 待填",
+    "- [ ] adlo/rune-app/src/a.test.ts::first case — 待填：删掉哪行会变红",
+    "- [x] adlo/rune-app/src/a.test.ts::second case — 人工证据保留",
+    "- [ ] adlo/rune-app/src/b.test.ts::third case — 待填",
   ].join("\n");
   const recorded = recordAckEvidence(ack, [
     {
-      key: "adlo/frontend/src/a.test.ts::first case",
+      key: "adlo/rune-app/src/a.test.ts::first case",
       passed: true,
-      evidence: "实测隔离回退 adlo/frontend/src/a.tsx:1-2 后失败（exit=1）",
+      evidence: "实测隔离回退 adlo/rune-app/src/a.tsx:1-2 后失败（exit=1）",
     },
     {
-      key: "adlo/frontend/src/a.test.ts::second case",
+      key: "adlo/rune-app/src/a.test.ts::second case",
       passed: true,
       evidence: "新证据不应覆盖人工勾选",
     },
     {
-      key: "adlo/frontend/src/b.test.ts::third case",
+      key: "adlo/rune-app/src/b.test.ts::third case",
       passed: false,
       evidence: "未变红不回填",
     },
@@ -132,13 +132,13 @@ test("records isolated red-proof evidence into unchecked ack lines only", () => 
   assert.equal(recorded.written, 1);
   assert.match(
     recorded.text,
-    /- \[x\] adlo\/frontend\/src\/a\.test\.ts::first case — 实测隔离回退 adlo\/frontend\/src\/a\.tsx:1-2 后失败（exit=1）/,
+    /- \[x\] adlo\/rune-app\/src\/a\.test\.ts::first case — 实测隔离回退 adlo\/rune-app\/src\/a\.tsx:1-2 后失败（exit=1）/,
   );
   assert.match(
     recorded.text,
-    /- \[x\] adlo\/frontend\/src\/a\.test\.ts::second case — 人工证据保留/,
+    /- \[x\] adlo\/rune-app\/src\/a\.test\.ts::second case — 人工证据保留/,
   );
-  assert.match(recorded.text, /- \[ \] adlo\/frontend\/src\/b\.test\.ts::third case — 待填/);
+  assert.match(recorded.text, /- \[ \] adlo\/rune-app\/src\/b\.test\.ts::third case — 待填/);
 });
 
 test("resolves script and Rust tests with matching runner invocations", () => {
@@ -192,7 +192,7 @@ test("resolves script and Rust tests with matching runner invocations", () => {
 
 test("requires a test file and at least one revert target", () => {
   assert.throws(() => parseArgs(["--test", "src/a.test.ts"]), /at least one --revert/);
-  assert.throws(() => parseArgs(["--revert", "adlo/frontend/src/a.ts"]), /--test is required/);
+  assert.throws(() => parseArgs(["--revert", "adlo/rune-app/src/a.ts"]), /--test is required/);
   assert.throws(
     () => parseArgs(["--test", "src/a.test.ts", "--revert", "x", "--timeout", "0"]),
     /--timeout/,
@@ -205,18 +205,18 @@ test("requires a test file and at least one revert target", () => {
 
 test("parses and dedupes tests-ack cases while skipping title-only renames", () => {
   const ack = [
-    "- [x] adlo/frontend/src/a.test.ts::first case — 删掉 a.ts:1 会红",
-    "- [ ] adlo/frontend/src/b.test.ts::second (case) — 待填：删掉哪行会变红",
-    "- [x] adlo/frontend/src/c.test.ts::old title — 既有用例仅改名（断言与正文未变），无需删除性推演",
-    "- [x] adlo/frontend/src/a.test.ts::first case — duplicate ignored",
+    "- [x] adlo/rune-app/src/a.test.ts::first case — 删掉 a.ts:1 会红",
+    "- [ ] adlo/rune-app/src/b.test.ts::second (case) — 待填：删掉哪行会变红",
+    "- [x] adlo/rune-app/src/c.test.ts::old title — 既有用例仅改名（断言与正文未变），无需删除性推演",
+    "- [x] adlo/rune-app/src/a.test.ts::first case — duplicate ignored",
   ].join("\n");
   assert.deepEqual(parseAckBatchCases(ack), [
-    { test: "adlo/frontend/src/a.test.ts", name: "first case" },
-    { test: "adlo/frontend/src/b.test.ts", name: "second (case)" },
+    { test: "adlo/rune-app/src/a.test.ts", name: "first case" },
+    { test: "adlo/rune-app/src/b.test.ts", name: "second (case)" },
   ]);
-  assert.equal(isTestLikePath("adlo/frontend/src/a.test.tsx"), true);
-  assert.equal(isTestLikePath("adlo/frontend/src/__tests__/helpers.ts"), true);
-  assert.equal(isTestLikePath("adlo/frontend/src/a.ts"), false);
+  assert.equal(isTestLikePath("adlo/rune-app/src/a.test.tsx"), true);
+  assert.equal(isTestLikePath("adlo/rune-app/src/__tests__/helpers.ts"), true);
+  assert.equal(isTestLikePath("adlo/rune-app/src/a.ts"), false);
   assert.equal(isTestLikePath("adlo/crates/pty/tests/conpty_passthrough.rs"), true);
   assert.equal(isTestLikePath("adlo/crates/pty/src/session_manager.rs"), false);
 });
@@ -380,10 +380,10 @@ test("batch plan fails early when manifest ownership cannot resolve a test", () 
   const dir = mkdtempSync(join(tmpdir(), "adl-red-proof-batch-missing-"));
   try {
     const ackPath = join(dir, "tests-ack-r1-rev1.md");
-    writeFileSync(ackPath, "- [ ] adlo/frontend/src/unowned.test.ts::lost — 待填\n", "utf8");
+    writeFileSync(ackPath, "- [ ] adlo/rune-app/src/unowned.test.ts::lost — 待填\n", "utf8");
     writeFileSync(
       join(dir, "manifest-r1-rev1.md"),
-      ["## Scope ownership", "", "### other (1)", "- adlo/frontend/src/other.ts"].join("\n"),
+      ["## Scope ownership", "", "### other (1)", "- adlo/rune-app/src/other.ts"].join("\n"),
       "utf8",
     );
     assert.throws(() => buildBatchPlanFromAck({ ackPath }), /cannot find .*scope ownership/);
@@ -393,11 +393,11 @@ test("batch plan fails early when manifest ownership cannot resolve a test", () 
 });
 
 test("parses hunk index and new-file line range selectors", () => {
-  assert.deepEqual(parseRevertHunkSpec("adlo/frontend/src/a.ts:2"), {
-    file: "adlo/frontend/src/a.ts",
+  assert.deepEqual(parseRevertHunkSpec("adlo/rune-app/src/a.ts:2"), {
+    file: "adlo/rune-app/src/a.ts",
     kind: "index",
     index: 2,
-    raw: "adlo/frontend/src/a.ts:2",
+    raw: "adlo/rune-app/src/a.ts:2",
   });
   assert.deepEqual(parseRevertHunkSpec("C:\\repo\\a.ts:10-12"), {
     file: "C:\\repo\\a.ts",
@@ -455,23 +455,14 @@ test("rejects a stale hunk instead of corrupting the isolated copy", () => {
 
 test("counts only executed failing tests as RED, not collection or setup errors", () => {
   assert.equal(
-    hasExecutedTestFailure("frontend", 1, "Test Files  1 failed (1)\n Tests  1 failed (1)"),
-    true,
-  );
-  assert.equal(hasExecutedTestFailure("frontend", 0, "Tests  1 passed (1)"), false);
-  assert.equal(
     hasExecutedTestFailure(
-      "frontend",
+      "node-test",
       1,
-      'Test Files  1 failed (1)\n Tests  no tests\nError: Failed to resolve import "@testing-library/jest-dom/vitest"',
+      'not ok 1 - sample\nError: Failed to resolve import "missing"',
     ),
     false,
   );
-  assert.equal(
-    hasExecutedTestFailure("frontend", 1, "Test Files 1 failed (1)\n Tests  no tests"),
-    false,
-  );
-  assert.equal(hasExecutedTestFailure("frontend", 1, "No test found in suite"), false);
+  assert.equal(hasExecutedTestFailure("node-test", 1, "Failed to load url sample"), false);
   assert.equal(hasExecutedTestFailure("node-test", 1, "✖ sample test failed"), true);
   assert.equal(hasExecutedTestFailure("node-test", 0, "pass 1"), false);
   assert.equal(

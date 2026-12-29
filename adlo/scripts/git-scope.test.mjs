@@ -164,7 +164,7 @@ test("createGit throws on failure unless the caller opts into optional failure",
 test("resolveRepoRoot walks up to the .git marker", () => {
   const repo = initTempRepo();
   try {
-    const nested = path.join(repo.dir, "adlo", "frontend", "scripts");
+    const nested = path.join(repo.dir, "adlo", "scripts", "nested");
     mkdirSync(nested, { recursive: true });
     assert.equal(resolveRepoRoot(nested), repo.dir);
   } finally {

@@ -298,7 +298,7 @@ export function isCodePath(file) {
   if (/\.(ts|tsx|js|jsx|mjs|cjs|rs|css)$/.test(normalized)) {
     return true;
   }
-  return /(?:^|\/)(?:package\.json|Cargo\.toml|Cargo\.lock|pnpm-lock\.yaml|tauri\.conf\.json)$/.test(
+  return /(?:^|\/)(?:package\.json|Cargo\.toml|Cargo\.lock|pnpm-lock\.yaml|rune\.conf\.json)$/.test(
     normalized,
   );
 }

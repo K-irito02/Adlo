@@ -86,17 +86,17 @@ test("readManifestScopeFiles extracts per-scope file lists", () => {
 test("rejects numeric and temp-looking untracked files", () => {
   assert.deepEqual(
     findSuspiciousUntracked([
-      "adlo/frontend/11",
-      "adlo/frontend/12",
-      "adlo\\frontend\\13",
+      "adlo/rune-app/11",
+      "adlo/rune-app/12",
+      "adlo\\rune-app\\13",
       "notes.log",
       "script.tmp",
       "debug.out",
     ]),
     [
-      "adlo/frontend/11",
-      "adlo/frontend/12",
-      "adlo\\frontend\\13",
+      "adlo/rune-app/11",
+      "adlo/rune-app/12",
+      "adlo\\rune-app\\13",
       "notes.log",
       "script.tmp",
       "debug.out",
@@ -107,7 +107,7 @@ test("rejects numeric and temp-looking untracked files", () => {
 test("keeps normal new source and docs files", () => {
   assert.deepEqual(
     findSuspiciousUntracked([
-      "adlo/frontend/src/feature/new.ts",
+      "adlo/rune-app/src/feature/new.ts",
       "docs/adr/0014-example.md",
       ".review-diffs/tmp/check.txt",
     ]),
@@ -427,19 +427,19 @@ test("parses the new escape hatches", () => {
 });
 
 test("recognizes generated artifacts and honors --exclude-generated", () => {
-  assert.equal(isGeneratedArtifact("adlo/frontend/src/a.generated.ts"), true);
-  assert.equal(isGeneratedArtifact("adlo/frontend/src/a.generated.css"), true);
-  assert.equal(isGeneratedArtifact("adlo/frontend/src/shared/generated/types.ts"), true);
-  assert.equal(isGeneratedArtifact("adlo/frontend/src/shared/ipc-types.generated.ts"), true);
+  assert.equal(isGeneratedArtifact("adlo/rune-app/src/a.generated.ts"), true);
+  assert.equal(isGeneratedArtifact("adlo/rune-app/src/a.generated.css"), true);
+  assert.equal(isGeneratedArtifact("adlo/rune-app/src/shared/generated/types.ts"), true);
+  assert.equal(isGeneratedArtifact("adlo/rune-app/src/shared/ipc-types.generated.ts"), true);
   assert.equal(
-    isGeneratedArtifact("adlo/frontend/src/app/features/about/thirdPartyNotices.ts"),
+    isGeneratedArtifact("adlo/rune-app/src/app/features/about/thirdPartyNotices.ts"),
     false,
   );
   assert.equal(
-    isGeneratedArtifact("adlo/frontend/src/app/features/about/thirdPartyNotices.generated.test.ts"),
+    isGeneratedArtifact("adlo/rune-app/src/app/features/about/thirdPartyNotices.generated.test.ts"),
     false,
   );
-  assert.equal(isGeneratedArtifact("adlo/frontend/src/a.generated.tsx"), true);
+  assert.equal(isGeneratedArtifact("adlo/rune-app/src/a.generated.tsx"), true);
   assert.equal(parseArgs(["--exclude-generated"]).excludeGenerated, true);
 });
 
@@ -465,7 +465,7 @@ test("requires an [x] acknowledgement per claim", () => {
 
 test("collects absolute and numeric claims with new-file line numbers", () => {
   const dir = mkdtempSync(join(tmpdir(), "adl-review-snapshot-"));
-  const file = "adlo/frontend/src/foo.ts";
+  const file = "adlo/rune-app/src/foo.ts";
   try {
     writeFileSync(
       join(dir, `${safeSnapshotName(file)}-r1-rev5.diff`),
@@ -495,7 +495,7 @@ test("collects absolute and numeric claims with new-file line numbers", () => {
 
 test("collects Chinese universal-quantifier claims (所有…都 / 全部…都)", () => {
   const dir = mkdtempSync(join(tmpdir(), "adl-review-snapshot-"));
-  const file = "adlo/frontend/src/foo.ts";
+  const file = "adlo/rune-app/src/foo.ts";
   try {
     writeFileSync(
       join(dir, `${safeSnapshotName(file)}-r1-rev9.diff`),
@@ -518,7 +518,7 @@ test("collects Chinese universal-quantifier claims (所有…都 / 全部…都)
 
 test("clears stale claims and ack files when a regenerated rev has no claims", () => {
   const dir = mkdtempSync(join(tmpdir(), "adl-review-snapshot-"));
-  const file = "adlo/frontend/src/foo.ts";
+  const file = "adlo/rune-app/src/foo.ts";
   try {
     writeFileSync(
       join(dir, `${safeSnapshotName(file)}-r2-rev6.diff`),
@@ -641,11 +641,11 @@ test("parses --phase and defaults to r1", () => {
 test("suggests directory globs for unowned review files", () => {
   assert.deepEqual(
     suggestScopeGlobs([
-      "adlo/frontend/src/app/i18n/__tests__/keys.test.ts",
-      "adlo/frontend/src/app/i18n/__tests__/other.test.ts",
-      "adlo/frontend/src/styles/tokens.css",
+      "adlo/rune-app/src/app/i18n/__tests__/keys.test.ts",
+      "adlo/rune-app/src/app/i18n/__tests__/other.test.ts",
+      "adlo/rune-app/src/styles/tokens.css",
     ]),
-    ["adlo/frontend/src/app/i18n/__tests__/**", "adlo/frontend/src/styles/**"],
+    ["adlo/rune-app/src/app/i18n/__tests__/**", "adlo/rune-app/src/styles/**"],
   );
   assert.deepEqual(JSON.parse(suggestScopeSnippet([".husky/pre-commit"])), {
     "additional-scope": [".husky/**"],
@@ -664,9 +664,9 @@ test("reads review scopes from a JSON file", () => {
   const dir = mkdtempSync(join(tmpdir(), "adl-review-scopes-"));
   const file = join(dir, "scopes.json");
   try {
-    writeFileSync(file, JSON.stringify({ frontend: ["adlo/frontend/**"] }), "utf8");
+    writeFileSync(file, JSON.stringify({ "rune-app": ["adlo/rune-app/**"] }), "utf8");
     assert.deepEqual(parseScopesInput(file, process.cwd()), {
-      frontend: ["adlo/frontend/**"],
+      "rune-app": ["adlo/rune-app/**"],
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -688,9 +688,9 @@ test("resolves repository-relative review scopes files", () => {
 test("prefers an existing scopes file even when its name starts with a brace", () => {
   const dir = mkdtempSync(join(tmpdir(), "adl-review-scopes-"));
   try {
-    writeFileSync(join(dir, "{scopes}.json"), JSON.stringify({ frontend: ["adlo/frontend/**"] }));
+    writeFileSync(join(dir, "{scopes}.json"), JSON.stringify({ "rune-app": ["adlo/rune-app/**"] }));
     assert.deepEqual(parseScopesInput("{scopes}.json", dir), {
-      frontend: ["adlo/frontend/**"],
+      "rune-app": ["adlo/rune-app/**"],
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -791,12 +791,10 @@ test("scope ownership reports duplicates and unowned files", () => {
 
 test("built-in default scopes cover new files and skip empty scopes", () => {
   const result = buildDefaultScopeOwnership([
-    "adlo/frontend/src/app/features/diff-viewer/InlineDiffViewer.tsx",
-    "adlo/frontend/src/app/regions/right-panel/panels/ChangesPanel.tsx",
-    "adlo/frontend/src/app/utils/appPerfMetrics.ts",
     "adlo/crates/adl-logging/src/perf_telemetry.rs",
     "adlo/scripts/review-red-proof.mjs",
-    "adlo/frontend/src/app/features/editor/CodeEditor.tsx",
+    "adlo/rune-app/src/lib.rs",
+    "adlo/resources/env-baseline.json",
     "adlo/crates/server/src/main.rs",
     "adlo/.cargo/config.toml",
   ]);
@@ -805,17 +803,10 @@ test("built-in default scopes cover new files and skip empty scopes", () => {
   assert.deepEqual(
     result.entries.map(({ scope, files }) => [scope, files]),
     [
-      ["diff-viewer", ["adlo/frontend/src/app/features/diff-viewer/InlineDiffViewer.tsx"]],
-      ["changes-panel", ["adlo/frontend/src/app/regions/right-panel/panels/ChangesPanel.tsx"]],
-      [
-        "telemetry",
-        [
-          "adlo/frontend/src/app/utils/appPerfMetrics.ts",
-          "adlo/crates/adl-logging/src/perf_telemetry.rs",
-        ],
-      ],
+      ["telemetry", ["adlo/crates/adl-logging/src/perf_telemetry.rs"]],
       ["scripts", ["adlo/scripts/review-red-proof.mjs"]],
-      ["frontend", ["adlo/frontend/src/app/features/editor/CodeEditor.tsx"]],
+      ["rune-app", ["adlo/rune-app/src/lib.rs"]],
+      ["resources", ["adlo/resources/env-baseline.json"]],
       ["rust", ["adlo/crates/server/src/main.rs"]],
       ["repo", ["adlo/.cargo/config.toml"]],
     ],

@@ -18,7 +18,7 @@ test("matches third-party skills in all three mirrors", () => {
 
 test("does not match project-built skills or product code", () => {
   assert.equal(isThirdPartySkillPath(".agents/skills/parallel-branch-development/SKILL.md"), false);
-  assert.equal(isThirdPartySkillPath("adlo/frontend/src/app/App.tsx"), false);
+  assert.equal(isThirdPartySkillPath("adlo/rune-app/src/lib.rs"), false);
   assert.equal(isThirdPartySkillPath(".agents/skills/taste-skill"), false);
   assert.equal(isThirdPartySkillPath("adlo/scripts/check-source-hygiene.mjs"), false);
 });

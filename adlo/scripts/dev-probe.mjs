@@ -135,7 +135,7 @@ export function readListenerPids(ports, { platform = process.platform, runner = 
 
 /**
  * Probe two port ranges and resolve every open port's PID from one listener
- * snapshot. `dev-status` passes the dev-frontend ports and prototype ports;
+ * snapshot. `dev-status` passes the dev server ports and prototype ports;
  * `isOpenImpl` / `listenerPids` are injectable for tests.
  */
 export async function probeInstancePorts(

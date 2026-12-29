@@ -187,7 +187,7 @@ test("portFromUrl reads the port and rejects non-urls", () => {
 
 // ── 该拿哪个 target 判归属 ──────────────────────────────────────────────
 
-test("prefers a dev frontend page over other http pages", () => {
+test("prefers a dev app page over other http pages", () => {
   // 浏览器标签页通常是用户访问的站点；dev 前端页面才携带工作树信息。
   const targets = [
     { type: "page", url: "https://github.com/" },

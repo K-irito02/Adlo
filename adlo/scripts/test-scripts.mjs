@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 /**
- * Run every script test without assuming `adlo/frontend` exists. While the React
- * transition shell is present its `frontend/scripts/*.test.mjs` are included;
- * after Slice 8 removes the frontend, only the repo-level script tests run.
+ * Run all repo-level script tests (`adlo/scripts/*.test.mjs`).
  */
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -23,10 +21,7 @@ function collect(dir) {
     .map((name) => path.join(dir, name));
 }
 
-const files = [
-  ...collect(path.join(adloRoot, "scripts")),
-  ...collect(path.join(adloRoot, "frontend/scripts")),
-];
+const files = collect(path.join(adloRoot, "scripts"));
 if (files.length === 0) {
   console.log("[test:scripts] no script tests found, skipped");
   process.exit(0);

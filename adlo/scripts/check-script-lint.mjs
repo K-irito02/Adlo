@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Dev-tooling lint: `adlo/scripts/*.mjs` gets a syntax check plus lightweight
- * duplicate switch-case / object-key checks without requiring frontend ESLint.
+ * duplicate switch-case / object-key checks without requiring an external JS linter.
  *
  * Usage:
  *   node scripts/check-script-lint.mjs [files...]   # default: adlo/scripts/*.mjs

@@ -824,9 +824,6 @@ export function hasExecutedTestFailure(targetKind, status, output) {
   const text = String(output ?? "");
   if (/No test found/i.test(text)) return false;
   if (/Failed to resolve import|Failed to load url|Tests\s+no tests\b/i.test(text)) return false;
-  if (targetKind === "frontend") {
-    return /Tests\s+[^\r\n]*\b[1-9]\d*\s+failed\b/i.test(text);
-  }
   if (targetKind === "rust") {
     return /test result:\s*FAILED/i.test(text) && /\b[1-9]\d*\s+failed\b/i.test(text);
   }

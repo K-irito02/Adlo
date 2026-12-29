@@ -4,7 +4,7 @@
  * - 两处 `.adl-logs/`：删除超 7 天文件与 `debug-logs*`；`adlo/.adl-logs/` 保留最新
  *   一份 `adl-server-logs*.txt` 供 retro / 收尾排查复核 ERROR，其余 server 日志删除；
  * - 根 `test-artifacts/`：删除超 3 天临时文件；
- * - 仓库内 `.playwright-cli/`（根 / adlo / frontend）整目录删除；
+ * - 仓库内 `.playwright-cli/`（根 / adlo）整目录删除；
  * - 可选 `--temp-dir <dir> --temp-prefix <prefix>`：只删该目录中指定前缀的本次探针产物。
  *
  * 默认 dry-run，仅打印将删除项；加 `--apply` 才执行。删除前过滤被 git 跟踪的文件。

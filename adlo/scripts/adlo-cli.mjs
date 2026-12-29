@@ -6,8 +6,7 @@
  *   pnpm run adlo -- pnpm <pnpm args...>
  *   pnpm run adlo -- node <script args...>
  *
- * Avoids `ENOENT adlo/adlo` / `root/frontend` cwd mistakes when switching
- * between repo root and `adlo/`.
+ * Avoids `ENOENT adlo/adlo` cwd mistakes when switching between repo root and `adlo/`.
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";

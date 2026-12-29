@@ -203,22 +203,11 @@ export function buildScopeOwnership(files, scopeMap) {
  * 默认模式不做重复归属校验，也不要求每个 scope 都命中文件。
  */
 export const DEFAULT_REVIEW_SCOPES = {
-  "diff-viewer": ["adlo/frontend/src/app/features/diff-viewer/**"],
-  "changes-panel": [
-    "adlo/frontend/src/app/regions/right-panel/**",
-    "adlo/frontend/src/app/stores/**",
-    "adlo/frontend/src/app/i18n/**",
-  ],
-  telemetry: [
-    "adlo/crates/adl-logging/**",
-    "adlo/frontend/src/app/utils/**",
-    "adlo/frontend/src/app/hooks/useAppStartup.ts",
-    "adlo/frontend/src/main.tsx",
-    "adlo/frontend/src/vite-env.d.ts",
-  ],
+  telemetry: ["adlo/crates/adl-logging/**"],
   scripts: ["adlo/scripts/**"],
-  frontend: ["adlo/frontend/**"],
-  rust: ["adlo/crates/**", "adlo/src-tauri/**"],
+  "rune-app": ["adlo/rune-app/**"],
+  resources: ["adlo/resources/**"],
+  rust: ["adlo/crates/**", "adlo/browser-engine/**"],
   repo: ["**"],
 };
 
@@ -467,7 +456,7 @@ function worktreeHasUncommittedChanges() {
 }
 
 /**
- * 审查子代理曾把临时输出重定向到 `adlo/frontend/11` / `12`，随后被
+ * 审查子代理曾把临时输出重定向到 `adlo/rune-app/11` / `12`，随后被
  * `git add -N` 带进快照。这里只拦“纯数字名 / 临时扩展名”这类高置信度产物；
  * 正常新增源码不受影响。误报时用 `--allow-untracked`。
  */
@@ -1381,8 +1370,8 @@ function main() {
   for (const file of files) {
     const group = file.startsWith("adlo/crates/")
       ? "backend (crates)"
-      : file.startsWith("adlo/frontend/")
-        ? "frontend"
+      : file.startsWith("adlo/rune-app/")
+        ? "rune-app"
         : file.startsWith("docs/") || file === "CONTEXT.md" || file === "GLOSSARY.md"
           ? "docs"
           : "other";
@@ -1482,8 +1471,8 @@ function main() {
   );
   console.log(
     [
-      "[review-snapshot] 下一 rev 增量静态门禁（中间修复轮；零问题候选轮仍跑完整 check:changed）：",
-      `  pnpm --dir adlo/frontend run check:review:since -- --since-state "${statePath}"`,
+      "[review-snapshot] 下一 rev 增量静态门禁（中间修复轮；零问题候选轮仍跑完整 check:fast）：",
+      `  pnpm --dir adlo run check:fast`,
     ].join("\n"),
   );
   if (claims > 0) {

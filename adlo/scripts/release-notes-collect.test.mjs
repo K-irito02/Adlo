@@ -127,11 +127,11 @@ test("builds a report that records source gaps, statuses, and old-path existence
     ],
     changed: [
       {
-        label: "frontend app",
-        path: "adlo/frontend/src/app",
+        label: "Rune app",
+        path: "adlo/rune-app/src",
         files: [
-          { path: "adlo/frontend/src/app/features/new.tsx", status: "new" },
-          { path: "adlo/frontend/src/app/features/old.tsx", status: "changed" },
+          { path: "adlo/rune-app/src/features/new.ts", status: "new" },
+          { path: "adlo/rune-app/src/features/old.ts", status: "changed" },
         ],
       },
     ],
@@ -142,9 +142,9 @@ test("builds a report that records source gaps, statuses, and old-path existence
   assert.match(markdown, /merged PRs：查询失败 — gh auth failed/);
   assert.match(markdown, /状态：已完成（用户确认） \/ 待用户确认/);
   assert.match(markdown, /进度文件缺失/);
-  assert.match(markdown, /frontend app \(adlo\/frontend\/src\/app, 2\)/);
-  assert.match(markdown, /features\/new\.tsx \[new\]/);
-  assert.match(markdown, /features\/old\.tsx \[changed\]/);
+  assert.match(markdown, /Rune app \(adlo\/rune-app\/src, 2\)/);
+  assert.match(markdown, /features\/new\.ts \[new\]/);
+  assert.match(markdown, /features\/old\.ts \[changed\]/);
   assert.match(markdown, /不写进发布说明/);
 });
 

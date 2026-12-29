@@ -2,8 +2,7 @@
 /**
  * Rune release staging (Slice 8): build `adl-server`, `adlo-rune` and the
  * `adlo-media-session` helper, then copy them + bundled resources into an
- * output directory with a version manifest. This replaces the Tauri externalBin
- * staging for the Rune shell.
+ * output directory with a version manifest.
  *
  * Usage:
  *   node scripts/package-rune.mjs [--profile debug|release] [--out <dir>] [--skip-build]

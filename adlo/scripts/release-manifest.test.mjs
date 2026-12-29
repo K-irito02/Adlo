@@ -30,7 +30,7 @@ test("downloadUrl points at the right host and tag", () => {
   );
 });
 
-test("buildManifest emits the tauri static manifest shape", () => {
+test("buildManifest emits the updater static manifest shape", () => {
   const manifest = buildManifest({
     version: "0.1.1",
     notes: "test",

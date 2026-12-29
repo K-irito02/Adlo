@@ -6,9 +6,8 @@
  *   node scripts/rune-sign.mjs --installer <setup.exe> --seed <base64 32-byte seed>
  *        [--pubkey <b64|@file>] [--version <v>] [--out <file.sig>]
  *
- * Writes `<installer>.sig` containing base64(minisign signature text), matching
- * the Tauri updater `.sig` contract so both `rune-verify-signature.mjs` and the
- * Rune updater (`minisign-verify`) accept it.
+ * Writes `<installer>.sig` containing base64(minisign signature text) so both
+ * `rune-verify-signature.mjs` and the Rune updater (`minisign-verify`) accept it.
  */
 import crypto from "node:crypto";
 import fs from "node:fs";

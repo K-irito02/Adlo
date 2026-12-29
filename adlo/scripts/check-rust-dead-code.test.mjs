@@ -7,7 +7,7 @@ test("scopes to first-party Rust sources only", () => {
   assert.equal(isDeadCodeAllowScope("adlo/browser-engine/src/server.rs"), true);
   assert.equal(isDeadCodeAllowScope("adlo/crates/fxtranslate/src/lib.rs"), false);
   assert.equal(isDeadCodeAllowScope("adlo/crates/rust-pty/src/windows/child.rs"), false);
-  assert.equal(isDeadCodeAllowScope("adlo/frontend/src/app.ts"), false);
+  assert.equal(isDeadCodeAllowScope("adlo/rune-app/src/app.ts"), false);
   assert.equal(isDeadCodeAllowScope("docs/x.md"), false);
 });
 

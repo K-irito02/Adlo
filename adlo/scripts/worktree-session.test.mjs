@@ -69,11 +69,11 @@ function runSessionCommand(fixture, args, env = {}) {
 
 test("code commits require a worktree session; docs/rules do not", () => {
   for (const file of [
-    "adlo/frontend/src/app/App.tsx",
+    "adlo/rune-app/src/lib.rs",
     "adlo/crates/server/src/main.rs",
     "adlo/scripts/worktree-session.mjs",
     "adlo/package.json",
-    "adlo/frontend/package.json",
+    "adlo/rune-app/src/app.rs",
     "adlo/Cargo.toml",
     "adlo/pnpm-lock.yaml",
     ".husky/pre-commit",
@@ -85,7 +85,7 @@ test("code commits require a worktree session; docs/rules do not", () => {
     "adlo/docs/architecture/x.md",
     ".agents/rules/commands.md",
     "README.md",
-    "adlo/frontend/src/styles/vendor/x.css.md",
+    "adlo/rune-app/src/vendor/x.md",
   ]) {
     assert.equal(isCodePath(file), false, file);
   }
@@ -263,9 +263,9 @@ test("check mentions the recently auto-closed session so the next commit can rec
       "auto-closed after commit abc1234",
     ]);
     assert.equal(closed.status, 0, closed.stderr);
-    fs.mkdirSync(path.join(fixture.worktree, "adlo", "src-tauri"), { recursive: true });
-    fs.writeFileSync(path.join(fixture.worktree, "adlo", "src-tauri", "app.rs"), "fn main() {}\n");
-    const add = spawnSync("git", ["add", "adlo/src-tauri/app.rs"], {
+    fs.mkdirSync(path.join(fixture.worktree, "adlo", "rune-app", "src"), { recursive: true });
+    fs.writeFileSync(path.join(fixture.worktree, "adlo", "rune-app", "src", "app.rs"), "fn main() {}\n");
+    const add = spawnSync("git", ["add", "adlo/rune-app/src/app.rs"], {
       cwd: fixture.worktree,
       encoding: "utf8",
     });

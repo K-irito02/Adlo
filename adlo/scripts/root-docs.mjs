@@ -2,8 +2,8 @@
  * 根治理文档清单：三个门禁脚本与规则/技能表格共同读取此处。
  *
  * 动机（2026-12-04 retro）：同一份清单原本抄在 4 处——`check-deleted-crates.mjs` 的
- * `SCAN_FILES`、`review-snapshot.mjs` 的 `ROOT_DOC_FILES`、`frontend/scripts/check-changed.mjs`
- * 的文档变更正则，以及 `.agents/rules/project-overview.md` 与三个技能里的表格。
+ * `SCAN_FILES`、`review-snapshot.mjs` 的 `ROOT_DOC_FILES`、文档变更正则，
+ * 以及 `.agents/rules/project-overview.md` 与三个技能里的表格。
  * 移动一个根文档（例如 `FUTURE-ROADMAP.md` → `docs/roadmap/`）要改 8 个地方，
  * 少改一处就会留下失效链接或漏扫。
  *
@@ -40,7 +40,7 @@ export const GOVERNANCE_DOC_FILES = [...ROOT_DOC_FILES, ...ADLO_DOC_FILES];
  * 匹配「仅文档变更」的正则源码（供 `new RegExp` 使用）。
  *
  * 覆盖：`docs/**`、三个技能/规则镜像目录下的任意文件，以及根文档与 `adlo/` 实现工作区
- * 文档（按完整路径精确匹配，不做前缀模糊，避免 `adlo/frontend/src/AGENTS.md` 误命中）。
+ * 文档（按完整路径精确匹配，不做前缀模糊，避免 `adlo/rune-app/src/AGENTS.md` 误命中）。
  */
 export const GOVERNANCE_DOC_PATTERN = `^(?:docs\\/.*|\\.agents\\/.*|\\.opencode\\/.*|\\.trae\\/.*|${[
   ...ROOT_DOC_FILES,

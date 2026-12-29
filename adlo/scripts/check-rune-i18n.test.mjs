@@ -6,7 +6,7 @@ test("scopes to Rune UI Rust sources only", () => {
   assert.equal(isRuneI18nScope("adlo/rune-app/src/lib.rs"), true);
   assert.equal(isRuneI18nScope("adlo/rune-app/src/browser.rs"), true);
   assert.equal(isRuneI18nScope("adlo/browser-engine/src/cef_runtime.rs"), false);
-  assert.equal(isRuneI18nScope("adlo/frontend/src/lib.rs"), false);
+  assert.equal(isRuneI18nScope("adlo/resources/lib.rs"), false);
 });
 
 test("literal text calls pass while dynamic text calls are flagged", () => {

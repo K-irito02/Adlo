@@ -14,10 +14,10 @@ test("maps adlo package scripts and raw cargo/pnpm/node commands", () => {
     command: "cargo",
     args: ["test", "-p", "adl-server", "--lib"],
   });
-  assert.deepEqual(parseWrapperArgs(["pnpm", "--dir", "frontend", "run", "typecheck"]), {
+  assert.deepEqual(parseWrapperArgs(["pnpm", "--dir", "adlo", "run", "cargo:check"]), {
     help: false,
     command: "pnpm",
-    args: ["--dir", "frontend", "run", "typecheck"],
+    args: ["--dir", "adlo", "run", "cargo:check"],
   });
   assert.deepEqual(parseWrapperArgs(["node", "scripts/foo.mjs"]), {
     help: false,

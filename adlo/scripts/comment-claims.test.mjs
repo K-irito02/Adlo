@@ -53,16 +53,16 @@ test("keeps ordinary description wording out of the absolute-claim gate", () => 
   // hedge 前缀（可能/通常…）和「统一格式」这类普通搭配不是可证伪断言。
   assert.equal(
     claimKind("// 恢复按钮不得切换为禁用", {
-      file: "adlo/frontend/src/app/features/terminal-settings/TerminalSettings.test.tsx",
+      file: "adlo/rune-app/src/app/features/terminal-settings/TerminalSettings.test.tsx",
     }),
     null,
   );
   assert.equal(
-    claimKind("// 所有入口都必须走该校验", { file: "adlo/frontend/src/a.test.ts" }),
+    claimKind("// 所有入口都必须走该校验", { file: "adlo/rune-app/src/a.test.ts" }),
     null,
   );
   assert.equal(
-    claimKind("// 可能都会触发 mousedown", { file: "adlo/frontend/src/menuSurface.tsx" }),
+    claimKind("// 可能都会触发 mousedown", { file: "adlo/rune-app/src/menuSurface.tsx" }),
     null,
   );
   assert.equal(claimKind("// 可能存在多条路径都会触发"), null);
@@ -70,15 +70,15 @@ test("keeps ordinary description wording out of the absolute-claim gate", () => 
   assert.equal(claimKind("// 这个值不一定会命中缓存"), null);
   // 强断言词与生产代码的软断言仍拦截。
   assert.equal(
-    claimKind("// 唯一入口不得切换", { file: "adlo/frontend/src/a.test.ts" }),
+    claimKind("// 唯一入口不得切换", { file: "adlo/rune-app/src/a.test.ts" }),
     "absolute",
   );
   assert.equal(
-    claimKind("// 生产分支不得越过该值", { file: "adlo/frontend/src/a.ts" }),
+    claimKind("// 生产分支不得越过该值", { file: "adlo/rune-app/src/a.ts" }),
     "absolute",
   );
   assert.equal(
-    claimKind("// 所有请求都经过该校验", { file: "adlo/frontend/src/a.ts" }),
+    claimKind("// 所有请求都经过该校验", { file: "adlo/rune-app/src/a.ts" }),
     "absolute",
   );
 });

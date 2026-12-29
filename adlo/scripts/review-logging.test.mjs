@@ -23,7 +23,7 @@ test("P4 review brief uses the review-tests:log package script", () => {
   assert.match(reviewBrief, /pnpm --dir adlo run review-tests:log/);
   assert.doesNotMatch(
     reviewBrief,
-    /run:logged start --name review-tests --force -- pnpm --dir frontend run check:changed -- --tests-only/,
+    /run:logged start --name review-tests --force -- pnpm run cargo:test/,
   );
 });
 

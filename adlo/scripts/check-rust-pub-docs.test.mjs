@@ -4,9 +4,9 @@ import { findUndocumentedPubs, hasDocAbove, isScopedRustSource } from "./check-r
 
 test("scopes to crate/src Rust sources", () => {
   assert.equal(isScopedRustSource("adlo/crates/server/src/engine.rs"), true);
-  assert.equal(isScopedRustSource("adlo/src-tauri/src/setup.rs"), false);
+  assert.equal(isScopedRustSource("adlo/rune-app/src/setup.rs"), false);
   assert.equal(isScopedRustSource("adlo/crates/server/tests/patch.rs"), false);
-  assert.equal(isScopedRustSource("adlo/frontend/src/app.ts"), false);
+  assert.equal(isScopedRustSource("adlo/scripts/app.mjs"), false);
 });
 
 test("requires a /// doc above new pub items, allowing attributes between", () => {

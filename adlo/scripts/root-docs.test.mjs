@@ -48,8 +48,8 @@ describe("root-docs", () => {
     }
 
     const notMatching = [
-      "adlo/frontend/src/App.tsx",
-      "adlo/frontend/src/AGENTS.md",
+      "adlo/rune-app/src/lib.rs",
+      "adlo/rune-app/src/AGENTS.md",
       "adlo/scripts/root-docs.mjs",
       "package.json",
       "LICENSE",
@@ -59,12 +59,12 @@ describe("root-docs", () => {
     }
   });
 
-  it("keeps every governance doc out of the frontend source tree", () => {
+  it("keeps every governance doc out of the rune-app source tree", () => {
     for (const file of GOVERNANCE_DOC_FILES) {
       assert.equal(
-        file.startsWith("adlo/frontend/"),
+        file.startsWith("adlo/rune-app/"),
         false,
-        `governance doc should not live in frontend sources: ${file}`,
+        `governance doc should not live in rune-app sources: ${file}`,
       );
     }
   });

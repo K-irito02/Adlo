@@ -20,7 +20,7 @@ export function isVersion(value) {
   return typeof value === "string" && SEMVER.test(value);
 }
 
-/** NSIS 安装包文件名，与 Tauri 打包输出一致。 */
+/** NSIS 安装包文件名。 */
 export function setupFileName(version) {
   return `Adlo_${version}_x64-setup.exe`;
 }
@@ -40,7 +40,7 @@ export function replaceVersionText(text, pattern, version) {
 }
 
 /**
- * 生成 `latest.json`。字段名遵循 Tauri 静态清单（snake_case：`pub_date`）。
+ * 生成 `latest.json`。字段名遵循静态更新清单（snake_case：`pub_date`）。
  * 任一项不合法直接抛错——清单写错会让所有客户端静默「已是最新」。
  */
 export function buildManifest({ version, notes, pubDate, url, signature }) {

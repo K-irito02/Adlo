@@ -378,7 +378,7 @@ describe("snapshot freshness", () => {
   it("reads deleted-file snapshot path and supersedes the older diff", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "review-gate-delete-"));
     try {
-      const file = "adlo/frontend/src/app/features/browser/useBrowserContextMenu.ts";
+      const file = "adlo/rune-app/src/deleted_sample.rs";
       const safe = file.replace(/[/.]/g, "_");
       writeFileSync(
         path.join(dir, `${safe}-r2-rev2.diff`),
