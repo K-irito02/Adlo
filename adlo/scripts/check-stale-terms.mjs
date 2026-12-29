@@ -25,10 +25,9 @@ const SCAN_DIRS = [
   "adlo/frontend/dev",
   "adlo/frontend/scripts",
   "adlo/scripts",
-  "adlo/src-tauri/src",
+  "adlo/rune-app/src",
 ];
 export const SCAN_FILES = [
-  "adlo/src-tauri/Cargo.toml",
   "adlo/Cargo.toml",
   "adlo/frontend/vite.config.ts",
   "adlo/frontend/eslint.config.js",

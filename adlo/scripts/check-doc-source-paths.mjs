@@ -107,7 +107,7 @@ const GLOBAL_MODULES = new Set([
   "sessionStorage",
   "fetch",
 ]);
-const SOURCE_ROOTS = ["adlo/frontend/src", "adlo/crates", "adlo/src-tauri/src"];
+const SOURCE_ROOTS = ["adlo/rune-app/src", "adlo/crates", "adlo/browser-engine/src"];
 
 function collectSourceFiles(dir, out) {
   for (const entry of readdirSync(path.join(repoRoot, dir), { withFileTypes: true })) {

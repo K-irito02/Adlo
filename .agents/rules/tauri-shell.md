@@ -144,5 +144,4 @@ pub async fn workspace_list_tree(
 
 ## 相关文件
 
-- [frontend/src/shared/ipc/](../../adlo/frontend/src/shared/ipc) — DigitalLifeBridge 类型契约（域拆分）
-- [src-tauri/src/commands](../../adlo/src-tauri/src/commands)
+- [rune-app/src](../../adlo/rune-app/src) — Rune 壳与前端的 IPC/HTTP 契约

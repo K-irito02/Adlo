@@ -161,12 +161,13 @@ describe("bridge domain descriptor", () => {
     assert.ok(problems.some((p) => p.includes("/nope") && p.includes("no matching route")));
   });
 
-  it("flags a declared tauri module with no command and an unowned command module", () => {
+  it("skips tauri command validation when the legacy shell source is absent", () => {
     const descriptor = loadBridgeDomains();
     descriptor.domains.app.tauriModules.push("nope");
-    delete descriptor.tauriModulesWithoutBridge.download_commands;
     const problems = validateBridgeDomains(descriptor);
-    assert.ok(problems.some((p) => p.includes("nope") && p.includes("no command")));
-    assert.ok(problems.some((p) => p.includes("download_commands") && p.includes("not owned")));
+    assert.equal(
+      problems.some((p) => p.includes("nope") && p.includes("no command")),
+      false,
+    );
   });
 });

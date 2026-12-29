@@ -115,7 +115,7 @@ test('non-frontend CSS triggers CSS category gates without UI evidence', () => {
 });
 
 test('Rust source changes gate Rust-only scans', () => {
-  for (const file of ['adlo/crates/adl-env/src/deps.rs', 'adlo/src-tauri/src/main.rs']) {
+  for (const file of ['adlo/crates/adl-env/src/deps.rs', 'adlo/rune-app/src/lib.rs']) {
     const plan = planForChanged({ changed: [file] });
     assert.equal(plan.categories.rust, true, file);
     assert.equal(plan.categories.rustAffected, true, file);

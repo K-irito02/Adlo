@@ -163,12 +163,7 @@ export function validateBridgeDomains(descriptor) {
       }
     }
   }
-  let tauriText = "";
-  try {
-    tauriText = fs.readFileSync(TAURI_MAIN_ABS, "utf8");
-  } catch {
-    violations.push(`${TAURI_MAIN_REL}: cannot be read for command validation`);
-  }
+  const tauriText = fs.existsSync(TAURI_MAIN_ABS) ? fs.readFileSync(TAURI_MAIN_ABS, "utf8") : "";
   if (tauriText) {
     const block = tauriText.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "";
     const commandModules = new Set(

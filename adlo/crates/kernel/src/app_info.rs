@@ -6,12 +6,12 @@ use adl_types::types::config::{
     AppInfo, ConfigSnapshot, LogEntrySummary, RuntimeInfo, Theme, ThemeMode,
 };
 
-/// 打包进二进制的 Tauri 配置：应用版本与安装包版本同源。
-const TAURI_CONF: &str = include_str!("../../../src-tauri/tauri.conf.json");
+/// 打包进二进制的 Rune 配置：应用版本与安装包版本同源。
+const RUNE_CONF: &str = include_str!("../../../rune-app/rune.conf.json");
 
-/// 读取 `tauri.conf.json` 的 `version`；解析失败时退回 crate 版本（仅兜底，不该发生）。
+/// 读取 `rune.conf.json` 的 `version`；解析失败时退回 crate 版本（仅兜底，不该发生）。
 pub fn app_version() -> String {
-    serde_json::from_str::<serde_json::Value>(TAURI_CONF)
+    serde_json::from_str::<serde_json::Value>(RUNE_CONF)
         .ok()
         .and_then(|value| value.get("version")?.as_str().map(str::to_owned))
         .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string())
@@ -39,7 +39,7 @@ pub fn build(
     };
     AppInfo {
         app_name: adl_types::APP_NAME.into(),
-        // 应用版本以 `src-tauri/tauri.conf.json` 为唯一真源（安装包与关于页同源）。
+        // 应用版本读取 `rune-app/rune.conf.json`（安装包与关于页同源）。
         // 不再用 `CARGO_PKG_VERSION`：workspace 版本一旦随发版改动，全部 crate 都会重编，
         // 发版从增量变成全量。crate 版本保持独立、按需演进。
         version: app_version(),
@@ -137,12 +137,12 @@ mod tests {
         assert!(info.version.split('.').count() >= 3, "version must look semver-ish");
         assert_eq!(
             app_version(),
-            serde_json::from_str::<serde_json::Value>(TAURI_CONF)
-                .expect("tauri.conf.json parses")
+            serde_json::from_str::<serde_json::Value>(RUNE_CONF)
+                .expect("rune.conf.json parses")
                 .get("version")
                 .and_then(|value| value.as_str())
                 .expect("version string"),
-            "app version must come from tauri.conf.json"
+            "app version must come from rune.conf.json"
         );
     }
 }

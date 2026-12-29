@@ -86,7 +86,7 @@ $crateMap = @{
     "crates/sysmon/"      = "adl-sysmon"
     "crates/server/"      = "adl-server"
     "crates/webapp-host/" = "adl-webapp-host"
-    "src-tauri/"          = "adlo"
+    "rune-app/"           = "adlo-rune"
 }
 
 $affectedCrates = @()

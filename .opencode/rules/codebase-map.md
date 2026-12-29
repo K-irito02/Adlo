@@ -24,16 +24,17 @@ adlo/
 
 | 位置 | 职责 |
 |------|------|
-| `src-tauri/` | 窗口、Rust 启动、invoke 处理、capabilities |
-| `frontend/src/` | React UI、Zustand、桥接 |
+| `rune-app/` | Rune 桌面/Web 同源壳、终端/浏览器/设置/更新与辅助进程 |
+| `crates/server/` | `adl-server` 本地 HTTP/WS 后端（工作区、终端、插件、环境、浏览器引擎等） |
 | `frontend/src/shared/ipc/` | `DigitalLifeBridge` 类型契约域拆分（数量以目录实测为准，含文件操作：rename/delete/duplicate/getAbsolutePath） |
 | `frontend/src/shared/outline/` | 大纲解析模块化（10 个语言模块：brace + css/html/json/markdown/python/shell/sql/vue/yaml，+ config + types + utils + index.ts barrel） |
 | `frontend/dev/previewWorkspaceService/` | 浏览器开发态服务端 API 目录（index + 按域模块，含文件操作、Git、工作区管理等） |
 | `frontend/src/preview-bridge/preview-pty-bridge.ts` | 浏览器预览终端桥：复用共享 `/pty` WebSocket 访问 `adl-server` 终端引擎；`adl-server` 不可达时返回明确的不可用错误（不提供前端假终端） |
 
-## 桌面壳（src-tauri）要点
+## 桌面壳（Rune）要点
 
-- **取主窗口做系统集成**（媒体卡片 / 焦点 / DWM / 原生句柄）用 `app.get_window("main")`；`get_webview_window("main")` 在本仓存在浏览器标签子 WebView 时返回 `None`。SMTC 实现在 `src-tauri/src/commands/media_session.rs`，诊断入口 `cargo run -p adlo --example smtc-probe`。
+- 桌面壳与 Web 共用 `adlo/rune-app/`；系统媒体卡片由独立辅助进程 `adlo-media-session`（WinRT SMTC）承载，经 stdin/stdout JSON 与 `rune-app/src/media_session.rs` 通信。
+- PDF 页面光栅化由辅助进程 `adlo-pdf-render`（Windows.Data.Pdf）承载；Rune 库自身禁止 `unsafe`。
 - 系统媒体卡片的运行时约束（关闭 Chromium `MediaSessionService`、浏览器标签镜像进宿主 SMTC）见 [知识库记录](../../docs/knowledge-base/code-quality/frontend-render-pitfalls-2026-10-18.md)。
 
 ## Crates 层

@@ -9,15 +9,13 @@ use serde::Serialize;
 #[cfg(test)]
 use uuid::Uuid;
 
-use adl_errors::AppError;
-use adl_storage::Database;
-use tauri::Emitter;
-
 use super::download_range_resume::RangeResumeDownload;
 use super::download_types::{
     DownloadFileState, DownloadMode, DownloadProgress, DownloadRecord, DownloadSettings,
     DownloadStatus, ResumeMode,
 };
+use adl_errors::AppError;
+use adl_storage::Database;
 
 /// Remove orphaned WebView2 staging files (`{GUID}.tmp`) that the browser
 /// engine leaves in the destination folder when a transfer ends before it can
@@ -274,7 +272,6 @@ impl DownloadManager {
     pub fn spawn_non_resumable_restart(
         &self,
         record: &DownloadRecord,
-        app_handle: &tauri::AppHandle,
         total_bytes: Option<u64>,
     ) -> Result<(), String> {
         if !self.try_claim_non_resumable_restart(&record.id) {
@@ -297,8 +294,6 @@ impl DownloadManager {
         let url_clone = record.url.clone();
         let path_clone = std::path::PathBuf::from(format!("{}.crdownload", record.file_path));
         let final_path_clone = record.file_path.clone();
-        let source_tab_id = record.source_tab_id.clone();
-        let app_handle_clone = app_handle.clone();
         let total_for_thread = total_bytes;
 
         std::thread::Builder::new()
@@ -345,30 +340,20 @@ impl DownloadManager {
                                     Some("DownloadFailed"),
                                 );
                                 if !manager_clone.is_record_canceled(&record_id) {
-                                    let _ = app_handle_clone.emit(
-                                        "browser-download-error",
-                                        &serde_json::json!({
-                                            "id": record_id,
-                                            "url": url_clone,
-                                            "reason": "Download ended before the file was complete (server closed the stream)",
-                                            "canRetry": true,
-                                            "source_tab_id": source_tab_id,
-                                        }),
+                                    tracing::warn!(
+                                        record_id = %record_id,
+                                        url = %url_clone,
+                                        "[ADL-DL] download ended before the file was complete"
                                     );
                                 }
                                 return;
                             }
                             match manager_clone.complete_download(&record_id, true, None) {
                                 Ok(()) => {
-                                    let _ = app_handle_clone.emit(
-                                        "browser-download-finished",
-                                        &serde_json::json!({
-                                            "id": record_id,
-                                            "url": url_clone,
-                                            "filePath": final_path_clone,
-                                            "success": true,
-                                            "source_tab_id": source_tab_id,
-                                        }),
+                                    tracing::info!(
+                                        record_id = %record_id,
+                                        file_path = %final_path_clone,
+                                        "[ADL-DL] download finished"
                                     );
                                 },
                                 Err(e) => {
@@ -401,15 +386,11 @@ impl DownloadManager {
                                 Some("DownloadFailed"),
                             );
                             if !manager_clone.is_record_canceled(&record_id) {
-                                let _ = app_handle_clone.emit(
-                                    "browser-download-error",
-                                    &serde_json::json!({
-                                        "id": record_id,
-                                        "url": url_clone,
-                                        "reason": format!("Download failed: {}", e),
-                                        "canRetry": true,
-                                        "source_tab_id": source_tab_id,
-                                    }),
+                                tracing::warn!(
+                                    record_id = %record_id,
+                                    url = %url_clone,
+                                    error = %e,
+                                    "[ADL-DL] download failed"
                                 );
                             }
                         }
@@ -920,7 +901,7 @@ impl DownloadManager {
     /// 2. Restart non-resumable downloads from offset 0
     /// 3. Use HTTP Range-based resume via reqwest for resumable transfers
     /// 4. Enforce auto-resume limit (max 5 attempts)
-    pub fn resume_download(&self, id: &str, app_handle: &tauri::AppHandle) -> Result<(), String> {
+    pub fn resume_download(&self, id: &str) -> Result<(), String> {
         let record = self.get_record(id)?;
         let url = record.url.clone();
 
@@ -981,7 +962,7 @@ impl DownloadManager {
             .map_err(|e| format!("Failed to resume download: {}", e))?;
             // total_bytes from the record (may be None if not yet resolved).
             let total = record.total_bytes;
-            self.spawn_non_resumable_restart(&record, app_handle, total)?;
+            self.spawn_non_resumable_restart(&record, total)?;
             return Ok(());
         }
 
@@ -1060,8 +1041,6 @@ impl DownloadManager {
         let total = record.total_bytes;
         let etag = record.etag.clone();
         let lm = record.last_modified.clone();
-        let source_tab_id = record.source_tab_id.clone();
-        let app_handle_clone = app_handle.clone();
 
         std::thread::Builder::new()
             .name(format!("adl-range-resume-{id}"))
@@ -1109,15 +1088,10 @@ impl DownloadManager {
                             // that — don't surface a "failed" event on a record
                             // the user chose to cancel.
                             if !manager_clone.is_record_canceled(&record_id) {
-                                let _ = app_handle_clone.emit(
-                                    "browser-download-error",
-                                    &serde_json::json!({
-                                        "id": record_id,
-                                        "url": url_clone,
-                                        "reason": "Resume ended before the file was complete (server closed the stream)",
-                                        "canRetry": true,
-                                        "source_tab_id": source_tab_id,
-                                    }),
+                                tracing::warn!(
+                                    record_id = %record_id,
+                                    url = %url_clone,
+                                    "[ADL-DL] resume ended before the file was complete"
                                 );
                             }
                             return;
@@ -1127,15 +1101,10 @@ impl DownloadManager {
                         // success when finalization actually succeeded.
                         match manager_clone.complete_download(&record_id, true, None) {
                             Ok(()) => {
-                                let _ = app_handle_clone.emit(
-                                    "browser-download-finished",
-                                    &serde_json::json!({
-                                        "id": record_id,
-                                        "url": url_clone,
-                                        "filePath": file_path,
-                                        "success": true,
-                                        "source_tab_id": source_tab_id,
-                                    }),
+                                tracing::info!(
+                                    record_id = %record_id,
+                                    file_path = %file_path,
+                                    "[ADL-DL] download finished"
                                 );
                             },
                             Err(e) => {
@@ -1172,15 +1141,11 @@ impl DownloadManager {
                         // don't surface a "failed" event on a record the user
                         // chose to cancel.
                         if !manager_clone.is_record_canceled(&record_id) {
-                            let _ = app_handle_clone.emit(
-                                "browser-download-error",
-                                &serde_json::json!({
-                                    "id": record_id,
-                                    "url": url_clone,
-                                    "reason": format!("Resume failed: {}", e),
-                                    "canRetry": true,
-                                    "source_tab_id": source_tab_id,
-                                }),
+                            tracing::warn!(
+                                record_id = %record_id,
+                                url = %url_clone,
+                                error = %e,
+                                "[ADL-DL] resume failed"
                             );
                         }
                     }
