@@ -3659,6 +3659,38 @@ mod tests {
     }
 
     #[test]
+    fn open_method_and_browser_settings_show_preferences() {
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_settings_group(SettingsGroup::OpenMethod);
+        state.periph.app_info = Some(periph::AppInfoView {
+            link_open_method: Some("panel".into()),
+            agent_link_intercept: Some(false),
+            ..Default::default()
+        });
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "settings-open-method",
+            "open-method-middle",
+            "open-method-panel",
+            "settings-open-method-current",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing open method key {key}");
+        }
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_settings_group(SettingsGroup::Browser);
+        state.periph.app_info =
+            Some(periph::AppInfoView { agent_link_intercept: Some(false), ..Default::default() });
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "settings-browser-agent-intercept").is_some());
+    }
+
+    #[test]
     fn about_settings_show_app_info_fields() {
         let mut state = State::new(None);
         state.shell.wizard_open = false;
@@ -3673,6 +3705,8 @@ mod tests {
             log_dir: "C:/logs".into(),
             language: Some("zh-CN".into()),
             theme_mode: Some("dark".into()),
+            link_open_method: None,
+            agent_link_intercept: None,
         });
         let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
         rt.frame(0.0);

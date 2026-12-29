@@ -80,21 +80,40 @@ pub struct AppInfoView {
     pub log_dir: String,
     pub language: Option<String>,
     pub theme_mode: Option<String>,
+    pub link_open_method: Option<String>,
+    pub agent_link_intercept: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PeripheralOp {
     LoadAppInfo,
-    SavePreferences { language: Option<String>, theme_mode: Option<String> },
+    SavePreferences {
+        language: Option<String>,
+        theme_mode: Option<String>,
+        link_open_method: Option<String>,
+        agent_link_intercept: Option<bool>,
+    },
     LoadClipboard,
-    ClipboardWrite { id: String },
-    ClipboardRemove { id: String },
+    ClipboardWrite {
+        id: String,
+    },
+    ClipboardRemove {
+        id: String,
+    },
     ClipboardClear,
     LoadSysmon,
     LoadPlugins,
-    PluginStatus { id: String, status: String },
-    PluginUninstall { id: String },
-    ContentScripts { url: String, ids: Vec<String> },
+    PluginStatus {
+        id: String,
+        status: String,
+    },
+    PluginUninstall {
+        id: String,
+    },
+    ContentScripts {
+        url: String,
+        ids: Vec<String>,
+    },
 }
 
 impl PeripheralOp {
@@ -188,6 +207,8 @@ pub fn parse_app_info(body: &str) -> Result<AppInfoView, String> {
         log_dir: runtime.get("logDir").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         language: config.get("language").and_then(|v| v.as_str()).map(str::to_string),
         theme_mode: config.get("themeMode").and_then(|v| v.as_str()).map(str::to_string),
+        link_open_method: config.get("linkOpenMethod").and_then(|v| v.as_str()).map(str::to_string),
+        agent_link_intercept: config.get("agentLinkIntercept").and_then(|v| v.as_bool()),
     })
 }
 
@@ -390,13 +411,27 @@ mod native {
                     .and_then(|body| parse_app_info(&body));
                 PeripheralUpdate::AppInfo(result)
             },
-            PeripheralOp::SavePreferences { language, theme_mode } => {
+            PeripheralOp::SavePreferences {
+                language,
+                theme_mode,
+                link_open_method,
+                agent_link_intercept,
+            } => {
                 let mut patch = serde_json::Map::new();
                 if let Some(language) = language {
                     patch.insert("language".to_string(), Value::String(language.clone()));
                 }
                 if let Some(theme_mode) = theme_mode {
                     patch.insert("themeMode".to_string(), Value::String(theme_mode.clone()));
+                }
+                if let Some(link_open_method) = link_open_method {
+                    patch.insert(
+                        "linkOpenMethod".to_string(),
+                        Value::String(link_open_method.clone()),
+                    );
+                }
+                if let Some(intercept) = agent_link_intercept {
+                    patch.insert("agentLinkIntercept".to_string(), Value::Bool(*intercept));
                 }
                 let saved = post_body(
                     &client,
@@ -528,7 +563,7 @@ mod tests {
         let body = r#"{"ok":true,"data":{
             "appName":"Adlo","version":"1.2.3",
             "runtime":{"shell":"browser","webviewVersion":"141.0.0","os":"windows","arch":"x86_64","logDir":"C:/logs"},
-            "config":{"language":"en-US","themeMode":"dark"}
+            "config":{"language":"en-US","themeMode":"dark","linkOpenMethod":"panel","agentLinkIntercept":false}
         }}"#;
         let info = parse_app_info(body).expect("parse");
         assert_eq!(info.app_name, "Adlo");
@@ -538,6 +573,8 @@ mod tests {
         assert_eq!(info.log_dir, "C:/logs");
         assert_eq!(info.language.as_deref(), Some("en-US"));
         assert_eq!(info.theme_mode.as_deref(), Some("dark"));
+        assert_eq!(info.link_open_method.as_deref(), Some("panel"));
+        assert_eq!(info.agent_link_intercept, Some(false));
     }
 
     #[test]

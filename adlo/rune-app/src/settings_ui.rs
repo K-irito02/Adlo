@@ -257,7 +257,7 @@ pub fn group_content(
         SettingsGroup::Opencode => harness_view(state, SettingsGroup::Opencode, t, lang),
         SettingsGroup::About => about_view(state, t, lang),
         SettingsGroup::Browser => browser_view(state, t, lang),
-        SettingsGroup::OpenMethod => open_method_view(t, lang),
+        SettingsGroup::OpenMethod => open_method_view(state, t, lang),
         SettingsGroup::Terminal => terminal_group_view(state, t, lang),
         SettingsGroup::Network => network_view(state, t, lang),
         SettingsGroup::Environment => environment_view(state, snapshot, t, lang),
@@ -286,18 +286,73 @@ fn browser_view(state: &State, t: &Theme, lang: Lang) -> El {
                 .color(t.accent)
                 .on_press(|state: &mut State| crate::request_probe(state, false)),
         )
+        .child({
+            let intercept = state
+                .periph
+                .app_info
+                .as_ref()
+                .and_then(|info| info.agent_link_intercept)
+                .unwrap_or(true);
+            raw_text(format!("Agent 链接拦截：{}", if intercept { "开" } else { "关" }))
+                .key("settings-browser-agent-intercept")
+                .role("button")
+                .label("Agent 链接拦截")
+                .checked(intercept)
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.accent)
+                .on_press(move |state: &mut State, _tx: &mut rune::Tx| {
+                    crate::periph_ui::request(
+                        state,
+                        crate::periph::PeripheralOp::SavePreferences {
+                            language: None,
+                            theme_mode: None,
+                            link_open_method: None,
+                            agent_link_intercept: Some(!intercept),
+                        },
+                    );
+                })
+        })
 }
 
-fn open_method_view(t: &Theme, lang: Lang) -> El {
+fn open_method_view(state: &State, t: &Theme, lang: Lang) -> El {
+    let current = state
+        .periph
+        .app_info
+        .as_ref()
+        .and_then(|info| info.link_open_method.clone())
+        .unwrap_or_else(|| "middle".to_string());
+    let mut modes = row().key("settings-open-method-modes").w_full().center_y().gap(6.0);
+    for (value, label) in [("middle", "中心标签"), ("panel", "右侧浏览器面板")] {
+        let value_owned = value.to_string();
+        modes = modes.child(choice_button(
+            format!("open-method-{value}"),
+            label.to_string(),
+            current == value,
+            t,
+            move |state, _tx| {
+                crate::periph_ui::request(
+                    state,
+                    crate::periph::PeripheralOp::SavePreferences {
+                        language: None,
+                        theme_mode: None,
+                        link_open_method: Some(value_owned.clone()),
+                        agent_link_intercept: None,
+                    },
+                );
+            },
+        ));
+    }
     col()
         .key("settings-open-method")
         .w_full()
         .gap(6.0)
         .child(heading(label(lang, "settingsOpenMethod"), t))
         .child(note(label(lang, "settingsAgentDesktopOnlyHint"), t))
+        .child(modes)
         .child(
-            raw_text(label(lang, "quickSkillsComingSoon"))
-                .key("settings-open-method-placeholder")
+            raw_text(format!("当前：{current}"))
+                .key("settings-open-method-current")
                 .font(type_::LABEL)
                 .color(t.text_secondary),
         )
@@ -446,6 +501,8 @@ fn general_view(state: &State, t: &Theme, lang: Lang) -> El {
                     crate::periph::PeripheralOp::SavePreferences {
                         language: None,
                         theme_mode: Some(mode.as_config_str().to_string()),
+                        link_open_method: None,
+                        agent_link_intercept: None,
                     },
                 );
             },
@@ -473,6 +530,8 @@ fn general_view(state: &State, t: &Theme, lang: Lang) -> El {
                     crate::periph::PeripheralOp::SavePreferences {
                         language: Some(lang_value.as_code().to_string()),
                         theme_mode: None,
+                        link_open_method: None,
+                        agent_link_intercept: None,
                     },
                 );
             },
