@@ -779,7 +779,7 @@ fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool
                     .color(t.text),
                 )
                 .child(
-                    raw_text(if ws.open { ws.root_path.clone() } else { ws.note.clone() })
+                    raw_text(if ws.open { ws.root_path.clone() } else { i18n::tr_note(&ws.note) })
                         .key("workspace-root")
                         .font(type_::LABEL)
                         .color(t.text_secondary),
@@ -794,7 +794,7 @@ fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool
         );
     if !ws.open {
         return col().key("workspace").w_full().shrink().gap(8.0).child(header).child(
-            raw_text(ws.note.clone())
+            raw_text(i18n::tr_note(&ws.note))
                 .key("workspace-empty")
                 .font(type_::LABEL)
                 .color(t.text_secondary),
@@ -875,7 +875,7 @@ fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool
     );
     if !ws.note.is_empty() {
         body = body.child(
-            raw_text(ws.note.clone())
+            raw_text(i18n::tr_note(&ws.note))
                 .key("workspace-note")
                 .font(type_::LABEL)
                 .color(t.text_secondary),
@@ -1038,18 +1038,10 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
             col()
                 .gap(4.0)
                 .child(
-                    if bs.error.is_some() {
-                        raw_text(bs.status.clone())
-                    } else {
-                        text(bs.status.clone())
-                    }
-                    .key("browser-status")
-                    .font(type_::LABEL)
-                    .color(if bs.connected {
-                        tok::accent(0, dark)
-                    } else {
-                        t.text_secondary
-                    }),
+                    raw_text(i18n::tr_status(&bs.status))
+                        .key("browser-status")
+                        .font(type_::LABEL)
+                        .color(if bs.connected { tok::accent(0, dark) } else { t.text_secondary }),
                 )
                 .child(
                     row()
@@ -1403,7 +1395,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                 .fill(t.card)
                 .child(
                     if let Status::Error(error) = &state.status {
-                        raw_text(format!("{}: {error}", i18n::tr("adl-server: connection failed")))
+                        raw_text(i18n::tr_status(&format!("adl-server：连接失败 · {error}")))
                     } else {
                         text(status_line(state))
                     }

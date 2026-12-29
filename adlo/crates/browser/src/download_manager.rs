@@ -350,7 +350,7 @@ impl DownloadManager {
     /// Note: this automatic retry deliberately does NOT increment
     /// `auto_resume_count` / consult `MAX_AUTO_RESUME_ATTEMPTS`. That limit
     /// governs Chromium-style *automatic* recovery of interrupted downloads in
-    /// `resume_download`'s native path; the post-resume retry here is already
+    /// `resume_download`'s HTTP Range path; the post-resume retry here is already
     /// rate-limited to at most once per resume (the 5-second resume-timestamp
     /// window), so a retry storm cannot occur. Incrementing the shared counter
     /// here would wrongly make a *user-initiated* resume hit the "auto-resume
@@ -375,7 +375,7 @@ impl DownloadManager {
         // (idempotent).
         self.clear_resume_timestamp(id);
 
-        // The retry uses reqwest (RangeResumeDownload); drop any stale handle
+        // The retry uses reqwest (RangeResumeDownload); clear any stored handle
         // so it does not linger in the operations map.
         self.remove_operation(&record.url);
 
@@ -1314,7 +1314,7 @@ impl DownloadManager {
             let crdownload_path = format!("{}.crdownload", record.file_path);
             let _ = std::fs::remove_file(&crdownload_path);
 
-            // Remove native operation handle
+            // Clear any stored operation handle
             self.remove_operation(&url);
 
             return Ok(DownloadStatus::Paused);
@@ -1703,9 +1703,8 @@ impl DownloadManager {
             .expect("active_downloads mutex should not be poisoned")
             .remove(id);
 
-        // A canceled download can't be resumed (HTTP Range resume is not
-        // implemented and the native op is gone), so remove the Chrome/Edge-style
-        // `.crdownload` temp to avoid garbage accumulation.
+        // A canceled download cannot be resumed; remove the `.crdownload` temp
+        // to avoid garbage accumulation.
         if let Some(record) = &record {
             let temp = format!("{}.crdownload", record.file_path);
             if Path::new(&temp).exists() {
@@ -1794,15 +1793,11 @@ impl DownloadManager {
             }
         }
 
-        // Chrome/Edge-style: WebView2 writes to `<final>.crdownload`. Only when
-        // the transfer is confirmed complete do we atomically rename it to the
-        // final name. This guarantees the final file never appears half-written,
-        // and a byte-complete-but-unfinalized transfer stays a clearly-incomplete
-        // `.crdownload` (which WebView2 may clean up at shutdown) instead of a
-        // "final file that vanished". If the rename fails we return an error and
-        // do NOT mark the record completed — otherwise the record would claim
-        // "completed" while only a temp file exists, and the later spurious
-        // finished(false) guard would hide the missing file.
+        // The HTTP download thread writes to `<final>.crdownload`. Only when the
+        // transfer is confirmed complete do we atomically rename it to the final
+        // name, so a half-written or unfinished file does not appear under the final
+        // name. If the rename fails we return an error and keep the record
+        // incomplete.
         if success {
             if let Ok(record) = self.get_record(id) {
                 let temp = format!("{}.crdownload", record.file_path);
@@ -1912,9 +1907,8 @@ impl DownloadManager {
         // URL won't be probed again; keeps the map bounded).
         if let Ok(record) = self.get_record(id) {
             self.resumability.lock().ok().map(|mut m| m.remove(&record.url));
-            // WebView2 may leave its staging `{GUID}.tmp` in the destination
-            // folder when a transfer ends without renaming it; clean it up so
-            // non-technical users don't see confusing temp files.
+            // Legacy `{GUID}.tmp` staging files may remain in the destination
+            // folder; clean stale ones so users do not see temp files.
             cleanup_orphaned_tmp_files(&record.file_path, TMP_ORPHAN_GRACE_SECS);
         }
 
@@ -2481,12 +2475,10 @@ pub(crate) fn get_download_resume_mode(
         Some("UserCanceled") | Some("UserShutdown") | Some("FileMalicious") => {
             return ResumeMode::Invalid;
         },
-        // WebView2 internal error (0x8007139F) - can try HTTP Range resume
-        Some("ResumeFailed") | Some("WebView2InternalError") => {
-            // Can attempt HTTP Range-based resume
-        },
-        // User-initiated pause — the native operation is still alive, so it is
-        // immediately continuable unless the caller passed other flags.
+        // ResumeFailed / legacy WebView2InternalError can try HTTP Range resume.
+        Some("ResumeFailed") | Some("WebView2InternalError") => {},
+        // User-initiated pause records the user intent; caller flags may require
+        // explicit action.
         Some("UserPaused") => {},
         // Unknown or no reason - be conservative
         _ => {
@@ -2534,12 +2526,9 @@ pub fn get_default_download_path() -> PathBuf {
 
 /// Derive a safe file name for a download record from the target path or URL.
 ///
-/// WebView2 can report a destination path with no usable file stem (e.g. an
-/// empty path, a root-relative directory, or a path ending in a separator). A
-/// naive `Path::file_stem().expect(...)` would panic inside the WebView2
-/// download callback thread, silently dropping the download. Instead, fall
-/// back to the last non-empty path segment, then to the URL's path segment,
-/// then to a generic placeholder — never panic.
+/// A suggested destination path can have no usable file stem (empty path,
+/// root-relative directory, or trailing separator). Fall back to the last
+/// non-empty path segment, then the URL path segment, then a placeholder.
 pub(crate) fn derive_file_name(url: &str, file_path: &str) -> String {
     if let Some(name) = Path::new(file_path).file_name().and_then(|s| s.to_str()) {
         if !name.is_empty() && name != "." && name != ".." {
@@ -3530,7 +3519,7 @@ mod tests {
         mgr.update_settings(None, Some(custom_dir.to_string_lossy().to_string()), None)
             .expect("update settings");
 
-        // WebView2 suggests a C-drive path; the configured default must win.
+        // A suggested C-drive path must not override the configured default.
         let suggested =
             std::env::temp_dir().join("Downloads").join("report.pdf").to_string_lossy().to_string();
         let target = mgr.resolve_download_target("https://example.com/report.pdf", &suggested);
@@ -3755,11 +3744,9 @@ mod tests {
 
     #[test]
     fn cleanup_orphaned_tmp_files_removes_stale_and_keeps_others() {
-        // WebView2 can leave `{GUID}.tmp` staging files in the destination folder
-        // after a canceled/interrupted download. Cleanup must remove only stale
-        // WebView2 `{GUID}.tmp` files (age >= grace) while never touching recent
-        // staging files (age < grace, i.e. an in-progress download), arbitrary
-        // `.tmp` files from other applications, or non-`.tmp` files.
+        // Legacy `{GUID}.tmp` staging files can remain after an interrupted
+        // download. Cleanup removes only stale staging files (age >= grace) and
+        // leaves recent, arbitrary `.tmp`, and non-`.tmp` files intact.
         let dir = std::env::temp_dir().join("adl-dl-tmp-cleanup");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create dir");

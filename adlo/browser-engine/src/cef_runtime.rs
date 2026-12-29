@@ -988,6 +988,13 @@ impl CefTabManager {
         set_viewport(&self.viewports, tab_id, width_pt, height_pt, scale);
     }
 
+    pub fn viewport_bounds(&self, tab_id: u64) -> Option<(i32, i32, f32)> {
+        self.viewports
+            .lock()
+            .ok()
+            .and_then(|guard| guard.get(&tab_id).map(|v| (v.width, v.height, v.scale)))
+    }
+
     pub fn close_tab(&mut self, tab_id: u64) -> bool {
         self.tab_generations.remove(&tab_id);
         if let Ok(mut guard) = self.viewports.lock() {
@@ -1137,6 +1144,19 @@ fn key_events(
 
 fn closed_matches_generation(current: Option<&u64>, event: u64) -> bool {
     current.is_some_and(|generation| *generation == event)
+}
+
+fn reset_tab_for_open(
+    tabs: &mut CefTabManager,
+    tab_id: u64,
+    width_pt: f32,
+    height_pt: f32,
+    scale: f32,
+) {
+    if tabs.contains_tab(tab_id) {
+        tabs.close_tab(tab_id);
+    }
+    tabs.set_viewport(tab_id, width_pt, height_pt, scale);
 }
 
 fn named_key_code(named: &str) -> i32 {
@@ -1326,11 +1346,8 @@ impl CefSession {
         }
         match &msg {
             HostMsg::OpenTab { tab_id, url, width_pt, height_pt, scale, .. } => {
-                if self.tabs.contains_tab(*tab_id) {
-                    self.tab_generations.remove(tab_id);
-                    self.tabs.close_tab(*tab_id);
-                }
-                self.tabs.set_viewport(*tab_id, *width_pt, *height_pt, *scale);
+                self.tab_generations.remove(tab_id);
+                reset_tab_for_open(&mut self.tabs, *tab_id, *width_pt, *height_pt, *scale);
                 let _ = self.tabs.open_tab(*tab_id, url, Some(self.pump_tx.clone()));
                 if let Some(generation) = self.tabs.generation(*tab_id) {
                     self.tab_generations.insert(*tab_id, generation);
@@ -1725,11 +1742,19 @@ mod tests {
         assert!(!closed_matches_generation(Some(&3), 2));
         assert!(!closed_matches_generation(None, 2));
         let (down, char_event) = key_events(true, Some("a"), None, 0);
-        assert!(char_event.is_some());
+        let char_event = char_event.expect("text key must emit char event");
+        assert_eq!(char_event.type_, sys::cef_key_event_type_t::KEYEVENT_CHAR.into());
+        assert_eq!(char_event.character, b'a' as u16);
+        assert_eq!(char_event.unmodified_character, b'a' as u16);
         assert_eq!(down.character, b'a' as u16);
         let (up, no_char) = key_events(false, Some("a"), None, 0);
         assert!(no_char.is_none());
         assert_eq!(up.character, b'a' as u16);
+
+        let mut tabs = CefTabManager::new();
+        tabs.set_viewport(1, 800.0, 600.0, 1.0);
+        reset_tab_for_open(&mut tabs, 1, 1024.0, 768.0, 1.5);
+        assert_eq!(tabs.viewport_bounds(1), Some((1024, 768, 1.5)));
 
         let mut session = CefSession::new();
         let info = EngineInfo { chromium_major: 158, pid: 1 };

@@ -157,7 +157,6 @@ const EN_REPLACE: &[(&str, &str)] = &[
     ("已完成", "Done"),
     ("失败", "Failed"),
     ("操作失败", "Operation failed"),
-    ("adl-server: connection failed", "adl-server: connection failed"),
     ("进行中…", "In progress…"),
     ("待处理", "Pending"),
     ("空闲", "Idle"),
@@ -255,6 +254,43 @@ pub fn tr(text: &str) -> String {
     translate(detect_lang(), text)
 }
 
+/// Translate known workspace note labels while preserving the dynamic suffix.
+pub fn tr_note(text: &str) -> String {
+    let lang = detect_lang();
+    for prefix in ["工作区加载失败：", "文件树加载失败：", "Git 状态加载失败："]
+    {
+        if let Some(rest) = text.strip_prefix(prefix) {
+            return format!("{}{}", translate(lang, prefix), rest);
+        }
+    }
+    if text == "未打开工作区" {
+        return translate(lang, text);
+    }
+    text.to_string()
+}
+
+/// Translate browser/connection status labels while preserving dynamic error tails.
+pub fn tr_status(text: &str) -> String {
+    let lang = detect_lang();
+    for prefix in [
+        "adl-server：连接失败 · ",
+        "启动 CEF 引擎失败：",
+        "CPU 帧解码失败：",
+        "共享纹理帧（D3D11）：",
+        "共享纹理：",
+        "错误：",
+        "已断开：",
+        "连接错误：",
+        "连接失败：",
+        "引擎未连接，无法",
+    ] {
+        if let Some(rest) = text.strip_prefix(prefix) {
+            return format!("{}{}", translate(lang, prefix), rest);
+        }
+    }
+    translate(lang, text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,5 +325,29 @@ mod tests {
             "frame 1 · shared textures 2 · 800×600"
         );
         assert_eq!(translate(Lang::EnUs, "首启准备"), "Setup");
+        assert_eq!(
+            translate(Lang::EnUs, "adl-server：连接失败 · "),
+            "adl-server: connection failed · "
+        );
+        assert_eq!(translate(Lang::EnUs, "未打开工作区"), "No workspace open");
+        assert_eq!(translate(Lang::EnUs, "工作区加载失败："), "Workspace load failed: ");
+        assert_eq!(translate(Lang::EnUs, "CPU 帧解码失败："), "CPU frame decode failed: ");
+        assert_eq!(
+            translate(Lang::EnUs, "引擎未连接，无法导航"),
+            "Engine not connected; cannot navigate"
+        );
+    }
+
+    #[test]
+    fn note_and_status_keep_raw_error_suffix() {
+        let note = tr_note("工作区加载失败：/tmp/终端/系统");
+        assert!(note.ends_with("/tmp/终端/系统"), "{note}");
+        assert!(
+            note.starts_with("Workspace load failed: ") || note.starts_with("工作区加载失败："),
+            "{note}"
+        );
+        let status = tr_status("adl-server：连接失败 · boom");
+        assert!(status.ends_with(" · boom"), "{status}");
+        assert_eq!(translate(Lang::ZhCn, "adl-server：连接失败 · "), "adl-server：连接失败 · ");
     }
 }
