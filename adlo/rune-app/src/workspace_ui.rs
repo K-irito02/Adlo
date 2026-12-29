@@ -745,6 +745,9 @@ fn selected_file_bar(state: &State, selected: &SelectedFile, t: &Theme, lang: La
 }
 
 pub fn changes_view(state: &State, t: &Theme, lang: Lang) -> El {
+    if state.git_vis.open {
+        return crate::git_vis_ui::git_vis_view(state, t, lang);
+    }
     let ws = &state.workspace;
     let total = ws.total_changes();
     let mut root = col().key("workspace-changes-view").w_full().h_full().min_h(0.0).gap(8.0).child(
@@ -762,6 +765,19 @@ pub fn changes_view(state: &State, t: &Theme, lang: Lang) -> El {
                     .truncate(),
             )
             .child(el().grow(1.0))
+            .child(
+                raw_text("Git 可视化")
+                    .key("changes-git-vis-toggle")
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(|state: &mut State| {
+                        state.git_vis.open = true;
+                        let root = crate::git_vis_ui::current_root(state);
+                        crate::request_git_vis(state, root);
+                    }),
+            )
             .child(toolbar_button(
                 "changes-refresh",
                 &ICON_REFRESH,

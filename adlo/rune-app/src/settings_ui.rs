@@ -70,7 +70,7 @@ pub fn group_content(
         SettingsGroup::Storage => storage_view(snapshot, t, lang),
         SettingsGroup::Dsh => harness_view(state, SettingsGroup::Dsh, t, lang),
         SettingsGroup::Opencode => harness_view(state, SettingsGroup::Opencode, t, lang),
-        SettingsGroup::About => about_view(t, lang),
+        SettingsGroup::About => about_view(state, t, lang),
         SettingsGroup::Browser => browser_view(state, t, lang),
         SettingsGroup::OpenMethod => open_method_view(t, lang),
         SettingsGroup::Terminal => terminal_group_view(state, t, lang),
@@ -389,14 +389,50 @@ fn harness_view(state: &State, group: SettingsGroup, t: &Theme, lang: Lang) -> E
         )
 }
 
-fn about_view(t: &Theme, lang: Lang) -> El {
-    col()
+fn about_view(state: &State, t: &Theme, lang: Lang) -> El {
+    let mut view = col()
         .key("settings-about")
         .w_full()
         .gap(6.0)
         .child(heading(label(lang, "settingsAbout"), t))
         .child(note(label(lang, "aboutTagline"), t))
-        .child(note(label(lang, "aboutLicenseLine"), t))
+        .child(note(label(lang, "aboutLicenseLine"), t));
+    if let Some(info) = &state.periph.app_info {
+        view = view
+            .child(
+                raw_text(format!("{} · {}", info.app_name, info.version))
+                    .key("about-version")
+                    .font(type_::LABEL)
+                    .color(t.text),
+            )
+            .child(
+                raw_text(if info.shell.is_empty() {
+                    format!("{} · {}", info.os, info.arch)
+                } else {
+                    format!("{} · {} · {}", info.shell, info.os, info.arch)
+                })
+                .key("about-runtime")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+            );
+        if let Some(webview) = &info.webview_version {
+            view = view.child(
+                raw_text(format!("WebView {webview}"))
+                    .key("about-webview")
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+            );
+        }
+        if !info.log_dir.is_empty() {
+            view = view.child(
+                raw_text(format!("日志目录：{}", info.log_dir))
+                    .key("about-log-dir")
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+            );
+        }
+    }
+    view = view
         .child(
             raw_text(format!(
                 "{} · {}",
@@ -407,4 +443,16 @@ fn about_view(t: &Theme, lang: Lang) -> El {
             .font(type_::LABEL)
             .color(t.text_secondary),
         )
+        .child(
+            raw_text("刷新")
+                .key("about-refresh")
+                .role("button")
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.accent)
+                .on_press(|state: &mut State| {
+                    crate::periph_ui::request(state, crate::periph::PeripheralOp::LoadAppInfo);
+                }),
+        );
+    view
 }

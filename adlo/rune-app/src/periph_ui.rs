@@ -7,7 +7,9 @@ use rune::{El, col, el, row};
 
 use crate::State;
 use crate::i18n::{Lang, t_lang};
-use crate::periph::{ClipboardItemView, PeripheralOp, PeripheralUpdate, PluginView, SysmonView};
+use crate::periph::{
+    AppInfoView, ClipboardItemView, PeripheralOp, PeripheralUpdate, PluginView, SysmonView,
+};
 use crate::shell::ToastKind;
 use crate::theme::Theme;
 
@@ -21,6 +23,7 @@ fn label(lang: Lang, key: &str) -> String {
 
 #[derive(Default)]
 pub struct PeripheralUiState {
+    pub app_info: Option<AppInfoView>,
     pub clipboard: Vec<ClipboardItemView>,
     pub sysmon: Option<SysmonView>,
     pub plugins: Vec<PluginView>,
@@ -31,6 +34,13 @@ pub struct PeripheralUiState {
 
 pub fn apply_update(state: &mut State, update: PeripheralUpdate) {
     match update {
+        PeripheralUpdate::AppInfo(Ok(info)) => {
+            state.periph.app_info = Some(info);
+            state.periph.error = None;
+        },
+        PeripheralUpdate::AppInfo(Err(error)) => {
+            state.periph.error = Some(error);
+        },
         PeripheralUpdate::Clipboard(Ok(items)) => {
             state.periph.clipboard = items;
             state.periph.error = None;

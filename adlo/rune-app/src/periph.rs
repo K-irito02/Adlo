@@ -61,8 +61,20 @@ pub struct PluginView {
     pub origins: Vec<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AppInfoView {
+    pub app_name: String,
+    pub version: String,
+    pub shell: String,
+    pub webview_version: Option<String>,
+    pub os: String,
+    pub arch: String,
+    pub log_dir: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PeripheralOp {
+    LoadAppInfo,
     LoadClipboard,
     ClipboardWrite { id: String },
     ClipboardRemove { id: String },
@@ -76,6 +88,7 @@ pub enum PeripheralOp {
 impl PeripheralOp {
     pub fn busy_label(&self) -> &'static str {
         match self {
+            Self::LoadAppInfo => "读取应用信息",
             Self::LoadClipboard => "读取剪贴板历史",
             Self::ClipboardWrite { .. } => "写回剪贴板",
             Self::ClipboardRemove { .. } => "移除剪贴板条目",
@@ -90,6 +103,7 @@ impl PeripheralOp {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PeripheralUpdate {
+    AppInfo(Result<AppInfoView, String>),
     Clipboard(Result<Vec<ClipboardItemView>, String>),
     Sysmon(Result<SysmonView, String>),
     Plugins(Result<Vec<PluginView>, String>),
@@ -119,6 +133,20 @@ fn truncate_preview(text: &str, max_chars: usize) -> String {
         }
     }
     out
+}
+
+pub fn parse_app_info(body: &str) -> Result<AppInfoView, String> {
+    let data = ipc_data(body)?;
+    let runtime = data.get("runtime").cloned().unwrap_or(Value::Null);
+    Ok(AppInfoView {
+        app_name: data.get("appName").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        version: data.get("version").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        shell: runtime.get("shell").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        webview_version: runtime.get("webviewVersion").and_then(|v| v.as_str()).map(str::to_string),
+        os: runtime.get("os").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        arch: runtime.get("arch").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        log_dir: runtime.get("logDir").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+    })
 }
 
 pub fn parse_clipboard_list(body: &str) -> Result<Vec<ClipboardItemView>, String> {
@@ -302,6 +330,7 @@ mod native {
             Ok(client) => client,
             Err(error) => {
                 return match op {
+                    PeripheralOp::LoadAppInfo => PeripheralUpdate::AppInfo(Err(error)),
                     PeripheralOp::LoadSysmon => PeripheralUpdate::Sysmon(Err(error)),
                     PeripheralOp::LoadPlugins
                     | PeripheralOp::PluginStatus { .. }
@@ -311,6 +340,11 @@ mod native {
             },
         };
         match op {
+            PeripheralOp::LoadAppInfo => {
+                let result = get_body(&client, &format!("{base_url}/app/info"))
+                    .and_then(|body| parse_app_info(&body));
+                PeripheralUpdate::AppInfo(result)
+            },
             PeripheralOp::LoadClipboard => {
                 PeripheralUpdate::Clipboard(load_clipboard(&client, base_url))
             },
@@ -386,6 +420,7 @@ pub use native::run;
 pub fn run(_base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
     let error = "浏览器模式暂不支持该周边能力，请在桌面端执行".to_string();
     match op {
+        PeripheralOp::LoadAppInfo => PeripheralUpdate::AppInfo(Err(error)),
         PeripheralOp::LoadSysmon => PeripheralUpdate::Sysmon(Err(error)),
         PeripheralOp::LoadPlugins
         | PeripheralOp::PluginStatus { .. }
@@ -397,6 +432,21 @@ pub fn run(_base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_info_parses_version_and_runtime() {
+        let body = r#"{"ok":true,"data":{
+            "appName":"Adlo","version":"1.2.3",
+            "runtime":{"shell":"browser","webviewVersion":"141.0.0","os":"windows","arch":"x86_64","logDir":"C:/logs"},
+            "config":{}
+        }}"#;
+        let info = parse_app_info(body).expect("parse");
+        assert_eq!(info.app_name, "Adlo");
+        assert_eq!(info.version, "1.2.3");
+        assert_eq!(info.shell, "browser");
+        assert_eq!(info.webview_version.as_deref(), Some("141.0.0"));
+        assert_eq!(info.log_dir, "C:/logs");
+    }
 
     #[test]
     fn clipboard_list_parses_text_and_image_previews() {

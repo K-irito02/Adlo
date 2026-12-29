@@ -13,6 +13,8 @@ mod commands;
 mod components;
 mod editor;
 mod editor_ui;
+mod git_vis;
+mod git_vis_ui;
 mod i18n;
 mod i18n_catalog;
 mod model;
@@ -100,6 +102,9 @@ struct State {
     last_message: Option<String>,
     waker: Option<rune::Waker>,
     terminals: TerminalManager,
+    git_vis: git_vis_ui::GitVisUiState,
+    #[cfg(not(target_arch = "wasm32"))]
+    git_vis_latest: Latest<(String, git_vis::GitVisBundle)>,
     periph: periph_ui::PeripheralUiState,
     periph_queue: VecDeque<periph::PeripheralOp>,
     periph_inflight: bool,
@@ -148,6 +153,8 @@ impl State {
             last_message: None,
             waker: None,
             terminals: TerminalManager::default(),
+            git_vis: git_vis_ui::GitVisUiState::default(),
+            git_vis_latest: Latest::default(),
             periph: periph_ui::PeripheralUiState::default(),
             periph_queue: VecDeque::new(),
             periph_inflight: false,
@@ -188,6 +195,7 @@ impl State {
             last_message: None,
             waker: None,
             terminals: TerminalManager::default(),
+            git_vis: git_vis_ui::GitVisUiState::default(),
             periph: periph_ui::PeripheralUiState::default(),
             periph_queue: VecDeque::new(),
             periph_inflight: false,
@@ -351,8 +359,13 @@ fn apply_op_result(state: &mut State, op: Op, result: Result<Snapshot, String>) 
                 state.workspace_events =
                     Some(workspace_events::WorkspaceEventsClient::start(&base_url, waker));
             }
-            if matches!(&op, Op::Probe { .. }) && state.periph.plugins.is_empty() {
-                periph_ui::request(state, periph::PeripheralOp::LoadPlugins);
+            if matches!(&op, Op::Probe { .. }) {
+                if state.periph.app_info.is_none() {
+                    periph_ui::request(state, periph::PeripheralOp::LoadAppInfo);
+                }
+                if state.periph.plugins.is_empty() {
+                    periph_ui::request(state, periph::PeripheralOp::LoadPlugins);
+                }
             }
             if !matches!(&op, Op::Probe { .. }) {
                 state.shell.push_toast(message, ToastKind::Success);
@@ -405,6 +418,28 @@ fn request_select_host(state: &mut State) {
         deps = vec!["node".into(), "git".into(), "bash".into(), "cef".into()];
     }
     request_op(state, Op::SelectHost { deps });
+}
+
+fn request_git_vis(state: &mut State, root_path: String) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let Some(base_url) = state.base_url.clone() else {
+            state.git_vis.error = Some("adl-server 未连接".to_string());
+            return;
+        };
+        state.git_vis.root_path = root_path.clone();
+        state.git_vis.loading = true;
+        state.git_vis.error = None;
+        state.last_message = Some("读取 Git 可视化".to_string());
+        state.git_vis_latest.request((root_path, base_url), |(root_path, base_url)| {
+            let bundle = git_vis::load(&base_url, &root_path);
+            (root_path, bundle)
+        });
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (state, root_path);
+    }
 }
 
 fn open_terminal(state: &mut State) {
@@ -602,6 +637,13 @@ fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
             state.periph_inflight = false;
             periph_ui::apply_update(state, update);
             periph_ui::start_next(state);
+            changed = true;
+        }
+        if let Some((root_path, bundle)) = state.git_vis_latest.take() {
+            state.git_vis.loading = false;
+            state.git_vis.root_path = root_path;
+            state.git_vis.error = None;
+            state.git_vis.bundle = Some(bundle);
             changed = true;
         }
         let events_gen = state
@@ -2442,7 +2484,8 @@ fn setup_state(state: &mut State, waker: rune::Waker) {
     {
         state.latest.set_waker(waker.clone());
         state.workspace_latest.set_waker(waker.clone());
-        state.periph_latest.set_waker(waker);
+        state.periph_latest.set_waker(waker.clone());
+        state.git_vis_latest.set_waker(waker);
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -3419,6 +3462,109 @@ mod tests {
             "sysmon-close",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing sysmon key {key}");
+        }
+    }
+
+    #[test]
+    fn about_settings_show_app_info_fields() {
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_settings_group(SettingsGroup::About);
+        state.periph.app_info = Some(periph::AppInfoView {
+            app_name: "Adlo".into(),
+            version: "1.2.3".into(),
+            shell: "browser".into(),
+            webview_version: Some("141.0.0".into()),
+            os: "windows".into(),
+            arch: "x86_64".into(),
+            log_dir: "C:/logs".into(),
+        });
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "settings-about",
+            "about-version",
+            "about-runtime",
+            "about-webview",
+            "about-log-dir",
+            "about-refresh",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing about key {key}");
+        }
+    }
+
+    #[test]
+    fn git_visibility_toggle_and_view_expose_chart_sections() {
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_tool(ToolId::Changes);
+        state.git_vis.root_path = "E:/repo".to_string();
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "changes-git-vis-toggle").is_some());
+
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_tool(ToolId::Changes);
+        state.git_vis.open = true;
+        state.git_vis.root_path = "E:/repo".to_string();
+        state.git_vis.bundle = Some(git_vis::GitVisBundle {
+            commits: vec![git_vis::CommitRowView {
+                short_hash: "abc1234".into(),
+                author: "Alice".into(),
+                date: "2026-12-01".into(),
+                message: "init".into(),
+            }],
+            contributor_count: 1,
+            branch_nodes: vec![git_vis::BranchNodeView {
+                short_hash: "abc1234".into(),
+                branch: "main".into(),
+                refs: vec!["HEAD".into()],
+                author: "Alice".into(),
+                message: "init".into(),
+                ..Default::default()
+            }],
+            branches: vec!["main".into()],
+            edges: 0,
+            evolution_days: vec![git_vis::CodeEvolutionDayView {
+                date: "2026-12-01".into(),
+                additions: 10,
+                deletions: 2,
+            }],
+            contributor_modules: vec![git_vis::ContributorModuleView {
+                author: "Alice".into(),
+                modules: vec![git_vis::ModuleEntryView { module: "src".into(), count: 3 }],
+            }],
+            hotspots: vec![git_vis::HotspotFileView {
+                path: "src/a.rs".into(),
+                change_count: 4,
+                additions: 10,
+                deletions: 2,
+                last_modified: "2026-12-01".into(),
+            }],
+            first_year: Some(2024),
+            errors: Vec::new(),
+            daily_commits: Vec::new(),
+        });
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "git-vis-view",
+            "git-vis-title",
+            "git-vis-back",
+            "git-vis-refresh",
+            "git-vis-root",
+            "git-vis-summary",
+            "git-vis-node-0",
+            "git-vis-commit-0",
+            "git-vis-day-0",
+            "git-vis-contributor-0",
+            "git-vis-hotspot-0",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing git-vis key {key}");
         }
     }
 
