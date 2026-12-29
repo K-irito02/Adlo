@@ -62,6 +62,14 @@ pub struct PluginView {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ContentScriptDecisionView {
+    pub plugin_id: String,
+    pub injected: bool,
+    pub reason: Option<String>,
+    pub evals: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AppInfoView {
     pub app_name: String,
     pub version: String,
@@ -86,6 +94,7 @@ pub enum PeripheralOp {
     LoadPlugins,
     PluginStatus { id: String, status: String },
     PluginUninstall { id: String },
+    ContentScripts { url: String, ids: Vec<String> },
 }
 
 impl PeripheralOp {
@@ -101,6 +110,7 @@ impl PeripheralOp {
             Self::LoadPlugins => "读取插件列表",
             Self::PluginStatus { .. } => "更新插件状态",
             Self::PluginUninstall { .. } => "卸载插件",
+            Self::ContentScripts { .. } => "判定插件内容脚本",
         }
     }
 }
@@ -108,6 +118,7 @@ impl PeripheralOp {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PeripheralUpdate {
     AppInfo(Result<AppInfoView, String>),
+    ContentScripts(Result<Vec<ContentScriptDecisionView>, String>),
     Clipboard(Result<Vec<ClipboardItemView>, String>),
     Sysmon(Result<SysmonView, String>),
     Plugins(Result<Vec<PluginView>, String>),
@@ -137,6 +148,30 @@ fn truncate_preview(text: &str, max_chars: usize) -> String {
         }
     }
     out
+}
+
+pub fn parse_content_scripts(body: &str) -> Result<Vec<ContentScriptDecisionView>, String> {
+    let data = ipc_data(body)?;
+    Ok(data
+        .get("plugins")
+        .and_then(|v| v.as_array())
+        .map(|list| {
+            list.iter()
+                .map(|plugin| ContentScriptDecisionView {
+                    plugin_id: plugin.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    injected: plugin.get("injected").and_then(|v| v.as_bool()).unwrap_or(false),
+                    reason: plugin.get("reason").and_then(|v| v.as_str()).map(str::to_string),
+                    evals: plugin
+                        .get("evals")
+                        .and_then(|v| v.as_array())
+                        .map(|items| {
+                            items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()
+                        })
+                        .unwrap_or_default(),
+                })
+                .collect()
+        })
+        .unwrap_or_default())
 }
 
 pub fn parse_app_info(body: &str) -> Result<AppInfoView, String> {
@@ -339,6 +374,9 @@ mod native {
                 return match op {
                     PeripheralOp::LoadAppInfo => PeripheralUpdate::AppInfo(Err(error)),
                     PeripheralOp::LoadSysmon => PeripheralUpdate::Sysmon(Err(error)),
+                    PeripheralOp::ContentScripts { .. } => {
+                        PeripheralUpdate::ContentScripts(Err(error))
+                    },
                     PeripheralOp::LoadPlugins
                     | PeripheralOp::PluginStatus { .. }
                     | PeripheralOp::PluginUninstall { .. } => PeripheralUpdate::Plugins(Err(error)),
@@ -424,6 +462,15 @@ mod native {
                     Err(error) => PeripheralUpdate::Plugins(Err(error)),
                 }
             },
+            PeripheralOp::ContentScripts { url, ids } => {
+                let result = post_body(
+                    &client,
+                    &format!("{base_url}/plugin/content-scripts"),
+                    &serde_json::json!({ "url": url, "ids": ids }),
+                )
+                .and_then(|body| parse_content_scripts(&body));
+                PeripheralUpdate::ContentScripts(result)
+            },
             PeripheralOp::PluginUninstall { id } => {
                 let result = post_body(
                     &client,
@@ -450,6 +497,7 @@ pub fn run(_base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
             PeripheralUpdate::AppInfo(Err(error))
         },
         PeripheralOp::LoadSysmon => PeripheralUpdate::Sysmon(Err(error)),
+        PeripheralOp::ContentScripts { .. } => PeripheralUpdate::ContentScripts(Err(error)),
         PeripheralOp::LoadPlugins
         | PeripheralOp::PluginStatus { .. }
         | PeripheralOp::PluginUninstall { .. } => PeripheralUpdate::Plugins(Err(error)),
@@ -460,6 +508,20 @@ pub fn run(_base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn content_scripts_decision_parses() {
+        let body = r#"{"ok":true,"data":{"url":"https://a.test/","plugins":[
+            {"id":"translate","injected":true,"reason":null,"evals":["(function(){})()"]},
+            {"id":"other","injected":false,"reason":"origin_mismatch","evals":[]}
+        ]}}"#;
+        let parsed = parse_content_scripts(body).expect("parse");
+        assert_eq!(parsed.len(), 2);
+        assert!(parsed[0].injected);
+        assert_eq!(parsed[0].evals.len(), 1);
+        assert!(!parsed[1].injected);
+        assert_eq!(parsed[1].reason.as_deref(), Some("origin_mismatch"));
+    }
 
     #[test]
     fn app_info_parses_version_and_runtime() {

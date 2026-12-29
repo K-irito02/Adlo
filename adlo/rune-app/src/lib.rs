@@ -3374,6 +3374,12 @@ mod tests {
             builtin: true,
             ..Default::default()
         }];
+        state2.periph.content_scripts = vec![periph::ContentScriptDecisionView {
+            plugin_id: "translate".into(),
+            injected: true,
+            reason: None,
+            evals: vec!["(function(){})()".into()],
+        }];
         let mut rt = rune::Runtime::new(state2, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
         rt.frame(0.0);
         let tree = rt.accessibility_json();
@@ -3384,6 +3390,12 @@ mod tests {
             "plugin-toggle-0",
             "plugin-stop-0",
             "plugin-uninstall-0",
+            "plugins-content-scripts",
+            "plugins-content-scripts-check",
+            "plugins-content-scripts-url",
+            "plugin-content-script-row-0",
+            "plugin-content-script-0",
+            "plugin-content-script-inject-0",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing plugins key {key}");
         }

@@ -8,7 +8,8 @@ use rune::{El, col, el, row};
 use crate::State;
 use crate::i18n::{Lang, t_lang};
 use crate::periph::{
-    AppInfoView, ClipboardItemView, PeripheralOp, PeripheralUpdate, PluginView, SysmonView,
+    AppInfoView, ClipboardItemView, ContentScriptDecisionView, PeripheralOp, PeripheralUpdate,
+    PluginView, SysmonView,
 };
 use crate::shell::ToastKind;
 use crate::theme::Theme;
@@ -28,6 +29,7 @@ pub struct PeripheralUiState {
     pub clipboard: Vec<ClipboardItemView>,
     pub sysmon: Option<SysmonView>,
     pub plugins: Vec<PluginView>,
+    pub content_scripts: Vec<ContentScriptDecisionView>,
     pub error: Option<String>,
     pub clipboard_open: bool,
     pub sysmon_open: bool,
@@ -75,6 +77,14 @@ pub fn apply_update(state: &mut State, update: PeripheralUpdate) {
             state.periph.error = None;
         },
         PeripheralUpdate::Plugins(Err(error)) => {
+            state.periph.error = Some(error.clone());
+            state.shell.push_toast(error, ToastKind::Error);
+        },
+        PeripheralUpdate::ContentScripts(Ok(decisions)) => {
+            state.periph.content_scripts = decisions;
+            state.periph.error = None;
+        },
+        PeripheralUpdate::ContentScripts(Err(error)) => {
             state.periph.error = Some(error.clone());
             state.shell.push_toast(error, ToastKind::Error);
         },
@@ -250,7 +260,116 @@ pub fn plugins_view(state: &State, t: &Theme, lang: Lang) -> El {
                 ),
         );
     }
-    body.child(list.scroll(rune::ScrollSpec { stick_bottom: false }))
+    let tab_url = crate::browser_snapshot(state).tab_url;
+    let check_url = tab_url.clone();
+    let mut content = col()
+        .key("plugins-content-scripts")
+        .w_full()
+        .gap(4.0)
+        .child(
+            row()
+                .key("plugins-content-scripts-header")
+                .w_full()
+                .center_y()
+                .gap(6.0)
+                .child(
+                    raw_text("内容脚本判定")
+                        .key("plugins-content-scripts-title")
+                        .font(type_::LABEL)
+                        .color(t.text)
+                        .grow(1.0),
+                )
+                .child(
+                    raw_text("判定当前页")
+                        .key("plugins-content-scripts-check")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(if tab_url.is_empty() { t.text_muted } else { t.accent })
+                        .on_press(move |state: &mut State| {
+                            let url = check_url.clone();
+                            if url.is_empty() {
+                                return;
+                            }
+                            let ids: Vec<String> =
+                                state.periph.plugins.iter().map(|p| p.id.clone()).collect();
+                            state.last_message = Some("判定插件内容脚本".to_string());
+                            request(state, PeripheralOp::ContentScripts { url, ids });
+                        }),
+                ),
+        )
+        .child(
+            raw_text(if tab_url.is_empty() {
+                "当前没有活动浏览器标签页".to_string()
+            } else {
+                format!("目标页面：{tab_url}")
+            })
+            .key("plugins-content-scripts-url")
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+            .truncate(),
+        );
+    for (idx, decision) in state.periph.content_scripts.iter().enumerate() {
+        let detail = if decision.injected {
+            format!("{} · 可注入 {} 段脚本", decision.plugin_id, decision.evals.len())
+        } else {
+            format!(
+                "{} · 跳过（{}）",
+                decision.plugin_id,
+                decision.reason.clone().unwrap_or_else(|| "unknown".to_string())
+            )
+        };
+        let evals = decision.evals.clone();
+        let eval_count = decision.evals.len();
+        content = content.child(
+            row()
+                .key(format!("plugin-content-script-row-{idx}"))
+                .w_full()
+                .center_y()
+                .gap(6.0)
+                .child(
+                    raw_text(detail)
+                        .key(format!("plugin-content-script-{idx}"))
+                        .font(type_::LABEL)
+                        .color(if decision.injected { t.text } else { t.text_secondary })
+                        .grow(1.0),
+                )
+                .child(
+                    raw_text("注入")
+                        .key(format!("plugin-content-script-inject-{idx}"))
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(if decision.injected && eval_count > 0 {
+                            t.accent
+                        } else {
+                            t.text_muted
+                        })
+                        .on_press(move |state: &mut State| {
+                            let Some(client) = &state.browser else {
+                                state.shell.push_toast(
+                                    "浏览器引擎未连接，无法注入内容脚本".to_string(),
+                                    ToastKind::Error,
+                                );
+                                return;
+                            };
+                            for eval in &evals {
+                                client.cdp_call(
+                                    "Runtime.evaluate".to_string(),
+                                    serde_json::json!({ "expression": eval }),
+                                );
+                            }
+                            state.shell.push_toast(
+                                format!("已发送 {} 段内容脚本", evals.len()),
+                                ToastKind::Success,
+                            );
+                        }),
+                ),
+        );
+    }
+    let mut scroll_body = col().key("plugins-scroll").w_full().gap(8.0);
+    scroll_body = scroll_body.child(list).child(content);
+    body.child(scroll_body.scroll(rune::ScrollSpec { stick_bottom: false }))
 }
 
 fn overlay_shell(key: &'static str, close_key: &'static str, t: &Theme, card: El) -> El {
