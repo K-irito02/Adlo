@@ -17,6 +17,8 @@ test("comment claims and fast checks run before the slow legs in check:changed",
   assert.ok(rustLeg > 0, "rust leg must be identifiable in check:changed");
   for (const fast of [
     "check-comment-claims.mjs",
+    "check-rune-i18n.mjs",
+    "check-rust-dead-code.mjs",
     "check-vendored-pristine.mjs",
     "check-i18n-coverage.ts",
     "check-glossary.ts",
@@ -45,6 +47,8 @@ test("cheap deterministic checks precede background tests and slow typecheck/esl
     assert.ok(leg > backgroundStart, "slow static legs must overlap tests");
   for (const fast of [
     "comment claims (new code comments)",
+    "rune i18n dynamic text",
+    "rust dead-code allows",
     "vendored pristine",
     "store cast ratchet",
     "dead code (changed files only)",
@@ -223,6 +227,7 @@ test("pre-commit hook delegates staged category flags to the shared plan", async
     ["adlo/packages/plugin-sdk/src/manifest.ts", "adlo/scripts/tool.ts"],
     ["adlo/frontend/src/styles/a.css", "adlo/packages/plugin-sdk/panel/style.css"],
     ["adlo/crates/adl-env/src/lib.rs"],
+    ["adlo/browser-engine/src/cef_runtime.rs", "adlo/rune-app/src/lib.rs"],
     ["adlo/Cargo.toml", "adlo/Cargo.lock"],
     ["adlo/frontend/scripts/tool.mjs", "adlo/scripts/other.mjs"],
   ];
@@ -302,6 +307,22 @@ test("bilingual README parity is wired into repo, changed and pre-commit gates",
   assert.match(hook, /check:readme-parity/);
 });
 
+test("rune i18n and rust dead-code allows are wired into fast, changed and pre-commit gates", () => {
+  assert.equal(pkg.scripts["check:rune-i18n"], "node ./scripts/check-rune-i18n.mjs");
+  assert.equal(pkg.scripts["check:rust-dead-code"], "node ./scripts/check-rust-dead-code.mjs");
+  assert.match(pkg.scripts["check:fast"], /check-rune-i18n\.mjs/);
+  assert.match(pkg.scripts["check:fast"], /check-rust-dead-code\.mjs/);
+  const changedGate = readFileSync(
+    new URL("../frontend/scripts/check-changed.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(changedGate, /check-rune-i18n\.mjs/);
+  assert.match(changedGate, /check-rust-dead-code\.mjs/);
+  const hook = readFileSync(new URL("../../.husky/pre-commit", import.meta.url), "utf8");
+  assert.match(hook, /STEP="check:rune-i18n"/);
+  assert.match(hook, /STEP="check:rust-dead-code"/);
+});
+
 test("bridge parity ratchet is wired into repo, changed and pre-commit gates", () => {
   // 2026-12-01 retro：UpdateBridge.check(language) 四端签名漂移，TS 少参兼容未拦住。
   assert.equal(pkg.scripts["check:bridge-parity"], "node ./scripts/check-bridge-parity.mjs");
@@ -329,6 +350,8 @@ test("diff gates use the shared git scope and check:changed passes its base to a
   const lines = changed.split(/\r?\n/);
   for (const script of [
     "check-comment-claims.mjs",
+    "check-rune-i18n.mjs",
+    "check-rust-dead-code.mjs",
     "check-source-hygiene.mjs",
     "check-no-new-any.mjs",
     "check-bridge-parity.mjs",
@@ -352,6 +375,8 @@ test("diff gates use the shared git scope and check:changed passes its base to a
 
   const modules = [
     "../scripts/check-comment-claims.mjs",
+    "../scripts/check-rune-i18n.mjs",
+    "../scripts/check-rust-dead-code.mjs",
     "../scripts/check-source-hygiene.mjs",
     "../scripts/check-no-new-any.mjs",
     "../scripts/check-bridge-parity.mjs",

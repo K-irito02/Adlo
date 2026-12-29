@@ -70,6 +70,10 @@ echo "[pre-commit] 提示：编辑源码/文档请用 edit/write 工具；禁止
 STEP="check:comment-claims"
 BASE="$(git merge-base origin/HEAD HEAD 2>/dev/null || git rev-parse HEAD)"
 ( cd "$ROOT/adlo" && node scripts/check-comment-claims.mjs --base "$BASE" )
+STEP="check:rune-i18n"
+( cd "$ROOT/adlo" && node scripts/check-rune-i18n.mjs --base "$BASE" )
+STEP="check:rust-dead-code"
+( cd "$ROOT/adlo" && node scripts/check-rust-dead-code.mjs --base "$BASE" )
 STEP="check-source-hygiene"
 ( cd "$ROOT/adlo" && node scripts/check-source-hygiene.mjs --base HEAD )
 STEP="check:source-assertions"

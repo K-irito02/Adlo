@@ -15,10 +15,11 @@
   node adlo/scripts/cleanup-retro-artifacts.mjs --apply
   ```
   脚本只删除未被 git 跟踪的文件；输出会列出保留的最新 server 日志路径。
-- [ ] 本次会话在 `%TEMP%\opencode` 下自建的探针脚本/日志（只给本会话前缀，禁止清空他人目录）：
+- [ ] 本次会话在 `%TEMP%\opencode` 下自建的探针脚本/日志（只给本会话前缀，禁止清空他人目录；约定统一使用 `<session-id>` 目录名前缀或 `<session-id>-*`，见 `docs/agents/session-evidence.md`）：
   ```powershell
-  node adlo/scripts/cleanup-retro-artifacts.mjs --apply --temp-dir "$env:TEMP\opencode" --temp-prefix p6- --temp-prefix <本会话前缀>
+  node adlo/scripts/cleanup-retro-artifacts.mjs --apply --temp-dir "$env:TEMP\opencode" --temp-prefix <session-id> --temp-prefix p6-<session-id>
   ```
+  禁止传空字符串或过短通用前缀（会让 `startsWith` 匹配他人目录）。
 - [ ] `grep` 确认 `[DBG-` 诊断前缀清零；有残留先删。
 - [ ] 运行 `node adlo/scripts/archive-review-reports.mjs --progress <progress.md> --cleanup`：归档最后一轮 `*-report.md` → 校验报告格式 → 校验 P6 归档门 → 删除 `.review-diffs/`。禁止把拷贝与 `Remove-Item .review-diffs` 链在同一 shell 命令里；若不用 `--cleanup`，必须先手动跑 `node adlo/scripts/check-review-gate.mjs --phase p6 --progress <progress.md>` 通过后再删快照。
 - [ ] 用过 `playwright-cli`：先 `close-all` 关闭残留会话；仓库内 `.playwright-cli/` 已由上一步脚本删除，测试截图按同一目录/前缀处理。

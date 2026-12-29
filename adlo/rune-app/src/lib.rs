@@ -564,6 +564,7 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) ->
             .fill(t.card)
             .gap(8.0)
             .child(
+                // i18n-allow: static wizard label
                 col().gap(4.0).child(text(id.label()).font(type_::BODY).color(t.text)).child(
                     raw_text(format!(
                         "{} · {}",
@@ -672,8 +673,10 @@ fn settings_view(snapshot: &Snapshot, t: tok::Theme, dark: bool) -> El {
             .child(
                 col()
                     .gap(4.0)
+                    // i18n-allow: static dependency label
                     .child(text(label).font(type_::BODY).color(t.text))
                     .child(
+                        // i18n-allow: status template with static labels and ASCII versions
                         text(dep.display_line())
                             .key(format!("env-summary-{key}"))
                             .font(type_::LABEL)
@@ -800,6 +803,7 @@ fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool
         );
     }
     let mut files_col = col().key("workspace-files").grow(1.0).shrink().h(380.0).gap(4.0).child(
+        // i18n-allow: count-only template
         text(format!("文件（{}）", ws.files.len()))
             .key("workspace-files-title")
             .font(type_::LABEL)
@@ -817,6 +821,7 @@ fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool
     }
     let git = &ws.git;
     let mut changes_col = col().key("workspace-changes").w(320.0).h(380.0).shrink().gap(4.0).child(
+        // i18n-allow: count-only template
         text(format!("变更（{}）", git.total_changes()))
             .key("workspace-changes-title")
             .font(type_::LABEL)
@@ -844,6 +849,7 @@ fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool
                 continue;
             }
             changes_col = changes_col.child(
+                // i18n-allow: static change-group label with count
                 text(format!("{label}（{}）", list.len()))
                     .key(format!("git-{code}-title"))
                     .font(type_::LABEL)
@@ -955,11 +961,12 @@ fn terminal_view(state: &State, t: tok::Theme, dark: bool) -> El {
         .radius(10.0)
         .fill(t.card)
         .gap(2.0)
-        .child(text(status).key("terminal-status").font(type_::LABEL).color(if ts.connected {
-            tok::accent(0, dark)
-        } else {
-            t.text_secondary
-        }));
+        .child(
+            raw_text(i18n::tr_status(&status))
+                .key("terminal-status")
+                .font(type_::LABEL)
+                .color(if ts.connected { tok::accent(0, dark) } else { t.text_secondary }),
+        );
     if ts.lines.is_empty() {
         output = output.child(
             text("等待终端输出…")
@@ -1143,6 +1150,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
         );
     } else if let Some(texture) = &bs.last_shared_texture {
         frame = frame.child(
+            // i18n-allow: numeric texture handle template
             text(format!("共享纹理帧（D3D11）：{texture}"))
                 .key("browser-shared-texture")
                 .font(type_::BODY.mono())
@@ -1184,6 +1192,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
     }
     if let Some(texture) = &bs.last_shared_texture {
         content = content.child(
+            // i18n-allow: numeric texture handle template
             text(format!("共享纹理：{texture}"))
                 .key("browser-texture")
                 .font(type_::LABEL)
@@ -1201,6 +1210,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
     }
     if !bs.downloads.is_empty() {
         content = content.child(
+            // i18n-allow: count-only template
             text(format!("下载（{}）", bs.downloads.len()))
                 .key("browser-downloads")
                 .font(type_::LABEL)
@@ -1224,6 +1234,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
     }
     if !bs.bookmarks.is_empty() {
         content = content.child(
+            // i18n-allow: count-only template
             text(format!("书签（{}）", bs.bookmarks.len()))
                 .key("browser-bookmarks")
                 .font(type_::LABEL)
@@ -1246,6 +1257,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
     }
     if !bs.history.is_empty() {
         content = content.child(
+            // i18n-allow: count-only template
             text(format!("历史（{}）", bs.history.len()))
                 .key("browser-history")
                 .font(type_::LABEL)
@@ -1268,6 +1280,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
     }
     if !bs.site_rules.is_empty() {
         content = content.child(
+            // i18n-allow: count-only template
             text(format!("站点规则（{}）", bs.site_rules.len()))
                 .key("browser-site-rules")
                 .font(type_::LABEL)
@@ -1285,6 +1298,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
         }
     }
     content = content.child(
+        // i18n-allow: count-only template
         text(format!("CDP 账本：pending {} · events {}", bs.cdp_pending, bs.cdp_events))
             .key("browser-cdp")
             .font(type_::LABEL)
@@ -1303,6 +1317,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         .center_y()
         .gap(8.0)
         .child(
+            // i18n-allow: constant product name
             col().gap(4.0).child(text(DEFAULT_TITLE).font(type_::TITLE).color(t.text)).child(
                 text("Rune 壳 · 首启准备与环境设置")
                     .key("subtitle")
@@ -1372,6 +1387,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                 ),
         );
     let busy_or_refresh = match &state.busy {
+        // i18n-allow: static busy label
         Some(label) => text(format!("进行中：{label}"))
             .key("server-busy")
             .font(type_::LABEL)
@@ -1396,7 +1412,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                     if let Status::Error(error) = &state.status {
                         raw_text(i18n::tr_status(&format!("adl-server：连接失败 · {error}")))
                     } else {
-                        text(status_line(state))
+                        raw_text(i18n::tr_status(&status_line(state)))
                     }
                     .font(type_::BODY)
                     .color(t.text),

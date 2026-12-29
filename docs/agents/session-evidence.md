@@ -30,6 +30,10 @@
 7. 终端输出链路/长时性能退化：自动性能遥测在本地测试构建默认开启、dev 显式请求（`ADL_PERF_TELEMETRY=1` / `--perf-telemetry`）或手动 `window.__adlPerf.start()` 后写滚动 `perf-logs-*.jsonl`（正式发布编译期关闭；桌面 release 在 `<数据根>/logs/`、预览在 `<app dir>/.adl-logs/`），按 [auto-perf-telemetry-handoff.md](../performance/auto-perf-telemetry-handoff.md) 对齐时间线；旧版遗留文件不自动删除；手动入口 `window.__adlPerf`（发布版可用）保留，见 [v0.1.6-terminal-perf-test.md](../performance/v0.1.6-terminal-perf-test.md)；不要凭手感描述延迟。
 8. OpenCode TUI 断连 / 重载 / 技能更新后异常：先查上表 OpenCode server 日志，按 UTC 时间定位 `event stream disconnected` / `skills rescanned` / `watcher stopped` 序列；`opencode.log` 很大且行内 `sources=[...]` 很长，必须用 `log-tail` 限 tail 与行长。
 
+### 临时探针落点约定
+
+本次会话创建的临时脚本、日志、探针目录统一使用 session id 作为前缀：放在 `%TEMP%\opencode\<session-id>\`，或直接命名为 `%TEMP%\opencode\<session-id>-*` / `%TEMP%\opencode\<session-id>.*`，不要散落成多个零散前缀。P6 清理时用 `cleanup-retro-artifacts.mjs --apply --temp-dir "$env:TEMP\opencode" --temp-prefix <session-id>` 一次性回收；禁止把空字符串或过短通用前缀传给 `--temp-prefix`（会批量删除他人目录）。
+
 ## 桌面专属问题（Tauri / WebView2）的 P0 取证
 
 只在桌面端出现的症状（WebView2 焦点、可见性、尺寸、布局、原生窗口 / iframe 交互），P0 的紧反馈环先用真实桌面 dev 实例 + CDP 采集现场，再进入 P2：

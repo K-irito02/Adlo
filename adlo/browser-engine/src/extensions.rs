@@ -1,6 +1,6 @@
 //! Extension wire snapshot types (ported from OpenCode `extensions/mod.rs`, MIT).
 //! The MV3 extension host itself is ported with the CEF OSR slice.
-#![allow(dead_code)]
+#![allow(dead_code)] // dead-code-allow: extension manifest/registry surface shared with CEF extension host
 
 use serde::{Deserialize, Serialize};
 

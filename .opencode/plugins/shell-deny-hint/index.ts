@@ -115,6 +115,88 @@ export function hintFor(resource) {
   return matched ? matched[1] : "a non-shell tool or an allowed command path";
 }
 
+function unquote(token) {
+  return String(token ?? "").replace(/^["']|["']$/g, "");
+}
+
+function extractAfter(command, pattern) {
+  const match = pattern.exec(command);
+  return match ? unquote(match[1]) : null;
+}
+
+/** Concrete replacement tool call for common denied commands (best effort). */
+export function suggestReplacement(command) {
+  const text = String(command ?? "");
+  if (/\bget-content\b/i.test(text)) {
+    const file = extractAfter(
+      text,
+      /\bGet-Content\s+(?:-(?:Path|LiteralPath)\s+)?["']?([^"'\s|;]+)/i,
+    );
+    if (file && !file.startsWith("-")) {
+      const tail = extractAfter(text, /\s-Tail\s+(\d+)/i);
+      if (tail) {
+        return `pnpm --dir adlo run log:tail -- --file ${file} --tail ${tail}`;
+      }
+      return `read({ filePath: ${JSON.stringify(file)} })`;
+    }
+  }
+  if (/\bselect-string\b/i.test(text)) {
+    const pattern = extractAfter(text, /\s-Pattern\s+["']?([^"'\s|;]+)/i);
+    const path = extractAfter(text, /\s-Path\s+["']?([^"'\s|;]+)/i);
+    if (pattern) {
+      return `grep({ pattern: ${JSON.stringify(pattern)}, path: ${JSON.stringify(path ?? "adlo")} })`;
+    }
+  }
+  if (/\b(?:get-childitem|gci)\b/i.test(text)) {
+    const path = extractAfter(
+      text,
+      /\b(?:Get-ChildItem|gci)\s+(?:-(?:Path|LiteralPath)\s+)?["']?([^"'\s|;]+)/i,
+    );
+    const filter = extractAfter(text, /\s-Filter\s+["']?([^"'\s|;]+)/i);
+    const target = path && !path.startsWith("-") ? path : ".";
+    return `glob({ pattern: ${JSON.stringify(filter ? `**/${filter}` : "**/*")}, path: ${JSON.stringify(target)} })`;
+  }
+  if (/\bnode\s+-e\b/i.test(text)) {
+    return "用 write 工具把脚本写到 $env:TEMP\\opencode\\<name>.mjs，再执行 `node <file>`";
+  }
+  return null;
+}
+
+/**
+ * Root cargo calls can be made valid in place by adding the workspace manifest path.
+ * Only a simple command that starts with `cargo` is rewritten; chained commands keep
+ * the explicit workdir hint.
+ */
+export function rewriteRootCargo(command, workdir, repoRoot = PLUGIN_ROOT) {
+  const text = String(command ?? "");
+  const hit = findWorkdirHint(text, workdir, repoRoot);
+  if (!hit || hit.kind !== "cargo-workdir") return null;
+  if (!/^\s*cargo(?:\.exe)?(?=\s|$)/i.test(text)) return null;
+  if (/^\s*cargo(?:\.exe)?\s+(?:--version|-V)\b/i.test(text)) return null;
+  return text.replace(
+    /^(\s*)cargo(\.exe)?(?=\s|$)/i,
+    (_match, lead, exe = "") => `${lead}cargo${exe ?? ""} --manifest-path adlo/Cargo.toml`,
+  );
+}
+
+function applyRootCargoRewrite(event, workdir) {
+  const targets = [event.input, event.args].filter(
+    (value, index, list) =>
+      value && typeof value === "object" && list.indexOf(value) === index,
+  );
+  let changed = false;
+  for (const input of targets) {
+    for (const key of ["command", "cmd"]) {
+      if (typeof input[key] !== "string") continue;
+      const rewritten = rewriteRootCargo(input[key], workdir);
+      if (!rewritten) continue;
+      input[key] = rewritten;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 export function findDenyHint(command, permissions) {
   for (const rule of permissions) {
     if (rule.action !== "shell" || rule.effect !== "deny") {
@@ -158,8 +240,11 @@ export default {
         return;
       }
       const input = event.input ?? event.args ?? {};
-      const command = String(input.command ?? input.cmd ?? "");
       const workdir = input.workdir ?? input.cwd ?? input.directory ?? process.cwd();
+      if (applyRootCargoRewrite(event, workdir)) {
+        return;
+      }
+      const command = String(input.command ?? input.cmd ?? "");
       const workdirHit = findWorkdirHint(command, workdir);
       if (workdirHit) {
         throw new Error(
@@ -170,8 +255,10 @@ export default {
       if (!hit) {
         return;
       }
+      const suggestion = suggestReplacement(command);
+      const concrete = suggestion ? `；具体建议：${suggestion}` : "";
       throw new Error(
-        `[shell-deny-hint] 阻止了已被项目规则禁止的 shell 命令（匹配 ${hit.resource}）：请改用 ${hit.hint}；见 docs/agents/agent-products.md 与 AGENTS.md「工具选择」。`,
+        `[shell-deny-hint] 阻止了已被项目规则禁止的 shell 命令（匹配 ${hit.resource}）：请改用 ${hit.hint}${concrete}；见 docs/agents/agent-products.md 与 AGENTS.md「工具选择」。`,
       );
     });
   },

@@ -8,6 +8,8 @@ import {
   globToRegExp,
   hintFor,
   loadDenyPermissions,
+  rewriteRootCargo,
+  suggestReplacement,
 } from "../../.opencode/plugins/shell-deny-hint/index.ts";
 import plugin from "../../.opencode/plugins/shell-deny-hint/index.ts";
 
@@ -86,6 +88,44 @@ test("findWorkdirHint catches root cargo and .git/ log redirects with determinis
   );
 });
 
+test("suggestReplacement builds concrete tool calls for common denied commands", () => {
+  assert.equal(
+    suggestReplacement('Get-Content "adlo/Cargo.toml"'),
+    'read({ filePath: "adlo/Cargo.toml" })',
+  );
+  assert.equal(
+    suggestReplacement("Get-Content adlo/.adl-logs/app.log -Tail 30"),
+    "pnpm --dir adlo run log:tail -- --file adlo/.adl-logs/app.log --tail 30",
+  );
+  assert.equal(
+    suggestReplacement("Select-String -Path README.md -Pattern install"),
+    'grep({ pattern: "install", path: "README.md" })',
+  );
+  assert.equal(
+    suggestReplacement("Get-ChildItem adlo/docs -Recurse -Filter SPEC.md"),
+    'glob({ pattern: "**/SPEC.md", path: "adlo/docs" })',
+  );
+  assert.match(suggestReplacement('node -e "console.log(1)"'), /\$env:TEMP\\opencode/);
+  assert.equal(suggestReplacement("git status"), null);
+});
+
+test("rewriteRootCargo prepends the workspace manifest path for simple root cargo calls", () => {
+  assert.equal(
+    rewriteRootCargo("cargo test -p adl-pty", REPO_ROOT, REPO_ROOT),
+    "cargo --manifest-path adlo/Cargo.toml test -p adl-pty",
+  );
+  assert.equal(
+    rewriteRootCargo("cargo.exe clippy --workspace", REPO_ROOT, REPO_ROOT),
+    "cargo.exe --manifest-path adlo/Cargo.toml clippy --workspace",
+  );
+  assert.equal(
+    rewriteRootCargo("cargo test -p adl-pty", path.join(REPO_ROOT, "adlo"), REPO_ROOT),
+    null,
+  );
+  assert.equal(rewriteRootCargo("pnpm install && cargo test", REPO_ROOT, REPO_ROOT), null);
+  assert.equal(rewriteRootCargo("cargo --version", REPO_ROOT, REPO_ROOT), null);
+});
+
 test("plugin hooks execute.before and throws the hint for denied shell commands", async () => {
   let before;
   await plugin.setup({
@@ -102,6 +142,10 @@ test("plugin hooks execute.before and throws the hint for denied shell commands"
     /请改用 read tool（如 read/,
   );
   assert.throws(
+    () => before({ tool: "shell", input: { command: "Get-Content x.txt" } }),
+    /具体建议：read\(\{ filePath: "x.txt" \}\)/,
+  );
+  assert.throws(
     () => before({ tool: "shell", input: { command: "Get-ChildItem adlo/docs -Recurse" } }),
     /请改用 glob tool/,
   );
@@ -111,13 +155,14 @@ test("plugin hooks execute.before and throws the hint for denied shell commands"
   );
   assert.doesNotThrow(() => before({ tool: "shell", input: { command: "node app.mjs" } }));
   assert.doesNotThrow(() => before({ tool: "read", input: { filePath: "x.txt" } }));
-  assert.throws(
-    () =>
-      before({
-        tool: "shell",
-        input: { command: "cargo test -p adl-pty", workdir: REPO_ROOT },
-      }),
-    /workdir 设为 adlo/,
+  const rootCargoEvent = {
+    tool: "shell",
+    input: { command: "cargo test -p adl-pty", workdir: REPO_ROOT },
+  };
+  assert.doesNotThrow(() => before(rootCargoEvent));
+  assert.equal(
+    rootCargoEvent.input.command,
+    "cargo --manifest-path adlo/Cargo.toml test -p adl-pty",
   );
   assert.doesNotThrow(() =>
     before({

@@ -1,6 +1,6 @@
 //! Pure download ledger shared by the CEF download callbacks.
 
-#![allow(dead_code)]
+#![allow(dead_code)] // dead-code-allow: download ledger surface shared by CEF callbacks and tests
 
 use std::collections::BTreeMap;
 use std::path::Path;

@@ -1,5 +1,5 @@
 //! Locale selection and zh-CN/en-US dictionary for the Rune shell.
-#![allow(dead_code)]
+#![allow(dead_code)] // dead-code-allow: dictionary helpers shared by desktop/wasm and tests
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lang {

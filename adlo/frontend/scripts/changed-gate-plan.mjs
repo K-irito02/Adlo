@@ -16,7 +16,7 @@ import { GOVERNANCE_DOC_PATTERN } from '../../scripts/root-docs.mjs';
 
 const TS_PATH = /^adlo\/.*\.(?:ts|tsx)$/;
 const CSS_PATH = /^adlo\/.*\.css$/;
-const RUST_SOURCE_PATH = /^adlo\/(?:crates|src-tauri)\/.*\.rs$/;
+const RUST_SOURCE_PATH = /^adlo\/(?:crates\/[^/]+|src-tauri|browser-engine|rune-app)\/.*\.rs$/;
 const DOCS_PATH = new RegExp(GOVERNANCE_DOC_PATTERN);
 const README_PATH = /^README(?:\.en)?\.md$/;
 const MJS_PATH = /^adlo\/.*\.mjs$/;

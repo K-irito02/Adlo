@@ -64,3 +64,4 @@
 | 2026-12-28 | [progress-2026-12-28-072333.md](./progress-2026-12-28-072333.md) | 修复多工作区文件树展开态串扰、编辑器行号槽悬停高亮滚动溢出、DSH 同端口前缀 URL 误复用、WSL OpenCode TUI 错位与彩色 emoji 白块四个问题 |
 | 2026-12-28 | [progress-2026-12-28-074347.md](./progress-2026-12-28-074347.md) | 中间区新建终端/新建标签页增加透明描边胶囊「返回入口页」按钮；为 DSH 增加三处手动重启入口、统一确认框并修复 0.2.3+ 运行态探测与 compact 徽章展示（OpenCode CLI 不加重启）。 |
 | 2026-12-29 | [progress-2026-12-29-023639.md](./progress-2026-12-29-023639.md) | Adlo 迁移 Rune 壳 + CEF 158.1.0 离屏浏览器引擎（立即移除 WebView2），并把 CEF 纳入环境基础依赖（首启 + 设置只读行）。 |
+| 2026-12-30 | [progress-2026-12-30-010240.md](./progress-2026-12-30-010240.md) | 落地 2026-12-30 retro 发现的六项环境/门禁改进：Rune 动态 `text()` i18n 检查、Rust `allow(dead_code)` 理由检查、`browser-engine` / `rune-app` 纳入受影响 Rust 门禁并追加 CEF feature clippy、shell 拒绝提示具体化与根 `cargo` 自动改写、`edit` 失败重读指引、P6 临时探针 session 前缀约定、移除实现后的陈旧注释审查判断项。 |

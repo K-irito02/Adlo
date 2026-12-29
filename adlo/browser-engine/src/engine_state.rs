@@ -4,7 +4,7 @@
 //! host loop slice: `HostMsg` tab commands update a tab table and emit
 //! `EngineMsg::TabUpdate` / `TabClosed` replies. The CEF-backed renderer will
 //! consume the same state.
-#![allow(dead_code)]
+#![allow(dead_code)] // dead-code-allow: line-protocol handlers exercised by tests and CEF session
 
 use std::collections::BTreeMap;
 use std::path::Path;

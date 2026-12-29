@@ -3,7 +3,7 @@
 //!
 //! Transport binding (AF_UNIX / Windows UDS) and the CEF OSR host loop share
 //! this transport-agnostic line handler with the real sidecar and tests.
-#![allow(dead_code)]
+#![allow(dead_code)] // dead-code-allow: transport helpers used by CEF host loop and tests
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;

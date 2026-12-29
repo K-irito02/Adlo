@@ -96,7 +96,7 @@ define_type_tagged_enum! {
         /// `download_save`: the app handles `EngineMsg::DownloadSaveRequest` via a native Save dialog.
         "hello" => Hello {
             mach_service: Option<String>,
-            #[allow(dead_code)]
+            #[allow(dead_code)] // dead-code-allow: ported wire field not consumed by every host command
             pid: u32,
             @serde(default)
             prompts: bool,
@@ -120,7 +120,7 @@ define_type_tagged_enum! {
             height_pt: f32,
             scale: f32,
             focused: bool,
-            #[allow(dead_code)]
+            #[allow(dead_code)] // dead-code-allow: ported wire field not consumed by every host command
             @serde(default)
             file_roots: Vec<String>,
             /// Partitioned `CefRequestContext` (`Default`, `IsolatedPreview`, `RemoteServer`, or
@@ -171,7 +171,7 @@ define_type_tagged_enum! {
         "cdp_ledger" => CdpLedger { request_id: u64 },
         "set_tab_policy" => SetTabPolicy {
             tab_id: u64,
-            #[allow(dead_code)]
+            #[allow(dead_code)] // dead-code-allow: ported wire field not consumed by every host command
             file_roots: Vec<String>,
         },
         "close_tab" => CloseTab { tab_id: u64 },
@@ -345,7 +345,7 @@ define_type_tagged_enum! {
         "cpu_shm_deny" => CpuShmDeny {
             tab_id: u64,
             request_id: u64,
-            #[allow(dead_code)]
+            #[allow(dead_code)] // dead-code-allow: ported wire field not consumed by every host command
             reason: String,
         },
         /// Host finished reading dirty regions out of `slot` for `seq` and releases it for reuse.

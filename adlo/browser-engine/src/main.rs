@@ -12,7 +12,7 @@ mod cef_runtime;
 mod downloads;
 mod engine_state;
 mod extensions;
-#[allow(dead_code)]
+#[allow(dead_code)] // dead-code-allow: protocol helpers used by feature-gated paths and tests
 mod protocol;
 mod server;
 #[cfg(all(windows, feature = "cef"))]

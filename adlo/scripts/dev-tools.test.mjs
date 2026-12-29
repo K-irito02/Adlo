@@ -10,6 +10,8 @@ import {
 } from "./review-snapshot.mjs";
 import {
   affectedCrateDirs,
+  cefClippyArgs,
+  cefClippyEnv,
   clippyArgs,
   clippyDigest,
   isRustPath,
@@ -132,6 +134,8 @@ test("check-rust identifies Rust paths only", () => {
   for (const file of [
     "adlo/crates/download-source/src/lib.rs",
     "adlo/src-tauri/src/main.rs",
+    "adlo/browser-engine/src/cef_runtime.rs",
+    "adlo/rune-app/src/lib.rs",
     "adlo/Cargo.toml",
     "adlo/Cargo.lock",
     "adlo/rustfmt.toml",
@@ -164,6 +168,10 @@ test("affectedCrateDirs extracts only crate directories", () => {
     ["src-tauri"],
   );
   assert.deepEqual(affectedCrateDirs(["adlo/Cargo.toml"]), []);
+  assert.deepEqual(
+    affectedCrateDirs(["adlo/browser-engine/src/cef_runtime.rs", "adlo/rune-app/src/lib.rs"]),
+    ["browser-engine", "rune-app"],
+  );
 });
 
 test("clippyArgs scopes to changed crates and excludes the shell when it did not change", () => {
@@ -203,6 +211,57 @@ test("clippyArgs scopes to changed crates and excludes the shell when it did not
 test("clippyArgs skips a change that only touches a vendored crate", () => {
   // 我们不改 vendored crate 的 target（改了就无法同步上游），所以没有可 lint 的第一方代码。
   assert.equal(clippyArgs(["adlo/crates/fxtranslate/src/lib.rs"]), null);
+});
+
+test("browser-engine changes scope clippy/tests and add cef feature clippy", () => {
+  assert.deepEqual(clippyArgs(["adlo/browser-engine/src/cef_runtime.rs"]), [
+    "clippy",
+    "-p",
+    "adlo-browser-engine",
+    "--all-targets",
+    "--",
+    "-D",
+    "warnings",
+  ]);
+  assert.deepEqual(clippyArgs(["adlo/rune-app/src/lib.rs"]), [
+    "clippy",
+    "-p",
+    "adlo-rune",
+    "--all-targets",
+    "--",
+    "-D",
+    "warnings",
+  ]);
+  assert.deepEqual(cefClippyArgs(["adlo/browser-engine/src/cef_runtime.rs"]), [
+    "clippy",
+    "-p",
+    "adlo-browser-engine",
+    "--features",
+    "cef",
+    "--all-targets",
+    "--",
+    "-D",
+    "warnings",
+  ]);
+  assert.equal(cefClippyArgs(["adlo/rune-app/src/lib.rs"]), null);
+  assert.deepEqual(testCommands(["adlo/browser-engine/src/cef_runtime.rs"]), [
+    ["test", "-p", "adlo-browser-engine", "--bins"],
+  ]);
+  assert.deepEqual(testCommands(["adlo/rune-app/src/lib.rs"]), [
+    ["test", "-p", "adlo-rune", "--lib"],
+  ]);
+});
+
+test("cefClippyEnv prepends the MSYS2 UCRT64 bin dir on Windows", () => {
+  const exists = (dir) => dir === "D:\\msys64\\ucrt64\\bin";
+  const env = cefClippyEnv({ Path: "C:\\tools" }, "win32", exists);
+  assert.equal(env.Path, "D:\\msys64\\ucrt64\\bin;C:\\tools");
+  const already = cefClippyEnv({ PATH: "D:\\msys64\\ucrt64\\bin;C:\\tools" }, "win32", exists);
+  assert.equal(already.PATH, "D:\\msys64\\ucrt64\\bin;C:\\tools");
+  const otherPlatform = cefClippyEnv({ Path: "C:\\tools" }, "linux", exists);
+  assert.equal(otherPlatform.Path, "C:\\tools");
+  const missing = cefClippyEnv({ Path: "C:\\tools" }, "win32", () => false);
+  assert.equal(missing.Path, "C:\\tools");
 });
 
 test("shouldStageSidecar only when clippy compiles the shell", () => {
@@ -246,12 +305,14 @@ test("check-rust scopes affected-crate unit tests", () => {
   ]);
   assert.deepEqual(testCommands(["adlo/Cargo.lock"]), [
     ["test", "--workspace", "--exclude", "adlo", "--lib"],
+    ["test", "-p", "adlo-browser-engine", "--bins"],
   ]);
   // 工作区级变更 + 壳层改动：`--workspace --lib` 会静默跳过 bin-only 的 adlo，
   // 必须补一条 `--bins`，否则壳层单测在推送门禁里漏跑。
   assert.deepEqual(testCommands(["adlo/Cargo.lock", "adlo/src-tauri/src/commands/browser.rs"]), [
     ["test", "--workspace", "--lib"],
     ["test", "-p", "adlo", "--bins"],
+    ["test", "-p", "adlo-browser-engine", "--bins"],
   ]);
   // 外壳 crate 是 bin-only：`-p adlo --lib` 会报 no library targets，必须跑 bins。
   assert.deepEqual(testCommands(["adlo/src-tauri/src/commands/browser.rs"]), [

@@ -39,6 +39,8 @@ export function isRustPath(file) {
   return (
     file.includes("/crates/") ||
     file.startsWith("adlo/src-tauri/") ||
+    file.startsWith("adlo/browser-engine/") ||
+    file.startsWith("adlo/rune-app/") ||
     file === "adlo/Cargo.toml" ||
     file === "adlo/Cargo.lock" ||
     file === "adlo/rustfmt.toml" ||
@@ -47,11 +49,11 @@ export function isRustPath(file) {
   );
 }
 
-/** 从变更路径提取受影响的 crate 目录（`crates/<dir>` 或 `src-tauri`）。 */
+/** 从变更路径提取受影响的 crate 目录（`crates/<dir>`、`src-tauri`、`browser-engine`、`rune-app`）。 */
 export function affectedCrateDirs(files) {
   const dirs = new Set();
   for (const file of files) {
-    const match = /^adlo\/(crates\/[^/]+|src-tauri)\//.exec(file);
+    const match = /^adlo\/(crates\/[^/]+|src-tauri|browser-engine|rune-app)\//.exec(file);
     if (match) {
       dirs.add(match[1]);
     }
@@ -247,6 +249,44 @@ export function clippyArgs(files) {
   return args;
 }
 
+/** CEF feature 代码只有在启用 `cef` 时才编译；browser-engine 变更追加一次 feature clippy。 */
+export function cefClippyArgs(files) {
+  if (!affectedCrateDirs(files).includes("browser-engine")) {
+    return null;
+  }
+  return [
+    "clippy",
+    "-p",
+    "adlo-browser-engine",
+    "--features",
+    "cef",
+    "--all-targets",
+    "--",
+    "-D",
+    "warnings",
+  ];
+}
+
+/** 本机 CEF 构建依赖 MSYS2 UCRT64 的 cmake/ninja；存在该目录时补进 PATH。 */
+export function cefClippyEnv(
+  env = process.env,
+  platform = process.platform,
+  exists = fs.existsSync,
+) {
+  const next = { ...env };
+  const msysBin = "D:\\msys64\\ucrt64\\bin";
+  if (platform !== "win32" || !exists(msysBin)) {
+    return next;
+  }
+  const key = Object.keys(next).find((name) => name.toLowerCase() === "path") ?? "Path";
+  const current = String(next[key] ?? "");
+  const parts = current.split(";").filter(Boolean);
+  if (!parts.some((part) => part.toLowerCase() === msysBin.toLowerCase())) {
+    next[key] = `${msysBin};${current}`;
+  }
+  return next;
+}
+
 /**
  * 受影响 crate 的单元测试命令（可能多条）。
  *
@@ -267,19 +307,31 @@ export function testCommands(files) {
       args.push("--exclude", "adlo");
     }
     args.push("--lib");
-    // `--workspace --lib` 会静默跳过 bin-only 的 `adlo`：含壳层改动时补跑 bins。
-    return shellChanged ? [args, ["test", "-p", "adlo", "--bins"]] : [args];
+    // `--workspace --lib` 会静默跳过 bin-only crate（adlo、adlo-browser-engine）：
+    // 含壳层改动时补跑 adlo bins；browser-engine 的单元测试在 bin 内，始终补跑。
+    const commands = [args];
+    if (shellChanged) {
+      commands.push(["test", "-p", "adlo", "--bins"]);
+    }
+    commands.push(["test", "-p", "adlo-browser-engine", "--bins"]);
+    return commands;
   }
   if (dirs.length === 0) {
     return [["test", "--workspace", "--exclude", "adlo", "--lib"]];
   }
   const commands = [];
   const crateDirs = dirs.filter((dir) => dir !== "src-tauri");
-  if (crateDirs.length > 0) {
-    commands.push(["test", ...crateDirs.flatMap((dir) => ["-p", packageNameOf(dir)]), "--lib"]);
+  const hasLib = (dir) => fs.existsSync(path.join(implRoot, dir, "src", "lib.rs"));
+  const libDirs = crateDirs.filter(hasLib);
+  const binOnlyDirs = [
+    ...crateDirs.filter((dir) => !hasLib(dir)),
+    ...(dirs.includes("src-tauri") ? ["src-tauri"] : []),
+  ];
+  if (libDirs.length > 0) {
+    commands.push(["test", ...libDirs.flatMap((dir) => ["-p", packageNameOf(dir)]), "--lib"]);
   }
-  if (dirs.includes("src-tauri")) {
-    commands.push(["test", "-p", "adlo", "--bins"]);
+  for (const dir of binOnlyDirs) {
+    commands.push(["test", "-p", packageNameOf(dir), "--bins"]);
   }
   return commands;
 }
@@ -352,13 +404,18 @@ function main() {
       // 变更只落在 vendored crate：没有需要 clippy 的第一方 crate。
       return;
     }
+    const cefArgs = cefClippyArgs(rustFiles);
+    const cacheArgs = [args, cefArgs]
+      .filter(Boolean)
+      .map((item) => item.join(" "))
+      .join(" ; ");
     const cachePath = path.join(implRoot, ".adl-instance", "check-rust-clippy-cache.json");
     let digest = null;
     let cacheHit = null;
     if (!options.all) {
-      digest = clippyDigest({ repoRoot, files: rustFiles, args });
+      digest = clippyDigest({ repoRoot, files: rustFiles, args: cacheArgs });
       const cached = readClippyCache(cachePath);
-      if (cached && cached.digest === digest && cached.args === args.join(" ")) {
+      if (cached && cached.digest === digest && cached.args === cacheArgs) {
         cacheHit = cached;
       }
     }
@@ -410,11 +467,14 @@ function main() {
         );
       }
       run(cargo, args, `cargo ${args.join(" ")}`);
+      if (cefArgs) {
+        run(cargo, cefArgs, `cargo ${cefArgs.join(" ")}`, cefClippyEnv());
+      }
       if (!options.all && digest) {
         try {
           writeClippyCache(cachePath, {
             digest,
-            args: args.join(" "),
+            args: cacheArgs,
             recordedAt: new Date().toISOString(),
           });
         } catch (error) {

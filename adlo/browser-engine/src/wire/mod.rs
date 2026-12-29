@@ -1,5 +1,5 @@
 //! Wire message definitions matching `crates/browser-pane/src/protocol.rs` without pulling `rune`.
-#![allow(dead_code, unused_imports)]
+#![allow(dead_code, unused_imports)] // dead-code-allow: ported wire protocol keeps full message surface
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

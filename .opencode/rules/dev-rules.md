@@ -40,7 +40,7 @@ alwaysApply: true
 2. **安装源回退**：`pnpm install` 遇网络错误（`error 23` / `ECONNRESET`）时加 `--registry=https://registry.npmmirror.com` 重试。
 3. **退出码判断**：长命令 / 测试不要用 `Select-Object` 等管道判断结果（管道会吞掉原命令退出码）；重定向到文件后读 tail，并用 `$LASTEXITCODE` 判定成败。
 4. **文件操作走专用工具**：列目录用 `glob`、读文件用 `read`、文本检索用 `grep`、写文件用 `write`/`edit`；`Get-Content`、`Select-String`、`Get-ChildItem -Recurse` 会被 shell 规则拒绝并中断命令。
-5. **编辑锚点**：`edit` 用短唯一锚点；大块 JSX/Rust/转义文本分步小改，勿整块复制。
+5. **编辑锚点**：`edit` 用短唯一锚点；大块 JSX/Rust/转义文本分步小改，勿整块复制；`edit` 报 `oldString` 不存在时先 `read` 当前片段再重试，不要凭记忆猜。
 
 ## 代码修改规则
 
