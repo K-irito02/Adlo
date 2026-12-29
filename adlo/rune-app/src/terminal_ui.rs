@@ -816,6 +816,37 @@ fn pane_view(
                 output.child(if query.is_empty() { row_el } else { row_el.fill(t.accent_soft) });
         }
     }
+    for (idx, placement) in ts.image_placements.iter().enumerate() {
+        let Some(image) = ts.images.get(&placement.image_id) else {
+            continue;
+        };
+        let pixels = rune::Pixels::from_rgba(image.width, image.height, image.rgba.clone());
+        output = output.child(
+            col()
+                .key(k(&format!("terminal-image-{idx}")))
+                .w_full()
+                .gap(2.0)
+                .child(
+                    raw_text(format!(
+                        "Kitty 图片 #{} · {}×{} · 网格 {}×{}",
+                        placement.image_id,
+                        placement.pixel_width,
+                        placement.pixel_height,
+                        placement.grid_cols,
+                        placement.grid_rows
+                    ))
+                    .key(k(&format!("terminal-image-meta-{idx}")))
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+                )
+                .child(
+                    el().key(k(&format!("terminal-image-pixels-{idx}")))
+                        .w_full()
+                        .h(160.0)
+                        .pixels_fit(&pixels, rune::SurfaceFit::Fit),
+                ),
+        );
+    }
     let input = text_input(&pane.input, type_::BODY)
         .key(k(&format!("terminal-input-{id}")))
         .label(label(lang, "terminalInputLabel"))
@@ -897,6 +928,24 @@ pub(crate) fn add_fixture_pane(state: &mut State) {
             cursor_color: (220, 220, 220),
             default_bg: (12, 12, 12),
             default_fg: (220, 220, 220),
+            image_placements: vec![crate::terminal::TerminalImagePlacement {
+                image_id: 1,
+                viewport_col: 0,
+                viewport_row: 2,
+                grid_cols: 1,
+                grid_rows: 1,
+                pixel_width: 1,
+                pixel_height: 1,
+            }],
+            images: std::collections::BTreeMap::from([(
+                1,
+                crate::terminal::TerminalImage {
+                    image_id: 1,
+                    width: 1,
+                    height: 1,
+                    rgba: vec![255, 0, 0, 255],
+                },
+            )]),
             error: None,
             frame_count: 3,
             generation: 1,

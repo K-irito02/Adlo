@@ -31,6 +31,25 @@ pub struct TerminalCursor {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TerminalImagePlacement {
+    pub image_id: u32,
+    pub viewport_col: i32,
+    pub viewport_row: i32,
+    pub grid_cols: u32,
+    pub grid_rows: u32,
+    pub pixel_width: u32,
+    pub pixel_height: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TerminalImage {
+    pub image_id: u32,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct TerminalState {
     pub connected: bool,
     pub status: String,
@@ -48,6 +67,8 @@ pub struct TerminalState {
     pub cursor_color: (u8, u8, u8),
     pub default_bg: (u8, u8, u8),
     pub default_fg: (u8, u8, u8),
+    pub image_placements: Vec<TerminalImagePlacement>,
+    pub images: BTreeMap<u32, TerminalImage>,
     pub error: Option<String>,
     pub frame_count: u64,
     pub generation: u64,
@@ -65,6 +86,16 @@ pub struct DecodedFrame {
     pub rows_data: Vec<(i32, String)>,
     pub row_cells: Vec<(i32, Vec<TerminalCell>)>,
     pub row_selections: Vec<(i32, Option<(u16, u16)>)>,
+    pub image_placements: Vec<TerminalImagePlacement>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodedImage {
+    pub image_id: u32,
+    pub generation: u64,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
 }
 
 struct Reader<'a> {
@@ -98,6 +129,16 @@ impl<'a> Reader<'a> {
     fn i32(&mut self) -> Result<i32, String> {
         let b = self.take(4)?;
         Ok(i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn u32(&mut self) -> Result<u32, String> {
+        let b = self.take(4)?;
+        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn u64(&mut self) -> Result<u64, String> {
+        let b = self.take(8)?;
+        Ok(u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))
     }
 
     fn rgb_value(&mut self) -> Result<(u8, u8, u8), String> {
@@ -174,6 +215,39 @@ pub fn decode_render_frame(bytes: &[u8]) -> Result<DecodedFrame, String> {
         row_cells.push((y, cells));
         row_selections.push((y, selection));
     }
+    let image_count = r.u16()?;
+    let mut image_placements = Vec::with_capacity(image_count as usize);
+    for _ in 0..image_count {
+        let _protocol = r.u32()?;
+        let image_id = r.u32()?;
+        let _generation = r.u64()?;
+        let _layer = r.u32()?;
+        let _z = r.i32()?;
+        let viewport_col = r.i32()?;
+        let viewport_row = r.i32()?;
+        let grid_cols = r.u32()?;
+        let grid_rows = r.u32()?;
+        let _cell_offset_x = r.u32()?;
+        let _cell_offset_y = r.u32()?;
+        let pixel_width = r.u32()?;
+        let pixel_height = r.u32()?;
+        let _source_x = r.u32()?;
+        let _source_y = r.u32()?;
+        let _source_width = r.u32()?;
+        let _source_height = r.u32()?;
+        let _kitty_placement_id = r.u32()?;
+        let _kitty_kind = r.u32()?;
+        image_placements.push(TerminalImagePlacement {
+            image_id,
+            viewport_col,
+            viewport_row,
+            grid_cols,
+            grid_rows,
+            pixel_width,
+            pixel_height,
+        });
+    }
+    let _placements_generation = r.u64()?;
     Ok(DecodedFrame {
         full,
         cols,
@@ -185,7 +259,82 @@ pub fn decode_render_frame(bytes: &[u8]) -> Result<DecodedFrame, String> {
         rows_data,
         row_cells,
         row_selections,
+        image_placements,
     })
+}
+
+/// Decode a `WIRE_IMAGE_FRAME` binary frame into RGBA pixels.
+pub fn decode_image_frame(bytes: &[u8]) -> Result<DecodedImage, String> {
+    let mut r = Reader::new(bytes);
+    let message_type = r.u8()?;
+    if message_type != 2 {
+        return Err(format!("unsupported image frame type {message_type}"));
+    }
+    let _session_id = r.text()?;
+    let image_id = r.u32()?;
+    let generation = r.u64()?;
+    let width = r.u32()?;
+    let height = r.u32()?;
+    let format = r.u8()?;
+    let pixel_bytes_len = r.u32()? as usize;
+    let pixels = r.take(pixel_bytes_len)?;
+    let px_count = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or_else(|| "terminal image dimensions overflow".to_string())?;
+    let rgba = match format {
+        0 => {
+            if pixels.len() != px_count * 3 {
+                return Err("terminal image RGB length mismatch".to_string());
+            }
+            let mut out = Vec::with_capacity(px_count * 4);
+            for rgb in pixels.chunks_exact(3) {
+                out.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+            }
+            out
+        },
+        1 => {
+            if pixels.len() != px_count * 4 {
+                return Err("terminal image RGBA length mismatch".to_string());
+            }
+            pixels.to_vec()
+        },
+        3 => {
+            if pixels.len() != px_count * 2 {
+                return Err("terminal image GrayAlpha length mismatch".to_string());
+            }
+            let mut out = Vec::with_capacity(px_count * 4);
+            for ga in pixels.chunks_exact(2) {
+                out.extend_from_slice(&[ga[0], ga[0], ga[0], ga[1]]);
+            }
+            out
+        },
+        4 => {
+            if pixels.len() != px_count {
+                return Err("terminal image Gray length mismatch".to_string());
+            }
+            let mut out = Vec::with_capacity(px_count * 4);
+            for gray in pixels {
+                let g = *gray;
+                out.extend_from_slice(&[g, g, g, 255]);
+            }
+            out
+        },
+        other => return Err(format!("unsupported terminal image format {other}")),
+    };
+    Ok(DecodedImage { image_id, generation, width, height, rgba })
+}
+
+pub fn apply_image_frame(state: &mut TerminalState, image: DecodedImage) {
+    state.images.insert(
+        image.image_id,
+        TerminalImage {
+            image_id: image.image_id,
+            width: image.width,
+            height: image.height,
+            rgba: image.rgba,
+        },
+    );
+    state.generation = state.generation.saturating_add(1);
 }
 
 pub fn apply_render_frame(
@@ -204,6 +353,7 @@ pub fn apply_render_frame(
     }
     state.cursor = frame.cursor;
     state.cursor_color = frame.cursor_color;
+    state.image_placements = frame.image_placements;
     for (y, line) in frame.rows_data {
         rows.insert(y, line);
     }
@@ -465,6 +615,11 @@ mod native {
                                         apply_render_frame(&mut state, &mut rows, frame);
                                     }
                                     wake(&waker);
+                                } else if let Ok(image) = decode_image_frame(&bytes) {
+                                    if let Ok(mut state) = shared.lock() {
+                                        apply_image_frame(&mut state, image);
+                                    }
+                                    wake(&waker);
                                 }
                             }
                             Some(Ok(Message::Close(_))) | None => break "连接已关闭".to_string(),
@@ -654,6 +809,30 @@ mod tests {
         apply_render_frame(&mut state, &mut rows, partial);
         assert_eq!(state.lines, vec!["$ e".to_string(), "$ x".to_string()]);
         assert_eq!(state.frame_count, 2);
+    }
+
+    #[test]
+    fn image_frame_decodes_rgb_and_converts_to_rgba() {
+        let mut bytes = Vec::new();
+        bytes.push(2);
+        push_text(&mut bytes, "s1");
+        bytes.extend_from_slice(&7u32.to_le_bytes());
+        bytes.extend_from_slice(&3u64.to_le_bytes());
+        bytes.extend_from_slice(&2u32.to_le_bytes());
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(&6u32.to_le_bytes());
+        bytes.extend_from_slice(&[10, 20, 30, 40, 50, 60]);
+        let decoded = decode_image_frame(&bytes).unwrap();
+        assert_eq!(decoded.image_id, 7);
+        assert_eq!((decoded.width, decoded.height), (2, 1));
+        assert_eq!(decoded.rgba, vec![10, 20, 30, 255, 40, 50, 60, 255]);
+        let mut state = TerminalState::default();
+        apply_image_frame(&mut state, decoded);
+        assert_eq!(state.images.len(), 1);
+        assert_eq!(state.images[&7].width, 2);
+        assert_eq!(state.generation, 1);
+        assert!(decode_image_frame(&[1, 2, 3]).is_err());
     }
 
     #[test]
