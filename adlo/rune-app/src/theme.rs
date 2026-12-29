@@ -49,6 +49,24 @@ impl ThemeMode {
             Self::Dark => "themeDark",
         }
     }
+
+    /// Config file spelling (`system|light|dark`).
+    pub fn as_config_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    pub fn from_config_str(value: &str) -> Option<Self> {
+        match value.trim() {
+            "system" => Some(Self::System),
+            "light" => Some(Self::Light),
+            "dark" => Some(Self::Dark),
+            _ => None,
+        }
+    }
 }
 
 /// Resolved Adlo theme tokens.

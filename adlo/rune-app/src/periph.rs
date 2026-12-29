@@ -70,11 +70,14 @@ pub struct AppInfoView {
     pub os: String,
     pub arch: String,
     pub log_dir: String,
+    pub language: Option<String>,
+    pub theme_mode: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PeripheralOp {
     LoadAppInfo,
+    SavePreferences { language: Option<String>, theme_mode: Option<String> },
     LoadClipboard,
     ClipboardWrite { id: String },
     ClipboardRemove { id: String },
@@ -89,6 +92,7 @@ impl PeripheralOp {
     pub fn busy_label(&self) -> &'static str {
         match self {
             Self::LoadAppInfo => "读取应用信息",
+            Self::SavePreferences { .. } => "保存偏好设置",
             Self::LoadClipboard => "读取剪贴板历史",
             Self::ClipboardWrite { .. } => "写回剪贴板",
             Self::ClipboardRemove { .. } => "移除剪贴板条目",
@@ -138,6 +142,7 @@ fn truncate_preview(text: &str, max_chars: usize) -> String {
 pub fn parse_app_info(body: &str) -> Result<AppInfoView, String> {
     let data = ipc_data(body)?;
     let runtime = data.get("runtime").cloned().unwrap_or(Value::Null);
+    let config = data.get("config").cloned().unwrap_or(Value::Null);
     Ok(AppInfoView {
         app_name: data.get("appName").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         version: data.get("version").and_then(|v| v.as_str()).unwrap_or("").to_string(),
@@ -146,6 +151,8 @@ pub fn parse_app_info(body: &str) -> Result<AppInfoView, String> {
         os: runtime.get("os").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         arch: runtime.get("arch").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         log_dir: runtime.get("logDir").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        language: config.get("language").and_then(|v| v.as_str()).map(str::to_string),
+        theme_mode: config.get("themeMode").and_then(|v| v.as_str()).map(str::to_string),
     })
 }
 
@@ -345,6 +352,25 @@ mod native {
                     .and_then(|body| parse_app_info(&body));
                 PeripheralUpdate::AppInfo(result)
             },
+            PeripheralOp::SavePreferences { language, theme_mode } => {
+                let mut patch = serde_json::Map::new();
+                if let Some(language) = language {
+                    patch.insert("language".to_string(), Value::String(language.clone()));
+                }
+                if let Some(theme_mode) = theme_mode {
+                    patch.insert("themeMode".to_string(), Value::String(theme_mode.clone()));
+                }
+                let saved = post_body(
+                    &client,
+                    &format!("{base_url}/app/preferences"),
+                    &Value::Object(patch),
+                );
+                let result = saved.and_then(|_| {
+                    get_body(&client, &format!("{base_url}/app/info"))
+                        .and_then(|body| parse_app_info(&body))
+                });
+                PeripheralUpdate::AppInfo(result)
+            },
             PeripheralOp::LoadClipboard => {
                 PeripheralUpdate::Clipboard(load_clipboard(&client, base_url))
             },
@@ -420,7 +446,9 @@ pub use native::run;
 pub fn run(_base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
     let error = "浏览器模式暂不支持该周边能力，请在桌面端执行".to_string();
     match op {
-        PeripheralOp::LoadAppInfo => PeripheralUpdate::AppInfo(Err(error)),
+        PeripheralOp::LoadAppInfo | PeripheralOp::SavePreferences { .. } => {
+            PeripheralUpdate::AppInfo(Err(error))
+        },
         PeripheralOp::LoadSysmon => PeripheralUpdate::Sysmon(Err(error)),
         PeripheralOp::LoadPlugins
         | PeripheralOp::PluginStatus { .. }
@@ -438,7 +466,7 @@ mod tests {
         let body = r#"{"ok":true,"data":{
             "appName":"Adlo","version":"1.2.3",
             "runtime":{"shell":"browser","webviewVersion":"141.0.0","os":"windows","arch":"x86_64","logDir":"C:/logs"},
-            "config":{}
+            "config":{"language":"en-US","themeMode":"dark"}
         }}"#;
         let info = parse_app_info(body).expect("parse");
         assert_eq!(info.app_name, "Adlo");
@@ -446,6 +474,8 @@ mod tests {
         assert_eq!(info.shell, "browser");
         assert_eq!(info.webview_version.as_deref(), Some("141.0.0"));
         assert_eq!(info.log_dir, "C:/logs");
+        assert_eq!(info.language.as_deref(), Some("en-US"));
+        assert_eq!(info.theme_mode.as_deref(), Some("dark"));
     }
 
     #[test]

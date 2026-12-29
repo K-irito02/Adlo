@@ -3466,6 +3466,33 @@ mod tests {
     }
 
     #[test]
+    fn app_info_preferences_apply_once_on_first_load() {
+        let mut state = State::new(None);
+        periph_ui::apply_update(
+            &mut state,
+            periph::PeripheralUpdate::AppInfo(Ok(periph::AppInfoView {
+                language: Some("en-US".into()),
+                theme_mode: Some("dark".into()),
+                ..Default::default()
+            })),
+        );
+        assert_eq!(state.theme_mode, ThemeMode::Dark);
+        assert_eq!(state.lang, Lang::EnUs);
+        assert!(state.periph.prefs_applied);
+        state.theme_mode = ThemeMode::Light;
+        periph_ui::apply_update(
+            &mut state,
+            periph::PeripheralUpdate::AppInfo(Ok(periph::AppInfoView {
+                language: Some("zh-CN".into()),
+                theme_mode: Some("dark".into()),
+                ..Default::default()
+            })),
+        );
+        assert_eq!(state.theme_mode, ThemeMode::Light);
+        assert_eq!(state.lang, Lang::EnUs);
+    }
+
+    #[test]
     fn about_settings_show_app_info_fields() {
         let mut state = State::new(None);
         state.shell.wizard_open = false;
@@ -3478,6 +3505,8 @@ mod tests {
             os: "windows".into(),
             arch: "x86_64".into(),
             log_dir: "C:/logs".into(),
+            language: Some("zh-CN".into()),
+            theme_mode: Some("dark".into()),
         });
         let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
         rt.frame(0.0);

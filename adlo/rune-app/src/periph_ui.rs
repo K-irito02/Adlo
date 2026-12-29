@@ -24,6 +24,7 @@ fn label(lang: Lang, key: &str) -> String {
 #[derive(Default)]
 pub struct PeripheralUiState {
     pub app_info: Option<AppInfoView>,
+    pub prefs_applied: bool,
     pub clipboard: Vec<ClipboardItemView>,
     pub sysmon: Option<SysmonView>,
     pub plugins: Vec<PluginView>,
@@ -35,6 +36,18 @@ pub struct PeripheralUiState {
 pub fn apply_update(state: &mut State, update: PeripheralUpdate) {
     match update {
         PeripheralUpdate::AppInfo(Ok(info)) => {
+            if !state.periph.prefs_applied {
+                state.periph.prefs_applied = true;
+                if let Some(theme) =
+                    info.theme_mode.as_deref().and_then(crate::theme::ThemeMode::from_config_str)
+                {
+                    state.theme_mode = theme;
+                }
+                if let Some(lang) = info.language.as_deref().and_then(crate::i18n::Lang::from_code)
+                {
+                    state.lang = lang;
+                }
+            }
             state.periph.app_info = Some(info);
             state.periph.error = None;
         },

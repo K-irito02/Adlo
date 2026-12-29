@@ -254,7 +254,16 @@ fn general_view(state: &State, t: &Theme, lang: Lang) -> El {
             label(lang, mode.label_key()),
             active,
             t,
-            move |state, _tx| state.theme_mode = mode,
+            move |state, _tx| {
+                state.theme_mode = mode;
+                crate::periph_ui::request(
+                    state,
+                    crate::periph::PeripheralOp::SavePreferences {
+                        language: None,
+                        theme_mode: Some(mode.as_config_str().to_string()),
+                    },
+                );
+            },
         ));
     }
     let mut language_row = row()
@@ -272,7 +281,16 @@ fn general_view(state: &State, t: &Theme, lang: Lang) -> El {
             label_text,
             state.lang == lang_value,
             t,
-            move |state, _tx| state.lang = lang_value,
+            move |state, _tx| {
+                state.lang = lang_value;
+                crate::periph_ui::request(
+                    state,
+                    crate::periph::PeripheralOp::SavePreferences {
+                        language: Some(lang_value.as_code().to_string()),
+                        theme_mode: None,
+                    },
+                );
+            },
         ));
     }
     col()

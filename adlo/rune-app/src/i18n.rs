@@ -22,6 +22,26 @@ pub fn detect_lang() -> Lang {
     Lang::ZhCn
 }
 
+impl Lang {
+    pub fn as_code(self) -> &'static str {
+        match self {
+            Self::ZhCn => "zh-CN",
+            Self::EnUs => "en-US",
+        }
+    }
+
+    pub fn from_code(value: &str) -> Option<Self> {
+        let value = value.trim().to_ascii_lowercase();
+        if value.starts_with("zh") {
+            Some(Self::ZhCn)
+        } else if value.starts_with("en") {
+            Some(Self::EnUs)
+        } else {
+            None
+        }
+    }
+}
+
 pub fn translate(lang: Lang, text: &str) -> String {
     if lang == Lang::ZhCn || text.is_empty() {
         return text.to_string();

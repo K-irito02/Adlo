@@ -23,7 +23,7 @@ Adlo Rune 壳（全面迁移首个切片：壳基座 + 既有迁移屏）：同�
   自动换行/行号/查找栏、大纲面板）、Markdown 轻量预览切换；Changes 点击变更节点打开 diff（`/workspace/change-preview`，
   并排/内联切换、刷新）；语法高亮/折叠、PDF/Office/媒体预览与 patch 审查待续。
 - **浏览器（Slice 6 进行中）**：在既有 CEF local socket 面板（CPU 帧/地址栏/前进后退刷新/下载/书签/历史/站点规则/CDP 账本）之上新增停止加载、缩放步进/重置、静音切换、书签移除、站点规则移除，以及多标签池（标签条/新建/关闭/切换/`focus_tab`，帧按活动标签过滤）、Profile/UDF 三模式切换（共享/独立/静默独立 profile 目录）、下载区清空/按源 URL 重下/移除及失败状态展示、书签 HTML 导入导出、DevTools inspect 开关、清理站点/清理全部站点数据、agent 站点规则快捷允许/拒绝与切换、CDP 账本刷新与任意 `cdp_call` 方法/参数执行（结果摘要展示）。
-- **周边功能（Slice 7 进行中）**：剪贴板历史浮层（`/clipboard/list|write|remove|clear`，写回/移除/清空/刷新）、系统监控浮层（`/sysmon/snapshot`，CPU/内存/Swap/运行时长/Top 进程/磁盘/网络）、插件工具面板（`/plugin/list|status|uninstall`，启用/禁用/停止/卸载/刷新）；左栏两张卡片可点击打开对应浮层。Git 可视化（Changes 工具栏切换，`/workspace/git-vis/{commit-stats,branch-graph,code-evolution,contributor-modules,file-hotspots,first-commit-year}`，分支图谱/最近提交/代码演进/贡献者模块/文件热点/汇总）与关于页 `/app/info`（版本/运行时/WebView/日志目录/刷新）。更新检查与安装待续。
+- **周边功能（Slice 7 进行中）**：剪贴板历史浮层（`/clipboard/list|write|remove|clear`，写回/移除/清空/刷新）、系统监控浮层（`/sysmon/snapshot`，CPU/内存/Swap/运行时长/Top 进程/磁盘/网络）、插件工具面板（`/plugin/list|status|uninstall`，启用/禁用/停止/卸载/刷新）；左栏两张卡片可点击打开对应浮层。Git 可视化（Changes 工具栏切换，`/workspace/git-vis/{commit-stats,branch-graph,code-evolution,contributor-modules,file-hotspots,first-commit-year}`，分支图谱/最近提交/代码演进/贡献者模块/文件热点/汇总）与关于页 `/app/info`（版本/运行时/WebView/日志目录/刷新）；主题/语言偏好通过 `/app/preferences` 持久化并在首次加载 `/app/info` 时回填。更新检查与安装待续。
 - **终端（Slice 4）**：多标签/多 pane（`TerminalManager`）与镜像/分屏布局（Single/SplitV/SplitH）、壳选择
   （Default/PowerShell/cmd/Bash/WSL）+ 工作区 cwd 随 `/pty` create 下发、标签关闭/新建、菜单弹出层、
   查找过滤+计数、每 pane 标题/状态/尺寸/帧数/cwd、100×30 resize、重连、文本帧渲染与末 200 行；wasm 显式降级提示。
