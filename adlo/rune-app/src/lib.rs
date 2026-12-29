@@ -27,8 +27,8 @@ mod workspace_events;
 mod workspace_ui;
 
 use browser::{
-    BookmarkView, BrowserClient, BrowserState, DownloadEntry, EngineLaunch, HistoryView,
-    SiteRuleView,
+    BookmarkView, BrowserClient, BrowserState, BrowserTabView, DownloadEntry, EngineLaunch,
+    HistoryView, SiteRuleView,
 };
 use commands::{CommandId, command_for, display_shortcut, step_zoom};
 use components::{
@@ -838,6 +838,69 @@ fn settings_env_content(_state: &State, snapshot: &Snapshot, t: &Theme, _lang: L
 fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
     let k = |name: &str| format!("{prefix}{name}");
     let bs = browser_snapshot(state);
+    let mut tabs_strip = row().key(k("browser-tabs")).w_full().center_y().gap(4.0);
+    for tab in &bs.tabs {
+        let id = tab.tab_id;
+        let active = id == bs.active_tab_id;
+        let title = if !tab.title.is_empty() {
+            tab.title.clone()
+        } else if !tab.url.is_empty() {
+            tab.url.clone()
+        } else {
+            "新标签页".to_string()
+        };
+        tabs_strip = tabs_strip.child(
+            row()
+                .key(k(&format!("browser-tab-{id}")))
+                .role("tab")
+                .label(title.clone())
+                .checked(active)
+                .focusable(true)
+                .h(26.0)
+                .px(8.0)
+                .center_y()
+                .gap(4.0)
+                .radius(6.0)
+                .fill(if active { t.bg_active } else { Color::TRANSPARENT })
+                .hover(t.bg_hover)
+                .press(t.bg_active)
+                .on_press(move |state: &mut State| {
+                    if let Some(client) = &state.browser {
+                        client.select_tab(id);
+                    }
+                })
+                .child(raw_text(title).font(type_::LABEL).color(if active {
+                    t.text
+                } else {
+                    t.text_secondary
+                }))
+                .child(
+                    text("×")
+                        .key(k(&format!("browser-tab-close-{id}")))
+                        .font(type_::LABEL)
+                        .color(t.text_secondary)
+                        .on_press(move |state: &mut State| {
+                            if let Some(client) = &state.browser {
+                                client.close_tab(id);
+                            }
+                        }),
+                ),
+        );
+    }
+    tabs_strip = tabs_strip.child(
+        text("＋")
+            .key(k("browser-new-tab"))
+            .role("button")
+            .focusable(true)
+            .font(type_::LABEL)
+            .color(t.accent)
+            .padding(4.0)
+            .on_press(|state: &mut State| {
+                if let Some(client) = &state.browser {
+                    client.open_tab("about:blank".to_string());
+                }
+            }),
+    );
     let header = row()
         .key(k("browser-header"))
         .w_full()
@@ -1062,6 +1125,7 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
         .w_full()
         .shrink()
         .gap(8.0)
+        .child(tabs_strip)
         .child(header)
         .child(url_row)
         .child(frame)
@@ -2195,6 +2259,14 @@ fn scene_browser(state: &mut State) {
         can_go_forward: false,
         zoom: 1.0,
         muted: false,
+        tabs: vec![BrowserTabView {
+            tab_id: 1,
+            url: "https://example.com/".to_string(),
+            title: "Example Domain".to_string(),
+            ..BrowserTabView::default()
+        }],
+        active_tab_id: 1,
+        next_tab_id: 2,
         last_shared_texture: Some("tex-demo".to_string()),
         events: vec!["扩展 popup：abcdefghijklmnopabcdefghijklmnop → popup.html".to_string()],
         downloads: vec![DownloadEntry {

@@ -34,10 +34,24 @@ pub struct SiteRuleView {
     pub allow: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BrowserTabView {
+    pub tab_id: u64,
+    pub url: String,
+    pub title: String,
+    pub loading: bool,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
+    pub muted: bool,
+}
+
 #[derive(Clone, Default)]
 pub struct BrowserState {
     pub status: String,
     pub connected: bool,
+    pub tabs: Vec<BrowserTabView>,
+    pub active_tab_id: u64,
+    pub next_tab_id: u64,
     pub cpu_frames: u64,
     pub shared_frames: u64,
     pub frame_id: u64,
@@ -126,32 +140,58 @@ pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
         },
         "tab_update" => {
             if let Some(tab) = value.get("tab") {
-                if let Some(url) = tab.get("url").and_then(|v| v.as_str()) {
-                    state.tab_url = url.to_string();
+                let tab_id = tab.get("tab_id").and_then(|v| v.as_u64()).unwrap_or(1);
+                let url = tab.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let title = tab.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let loading = tab.get("loading").and_then(|v| v.as_bool()).unwrap_or(false);
+                let can_back = tab.get("can_go_back").and_then(|v| v.as_bool()).unwrap_or(false);
+                let can_forward =
+                    tab.get("can_go_forward").and_then(|v| v.as_bool()).unwrap_or(false);
+                let muted = tab.get("muted").and_then(|v| v.as_bool()).unwrap_or(false);
+                let view = BrowserTabView {
+                    tab_id,
+                    url,
+                    title,
+                    loading,
+                    can_go_back: can_back,
+                    can_go_forward: can_forward,
+                    muted,
+                };
+                if let Some(existing) = state.tabs.iter_mut().find(|item| item.tab_id == tab_id) {
+                    *existing = view;
+                } else {
+                    state.tabs.push(view);
+                    if state.next_tab_id <= tab_id {
+                        state.next_tab_id = tab_id + 1;
+                    }
                 }
-                if let Some(title) = tab.get("title").and_then(|v| v.as_str()) {
-                    state.tab_title = title.to_string();
+                if state.active_tab_id == 0 {
+                    state.active_tab_id = tab_id;
                 }
-                if let Some(loading) = tab.get("loading").and_then(|v| v.as_bool()) {
-                    state.tab_loading = loading;
-                }
-                if let Some(can_back) = tab.get("can_go_back").and_then(|v| v.as_bool()) {
-                    state.can_go_back = can_back;
-                }
-                if let Some(can_forward) = tab.get("can_go_forward").and_then(|v| v.as_bool()) {
-                    state.can_go_forward = can_forward;
-                }
-                if let Some(muted) = tab.get("muted").and_then(|v| v.as_bool()) {
-                    state.muted = muted;
+                if state.active_tab_id == tab_id {
+                    sync_active_tab(state);
+                    state.status = if state.tab_loading {
+                        "页面加载中…".to_string()
+                    } else {
+                        "标签已就绪".to_string()
+                    };
                 }
             }
-            state.status = if state.tab_loading {
-                "页面加载中…".to_string()
-            } else {
-                "标签已就绪".to_string()
-            };
+        },
+        "tab_closed" => {
+            let tab_id = value.get("tab_id").and_then(|v| v.as_u64()).unwrap_or(0);
+            state.tabs.retain(|tab| tab.tab_id != tab_id);
+            if state.active_tab_id == tab_id {
+                state.active_tab_id = state.tabs.first().map(|tab| tab.tab_id).unwrap_or(0);
+                sync_active_tab(state);
+            }
         },
         "cpu_frame" => {
+            let frame_tab = value.get("tab_id").and_then(|v| v.as_u64()).unwrap_or(1);
+            if state.active_tab_id != 0 && frame_tab != state.active_tab_id {
+                state.generation = state.generation.saturating_add(1);
+                return;
+            }
             let width = value.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
             let height = value.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
             let frame_id = value.get("frame_id").and_then(|v| v.as_u64()).unwrap_or(0);
@@ -173,6 +213,11 @@ pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
             }
         },
         "shared_frame" => {
+            let frame_tab = value.get("tab_id").and_then(|v| v.as_u64()).unwrap_or(1);
+            if state.active_tab_id != 0 && frame_tab != state.active_tab_id {
+                state.generation = state.generation.saturating_add(1);
+                return;
+            }
             let width = value.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
             let height = value.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
             let frame_id = value.get("frame_id").and_then(|v| v.as_u64()).unwrap_or(0);
@@ -311,6 +356,21 @@ pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
     state.generation = state.generation.saturating_add(1);
 }
 
+fn sync_active_tab(state: &mut BrowserState) {
+    let active = state
+        .tabs
+        .iter()
+        .find(|tab| tab.tab_id == state.active_tab_id)
+        .cloned()
+        .unwrap_or_default();
+    state.tab_url = active.url;
+    state.tab_title = active.title;
+    state.tab_loading = active.loading;
+    state.can_go_back = active.can_go_back;
+    state.can_go_forward = active.can_go_forward;
+    state.muted = active.muted;
+}
+
 pub fn step_zoom(current: f64, delta: f64) -> f64 {
     let base = if current.is_finite() { current } else { 1.0 };
     (((base + delta).clamp(0.25, 5.0)) * 10.0).round() / 10.0
@@ -362,6 +422,13 @@ mod native {
         ) -> Self {
             let state = Arc::new(Mutex::new(BrowserState {
                 status: "连接引擎…".to_string(),
+                tabs: vec![BrowserTabView {
+                    tab_id: 1,
+                    url: url.clone(),
+                    ..BrowserTabView::default()
+                }],
+                active_tab_id: 1,
+                next_tab_id: 2,
                 tab_url: url.clone(),
                 ..BrowserState::default()
             }));
@@ -497,16 +564,82 @@ mod native {
             }
         }
 
+        fn active_tab_id(&self) -> u64 {
+            self.state.lock().ok().map(|state| state.active_tab_id.max(1)).unwrap_or(1)
+        }
+
+        pub fn open_tab(&self, url: String) -> u64 {
+            let tab_id = {
+                let mut state = match self.state.lock() {
+                    Ok(state) => state,
+                    Err(_) => return 0,
+                };
+                let id = state.next_tab_id.max(2);
+                state.next_tab_id = id + 1;
+                state.tabs.push(BrowserTabView {
+                    tab_id: id,
+                    url: url.clone(),
+                    ..BrowserTabView::default()
+                });
+                state.active_tab_id = id;
+                sync_active_tab(&mut state);
+                state.generation = state.generation.saturating_add(1);
+                id
+            };
+            let open_tab = serde_json::json!({
+                "type": "open_tab",
+                "tab_id": tab_id,
+                "url": url,
+                "width_pt": 800.0,
+                "height_pt": 600.0,
+                "scale": 1.0,
+                "focused": true,
+            });
+            let _ = self.send_command(open_tab);
+            (self.waker)();
+            tab_id
+        }
+
+        pub fn close_tab(&self, tab_id: u64) {
+            if let Ok(mut state) = self.state.lock() {
+                state.tabs.retain(|tab| tab.tab_id != tab_id);
+                if state.active_tab_id == tab_id {
+                    state.active_tab_id = state.tabs.first().map(|tab| tab.tab_id).unwrap_or(0);
+                    sync_active_tab(&mut state);
+                }
+                state.generation = state.generation.saturating_add(1);
+            }
+            let _ = self.send_command(serde_json::json!({"type": "close_tab", "tab_id": tab_id}));
+            (self.waker)();
+        }
+
+        pub fn select_tab(&self, tab_id: u64) {
+            if let Ok(mut state) = self.state.lock() {
+                if !state.tabs.iter().any(|tab| tab.tab_id == tab_id) {
+                    return;
+                }
+                state.active_tab_id = tab_id;
+                sync_active_tab(&mut state);
+                state.generation = state.generation.saturating_add(1);
+            }
+            let _ = self.send_command(serde_json::json!({"type": "focus_tab", "tab_id": tab_id}));
+            (self.waker)();
+        }
+
         pub fn navigate(&self, url: String) {
+            let tab_id = self.active_tab_id();
             let navigate = serde_json::json!({
                 "type": "navigate",
-                "tab_id": 1,
+                "tab_id": tab_id,
                 "url": url,
             });
             let sent = self.send_command(navigate);
             if let Ok(mut state) = self.state.lock() {
                 if sent {
-                    state.tab_url = url;
+                    if let Some(tab) = state.tabs.iter_mut().find(|tab| tab.tab_id == tab_id) {
+                        tab.url = url;
+                    }
+                    sync_active_tab(&mut state);
                     state.status = "导航中…".to_string();
                     state.error = None;
                 } else {
@@ -546,14 +679,16 @@ mod native {
         }
 
         pub fn stop(&self) {
-            let sent = self.send_command(serde_json::json!({"type": "stop", "tab_id": 1}));
+            let tab_id = self.active_tab_id();
+            let sent = self.send_command(serde_json::json!({"type": "stop", "tab_id": tab_id}));
             self.note_command(sent, "停止");
         }
 
         pub fn set_zoom(&self, factor: f64) {
+            let tab_id = self.active_tab_id();
             let sent = self.send_command(serde_json::json!({
                 "type": "set_zoom",
-                "tab_id": 1,
+                "tab_id": tab_id,
                 "factor": factor,
             }));
             if sent && let Ok(mut state) = self.state.lock() {
@@ -564,9 +699,10 @@ mod native {
         }
 
         pub fn set_audio_muted(&self, muted: bool) {
+            let tab_id = self.active_tab_id();
             let sent = self.send_command(serde_json::json!({
                 "type": "set_audio_muted",
-                "tab_id": 1,
+                "tab_id": tab_id,
                 "muted": muted,
             }));
             if sent && let Ok(mut state) = self.state.lock() {
@@ -613,7 +749,8 @@ mod native {
         }
 
         fn send_history_command(&self, kind: &str, label: &str) {
-            let sent = self.send_command(serde_json::json!({"type": kind, "tab_id": 1}));
+            let tab_id = self.active_tab_id();
+            let sent = self.send_command(serde_json::json!({"type": kind, "tab_id": tab_id}));
             if let Ok(mut state) = self.state.lock() {
                 if sent {
                     state.error = None;
@@ -688,6 +825,14 @@ impl BrowserClient {
     pub fn remove_bookmark(&self, _id: u64) {}
 
     pub fn remove_site_rule(&self, _origin: String, _kind: String) {}
+
+    pub fn open_tab(&self, _url: String) -> u64 {
+        0
+    }
+
+    pub fn close_tab(&self, _tab_id: u64) {}
+
+    pub fn select_tab(&self, _tab_id: u64) {}
 }
 
 #[cfg(test)]
@@ -807,6 +952,36 @@ mod tests {
         );
         assert_eq!(state.cdp_pending, 1);
         assert_eq!(state.cdp_events, 1);
+    }
+
+    #[test]
+    fn tab_updates_track_pool_and_switch_active_frames() {
+        let mut state = BrowserState {
+            tabs: vec![BrowserTabView {
+                tab_id: 1,
+                url: "https://a.test".into(),
+                ..Default::default()
+            }],
+            active_tab_id: 1,
+            next_tab_id: 2,
+            ..Default::default()
+        };
+        sync_active_tab(&mut state);
+        apply_engine_line(
+            &mut state,
+            r#"{"type":"tab_update","tab":{"tab_id":2,"url":"https://b.test","title":"B","loading":false,"can_go_back":true,"can_go_forward":false,"muted":true}}"#,
+        );
+        assert_eq!(state.tabs.len(), 2);
+        assert_eq!(state.active_tab_id, 1);
+        assert_eq!(state.tab_url, "https://a.test");
+        state.active_tab_id = 2;
+        sync_active_tab(&mut state);
+        assert_eq!(state.tab_url, "https://b.test");
+        assert!(state.muted);
+        apply_engine_line(&mut state, r#"{"type":"tab_closed","tab_id":2}"#);
+        assert_eq!(state.tabs.len(), 1);
+        assert_eq!(state.active_tab_id, 1);
+        assert_eq!(state.tab_url, "https://a.test");
     }
 
     #[test]
