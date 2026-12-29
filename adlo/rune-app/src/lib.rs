@@ -103,6 +103,10 @@ struct State {
     browser_url_input: TextEdit,
     browser_last_gen: u64,
     browser_profile: String,
+    browser_inspect: bool,
+    browser_bookmarks_export: Option<String>,
+    browser_bookmarks_import_open: bool,
+    browser_bookmarks_import_text: TextEdit,
     #[cfg(not(target_arch = "wasm32"))]
     latest: Latest<(Op, Result<Snapshot, String>)>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -140,6 +144,10 @@ impl State {
             browser_url_input: TextEdit::new(""),
             browser_last_gen: 0,
             browser_profile: "shared".to_string(),
+            browser_inspect: false,
+            browser_bookmarks_export: None,
+            browser_bookmarks_import_open: false,
+            browser_bookmarks_import_text: TextEdit::new(""),
             latest: Latest::default(),
             workspace_latest: Latest::default(),
         }
@@ -170,6 +178,10 @@ impl State {
             browser_url_input: TextEdit::new(""),
             browser_last_gen: 0,
             browser_profile: "shared".to_string(),
+            browser_inspect: false,
+            browser_bookmarks_export: None,
+            browser_bookmarks_import_open: false,
+            browser_bookmarks_import_text: TextEdit::new(""),
             handle,
             seq: 0,
         }
@@ -1100,6 +1112,45 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
                                 .font(type_::LABEL)
                                 .color(t.text_secondary)
                                 .on_press(clear_browser_history),
+                        )
+                        .child(
+                            raw_text(if state.browser_inspect {
+                                "DevTools 开"
+                            } else {
+                                "DevTools"
+                            })
+                            .key(k("browser-devtools"))
+                            .font(type_::LABEL)
+                            .color(if state.browser_inspect { t.accent } else { t.text_secondary })
+                            .on_press(|state: &mut State| {
+                                state.browser_inspect = !state.browser_inspect;
+                                let enabled = state.browser_inspect;
+                                if let Some(client) = &state.browser {
+                                    client.set_inspect(enabled);
+                                }
+                            }),
+                        )
+                        .child(
+                            text("清理站点")
+                                .key(k("browser-clear-site"))
+                                .font(type_::LABEL)
+                                .color(t.text_secondary)
+                                .on_press(|state: &mut State| {
+                                    if let Some(client) = &state.browser {
+                                        client.clear_site();
+                                    }
+                                }),
+                        )
+                        .child(
+                            text("清理全部")
+                                .key(k("browser-clear-profile"))
+                                .font(type_::LABEL)
+                                .color(t.text_secondary)
+                                .on_press(|state: &mut State| {
+                                    if let Some(client) = &state.browser {
+                                        client.clear_profile_data();
+                                    }
+                                }),
                         ),
                 ),
         );
@@ -1285,16 +1336,47 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
             );
         }
     }
-    if !bs.bookmarks.is_empty() {
-        content = content.child(
-            // i18n-allow: count-only template
-            text(format!("书签（{}）", bs.bookmarks.len()))
-                .key(k("browser-bookmarks"))
-                .font(type_::LABEL)
-                .color(t.text),
-        );
-        let skip = bs.bookmarks.len().saturating_sub(6);
-        for (idx, entry) in bs.bookmarks.iter().skip(skip).enumerate() {
+    {
+        let mut bookmarks_header = row()
+            .key(k("browser-bookmarks-row"))
+            .w_full()
+            .center_y()
+            .gap(6.0)
+            .child(
+                // i18n-allow: count-only template
+                text(format!("书签（{}）", bs.bookmarks.len()))
+                    .key(k("browser-bookmarks"))
+                    .font(type_::LABEL)
+                    .color(t.text)
+                    .grow(1.0),
+            )
+            .child(
+                text("导出")
+                    .key(k("browser-bookmarks-export"))
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(|state: &mut State| {
+                        let bookmarks = browser_snapshot(state).bookmarks;
+                        state.browser_bookmarks_export =
+                            Some(browser::bookmarks_to_html(&bookmarks));
+                        state.browser_bookmarks_import_open = false;
+                    }),
+            )
+            .child(
+                text("导入")
+                    .key(k("browser-bookmarks-import"))
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(|state: &mut State| {
+                        state.browser_bookmarks_import_open = true;
+                        state.browser_bookmarks_export = None;
+                    }),
+            );
+        bookmarks_header = bookmarks_header.child(el().w(0.0));
+        content = content.child(bookmarks_header);
+        for (idx, entry) in
+            bs.bookmarks.iter().enumerate().skip(bs.bookmarks.len().saturating_sub(6))
+        {
             let detail = if entry.title.is_empty() {
                 entry.url.clone()
             } else {
@@ -1327,6 +1409,82 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
                     ),
             );
         }
+    }
+    if let Some(html) = &state.browser_bookmarks_export {
+        content = content.child(
+            col()
+                .key(k("browser-bookmarks-export-panel"))
+                .w_full()
+                .gap(4.0)
+                .child(
+                    raw_text(html.clone())
+                        .key(k("browser-bookmarks-export-html"))
+                        .font(type_::LABEL.mono())
+                        .color(t.text_secondary)
+                        .wrap(),
+                )
+                .child(
+                    text("关闭")
+                        .key(k("browser-bookmarks-export-close"))
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(|state: &mut State| state.browser_bookmarks_export = None),
+                ),
+        );
+    }
+    if state.browser_bookmarks_import_open {
+        content = content.child(
+            col()
+                .key(k("browser-bookmarks-import-panel"))
+                .w_full()
+                .gap(4.0)
+                .child(
+                    text_input(&state.browser_bookmarks_import_text, type_::LABEL.mono())
+                        .key(k("browser-bookmarks-import-input"))
+                        .label("bookmark html")
+                        .placeholder("粘贴书签 HTML", t.text_secondary)
+                        .color(t.text)
+                        .w_full()
+                        .h(72.0)
+                        .padding(6.0)
+                        .radius(6.0)
+                        .fill(t.bg_input)
+                        .return_inserts_newline(true)
+                        .on_edit(|state: &mut State| &mut state.browser_bookmarks_import_text),
+                )
+                .child(
+                    row()
+                        .key(k("browser-bookmarks-import-actions"))
+                        .gap(8.0)
+                        .child(
+                            text("导入")
+                                .key(k("browser-bookmarks-import-confirm"))
+                                .font(type_::LABEL)
+                                .color(t.accent)
+                                .on_press(|state: &mut State| {
+                                    let parsed = browser::parse_bookmark_html(
+                                        &state.browser_bookmarks_import_text.text,
+                                    );
+                                    if let Some(client) = &state.browser {
+                                        for (url, title) in parsed {
+                                            client.add_bookmark(url, title);
+                                        }
+                                    }
+                                    state.browser_bookmarks_import_text.clear();
+                                    state.browser_bookmarks_import_open = false;
+                                }),
+                        )
+                        .child(
+                            text("取消")
+                                .key(k("browser-bookmarks-import-cancel"))
+                                .font(type_::LABEL)
+                                .color(t.text_secondary)
+                                .on_press(|state: &mut State| {
+                                    state.browser_bookmarks_import_open = false;
+                                }),
+                        ),
+                ),
+        );
     }
     if !bs.history.is_empty() {
         content = content.child(
@@ -2487,6 +2645,11 @@ mod tests {
             "browser-download-0",
             "browser-download-redownload-0",
             "browser-download-remove-0",
+            "browser-bookmarks-export",
+            "browser-bookmarks-import",
+            "browser-devtools",
+            "browser-clear-site",
+            "browser-clear-profile",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing browser key {key}");
         }

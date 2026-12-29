@@ -14,6 +14,71 @@ pub struct DownloadEntry {
     pub source_url: Option<String>,
 }
 
+pub fn bookmarks_to_html(bookmarks: &[BookmarkView]) -> String {
+    let mut out = String::from(
+        "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n",
+    );
+    for bookmark in bookmarks {
+        out.push_str(&format!(
+            "  <DT><A HREF=\"{}\">{}</A>\n",
+            bookmark.url.replace('"', "&quot;"),
+            bookmark.title.replace('<', "&lt;").replace('>', "&gt;")
+        ));
+    }
+    out.push_str("</DL><p>\n");
+    out
+}
+
+fn html_unescape(input: &str) -> String {
+    input
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+pub fn parse_bookmark_html(html: &str) -> Vec<(String, String)> {
+    let lower = html.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut cursor = 0usize;
+    while let Some(rel) = lower[cursor..].find("<a") {
+        let start = cursor + rel;
+        let Some(gt_rel) = html[start..].find('>') else {
+            break;
+        };
+        let tag_end = start + gt_rel;
+        let tag = &html[start..tag_end];
+        let lower_tag = &lower[start..tag_end];
+        let href = lower_tag.find("href").and_then(|href_pos| {
+            let rest = &tag[href_pos + 4..];
+            let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '=');
+            let quote = rest.chars().next()?;
+            if quote != '"' && quote != '\'' {
+                return None;
+            }
+            let value = &rest[1..];
+            let end = value.find(quote)?;
+            Some(html_unescape(&value[..end]))
+        });
+        let text_start = tag_end + 1;
+        let close_rel = lower[text_start..].find("</a>").unwrap_or(0);
+        let text_end = text_start + close_rel;
+        let raw_title = html.get(text_start..text_end).unwrap_or("");
+        let title = html_unescape(raw_title.trim());
+        if let Some(url) = href
+            && !url.is_empty()
+        {
+            out.push((url, title));
+        }
+        cursor = text_end + 4;
+        if cursor >= html.len() {
+            break;
+        }
+    }
+    out
+}
+
 pub fn profile_dir_name(mode: &str) -> &'static str {
     match mode {
         "isolated" => "rune-profile-isolated",
@@ -757,6 +822,39 @@ mod native {
             (self.waker)();
         }
 
+        pub fn set_inspect(&self, enabled: bool) {
+            let tab_id = self.active_tab_id();
+            let sent = self.send_command(serde_json::json!({
+                "type": "set_inspect",
+                "tab_id": tab_id,
+                "enabled": enabled,
+            }));
+            self.note_command(sent, "DevTools");
+        }
+
+        pub fn clear_site(&self) {
+            let tab_id = self.active_tab_id();
+            let sent = self.send_command(serde_json::json!({
+                "type": "clear_site",
+                "tab_id": tab_id,
+                "request_id": 201,
+            })) && self.send_command(serde_json::json!({
+                "type": "clear_site_cache",
+                "tab_id": tab_id,
+                "request_id": 202,
+            }));
+            self.note_command(sent, "清理站点");
+        }
+
+        pub fn clear_profile_data(&self) {
+            let sent = self.send_command(serde_json::json!({
+                "type": "clear_profile_data",
+                "request_id": 203,
+                "sites": [],
+            }));
+            self.note_command(sent, "清理全部站点数据");
+        }
+
         fn note_command(&self, sent: bool, label: &str) {
             if let Ok(mut state) = self.state.lock() {
                 if sent {
@@ -863,6 +961,12 @@ impl BrowserClient {
     pub fn clear_downloads(&self) {}
 
     pub fn remove_download(&self, _id: &str) {}
+
+    pub fn set_inspect(&self, _enabled: bool) {}
+
+    pub fn clear_site(&self) {}
+
+    pub fn clear_profile_data(&self) {}
 }
 
 #[cfg(test)]
@@ -982,6 +1086,23 @@ mod tests {
         );
         assert_eq!(state.cdp_pending, 1);
         assert_eq!(state.cdp_events, 1);
+    }
+
+    #[test]
+    fn bookmark_html_roundtrip_and_parse() {
+        let bookmarks = vec![
+            BookmarkView { id: 1, url: "https://a.test/?q=1&x=2".into(), title: "A & B".into() },
+            BookmarkView { id: 2, url: "https://b.test/".into(), title: "B".into() },
+        ];
+        let html = bookmarks_to_html(&bookmarks);
+        let parsed = parse_bookmark_html(&html);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].0, "https://a.test/?q=1&x=2");
+        assert_eq!(parsed[0].1, "A & B");
+        assert_eq!(parsed[1].0, "https://b.test/");
+        let custom = parse_bookmark_html("<A HREF='https://c.test'>C &amp; D</A>");
+        assert_eq!(custom, vec![("https://c.test".into(), "C & D".into())]);
+        assert!(parse_bookmark_html("<p>no links</p>").is_empty());
     }
 
     #[test]
