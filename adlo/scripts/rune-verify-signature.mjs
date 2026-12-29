@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * Verify a minisign/Tauri updater signature for a Rune installer (Slice 8).
- * Mirrors `verify-local-signature.mjs` but reads the key from `rune.conf.json`
- * instead of `src-tauri/tauri.conf.json`.
+ * Verify a minisign updater signature for a Rune installer (Slice 8).
+ * Reads the updater public key from `rune-app/rune.conf.json`.
  *
  * Usage:
  *   node scripts/rune-verify-signature.mjs --installer <setup.exe> --signature <file|base64> [--pubkey <b64|@file>]
