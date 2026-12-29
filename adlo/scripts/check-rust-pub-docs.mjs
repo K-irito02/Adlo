@@ -7,7 +7,7 @@
  * 编辑/提交阶段机械拦下：只查改动文件的新增行（base 中已有的历史债不追溯）。
  *
  * 用法：`node scripts/check-rust-pub-docs.mjs [--base <ref>]`
- * 覆盖范围：`adlo/crates/<crate>/src` 下的 `.rs` 与 `adlo/src-tauri/src` 下的 `.rs`。
+ * 覆盖范围：`adlo/crates/<crate>/src` 下的 `.rs`。
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -30,7 +30,7 @@ const PUB_ITEM_RE =
 
 export function isScopedRustSource(file) {
   const normalized = String(file).replace(/\\/g, "/");
-  return /^adlo\/(?:crates\/[^/]+\/src|src-tauri\/src)\/.*\.rs$/.test(normalized);
+  return /^adlo\/crates\/[^/]+\/src\/.*\.rs$/.test(normalized);
 }
 
 function attributeStartIndex(lines, endIndex) {

@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { findUndocumentedPubs, hasDocAbove, isScopedRustSource } from "./check-rust-pub-docs.mjs";
 
-test("scopes to crate/src and src-tauri/src Rust sources", () => {
+test("scopes to crate/src Rust sources", () => {
   assert.equal(isScopedRustSource("adlo/crates/server/src/engine.rs"), true);
-  assert.equal(isScopedRustSource("adlo/src-tauri/src/setup.rs"), true);
+  assert.equal(isScopedRustSource("adlo/src-tauri/src/setup.rs"), false);
   assert.equal(isScopedRustSource("adlo/crates/server/tests/patch.rs"), false);
   assert.equal(isScopedRustSource("adlo/frontend/src/app.ts"), false);
 });

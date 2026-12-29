@@ -164,10 +164,10 @@ test("resolves script and Rust tests with matching runner invocations", () => {
     packageName: "adl-pty",
     targetArgs: ["--test", "conpty_passthrough"],
   });
-  assert.throws(() => resolveTestTarget("adlo/scripts/dev-probe.mjs"), /supports frontend tests/);
+  assert.throws(() => resolveTestTarget("adlo/scripts/dev-probe.mjs"), /supports node test files/);
   assert.throws(
     () => resolveTestTarget("docs/agents/session-evidence.md"),
-    /supports frontend tests/,
+    /supports node test files/,
   );
 
   const rustCall = buildTestInvocation(rustLib, { name: "waits_for_read" });
@@ -223,15 +223,15 @@ test("parses and dedupes tests-ack cases while skipping title-only renames", () 
 
 test("skips manual-red-proof ack lines in batch mode while keeping them ackable", () => {
   const ack = [
-    "- [x] adlo/frontend/src/a.test.ts::manual case — manual-red-proof：修复前工作树实跑变红（Tests 1 failed）",
-    "- [ ] adlo/frontend/src/b.test.ts::auto case — 待填",
+    "- [x] adlo/scripts/check-a.test.mjs::manual case — manual-red-proof：修复前工作树实跑变红（Tests 1 failed）",
+    "- [ ] adlo/scripts/check-b.test.mjs::auto case — 待填",
   ].join("\n");
   assert.deepEqual(parseAckBatchCases(ack), [
-    { test: "adlo/frontend/src/b.test.ts", name: "auto case" },
+    { test: "adlo/scripts/check-b.test.mjs", name: "auto case" },
   ]);
   assert.deepEqual(parseAckManualCases(ack), [
     {
-      test: "adlo/frontend/src/a.test.ts",
+      test: "adlo/scripts/check-a.test.mjs",
       name: "manual case",
       evidence: "manual-red-proof：修复前工作树实跑变红（Tests 1 failed）",
     },
@@ -243,7 +243,7 @@ test("skips manual-red-proof ack lines in batch mode while keeping them ackable"
     writeFileSync(ackPath, ack, "utf8");
     writeFileSync(
       join(dir, "manifest-r1-rev1.md"),
-      "## Scope ownership\n\n### a (4)\n- adlo/frontend/src/a.ts\n- adlo/frontend/src/a.test.ts\n- adlo/frontend/src/b.ts\n- adlo/frontend/src/b.test.ts\n",
+      "## Scope ownership\n\n### a (4)\n- adlo/scripts/check-a.mjs\n- adlo/scripts/check-a.test.mjs\n- adlo/scripts/check-b.mjs\n- adlo/scripts/check-b.test.mjs\n",
       "utf8",
     );
     const plan = buildBatchPlanFromAck({ ackPath });
@@ -267,7 +267,7 @@ test("builds a batch plan from tests-ack, manifest scope and state base", () => 
     writeFileSync(
       ackPath,
       [
-        "- [ ] adlo/frontend/src/features/a.test.tsx::case one — 待填",
+        "- [ ] adlo/scripts/check-b.test.mjs::case one — 待填",
         "- [x] adlo/scripts/check-a.test.mjs::case two — 删掉 check-a.mjs:3 会红",
       ].join("\n"),
       "utf8",
@@ -284,11 +284,9 @@ test("builds a batch plan from tests-ack, manifest scope and state base", () => 
         "",
         "## Scope ownership",
         "",
-        "### feature-a (4)",
-        "- adlo/frontend/src/features/a.tsx",
-        "- adlo/frontend/src/features/a.test.tsx",
-        "- adlo/frontend/src/features/__tests__/helper.ts",
-        "- adlo/frontend/src/features/a.css",
+        "### feature-a (2)",
+        "- adlo/scripts/check-b.mjs",
+        "- adlo/scripts/check-b.test.mjs",
         "",
         "### tooling (3)",
         "- adlo/scripts/check-a.mjs",
@@ -312,9 +310,9 @@ test("builds a batch plan from tests-ack, manifest scope and state base", () => 
       })),
       [
         {
-          test: "adlo/frontend/src/features/a.test.tsx",
+          test: "adlo/scripts/check-b.test.mjs",
           name: "case one",
-          reverts: ["adlo/frontend/src/features/a.tsx", "adlo/frontend/src/features/a.css"],
+          reverts: ["adlo/scripts/check-b.mjs"],
           revertHunks: [],
         },
         {
@@ -329,12 +327,12 @@ test("builds a batch plan from tests-ack, manifest scope and state base", () => 
     const explicit = buildBatchPlanFromAck({
       ackPath,
       explicitBase: "HEAD~1",
-      reverts: ["adlo/frontend/src/features/a.tsx"],
+      reverts: ["adlo/scripts/check-b.mjs"],
       revertHunks: ["adlo/scripts/check-a.mjs:2-3"],
     });
     assert.equal(explicit.base, "HEAD~1");
     for (const entry of explicit.cases) {
-      assert.deepEqual(entry.reverts, ["adlo/frontend/src/features/a.tsx"]);
+      assert.deepEqual(entry.reverts, ["adlo/scripts/check-b.mjs"]);
       assert.deepEqual(entry.revertHunks, ["adlo/scripts/check-a.mjs:2-3"]);
     }
   } finally {

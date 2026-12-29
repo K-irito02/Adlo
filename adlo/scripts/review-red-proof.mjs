@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Red-proof helper for root-cause-to-close P4 tests-ack: runs one frontend,
- * node or Rust test against an isolated copy of `adlo` where selected source
+ * Red-proof helper for root-cause-to-close P4 tests-ack: runs one node or
+ * Rust test against an isolated copy of `adlo` where selected source
  * files (or selected diff hunks) are reverted to a base ref. The live worktree
  * is not mutated, so other tests / gates can run concurrently.
  *
@@ -24,7 +24,7 @@
  *
  * Options:
  *   --base <ref>     base revision for reverted sources (default HEAD; batch uses state base)
- *   --name <text>    vitest -t filter (test title substring)
+ *   --name <text>    test title filter (node test-name-pattern / cargo test filter)
  *   --timeout <ms>   test timeout (default 180000)
  *   --from-tests-ack <file>  batch-run all test cases from a tests-ack file
  *   --record-ack     batch mode: write actual PASS revert evidence into unchecked ack lines
@@ -55,7 +55,6 @@ import { parseTestsAckLine, readManifestScopeFiles } from "./review-snapshot.mjs
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const ADLO_DIR = path.resolve(path.dirname(SCRIPT_PATH), "..");
 const REPO_ROOT = path.resolve(ADLO_DIR, "..");
-const FRONTEND_DIR = path.join(ADLO_DIR, "frontend");
 
 export function parseArgs(argv) {
   const options = {
@@ -145,7 +144,6 @@ function toRepoRelative(input, { mustExist = true } = {}) {
         path.join(process.cwd(), input),
         path.join(REPO_ROOT, input),
         path.join(ADLO_DIR, input),
-        path.join(FRONTEND_DIR, input),
       ];
   const found = candidates.find((candidate) => existsSync(candidate));
   if (!found && mustExist) {
@@ -259,9 +257,9 @@ export function revertTargetsForScope(scopeFiles, { testFile = null } = {}) {
   return scopeFiles.map(normalizeRepoPath).filter((file) => {
     if (file === normalizedTest || isTestLikePath(file)) return false;
     if (rustTest) {
-      return file.startsWith("adlo/crates/") || file.startsWith("adlo/src-tauri/");
+      return file.startsWith("adlo/crates/");
     }
-    return file.startsWith("adlo/frontend/") || file.startsWith("adlo/scripts/");
+    return file.startsWith("adlo/scripts/");
   });
 }
 
@@ -274,7 +272,6 @@ function resolveAckPath(input) {
     path.resolve(process.cwd(), input),
     path.resolve(REPO_ROOT, input),
     path.resolve(ADLO_DIR, input),
-    path.resolve(FRONTEND_DIR, input),
   ];
   const found = candidates.find((candidate) => existsSync(candidate));
   if (!found) {
@@ -431,14 +428,6 @@ function resolveRustTarget(repoFile) {
 
 export function resolveTestTarget(input) {
   const absolute = toRepoRelative(input);
-  const frontendPrefix = `${path.relative(REPO_ROOT, FRONTEND_DIR).replace(/\\/g, "/")}/`;
-  if (absolute.startsWith(frontendPrefix)) {
-    return {
-      kind: "frontend",
-      file: absolute.slice(frontendPrefix.length),
-      repoFile: absolute,
-    };
-  }
   const adloPrefix = `${path.relative(REPO_ROOT, ADLO_DIR).replace(/\\/g, "/")}/`;
   const scriptsPrefix = `${path.relative(REPO_ROOT, path.join(ADLO_DIR, "scripts")).replace(/\\/g, "/")}/`;
   if (absolute.startsWith(scriptsPrefix) && /\.test\.(?:mjs|js)$/.test(absolute)) {
@@ -448,14 +437,11 @@ export function resolveTestTarget(input) {
       repoFile: absolute,
     };
   }
-  if (
-    /\.rs$/i.test(absolute) &&
-    (absolute.startsWith("adlo/crates/") || absolute.startsWith("adlo/src-tauri/"))
-  ) {
+  if (/\.rs$/i.test(absolute) && absolute.startsWith("adlo/crates/")) {
     return resolveRustTarget(absolute);
   }
   throw new Error(
-    `review:red-proof supports frontend tests under adlo/frontend/, node test files under adlo/scripts/, and Rust tests under adlo/crates/ or adlo/src-tauri/: ${input}`,
+    `review:red-proof supports node test files under adlo/scripts/ and Rust tests under adlo/crates/: ${input}`,
   );
 }
 
@@ -482,17 +468,6 @@ export function normalizeTestNamePattern(name) {
 
 /** Build the isolated-copy runner command for a resolved test target. */
 export function buildTestInvocation(target, { name = null } = {}) {
-  if (target.kind === "frontend") {
-    const args = [
-      path.join(FRONTEND_DIR, "scripts", "run-vitest.mjs"),
-      "run",
-      "--reporter=dot",
-      "--silent=passed-only",
-      target.file,
-    ];
-    if (name) args.push("-t", normalizeTestNamePattern(name));
-    return { command: process.execPath, args, cwdKey: "tempFrontend" };
-  }
   if (target.kind === "rust") {
     const args = [
       "test",
@@ -774,11 +749,7 @@ function removeLinkedDirectory(linkPath) {
 /**
  * Copy only the minimal working tree needed to run the test into a fresh temp
  * directory; link `node_modules` rather than copying it. Script tests only need
- * `adlo/scripts`; frontend tests also copy `adlo/frontend` and Tauri files.
- *
- * pnpm workspace symlinks inside `node_modules` are relative (`../../../node_modules/.pnpm/...`),
- * so the temp copy also links `tempAdlo/node_modules` -> real `adlo/node_modules`; without it
- * Vite cannot resolve packages such as `@testing-library/jest-dom/vitest` from the temp path.
+ * `adlo/scripts`; Rust tests also copy workspace manifests and `adlo/crates`.
  */
 export function createIsolatedCopy(target, { tempRoot } = {}) {
   const root = tempRoot ?? mkdtempSync(path.join(tmpdir(), "adl-red-proof-"));
@@ -808,52 +779,14 @@ export function createIsolatedCopy(target, { tempRoot } = {}) {
         return !["node_modules", "target", ".git"].includes(rel.split("/")[0]);
       },
     });
-    const srcTauri = path.join(ADLO_DIR, "src-tauri");
-    if (existsSync(srcTauri)) {
-      cpSync(srcTauri, path.join(tempAdlo, "src-tauri"), {
-        recursive: true,
-        filter: (source) => {
-          const rel = path.relative(srcTauri, source).replace(/\\/g, "/");
-          if (!rel) return true;
-          return !["binaries", "icons", "resources", "gen"].includes(rel.split("/")[0]);
-        },
-      });
-    }
-    return { root, tempAdlo, tempFrontend: null };
+    return { root, tempAdlo };
   }
-  if (target.kind !== "frontend") {
-    return { root, tempAdlo, tempFrontend: null };
-  }
-  const tempFrontend = path.join(tempAdlo, "frontend");
-  cpSync(FRONTEND_DIR, tempFrontend, {
-    recursive: true,
-    filter: (source) => {
-      const rel = path.relative(FRONTEND_DIR, source).replace(/\\/g, "/");
-      if (!rel) return true;
-      return !["node_modules", "dist", ".adl-cache", "prototype"].includes(rel.split("/")[0]);
-    },
-  });
-  const realNodeModules = path.join(FRONTEND_DIR, "node_modules");
-  if (existsSync(realNodeModules)) {
-    linkDirectory(realNodeModules, path.join(tempFrontend, "node_modules"));
-  }
-  const tauriConfig = path.join(ADLO_DIR, "src-tauri", "tauri.conf.json");
-  if (existsSync(tauriConfig)) {
-    cpSync(tauriConfig, path.join(tempAdlo, "src-tauri", "tauri.conf.json"));
-  }
-  const capabilities = path.join(ADLO_DIR, "src-tauri", "capabilities");
-  if (existsSync(capabilities)) {
-    cpSync(capabilities, path.join(tempAdlo, "src-tauri", "capabilities"), { recursive: true });
-  }
-  return { root, tempAdlo, tempFrontend };
+  return { root, tempAdlo };
 }
 
 export function removeIsolatedCopy(copy) {
   if (!copy) return;
   removeLinkedDirectory(path.join(copy.root, "adlo", "node_modules"));
-  if (copy.tempFrontend) {
-    removeLinkedDirectory(path.join(copy.tempFrontend, "node_modules"));
-  }
   rmSync(copy.root, { recursive: true, force: true });
 }
 
@@ -961,7 +894,6 @@ function firstFailureLine(output) {
 
 function formatNameFilter(result) {
   if (!result.name) return "";
-  if (result.target.kind === "frontend") return ` -t "${result.name}"`;
   if (result.target.kind === "rust") return ` ${result.name}`;
   return ` --test-name-pattern "${result.name}"`;
 }
@@ -979,7 +911,7 @@ function main() {
       [
         "usage: node scripts/review-red-proof.mjs --test <test-file> (--revert <source-file> | --revert-hunk <file>:<hunk|start-end>)... [--name <substr>] [--base <ref>] [--timeout <ms>]",
         "       node scripts/review-red-proof.mjs --from-tests-ack <tests-ack-r1-revN.md> [--revert <file> | --revert-hunk <file>:<selector>] [--base <ref>] [--record-ack [--concise-ack]]",
-        "  Runs a frontend vitest test (adlo/frontend/**), a node test file (adlo/scripts/**/*.test.mjs), or a Rust test (adlo/crates/** or adlo/src-tauri/**/*.rs)",
+        "  Runs a node test file (adlo/scripts/**/*.test.mjs) or a Rust test (adlo/crates/**/*.rs)",
         "  in an isolated temp copy with selected source files/hunks reverted to --base (default HEAD); requires it to fail (RED). The live worktree is not modified.",
         "  --from-tests-ack batches every actionable test case in the ack (lines marked `manual-red-proof` are skipped for review-agent verification).",
         "  Without explicit revert flags, batch mode reverts non-test files from the same manifest scope.",
