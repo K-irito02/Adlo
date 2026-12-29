@@ -4045,17 +4045,34 @@ mod tests {
                 duplicate_count: 1,
             }],
         });
+        state.terminals.reconcile_wsl_profiles(&[periph::WslDistroView {
+            name: "Ubuntu 24.04".into(),
+            version: 2,
+            is_default: true,
+            duplicate_count: 1,
+        }]);
         let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
         rt.frame(0.0);
         let tree = rt.accessibility_json();
         for key in [
             "settings-terminal",
+            "settings-terminal-default-profile",
+            "settings-terminal-default-powershell",
             "settings-terminal-wsl-detect",
+            "terminal-wsl-reset",
             "settings-terminal-wsl-summary",
             "settings-terminal-wsl-distro-0",
+            "terminal-wsl-toggle-0",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing wsl key {key}");
         }
+        rt.click("terminal-wsl-toggle-0");
+        rt.frame(0.0);
+        assert_eq!(rt.state.terminals.injected_wsl_profiles.len(), 1);
+        assert_eq!(rt.state.terminals.injected_wsl_profiles[0].name, "Ubuntu 24.04");
+        rt.click("terminal-wsl-reset");
+        rt.frame(0.0);
+        assert!(rt.state.terminals.injected_wsl_profiles.is_empty());
     }
 
     #[test]

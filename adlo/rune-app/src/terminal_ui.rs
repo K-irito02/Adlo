@@ -59,10 +59,22 @@ pub struct PersistedTerminalPane {
     pub cwd: Option<String>,
 }
 
+/// Persisted WSL profile injected into terminal menus (mirrors the React
+/// shell's `InjectedWslProfile`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InjectedWslProfile {
+    pub name: String,
+    pub version: Option<u32>,
+    pub status: String,
+    pub in_menus: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TerminalSessionSnapshot {
     pub layout: TerminalLayout,
     pub shell: String,
+    pub default_profile: String,
+    pub injected_wsl_profiles: Vec<InjectedWslProfile>,
     pub panes: Vec<PersistedTerminalPane>,
 }
 
@@ -82,9 +94,23 @@ pub fn encode_terminal_session(manager: &TerminalManager, base_url: Option<&str>
             })
         })
         .collect();
+    let profiles: Vec<serde_json::Value> = manager
+        .injected_wsl_profiles
+        .iter()
+        .map(|profile| {
+            serde_json::json!({
+                "name": profile.name,
+                "version": profile.version,
+                "status": profile.status,
+                "inMenus": profile.in_menus,
+            })
+        })
+        .collect();
     serde_json::json!({
         "layout": manager.layout.id(),
         "shell": manager.shell.clone(),
+        "defaultProfile": manager.default_profile.clone(),
+        "injectedWslProfiles": profiles,
         "panes": panes,
     })
     .to_string()
@@ -106,11 +132,42 @@ pub fn parse_terminal_session(json: &str) -> Option<TerminalSessionSnapshot> {
                 .collect()
         })
         .unwrap_or_default();
+    let injected_wsl_profiles = value
+        .get("injectedWslProfiles")
+        .and_then(|v| v.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|profile| {
+                    let name = profile.get("name").and_then(|v| v.as_str())?;
+                    if name.is_empty() {
+                        return None;
+                    }
+                    Some(InjectedWslProfile {
+                        name: name.to_string(),
+                        version: profile.get("version").and_then(|v| v.as_u64()).map(|v| v as u32),
+                        status: profile
+                            .get("status")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("active")
+                            .to_string(),
+                        in_menus: profile.get("inMenus").and_then(|v| v.as_bool()).unwrap_or(true),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     Some(TerminalSessionSnapshot {
         layout: TerminalLayout::from_id(
             value.get("layout").and_then(|v| v.as_str()).unwrap_or("single"),
         ),
         shell: value.get("shell").and_then(|v| v.as_str()).unwrap_or("default").to_string(),
+        default_profile: value
+            .get("defaultProfile")
+            .and_then(|v| v.as_str())
+            .unwrap_or("powershell")
+            .to_string(),
+        injected_wsl_profiles,
         panes,
     })
 }
@@ -164,6 +221,8 @@ pub fn restore_terminal_session(state: &mut State) -> bool {
     }
     state.terminals.layout = saved.layout;
     state.terminals.shell = saved.shell.clone();
+    state.terminals.default_profile = saved.default_profile;
+    state.terminals.injected_wsl_profiles = saved.injected_wsl_profiles;
     let shell = state.terminals.shell_for_new_pane();
     for pane in saved.panes {
         let options = TerminalOptions {
@@ -175,12 +234,25 @@ pub fn restore_terminal_session(state: &mut State) -> bool {
     true
 }
 
+fn shell_for_profile(profile: &str) -> Option<String> {
+    match profile {
+        "powershell" => Some("powershell.exe".to_string()),
+        "cmd" => Some("cmd.exe".to_string()),
+        "bash" => Some("bash.exe".to_string()),
+        "wsl" => Some("wsl.exe".to_string()),
+        value if value.starts_with("wsl:") && value.len() > 4 => Some(value.to_string()),
+        _ => None,
+    }
+}
+
 pub struct TerminalManager {
     pub panes: Vec<TerminalPane>,
     pub active: Option<u64>,
     next_id: u64,
     pub layout: TerminalLayout,
     pub shell: String,
+    pub default_profile: String,
+    pub injected_wsl_profiles: Vec<InjectedWslProfile>,
     pub menu_open: bool,
     pub search_open: bool,
     pub search_input: TextEdit,
@@ -201,6 +273,8 @@ impl TerminalManager {
             next_id: 1,
             layout: TerminalLayout::Single,
             shell: "default".to_string(),
+            default_profile: "powershell".to_string(),
+            injected_wsl_profiles: Vec::new(),
             menu_open: false,
             search_open: false,
             search_input: TextEdit::new(""),
@@ -209,12 +283,64 @@ impl TerminalManager {
     }
 
     pub fn shell_for_new_pane(&self) -> Option<String> {
-        match self.shell.as_str() {
-            "powershell" => Some("powershell.exe".to_string()),
-            "cmd" => Some("cmd.exe".to_string()),
-            "bash" => Some("bash.exe".to_string()),
-            "wsl" => Some("wsl.exe".to_string()),
-            _ => None,
+        let profile = if self.shell == "default" {
+            self.default_profile.as_str()
+        } else {
+            self.shell.as_str()
+        };
+        shell_for_profile(profile)
+    }
+
+    pub fn set_wsl_profile_injected(&mut self, name: &str, version: Option<u32>, injected: bool) {
+        if injected {
+            if let Some(existing) = self.injected_wsl_profiles.iter_mut().find(|p| p.name == name) {
+                if version.is_some() {
+                    existing.version = version;
+                }
+                existing.status = "active".to_string();
+                existing.in_menus = true;
+            } else {
+                self.injected_wsl_profiles.push(InjectedWslProfile {
+                    name: name.to_string(),
+                    version,
+                    status: "active".to_string(),
+                    in_menus: true,
+                });
+            }
+        } else {
+            self.remove_injected_wsl_profile(name);
+        }
+    }
+
+    pub fn remove_injected_wsl_profile(&mut self, name: &str) {
+        self.injected_wsl_profiles.retain(|profile| profile.name != name);
+        let profile_id = format!("wsl:{name}");
+        if self.default_profile == profile_id {
+            self.default_profile = "powershell".to_string();
+        }
+        if self.shell == profile_id {
+            self.shell = "default".to_string();
+        }
+    }
+
+    pub fn reconcile_wsl_profiles(&mut self, distros: &[crate::periph::WslDistroView]) {
+        for profile in &mut self.injected_wsl_profiles {
+            if let Some(distro) = distros.iter().find(|distro| distro.name == profile.name) {
+                profile.version = Some(distro.version);
+                profile.status = "active".to_string();
+            } else if profile.status == "active" {
+                profile.status = "deleted".to_string();
+            }
+        }
+    }
+
+    pub fn reset_wsl_profiles(&mut self) {
+        self.injected_wsl_profiles.clear();
+        if self.default_profile.starts_with("wsl:") {
+            self.default_profile = "powershell".to_string();
+        }
+        if self.shell.starts_with("wsl:") {
+            self.shell = "default".to_string();
         }
     }
 
@@ -453,6 +579,35 @@ pub fn terminal_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                 .hover(t.bg_hover)
                 .press(t.bg_active)
                 .on_press(move |state: &mut State| state.terminals.shell = shell.to_string())
+                .font(type_::LABEL)
+                .color(if active { t.text } else { t.text_secondary }),
+        );
+    }
+    let wsl_profiles: Vec<String> = manager
+        .injected_wsl_profiles
+        .iter()
+        .filter(|profile| profile.in_menus && profile.status == "active")
+        .map(|profile| profile.name.clone())
+        .collect();
+    for (idx, name) in wsl_profiles.into_iter().enumerate() {
+        let profile = format!("wsl:{name}");
+        let active = manager.shell == profile;
+        let profile_owned = profile.clone();
+        shell_row = shell_row.child(
+            raw_text(name.clone())
+                .key(k(&format!("terminal-shell-wsl-{idx}")))
+                .role("button")
+                .label(name)
+                .checked(active)
+                .focusable(true)
+                .h(26.0)
+                .px(6.0)
+                .center_y()
+                .radius(6.0)
+                .fill(if active { t.bg_active } else { Color::TRANSPARENT })
+                .hover(t.bg_hover)
+                .press(t.bg_active)
+                .on_press(move |state: &mut State| state.terminals.shell = profile_owned.clone())
                 .font(type_::LABEL)
                 .color(if active { t.text } else { t.text_secondary }),
         );
@@ -978,6 +1133,40 @@ mod tests {
         assert_eq!(parsed.panes[0].cwd.as_deref(), Some("C:/repo"));
         assert!(parsed.panes[1].cwd.is_none());
         assert!(parse_terminal_session("not json").is_none());
+    }
+
+    #[test]
+    fn terminal_wsl_profiles_toggle_reconcile_and_persist() {
+        let mut manager = TerminalManager::new();
+        assert_eq!(manager.shell_for_new_pane().as_deref(), Some("powershell.exe"));
+        manager.set_wsl_profile_injected("Ubuntu 24.04", Some(2), true);
+        manager.default_profile = "wsl:Ubuntu 24.04".into();
+        assert_eq!(manager.shell_for_new_pane().as_deref(), Some("wsl:Ubuntu 24.04"));
+        manager.shell = "wsl:Ubuntu 24.04".into();
+        manager.set_wsl_profile_injected("CentOS 7", Some(1), true);
+        manager.reconcile_wsl_profiles(&[crate::periph::WslDistroView {
+            name: "Ubuntu 24.04".into(),
+            version: 2,
+            is_default: true,
+            duplicate_count: 1,
+        }]);
+        let centos = manager
+            .injected_wsl_profiles
+            .iter()
+            .find(|profile| profile.name == "CentOS 7")
+            .expect("centos row");
+        assert_eq!(centos.status, "deleted");
+        let json = encode_terminal_session(&manager, None);
+        let parsed = parse_terminal_session(&json).expect("parse session");
+        assert_eq!(parsed.default_profile, "wsl:Ubuntu 24.04");
+        assert_eq!(parsed.injected_wsl_profiles.len(), 2);
+        assert_eq!(parsed.injected_wsl_profiles[1].status, "deleted");
+        manager.remove_injected_wsl_profile("Ubuntu 24.04");
+        assert_eq!(manager.default_profile, "powershell");
+        assert_eq!(manager.shell, "default");
+        manager.set_wsl_profile_injected("Debian", Some(2), true);
+        manager.reset_wsl_profiles();
+        assert!(manager.injected_wsl_profiles.is_empty());
     }
 
     #[cfg(not(target_arch = "wasm32"))]

@@ -123,6 +123,7 @@ pub fn apply_update(state: &mut State, update: PeripheralUpdate) {
             state.shell.push_toast(error, ToastKind::Error);
         },
         PeripheralUpdate::Wsl(Ok(view)) => {
+            state.terminals.reconcile_wsl_profiles(&view.distros);
             state.periph.wsl = Some(view);
             state.periph.wsl_error = None;
         },

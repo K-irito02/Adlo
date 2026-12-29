@@ -787,18 +787,70 @@ fn terminal_group_view(state: &State, t: &Theme, lang: Lang) -> El {
                         }),
                 ),
         );
+    let active_default = state.terminals.default_profile.clone();
+    let mut default_row = row()
+        .key("settings-terminal-default-profile")
+        .w_full()
+        .center_y()
+        .gap(6.0)
+        .child(note("默认终端".to_string(), t));
+    for (profile, label_text) in [("powershell", "PowerShell"), ("bash", "Bash"), ("cmd", "cmd")] {
+        let active = active_default == profile;
+        default_row = default_row.child(choice_button(
+            format!("settings-terminal-default-{profile}"),
+            label_text.to_string(),
+            active,
+            t,
+            move |state, _tx| state.terminals.default_profile = profile.to_string(),
+        ));
+    }
+    for (idx, profile) in state
+        .terminals
+        .injected_wsl_profiles
+        .iter()
+        .filter(|profile| profile.in_menus && profile.status == "active")
+        .enumerate()
+    {
+        let profile_id = format!("wsl:{}", profile.name);
+        let active = active_default == profile_id;
+        let profile_id_owned = profile_id.clone();
+        default_row = default_row.child(choice_button(
+            format!("settings-terminal-default-wsl-{idx}"),
+            profile.name.clone(),
+            active,
+            t,
+            move |state, _tx| state.terminals.default_profile = profile_id_owned.clone(),
+        ));
+    }
+    view = view.child(default_row);
     view = view.child(
-        row().key("settings-terminal-wsl-row").w_full().center_y().gap(6.0).child(
-            raw_text("检测 WSL 发行版")
-                .key("settings-terminal-wsl-detect")
-                .role("button")
-                .focusable(true)
-                .font(type_::LABEL)
-                .color(t.accent)
-                .on_press(|state: &mut State| {
-                    crate::periph_ui::request(state, crate::periph::PeripheralOp::WslDetect);
-                }),
-        ),
+        row()
+            .key("settings-terminal-wsl-row")
+            .w_full()
+            .center_y()
+            .gap(6.0)
+            .child(
+                raw_text("检测 WSL 发行版")
+                    .key("settings-terminal-wsl-detect")
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(|state: &mut State| {
+                        crate::periph_ui::request(state, crate::periph::PeripheralOp::WslDetect);
+                    }),
+            )
+            .child(
+                raw_text("重置 WSL 发行版")
+                    .key("terminal-wsl-reset")
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.text_secondary)
+                    .on_press(|state: &mut State, _tx: &mut rune::Tx| {
+                        state.terminals.reset_wsl_profiles();
+                    }),
+            ),
     );
     if let Some(error) = &state.periph.wsl_error {
         view = view.child(
@@ -809,6 +861,7 @@ fn terminal_group_view(state: &State, t: &Theme, lang: Lang) -> El {
                 .wrap(),
         );
     }
+    let mut detected_names: Vec<String> = Vec::new();
     if let Some(wsl) = &state.periph.wsl {
         let summary = if !wsl.supported {
             "WSL：不可用（仅 Windows 且安装 wsl.exe 时支持）".to_string()
@@ -822,6 +875,7 @@ fn terminal_group_view(state: &State, t: &Theme, lang: Lang) -> El {
                 .color(t.text_secondary),
         );
         for (idx, distro) in wsl.distros.iter().enumerate() {
+            detected_names.push(distro.name.clone());
             let mut line = format!("{} · WSL{}", distro.name, distro.version);
             if distro.is_default {
                 line.push_str(" · 默认");
@@ -829,13 +883,74 @@ fn terminal_group_view(state: &State, t: &Theme, lang: Lang) -> El {
             if distro.duplicate_count > 1 {
                 line.push_str(&format!(" · 同名 ×{}", distro.duplicate_count));
             }
+            let injected = state
+                .terminals
+                .injected_wsl_profiles
+                .iter()
+                .any(|p| p.name == distro.name && p.status == "active" && p.in_menus);
+            let name = distro.name.clone();
+            let version = Some(distro.version);
             view = view.child(
-                raw_text(line)
+                row()
                     .key(format!("settings-terminal-wsl-distro-{idx}"))
-                    .font(type_::LABEL)
-                    .color(t.text),
+                    .w_full()
+                    .center_y()
+                    .gap(6.0)
+                    .child(
+                        raw_text(line)
+                            .key(format!("settings-terminal-wsl-distro-label-{idx}"))
+                            .font(type_::LABEL)
+                            .color(t.text)
+                            .grow(1.0),
+                    )
+                    .child(
+                        raw_text(if injected { "已注入" } else { "注入" })
+                            .key(format!("terminal-wsl-toggle-{idx}"))
+                            .role("button")
+                            .focusable(true)
+                            .font(type_::LABEL)
+                            .color(if injected { t.success } else { t.accent })
+                            .on_press(move |state: &mut State, _tx: &mut rune::Tx| {
+                                state.terminals.set_wsl_profile_injected(&name, version, !injected);
+                            }),
+                    ),
             );
         }
+    }
+    for (idx, profile) in state
+        .terminals
+        .injected_wsl_profiles
+        .iter()
+        .filter(|profile| profile.status != "active" || !detected_names.contains(&profile.name))
+        .enumerate()
+    {
+        let status_label = if profile.status == "invalid" { "无效" } else { "已删除" };
+        let name = profile.name.clone();
+        view = view.child(
+            row()
+                .key(format!("settings-terminal-wsl-stale-{idx}"))
+                .w_full()
+                .center_y()
+                .gap(6.0)
+                .child(
+                    raw_text(format!("{} · {status_label}", profile.name))
+                        .key(format!("settings-terminal-wsl-stale-label-{idx}"))
+                        .font(type_::LABEL)
+                        .color(t.warning)
+                        .grow(1.0),
+                )
+                .child(
+                    raw_text("移除")
+                        .key(format!("terminal-wsl-remove-{idx}"))
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.danger)
+                        .on_press(move |state: &mut State, _tx: &mut rune::Tx| {
+                            state.terminals.remove_injected_wsl_profile(&name);
+                        }),
+                ),
+        );
     }
     view
 }
