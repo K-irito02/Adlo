@@ -3481,6 +3481,15 @@ mod tests {
             rt.frame(0.016);
             let tree = rt.accessibility_json();
             assert!(by_key(&tree, expected_key).is_some(), "missing {expected_key}");
+            if group == SettingsGroup::Network {
+                for key in [
+                    "settings-network-refresh",
+                    "settings-network-dsh-source",
+                    "settings-network-opencode-source",
+                ] {
+                    assert!(by_key(&tree, key).is_some(), "missing network key {key}");
+                }
+            }
         }
         rt.click("settings-group-general");
         rt.frame(0.016);

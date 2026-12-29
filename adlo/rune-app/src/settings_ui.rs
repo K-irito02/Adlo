@@ -1288,16 +1288,100 @@ fn network_view(state: &State, t: &Theme, lang: Lang) -> El {
             (snap.dsh_ready, snap.dsh_note.clone(), snap.opencode_ready, snap.opencode_note.clone())
         })
         .unwrap_or((false, String::new(), false, String::new()));
-    col()
+    let dsh_source = &state.harness.dsh.bundle.source;
+    let opencode_source = &state.harness.opencode.bundle.source;
+    let describe = |source: &Option<crate::harness::DshSourceStatusView>| -> String {
+        let Some(source) = source else {
+            return "来源状态尚未加载".to_string();
+        };
+        let mut parts = Vec::new();
+        if let Some(mode) = &source.version_source_mode {
+            parts.push(format!(
+                "偏好 {mode} · 实际 {} · 宿主 {}",
+                source.effective.clone().unwrap_or_else(|| "—".to_string()),
+                source.host_version.clone().unwrap_or_else(|| "—".to_string())
+            ));
+        }
+        if let Some(system) = &source.system_path {
+            parts.push(format!(
+                "系统 {} {}",
+                system,
+                source.system_version.clone().unwrap_or_default()
+            ));
+        }
+        if let Some(running) = &source.running {
+            parts.push(format!(
+                "运行中 {}:{} ({} )",
+                running.url,
+                running.port,
+                if running.managed { "宿主托管" } else { "外部进程" }
+            ));
+        }
+        if let Some(registry) = &source.npm_registry {
+            parts.push(format!("registry {registry}"));
+        }
+        if let Some(mirror) = &source.dsh_mirror {
+            parts.push(format!("mirror {mirror}"));
+        }
+        if let Some(proxy_mode) = &source.proxy_mode {
+            parts.push(format!(
+                "代理 {proxy_mode}{}",
+                source
+                    .proxy_endpoint
+                    .as_ref()
+                    .map(|endpoint| format!(" · {endpoint}"))
+                    .unwrap_or_default()
+            ));
+        }
+        if parts.is_empty() { "无来源信息".to_string() } else { parts.join(" · ") }
+    };
+    let mut view = col()
         .key("settings-network")
         .w_full()
         .gap(6.0)
         .child(heading(label(lang, "settingsNetwork"), t))
         .child(
-            raw_text(format!("{}: {} {}", label(lang, "settingsDsh"), dsh_ready, dsh_note))
-                .key("settings-network-dsh")
+            row()
+                .key("settings-network-actions")
+                .w_full()
+                .center_y()
+                .gap(6.0)
+                .child(
+                    raw_text(format!("{}: {} {}", label(lang, "settingsDsh"), dsh_ready, dsh_note))
+                        .key("settings-network-dsh")
+                        .font(type_::LABEL)
+                        .color(t.text_secondary)
+                        .grow(1.0),
+                )
+                .child(
+                    raw_text(label(lang, "refresh"))
+                        .key("settings-network-refresh")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(|state: &mut State| {
+                            crate::request_harness(
+                                state,
+                                crate::harness::HarnessOp::Load {
+                                    id: crate::harness::HarnessId::Dsh,
+                                },
+                            );
+                            crate::request_harness(
+                                state,
+                                crate::harness::HarnessOp::Load {
+                                    id: crate::harness::HarnessId::Opencode,
+                                },
+                            );
+                        }),
+                ),
+        )
+        .child(
+            raw_text(format!("{} 来源：{}", label(lang, "settingsDsh"), describe(dsh_source)))
+                .key("settings-network-dsh-source")
                 .font(type_::LABEL)
-                .color(t.text_secondary),
+                .color(t.text_secondary)
+                .wrap(),
         )
         .child(
             raw_text(format!(
@@ -1311,11 +1395,35 @@ fn network_view(state: &State, t: &Theme, lang: Lang) -> El {
             .color(t.text_secondary),
         )
         .child(
-            raw_text(label(lang, "quickSkillsComingSoon"))
-                .key("settings-network-placeholder")
+            raw_text(format!(
+                "{} 来源：{}",
+                label(lang, "settingsOpencode"),
+                describe(opencode_source)
+            ))
+            .key("settings-network-opencode-source")
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+            .wrap(),
+        );
+    for error in state
+        .harness
+        .dsh
+        .bundle
+        .source_errors
+        .iter()
+        .chain(state.harness.dsh.bundle.errors.iter())
+        .chain(state.harness.opencode.bundle.source_errors.iter())
+        .chain(state.harness.opencode.bundle.errors.iter())
+    {
+        view = view.child(
+            raw_text(error.clone())
+                .key("settings-network-error")
                 .font(type_::LABEL)
-                .color(t.text_secondary),
-        )
+                .color(t.danger)
+                .wrap(),
+        );
+    }
+    view
 }
 
 fn general_view(state: &State, t: &Theme, lang: Lang) -> El {
