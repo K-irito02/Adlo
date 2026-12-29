@@ -27,6 +27,59 @@ pub fn origin_from_url(url: &str) -> Option<String> {
     Some(format!("{}://{}", scheme.to_ascii_lowercase(), host_port.to_ascii_lowercase()))
 }
 
+/// Whether `url` points at the DSH application on loopback port 3080 (not
+/// `/api` endpoints). Such URLs need the authenticated launch URL from
+/// `/dsh/open` (`?token=...`), mirroring `routeLocalUrl` in the React shell.
+pub fn is_dsh_local_app_url(url: &str) -> bool {
+    let url = url.trim();
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return false;
+    };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return false;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() {
+        return false;
+    }
+    let after_authority = &rest[authority.len()..];
+    let path = after_authority.split(['?', '#']).next().unwrap_or("");
+    let path = if path.is_empty() { "/" } else { path };
+    if path == "/api" || path.starts_with("/api/") {
+        return false;
+    }
+    let (host, port) = if let Some(stripped) = authority.strip_prefix('[') {
+        let Some((host, tail)) = stripped.split_once(']') else {
+            return false;
+        };
+        let Some(port) = tail.strip_prefix(':') else {
+            return false;
+        };
+        (host, port)
+    } else {
+        let Some((host, port)) = authority.rsplit_once(':') else {
+            return false;
+        };
+        (host, port)
+    };
+    if port.parse::<u16>().ok() != Some(3080) {
+        return false;
+    }
+    let host = host.to_ascii_lowercase();
+    if host == "localhost" || host == "::1" {
+        return true;
+    }
+    let parts: Vec<&str> = host.split('.').collect();
+    parts.len() == 4
+        && parts[0] == "127"
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && part.len() <= 3
+                && part.chars().all(|ch| ch.is_ascii_digit())
+                && part.parse::<u8>().is_ok()
+        })
+}
+
 pub fn bookmarks_to_html(bookmarks: &[BookmarkView]) -> String {
     let mut out = String::from(
         "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n",
@@ -1306,6 +1359,22 @@ mod tests {
         );
         assert_eq!(origin_from_url("about:blank"), None);
         assert_eq!(origin_from_url("https://"), None);
+    }
+
+    #[test]
+    fn dsh_local_app_url_detection_matches_local_auth_ports() {
+        assert!(is_dsh_local_app_url("http://127.0.0.1:3080"));
+        assert!(is_dsh_local_app_url("http://127.0.0.1:3080/?token=abc"));
+        assert!(is_dsh_local_app_url("https://localhost:3080/session/1"));
+        assert!(is_dsh_local_app_url("http://[::1]:3080/"));
+        assert!(is_dsh_local_app_url("http://127.0.0.2:3080"));
+        assert!(!is_dsh_local_app_url("http://127.0.0.1:3080/api"));
+        assert!(!is_dsh_local_app_url("http://127.0.0.1:3080/api/status"));
+        assert!(!is_dsh_local_app_url("http://127.0.0.1:5173"));
+        assert!(!is_dsh_local_app_url("http://192.168.1.10:3080"));
+        assert!(!is_dsh_local_app_url("http://127.0.0.1"));
+        assert!(!is_dsh_local_app_url("ftp://127.0.0.1:3080"));
+        assert!(!is_dsh_local_app_url("not a url"));
     }
 
     #[test]

@@ -670,8 +670,20 @@ fn submit_browser_navigate(state: &mut State) {
     if url.is_empty() {
         return;
     }
+    if crate::browser::is_dsh_local_app_url(&url) {
+        state.last_message = Some("正在获取 DSH 认证入口…".to_string());
+        request_harness(state, harness::HarnessOp::OpenDsh);
+        return;
+    }
+    navigate_browser(state, &url);
+}
+
+fn navigate_browser(state: &mut State, url: &str) {
+    state.browser_url_input = TextEdit::new(url.to_string());
     if let Some(client) = &state.browser {
-        client.navigate(url);
+        client.navigate(url.to_string());
+    } else {
+        open_browser(state);
     }
 }
 
@@ -773,7 +785,11 @@ fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
         }
         if let Some((_op, update)) = state.harness_latest.take() {
             state.harness_inflight = false;
+            let opened_url = update.bundle.opened_url.clone();
             harness_ui::apply_update(state, update);
+            if let Some(url) = opened_url {
+                navigate_browser(state, &url);
+            }
             start_next_harness(state);
             changed = true;
         }
@@ -3669,6 +3685,7 @@ mod tests {
                 http_status: None,
             }),
             test_error: None,
+            opened_url: None,
             errors: Vec::new(),
         };
         let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));

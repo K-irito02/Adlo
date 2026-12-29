@@ -100,6 +100,9 @@ pub struct HarnessBundle {
     pub test_result: Option<DshTestView>,
     pub test_error: Option<String>,
     pub action_note: Option<String>,
+    /// Authenticated launch URL returned by `/dsh/open` or `/dsh/restart`
+    /// (for example `http://127.0.0.1:3080/?token=...`).
+    pub opened_url: Option<String>,
     pub errors: Vec<String>,
 }
 
@@ -316,16 +319,22 @@ pub fn parse_opencode_source_status(body: &str) -> Result<DshSourceStatusView, S
     Ok(view)
 }
 
-pub fn parse_dsh_open(body: &str) -> Result<String, String> {
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DshOpenResult {
+    pub note: String,
+    pub url: Option<String>,
+}
+
+pub fn parse_dsh_open_result(body: &str) -> Result<DshOpenResult, String> {
     let data = ipc_data(body)?;
     let status = data.get("status").and_then(|v| v.as_str()).unwrap_or("");
     if status == "opened" {
-        let url = opt_str(&data, "url").unwrap_or_default();
-        return Ok(if url.is_empty() {
-            "DSH 已启动".to_string()
-        } else {
-            format!("DSH 已启动：{url}")
-        });
+        let url = opt_str(&data, "url").filter(|value| !value.is_empty());
+        let note = match &url {
+            Some(url) => format!("DSH 已启动：{url}"),
+            None => "DSH 已启动".to_string(),
+        };
+        return Ok(DshOpenResult { note, url });
     }
     let mut occupants = Vec::new();
     if let Some(processes) = data.pointer("/occupant/processes").and_then(|v| v.as_array()) {
@@ -336,26 +345,36 @@ pub fn parse_dsh_open(body: &str) -> Result<String, String> {
         }
     }
     let port = data.pointer("/occupant/port").and_then(|v| v.as_u64()).unwrap_or(3080);
-    if occupants.is_empty() {
-        Ok(format!("DSH 端口 {port} 被占用"))
+    let note = if occupants.is_empty() {
+        format!("DSH 端口 {port} 被占用")
     } else {
-        Ok(format!("DSH 端口 {port} 被占用：{}", occupants.join(", ")))
-    }
+        format!("DSH 端口 {port} 被占用：{}", occupants.join(", "))
+    };
+    Ok(DshOpenResult { note, url: None })
 }
 
-pub fn parse_dsh_restart(body: &str) -> Result<String, String> {
+#[cfg(test)]
+pub fn parse_dsh_open(body: &str) -> Result<String, String> {
+    parse_dsh_open_result(body).map(|result| result.note)
+}
+
+pub fn parse_dsh_restart_result(body: &str) -> Result<DshOpenResult, String> {
     let data = ipc_data(body)?;
     let restarted = data.get("restarted").and_then(|v| v.as_bool()).unwrap_or(false);
     if restarted {
-        let url = opt_str(&data, "url").unwrap_or_default();
-        Ok(if url.is_empty() {
-            "DSH 已重启".to_string()
-        } else {
-            format!("DSH 已重启：{url}")
-        })
-    } else {
-        Ok("DSH 未运行或无可用来源".to_string())
+        let url = opt_str(&data, "url").filter(|value| !value.is_empty());
+        let note = match &url {
+            Some(url) => format!("DSH 已重启：{url}"),
+            None => "DSH 已重启".to_string(),
+        };
+        return Ok(DshOpenResult { note, url });
     }
+    Ok(DshOpenResult { note: "DSH 未运行或无可用来源".to_string(), url: None })
+}
+
+#[cfg(test)]
+pub fn parse_dsh_restart(body: &str) -> Result<String, String> {
+    parse_dsh_restart_result(body).map(|result| result.note)
 }
 
 pub fn parse_dsh_test(body: &str) -> Result<DshTestView, String> {
@@ -452,15 +471,22 @@ mod native {
         let mut test_result: Option<DshTestView> = None;
         let mut test_error: Option<String> = None;
         let mut action_note: Option<String> = None;
+        let mut opened_url: Option<String> = None;
         let result: Result<(), String> = match op {
             HarnessOp::Load { .. } => Ok(()),
             HarnessOp::OpenDsh => post(&client, base_url, "/dsh/open", &serde_json::json!({}))
-                .and_then(|body| parse_dsh_open(&body))
-                .map(|note| action_note = Some(note)),
+                .and_then(|body| parse_dsh_open_result(&body))
+                .map(|open| {
+                    action_note = Some(open.note);
+                    opened_url = open.url;
+                }),
             HarnessOp::RestartDsh => {
                 post(&client, base_url, "/dsh/restart", &serde_json::json!({}))
-                    .and_then(|body| parse_dsh_restart(&body))
-                    .map(|note| action_note = Some(note))
+                    .and_then(|body| parse_dsh_restart_result(&body))
+                    .map(|open| {
+                        action_note = Some(open.note);
+                        opened_url = open.url;
+                    })
             },
             HarnessOp::SaveDshSource { version_source, source_mode, dsh_mirror } => {
                 let mut patch = serde_json::Map::new();
@@ -554,6 +580,7 @@ mod native {
         bundle.test_result = test_result;
         bundle.test_error = test_error;
         bundle.action_note = action_note;
+        bundle.opened_url = opened_url;
         HarnessUpdate { id, bundle, error }
     }
 }
@@ -616,11 +643,18 @@ mod tests {
         let opened =
             r#"{"ok":true,"data":{"status":"opened","url":"http://127.0.0.1:3080/?token=abc"}}"#;
         assert!(parse_dsh_open(opened).unwrap().contains("http://127.0.0.1:3080/?token=abc"));
+        let open_result = parse_dsh_open_result(opened).unwrap();
+        assert_eq!(open_result.url.as_deref(), Some("http://127.0.0.1:3080/?token=abc"));
         let occupied = r#"{"ok":true,"data":{"status":"port_occupied","url":null,"occupant":{"port":3080,"processes":[{"pid":42,"name":"node.exe","cmdline":"node dsh","isDsh":true}]}}}"#;
         let note = parse_dsh_open(occupied).unwrap();
         assert!(note.contains("3080") && note.contains("node.exe") && note.contains("42"));
+        assert_eq!(parse_dsh_open_result(occupied).unwrap().url, None);
         let restarted = r#"{"ok":true,"data":{"restarted":true,"url":"http://127.0.0.1:3080/"}}"#;
         assert!(parse_dsh_restart(restarted).unwrap().contains("已重启"));
+        assert_eq!(
+            parse_dsh_restart_result(restarted).unwrap().url.as_deref(),
+            Some("http://127.0.0.1:3080/")
+        );
         let not_running = r#"{"ok":true,"data":{"restarted":false,"url":null}}"#;
         assert!(parse_dsh_restart(not_running).unwrap().contains("无可用来源"));
     }
