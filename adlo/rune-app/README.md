@@ -10,8 +10,8 @@ Adlo Rune 壳（全面迁移首个切片：壳基座 + 既有迁移屏）：同�
   harness / 浏览器 / 终端；Launcher / 终端 / 浏览器中心标签）+ 右侧工具面板（文件 / 变更 / 浏览器 /
   终端 / 插件 / 设置）+ 底部状态栏（adl-server 连接状态、刷新、错误与浮层通知）。
 - **主题与 i18n**：`theme.rs` 逐值对照 `frontend/src/styles/{tokens,themes}.css` 亮/暗 token；
-  `i18n_catalog.rs` 由 `node adlo/scripts/gen-rune-i18n.mjs` 从
-  `frontend/src/app/i18n/{zh-CN,en-US}` 生成（`--check` 校验漂移），`i18n::t`/`t_lang` 按 key 查词；
+  `i18n_catalog.rs` 由 `node adlo/scripts/gen-rune-i18n.mjs` 从 Rune 自有源
+  `rune-app/i18n/catalog.json` 生成（`--check` 校验漂移；`--snapshot-source` 可从旧 React 词典重新导出），`i18n::t`/`t_lang` 按 key 查词；
   旧 `tr*` 兼容层保留给已迁移屏。
 - **快捷键**：`commands.rs` 对齐 `frontend/src/app/commands/defaultCommands.ts`（`mod+n/o`、
   `mod+shift+comma/e/g/b/x/`、`mod+shift+plus`、`mod+-`、`mod+0`），`App::on_key_capture` 分派；

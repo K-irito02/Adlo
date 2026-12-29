@@ -1,10 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractDictionary, renderCatalog, rustString } from "./gen-rune-i18n.mjs";
+import { extractSource, renderCatalog, rustString } from "./gen-rune-i18n.mjs";
 
 test("zh-CN and en-US dictionaries have identical key sets with shell labels", () => {
-  const zh = extractDictionary("zh-CN");
-  const en = extractDictionary("en-US");
+  const { zh, en } = extractSource();
   assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort());
   assert.ok(Object.keys(zh).length >= 2000);
   assert.equal(zh.menuFile, "文件");

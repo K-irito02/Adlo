@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(scriptDir, "../..");
 export const OUTPUT_REL = "adlo/rune-app/src/i18n_catalog.rs";
+export const SOURCE_REL = "adlo/rune-app/i18n/catalog.json";
 
 function loadTypeScript() {
   const requireFromFrontend = createRequire(path.join(REPO_ROOT, "adlo/frontend/package.json"));
@@ -128,16 +129,64 @@ export function renderCatalog(zh, en) {
   return lines.join("\n");
 }
 
+/**
+ * Load the Rune-owned JSON snapshot when present (decoupled from the React
+ * dictionaries); fall back to extracting the TS dictionaries during migration.
+ */
+export function extractSource(root = REPO_ROOT) {
+  const sourceFile = path.join(root, SOURCE_REL);
+  if (fs.existsSync(sourceFile)) {
+    return JSON.parse(fs.readFileSync(sourceFile, "utf8"));
+  }
+  return {
+    zh: extractDictionary("zh-CN", root),
+    en: extractDictionary("en-US", root),
+  };
+}
+
 export function generate(root = REPO_ROOT) {
+  const { zh, en } = extractSource(root);
+  return renderCatalog(zh, en);
+}
+
+export function snapshotSource(root = REPO_ROOT) {
   const zh = extractDictionary("zh-CN", root);
   const en = extractDictionary("en-US", root);
-  return renderCatalog(zh, en);
+  const keys = Object.keys(zh).sort();
+  const extraEn = Object.keys(en).filter((key) => !(key in zh));
+  if (extraEn.length > 0) {
+    throw new Error(`i18n key mismatch: extra in en-US=${extraEn.length}`);
+  }
+  const orderedEn = {};
+  for (const key of keys) {
+    if (!(key in en)) {
+      throw new Error(
+        `i18n key mismatch: missing in en-US=${keys.filter((k) => !(k in en)).length}`,
+      );
+    }
+    orderedEn[key] = en[key];
+  }
+  const orderedZh = {};
+  for (const key of keys) orderedZh[key] = zh[key];
+  const outFile = path.join(root, SOURCE_REL);
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  fs.writeFileSync(
+    outFile,
+    `${JSON.stringify({ zh: orderedZh, en: orderedEn }, null, 2)}\n`,
+    "utf8",
+  );
+  return outFile;
 }
 
 function main() {
   const args = process.argv.slice(2);
   const check = args.includes("--check");
   const root = REPO_ROOT;
+  if (args.includes("--snapshot-source")) {
+    const out = snapshotSource(root);
+    console.log(`[gen-rune-i18n] wrote ${path.relative(root, out).replaceAll("\\", "/")}`);
+    return;
+  }
   const content = generate(root);
   const outFile = path.join(root, OUTPUT_REL);
   if (check) {
