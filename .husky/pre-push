@@ -38,10 +38,10 @@ if [ "$REFS" -gt 0 ] && [ "$TAG_ONLY" -eq 1 ]; then
   exit 0
 fi
 
-# Dev tooling syntax (scripts sit outside eslint/tsc scope).
+# Dev tooling syntax (scripts are plain Node modules).
 STEP="dev tooling syntax"
 ( cd "$ROOT/adlo" && for f in scripts/*.mjs; do node --check "$f"; done )
-# Repo-level hygiene: dev-tooling unit tests + scripts formatting + desktop E2E types.
+# Repo-level hygiene: dev-tooling tests + script lint + Rune shell guards.
 # 与 `check:all` 共用同一聚合脚本（check:repo），避免合并门禁与推送门禁各写一套后漂移。
 STEP="check:repo"
 ( cd "$ROOT/adlo" && pnpm run check:repo )
@@ -51,13 +51,12 @@ STEP="rust affected scope"
 # PATH injection regression: real adl-server process + temp data dir (never mutates the test env). # claim-allow: describes the test's isolation
 STEP="env_path_cli"
 ( cd "$ROOT/adlo" && cargo test -p adl-server --test env_path_cli )
-cd "$ROOT/adlo/frontend"
+cd "$ROOT/adlo"
 if [ "$ADL_PREPUSH_FULL" = "1" ]; then
-  echo "[pre-push] FULL gate (user-approved): check:full"
-  STEP="check:full"
-  pnpm check:full
+  echo "[pre-push] FULL gate (user-approved): check:all"
+  STEP="check:all"
+  pnpm run check:all
 else
-  # Rust leg already ran above; avoid running it twice.
-  STEP="check:changed"
-  ADL_SKIP_RUST=1 pnpm check:changed
+  STEP="check:fast"
+  pnpm run check:fast
 fi

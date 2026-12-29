@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 
 const ADLO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-/** 顺序即依赖顺序：秒级仓库卫生 → Rust 静态/动态检查 → 最慢的前端全量。 */
+/** 顺序即依赖顺序：秒级仓库卫生 → Rust 静态/动态检查 → 全量测试。 */
 export const STEPS = [
   "check:repo",
   "check:local-docs",
@@ -32,7 +32,6 @@ export const STEPS = [
   "cargo:check",
   "notices:check",
   "cargo:test",
-  "frontend:check:full",
 ];
 
 export const USAGE = [

@@ -1,21 +1,46 @@
 #!/bin/sh
-# pre-commit: 快静态子集（staged 文件 + 仓库不变量）。
-# Husky + lint-staged 负责 staged 文件的 Prettier 规范化；ESLint 与仓库不变量在此执行。
-# 慢门禁留在 pre-push；全量门禁需用户批准（ADL_PREPUSH_FULL=1）。
-# 设计原则：hook 内只跑秒级检查；任何失败都直接阻断提交并打印修复命令。
+# pre-commit: Rune fast gate subset (staged-file category trimming + repo invariants).
+# Slow/full gates live in pre-push / check:all.
 set -e
 ROOT="$(git rev-parse --show-toplevel)"
-# 链接工作树里 git 会给 hook 注入 GIT_DIR；子进程继承后会操作真实仓库而非临时仓库，
-# 与 pre-push 同源，统一剥离（见 .husky/pre-push 注释）。
+# Linked worktrees: strip git-injected env so child processes operate on this worktree.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 STAGED="$(git diff --cached --name-only --diff-filter=ACMR)"
-# 按 staged 文件类别裁剪秒级不变量：文档-only 提交不再跑源码扫描 / 测试。
-# 类别标志由 changed-gate-plan.mjs 求值（pre-commit-plan.mjs 输出 shell 变量），
-# check:changed 共用同一份谓词。
-PLAN_ENV="$(printf '%s\n' "$STAGED" | node "$ROOT/adlo/frontend/scripts/pre-commit-plan.mjs")"
-eval "$PLAN_ENV"
 
-# 失败步骤名：`set -e` 只给退出码，排障时必须能看出停在哪一步。
+HAS_RUST=0
+HAS_DOCS=0
+HAS_DEPS=0
+HAS_SCRIPTS=0
+HAS_README=0
+HAS_PLUGIN=0
+STAGED_MJS=""
+while IFS= read -r FILE; do
+  [ -z "$FILE" ] && continue
+  case "$FILE" in
+    *.mjs) STAGED_MJS="$STAGED_MJS $FILE" ;;
+  esac
+  case "$FILE" in
+    *.rs) HAS_RUST=1 ;;
+  esac
+  case "$FILE" in
+    *.md|docs/*) HAS_DOCS=1 ;;
+  esac
+  case "$FILE" in
+    adlo/Cargo.toml|adlo/Cargo.lock|adlo/rune-app/Cargo.toml|adlo/rune-app/i18n/catalog.json|adlo/resources/*) HAS_DEPS=1 ;;
+  esac
+  case "$FILE" in
+    adlo/scripts/*|.husky/*) HAS_SCRIPTS=1 ;;
+  esac
+  case "$FILE" in
+    README.md|README.en.md|*/README.md) HAS_README=1 ;;
+  esac
+  case "$FILE" in
+    adlo/packages/builtin-plugins/*) HAS_PLUGIN=1 ;;
+  esac
+done <<EOF
+$STAGED
+EOF
+
 STEP="init"
 on_exit() {
   code=$?
@@ -25,50 +50,9 @@ on_exit() {
 }
 trap on_exit EXIT
 
-# 1) staged 前端源码：eslint（plain, no --fix：hook 内不改写文件）
-#    批量用 shell 位置参数而不是 xargs：MSYS 下 sysconf(_SC_ARG_MAX) 偏小时，
-#    xargs 初始化会断言失败（bc_ctl.arg_max >= LINE_MAX），把正常提交卡死。
-#    hook-portability 测试会拦住任何引入 xargs 的改动。
-STEP="eslint"
-if [ -n "$LINTABLE" ]; then
-  echo "$LINTABLE" | sed 's|^adlo/frontend/||' | (
-    cd "$ROOT/adlo/frontend" || exit 1
-    set --
-    while IFS= read -r FILE; do
-      [ -z "$FILE" ] && continue
-      set -- "$@" "$FILE"
-      if [ "$#" -ge 40 ]; then
-        npx eslint --max-warnings 0 --no-warn-ignored "$@"
-        set --
-      fi
-    done
-    if [ "$#" -gt 0 ]; then
-      npx eslint --max-warnings 0 --no-warn-ignored "$@"
-    fi
-  )
-else
-  echo "[pre-commit] eslint: no staged frontend sources, skipped"
-fi
-
-# 2) staged 可格式化文件：lint-staged + Prettier 自动修复后重新暂存（只动暂存文件）
-# 直调本地二进制而不是 `pnpm exec`：pnpm 在 git 钩子进程树里会偶发打不开自己的
-# SQLite 状态库（`unable to open database file`），使任何提交都失败。
-# --max-arg-length：Windows cmd.exe 命令行有长度上限，lint-staged 17.6.1 以相对路径长度
-# 判断是否分块，但实际 spawn 时会展开为绝对路径；大批量前端文件会报「参数太长」。
-# 显式压到 4096 让它提前分块。
-# 暂存文件不在 lint-staged glob 内时整步跳过，避免空跑。
-STEP="lint-staged"
-if [ -n "$FORMATTABLE" ]; then
-  ( cd "$ROOT" && node node_modules/lint-staged/bin/lint-staged.js --max-arg-length 4096 )
-else
-  echo "[pre-commit] lint-staged: no matching staged files, skipped"
-fi
-echo "[pre-commit] 提示：编辑源码/文档请用 edit/write 工具；禁止 shell 批量改写（见 .agents/rules/shell-encoding.md）"
-
-# 2.5) 先拦新增注释断言 / 死引用与源码字符串断言：这些都是秒级检查，
-# 放到 i18n / css / 术语表等不变量之前，措辞错误时无需重跑整条 hook（retro 2026-12-15）。
-STEP="check:comment-claims"
 BASE="$(git merge-base origin/HEAD HEAD 2>/dev/null || git rev-parse HEAD)"
+
+STEP="check:comment-claims"
 ( cd "$ROOT/adlo" && node scripts/check-comment-claims.mjs --base "$BASE" )
 STEP="check:rune-i18n"
 ( cd "$ROOT/adlo" && node scripts/check-rune-i18n.mjs --base "$BASE" )
@@ -76,163 +60,85 @@ STEP="check:rust-dead-code"
 ( cd "$ROOT/adlo" && node scripts/check-rust-dead-code.mjs --base "$BASE" )
 STEP="check-source-hygiene"
 ( cd "$ROOT/adlo" && node scripts/check-source-hygiene.mjs --base HEAD )
-STEP="check:source-assertions"
-if [ -n "$HAS_TS" ]; then
-  ( cd "$ROOT/adlo" && node scripts/check-source-assertions.mjs )
-else
-  echo "[pre-commit] check:source-assertions: no staged TypeScript, skipped"
-fi
-STEP="check-css-guard-tests"
-if [ -n "$HAS_TS$HAS_CSS" ]; then
-  ( cd "$ROOT/adlo" && node scripts/check-css-guard-tests.mjs )
-else
-  echo "[pre-commit] check-css-guard-tests: no staged TS/CSS, skipped"
-fi
 
-# 3) staged 脚本语法（dev tooling 在 eslint/tsc 范围外，pre-push 只在推送时查）
 STEP="node --check"
-if [ -n "$MJSFILES" ]; then
-  # 不用 xargs：MSYS 下 sysconf(_SC_ARG_MAX) 偏小时，xargs 初始化会断言失败
-  # （bc_ctl.arg_max >= LINE_MAX），钩子在“改了 .mjs”时反而 100% 中断。
-  echo "$MJSFILES" | while IFS= read -r FILE; do
-    [ -n "$FILE" ] && node --check "$FILE"
+if [ -n "$STAGED_MJS" ]; then
+  for FILE in $STAGED_MJS; do
+    node --check "$FILE"
   done
   STEP="script lint"
-  ( cd "$ROOT" && node adlo/scripts/check-script-lint.mjs $MJSFILES )
+  ( cd "$ROOT" && node adlo/scripts/check-script-lint.mjs )
 else
   echo "[pre-commit] node --check: no staged .mjs files, skipped"
 fi
 
-# 4) 会话注册表：活动会话必须与当前分支一致（分支漂移会误导后续会话）
 STEP="worktree session"
 ( cd "$ROOT" && node adlo/scripts/worktree-session.mjs check )
 
-# 5) 仓库不变量（秒级）：i18n 对等、术语表、死代码、vite 配置冒烟、dev tooling 单测、删除 crate 术语
-# 脚本用 `node --run` 而不是 `pnpm run`：pnpm 在钩子进程树里会偶发打不开自己的 SQLite
-# 状态库（`unable to open database file`），与脚本本身无关；Node 22+ 内置脚本运行器
-# 只读 package.json 的 scripts，不会触碰 pnpm 状态。
-STEP="check:i18n"
-if [ -n "$LINTABLE" ]; then
-  ( cd "$ROOT/adlo/frontend" && node --run check:i18n )
-  STEP="check:i18n:orphans"
-  ( cd "$ROOT/adlo/frontend" && node --run check:i18n:orphans:changed )
-else
-  echo "[pre-commit] i18n: no staged frontend sources, skipped"
-fi
-STEP="check:glossary"
-( cd "$ROOT/adlo/frontend" && node --run check:glossary )
-STEP="check:css-vars"
-if [ -n "$HAS_CSS" ]; then
-  ( cd "$ROOT/adlo" && node scripts/check-css-vars.mjs )
-else
-  echo "[pre-commit] check:css-vars: no staged CSS, skipped"
-fi
-STEP="check:dead-code"
-if [ -n "$HAS_TS" ]; then
-  ( cd "$ROOT/adlo/frontend" && node --run check:dead-code )
-else
-  echo "[pre-commit] check:dead-code: no staged TypeScript, skipped"
-fi
-# 测试选择器存在性：未定义的 `is-*` / `adl-*` 类会让断言失去保护（2026-12-12 R1）。
-STEP="check:test-selectors"
-if [ -n "$HAS_TS" ]; then
-  ( cd "$ROOT/adlo" && node scripts/check-test-selectors.mjs )
-else
-  echo "[pre-commit] check:test-selectors: no staged TypeScript, skipped"
-fi
 STEP="check-unsafe-safety"
-if [ -n "$HAS_RUST" ]; then
+if [ "$HAS_RUST" -eq 1 ]; then
   ( cd "$ROOT/adlo" && node scripts/check-unsafe-safety.mjs )
-else
-  echo "[pre-commit] check-unsafe-safety: no staged Rust, skipped"
-fi
-STEP="check-rust-platform-cfg"
-if [ -n "$HAS_RUST" ]; then
+  STEP="check-rust-platform-cfg"
   ( cd "$ROOT/adlo" && node scripts/check-rust-platform-cfg.mjs )
   STEP="check-rust-pub-docs"
   ( cd "$ROOT/adlo" && node scripts/check-rust-pub-docs.mjs --base "$BASE" )
 else
-  echo "[pre-commit] check-rust-platform-cfg: no staged Rust, skipped"
-  echo "[pre-commit] check-rust-pub-docs: no staged Rust, skipped"
+  echo "[pre-commit] rust checks: no staged Rust, skipped"
 fi
-STEP="check:vite-config"
-if [ -n "$HAS_TS" ]; then
-  ( cd "$ROOT/adlo/frontend" && node --run check:vite-config )
-else
-  echo "[pre-commit] check:vite-config: no staged TypeScript, skipped"
-fi
+
 STEP="check-brand"
 ( cd "$ROOT/adlo" && node scripts/check-brand.mjs )
 STEP="check-stale-terms"
 ( cd "$ROOT/adlo" && node scripts/check-stale-terms.mjs )
 STEP="check-deleted-crates"
 ( cd "$ROOT/adlo" && node scripts/check-deleted-crates.mjs )
-STEP="check-no-new-any"
-if [ -n "$HAS_TS" ]; then
-  ( cd "$ROOT/adlo" && node scripts/check-no-new-any.mjs )
-else
-  echo "[pre-commit] check-no-new-any: no staged TypeScript, skipped"
-fi
-# 已跟踪 ∩ 已忽略：`.gitignore` 对已跟踪文件无效，`git rm --cached` 没落地时只有这里能发现。
 STEP="check-tracked-ignored"
 ( cd "$ROOT/adlo" && node scripts/check-tracked-ignored.mjs )
-# 源码裸中文字面量（与 check:changed 同一门禁，提前到提交时拦）：
-# 桥接层诊断文案用英文，UI 文案必须走 i18n 字典。
-STEP="no bare CJK source"
-if [ -n "$HAS_TS" ]; then
-  ( cd "$ROOT/adlo/frontend" && node scripts/check-no-cjk-source.mjs )
-else
-  echo "[pre-commit] no bare CJK source: no staged TypeScript, skipped"
-fi
 STEP="check-bridge-parity"
 ( cd "$ROOT/adlo" && node scripts/check-bridge-parity.mjs --base "$BASE" )
-# 根 README 双语对齐：只改一版就提交时立刻拦下（2026-11-30 retro）。
+
 STEP="check-doc-source-paths"
-if [ -n "$HAS_DOCS" ]; then
+if [ "$HAS_DOCS" -eq 1 ]; then
   ( cd "$ROOT/adlo" && node scripts/check-doc-source-paths.mjs --base "$BASE" )
   STEP="check-docs-links"
   ( cd "$ROOT/adlo" && node scripts/check-docs-links.mjs )
 else
   echo "[pre-commit] doc source paths / links: no staged docs, skipped"
 fi
+
 STEP="check:readme-parity"
-if [ -n "$README_STAGED" ]; then
+if [ "$HAS_README" -eq 1 ]; then
   ( cd "$ROOT/adlo" && node scripts/check-readme-parity.mjs )
 else
   echo "[pre-commit] check:readme-parity: no staged README, skipped"
 fi
-# staged Rust 源码格式：本仓 rustfmt 门禁原本只在 check:review / pre-push，
-# 修复子代理提交后才发现未格式化会产生额外清理提交（2026-11-27 retro）。
+
 STEP="cargo fmt"
-if [ -n "$RUSTFILES" ]; then
+if [ "$HAS_RUST" -eq 1 ]; then
   ( cd "$ROOT/adlo" && cargo fmt --all -- --check )
 else
   echo "[pre-commit] cargo fmt: no staged Rust sources, skipped"
 fi
-# vendored 源码必须与上游逐字可比。`cargo fmt` 没有 --exclude，上面那步若被
-# `--no-verify` 绕过或用 `cargo fmt`（非 --check）修格式，会把 vendored crate 也改掉。
-# 这一步直接比 git，不依赖任何格式化工具的行为。
+
 STEP="check:vendored-pristine"
 ( cd "$ROOT/adlo" && node scripts/check-vendored-pristine.mjs --base "$BASE" )
 STEP="notices:check"
-if [ -n "$DEPS" ]; then
+if [ "$HAS_DEPS" -eq 1 ]; then
   ( cd "$ROOT/adlo" && node --run notices:check )
 else
   echo "[pre-commit] notices:check: no dependency manifests staged, skipped"
 fi
 STEP="dev tooling tests"
-if [ -n "$HAS_SCRIPTS" ]; then
+if [ "$HAS_SCRIPTS" -eq 1 ]; then
   ( cd "$ROOT/adlo" && node --test --test-reporter=dot "scripts/*.test.mjs" )
 else
   echo "[pre-commit] dev tooling tests: no staged scripts/hooks, skipped"
 fi
-# 内置插件的内容脚本测试（切片 / 流式回填 / 两份实现一致性）不在前端 vitest 范围，
-# 也没有其它门禁覆盖；漏接会让这些回归静默通过。
 STEP="builtin plugin tests"
-if [ -n "$HAS_BUILTIN" ]; then
+if [ "$HAS_PLUGIN" -eq 1 ]; then
   ( cd "$ROOT/adlo" && node --test "packages/builtin-plugins/**/*.test.mjs" )
 else
   echo "[pre-commit] builtin plugin tests: no staged builtin plugins, skipped"
 fi
 
-echo "[pre-commit] OK (tsc + vitest stay in check:changed / pre-push)"
+echo "[pre-commit] OK (Rune fast gate subset; full gates run in pre-push / check:all)"

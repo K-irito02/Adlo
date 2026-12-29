@@ -9,9 +9,9 @@ import { infoOutput, resolveStart, STEPS } from "./check-all.mjs";
  * 2026-12-02 发版：门禁在 clippy 之后被环境侧中断，`&&` 链只能整条重跑。
  */
 
-test("the step table keeps the repo gate first and the slow frontend gate last", () => {
+test("the step table keeps the repo gate first and the full test gate last", () => {
   assert.equal(STEPS[0], "check:repo", "cheap repo hygiene must fail first");
-  assert.equal(STEPS.at(-1), "frontend:check:full", "the slowest gate runs last");
+  assert.equal(STEPS.at(-1), "cargo:test", "the slowest gate runs last");
 });
 
 test("the step table still covers every gate check:all promised", () => {
@@ -25,7 +25,6 @@ test("the step table still covers every gate check:all promised", () => {
     "cargo:check",
     "notices:check",
     "cargo:test",
-    "frontend:check:full",
   ]) {
     assert.ok(STEPS.includes(step), `check:all must run ${step}`);
   }
@@ -50,8 +49,8 @@ test("--from resumes at the named step", () => {
 });
 
 test("--from at the last step runs only that step", () => {
-  const { remaining } = resolveStart(["--from", "frontend:check:full"]);
-  assert.deepEqual(remaining, ["frontend:check:full"]);
+  const { remaining } = resolveStart(["--from", "cargo:test"]);
+  assert.deepEqual(remaining, ["cargo:test"]);
 });
 
 test("an unknown or missing --from step fails instead of silently running everything", () => {

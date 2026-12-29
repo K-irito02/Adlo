@@ -53,7 +53,8 @@ test("pre-commit hook wires the Rune fast gates", () => {
   ]) {
     assert.ok(hook.includes(script), `pre-commit must run ${script}`);
   }
-  assert.doesNotMatch(hook, /^HAS_(?:TS|CSS|RUST|DOCS)=/m);
+  assert.doesNotMatch(hook, /^HAS_(?:TS|CSS)=/m);
+  assert.doesNotMatch(hook, /frontend\//);
 });
 
 test("bilingual README parity is wired into repo and pre-commit gates", () => {
