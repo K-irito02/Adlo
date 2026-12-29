@@ -104,6 +104,8 @@ struct State {
     last_message: Option<String>,
     waker: Option<rune::Waker>,
     terminals: TerminalManager,
+    terminal_restored: bool,
+    terminal_session_sig: Option<String>,
     git_vis: git_vis_ui::GitVisUiState,
     #[cfg(not(target_arch = "wasm32"))]
     git_vis_latest: Latest<(String, git_vis::GitVisBundle)>,
@@ -161,6 +163,8 @@ impl State {
             last_message: None,
             waker: None,
             terminals: TerminalManager::default(),
+            terminal_restored: false,
+            terminal_session_sig: None,
             git_vis: git_vis_ui::GitVisUiState::default(),
             git_vis_latest: Latest::default(),
             harness: harness_ui::HarnessUiState::default(),
@@ -208,6 +212,8 @@ impl State {
             last_message: None,
             waker: None,
             terminals: TerminalManager::default(),
+            terminal_restored: false,
+            terminal_session_sig: None,
             git_vis: git_vis_ui::GitVisUiState::default(),
             harness: harness_ui::HarnessUiState::default(),
             harness_queue: VecDeque::new(),
@@ -375,6 +381,10 @@ fn apply_op_result(state: &mut State, op: Op, result: Result<Snapshot, String>) 
                     Some(workspace_events::WorkspaceEventsClient::start(&base_url, waker));
             }
             if matches!(&op, Op::Probe { .. }) {
+                if !state.terminal_restored {
+                    state.terminal_restored = true;
+                    terminal_ui::restore_terminal_session(state);
+                }
                 if state.periph.app_info.is_none() {
                     periph_ui::request(state, periph::PeripheralOp::LoadAppInfo);
                 }
@@ -679,6 +689,14 @@ fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
         }
         if state.terminals.poll_generation() {
             changed = true;
+        }
+        let terminal_sig =
+            terminal_ui::encode_terminal_session(&state.terminals, state.base_url.as_deref());
+        if state.terminal_session_sig.as_deref() != Some(terminal_sig.as_str()) {
+            state.terminal_session_sig = Some(terminal_sig);
+            if state.terminal_restored {
+                terminal_ui::save_terminal_session(state);
+            }
         }
         let browser_gen = state.browser.as_ref().and_then(|client| {
             let shared = client.state();

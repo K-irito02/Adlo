@@ -35,6 +35,146 @@ pub enum TerminalLayout {
     SplitH,
 }
 
+impl TerminalLayout {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Single => "single",
+            Self::SplitV => "split_v",
+            Self::SplitH => "split_h",
+        }
+    }
+
+    pub fn from_id(value: &str) -> Self {
+        match value {
+            "split_v" => Self::SplitV,
+            "split_h" => Self::SplitH,
+            _ => Self::Single,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PersistedTerminalPane {
+    pub title: String,
+    pub cwd: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TerminalSessionSnapshot {
+    pub layout: TerminalLayout,
+    pub shell: String,
+    pub panes: Vec<PersistedTerminalPane>,
+}
+
+const TERMINAL_SESSION_FILE: &str = "rune-terminal-session.json";
+
+/// Serialize the terminal workspace (layout, shell, pane titles + cwds) for
+/// session restore. Pure; persistence I/O lives in `save_terminal_session`.
+pub fn encode_terminal_session(manager: &TerminalManager, base_url: Option<&str>) -> String {
+    let panes: Vec<serde_json::Value> = manager
+        .panes
+        .iter()
+        .map(|pane| {
+            let snapshot = pane_snapshot(pane, base_url);
+            serde_json::json!({
+                "title": pane.title,
+                "cwd": snapshot.cwd.clone().filter(|cwd| !cwd.is_empty()),
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "layout": manager.layout.id(),
+        "shell": manager.shell.clone(),
+        "panes": panes,
+    })
+    .to_string()
+}
+
+pub fn parse_terminal_session(json: &str) -> Option<TerminalSessionSnapshot> {
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    let panes = value
+        .get("panes")
+        .and_then(|v| v.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .take(8)
+                .map(|pane| PersistedTerminalPane {
+                    title: pane.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    cwd: pane.get("cwd").and_then(|v| v.as_str()).map(str::to_string),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(TerminalSessionSnapshot {
+        layout: TerminalLayout::from_id(
+            value.get("layout").and_then(|v| v.as_str()).unwrap_or("single"),
+        ),
+        shell: value.get("shell").and_then(|v| v.as_str()).unwrap_or("default").to_string(),
+        panes,
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn session_path(state: &State) -> Option<std::path::PathBuf> {
+    let data_dir = state.snapshot().map(|snap| snap.data_dir.clone()).unwrap_or_default();
+    if data_dir.trim().is_empty() {
+        return None;
+    }
+    Some(std::path::Path::new(&data_dir).join(TERMINAL_SESSION_FILE))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn save_terminal_session(state: &State) {
+    let Some(path) = session_path(state) else {
+        return;
+    };
+    let json = encode_terminal_session(&state.terminals, state.base_url.as_deref());
+    let _ = std::fs::write(&path, json);
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn save_terminal_session(_state: &State) {}
+
+/// Restore saved terminal workspace on startup when no panes exist yet.
+/// Returns true when a saved session was found and re-opened.
+#[cfg(target_arch = "wasm32")]
+pub fn restore_terminal_session(_state: &mut State) -> bool {
+    false
+}
+
+/// Restore saved terminal workspace on startup when no panes exist yet.
+/// Returns true when a saved session was found and re-opened.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn restore_terminal_session(state: &mut State) -> bool {
+    if !state.terminals.panes.is_empty() {
+        return false;
+    }
+    let Some(path) = session_path(state) else {
+        return false;
+    };
+    let Ok(json) = std::fs::read_to_string(&path) else {
+        return false;
+    };
+    let Some(saved) = parse_terminal_session(&json) else {
+        return false;
+    };
+    if saved.panes.is_empty() {
+        return false;
+    }
+    state.terminals.layout = saved.layout;
+    state.terminals.shell = saved.shell.clone();
+    let shell = state.terminals.shell_for_new_pane();
+    for pane in saved.panes {
+        let options = TerminalOptions {
+            shell: shell.clone(),
+            cwd: pane.cwd.or_else(|| state.workspace.workspace_root_for_selected()),
+        };
+        state.terminals.open_pane(state.base_url.as_deref(), state.waker.clone(), options, None);
+    }
+    true
+}
+
 pub struct TerminalManager {
     pub panes: Vec<TerminalPane>,
     pub active: Option<u64>,
@@ -662,4 +802,58 @@ pub(crate) fn add_fixture_pane(state: &mut State) {
             ..TerminalState::default()
         }),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_session_round_trips_layout_shell_and_panes() {
+        let mut manager = TerminalManager::new();
+        manager.layout = TerminalLayout::SplitV;
+        manager.shell = "powershell".into();
+        manager.open_pane(
+            None,
+            None,
+            TerminalOptions::default(),
+            Some(TerminalState { cwd: Some("C:/repo".into()), ..TerminalState::default() }),
+        );
+        manager.open_pane(None, None, TerminalOptions::default(), None);
+        let json = encode_terminal_session(&manager, None);
+        let parsed = parse_terminal_session(&json).expect("parse session");
+        assert_eq!(parsed.layout, TerminalLayout::SplitV);
+        assert_eq!(parsed.shell, "powershell");
+        assert_eq!(parsed.panes.len(), 2);
+        assert_eq!(parsed.panes[0].cwd.as_deref(), Some("C:/repo"));
+        assert!(parsed.panes[1].cwd.is_none());
+        assert!(parse_terminal_session("not json").is_none());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn restore_terminal_session_reopens_saved_panes_from_data_dir() {
+        let dir = std::env::temp_dir().join(format!("adlo-rune-term-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut state = State::new(None);
+        let snap =
+            crate::model::Snapshot { data_dir: dir.display().to_string(), ..Default::default() };
+        state.status = crate::Status::Ready(Box::new(snap));
+        let saved = serde_json::json!({
+            "layout": "split_h",
+            "shell": "bash",
+            "panes": [
+                {"title": "bash", "cwd": "C:/repo"},
+                {"title": "bash", "cwd": null}
+            ]
+        });
+        std::fs::write(dir.join(TERMINAL_SESSION_FILE), saved.to_string()).unwrap();
+        assert!(restore_terminal_session(&mut state));
+        assert_eq!(state.terminals.layout, TerminalLayout::SplitH);
+        assert_eq!(state.terminals.shell, "bash");
+        assert_eq!(state.terminals.panes.len(), 2);
+        assert!(!restore_terminal_session(&mut state));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

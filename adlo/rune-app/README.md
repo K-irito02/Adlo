@@ -23,7 +23,7 @@ Adlo Rune 壳（全面迁移首个切片：壳基座 + 既有迁移屏）：同�
 - **浏览器（Slice 6 进行中）**：在既有 CEF local socket 面板（CPU 帧/地址栏/前进后退刷新/下载/书签/历史/站点规则/CDP 账本）之上新增停止加载、缩放步进/重置、静音切换、书签移除、站点规则移除，以及多标签池（标签条/新建/关闭/切换/`focus_tab`，帧按活动标签过滤）、Profile/UDF 三模式切换（共享/独立/静默独立 profile 目录）、下载区清空/按源 URL 重下/移除及失败状态展示、书签 HTML 导入导出、DevTools inspect 开关、清理站点/清理全部站点数据、agent 站点规则快捷允许/拒绝与切换、CDP 账本刷新与任意 `cdp_call` 方法/参数执行（结果摘要展示）、站点 favicon（解析引擎 `tab_update.favicon` 并在面板展示加载状态）。
 - **周边功能（Slice 7 进行中）**：剪贴板历史浮层（`/clipboard/list|write|remove|clear`，写回/移除/清空/刷新）、系统监控浮层（`/sysmon/snapshot`，CPU/内存/Swap/运行时长/Top 进程/磁盘/网络）、插件工具面板（`/plugin/list|status|uninstall`，启用/禁用/停止/卸载/刷新）；左栏两张卡片可点击打开对应浮层；插件面板含内容脚本判定（`/plugin/content-scripts` 按当前活动标签 URL 批量判定）与经 CDP `Runtime.evaluate` 注入。Git 可视化（Changes 工具栏切换，`/workspace/git-vis/{commit-stats,branch-graph,code-evolution,contributor-modules,file-hotspots,first-commit-year}`，分支图谱/最近提交/代码演进/贡献者模块/文件热点/汇总）与关于页 `/app/info`（版本/运行时/WebView/日志目录/刷新）；主题/语言偏好通过 `/app/preferences` 持久化并在首次加载 `/app/info` 时回填。更新检查与安装待续。
 - **Harness 版本管理（Slice 5 进行中）**：DSH/OpenCode 设置组显示版本状态（当前/已装/最新/更新提示/预发布）、官方版本目录（稳定/预发布一键安装）、版本任务进度与取消、指定版本安装、更新/重装/切换/卸载；来源偏好 auto/system/host 切换、系统安装与运行中状态（托管/外部/版本）、registry/镜像/代理生效提示、镜像保存、下载源 URL 连通性测试（可达/延迟/错误分类）、OpenCode 独立会话库开关；走 `/dsh/*` 与 `/opencode/*` 真实路由。认证/终端可用性与完整环境诊断待续。
-- **终端（Slice 4）**：多标签/多 pane（`TerminalManager`）与镜像/分屏布局（Single/SplitV/SplitH）、壳选择
+- **终端（Slice 4）**：持久化会话恢复（`rune-terminal-session.json` 保存 layout/壳/pane cwd，启动首次 Probe 后恢复）、多标签/多 pane（`TerminalManager`）与镜像/分屏布局（Single/SplitV/SplitH）、壳选择
   （Default/PowerShell/cmd/Bash/WSL）+ 工作区 cwd 随 `/pty` create 下发、标签关闭/新建、菜单弹出层、
   查找过滤+计数、每 pane 标题/状态/尺寸/帧数/cwd、100×30 resize、重连、文本帧渲染与末 200 行；wasm 显式降级提示。
 - **工作区与文件（Slice 2）**：多工作区侧栏/文件树（`/workspace/tree-children` 按目录懒加载、展开/收起、错误与加载态）、
