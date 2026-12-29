@@ -85,7 +85,7 @@
     "demo:heavy:start": "node ./scripts/heavy-diff-demo.mjs start",
     "demo:heavy:refresh": "node ./scripts/heavy-diff-demo.mjs refresh",
     "demo:heavy:stop": "node ./scripts/heavy-diff-demo.mjs stop",
-    "test:scripts": "node --test \"scripts/*.test.mjs\" \"frontend/scripts/*.test.mjs\"",
+    "test:scripts": "node ./scripts/test-scripts.mjs",
     "test:plugin-sdk": "node --test \"packages/plugin-sdk/test/*.test.mjs\" && node packages/plugin-sdk/examples/local-page-notes/check.mjs",
     "test:builtin-plugins": "node --test \"packages/builtin-plugins/**/*.test.mjs\"",
     "check:plugin-kernel": "node ./scripts/check-plugin-kernel-standalone.mjs",
