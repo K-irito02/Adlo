@@ -55,8 +55,19 @@ pub fn apply_update(state: &mut State, update: PeripheralUpdate) {
                     state.lang = lang;
                 }
             }
+            let version = info.version.clone();
             state.periph.app_info = Some(info);
             state.periph.error = None;
+            if state.periph.update_check.is_none() && !version.is_empty() {
+                let data_root =
+                    state.snapshot().map(|snap| snap.data_dir.clone()).unwrap_or_default();
+                if !data_root.is_empty() {
+                    request(
+                        state,
+                        PeripheralOp::LoadStagedUpdate { data_root, current_version: version },
+                    );
+                }
+            }
         },
         PeripheralUpdate::AppInfo(Err(error)) => {
             state.periph.error = Some(error);

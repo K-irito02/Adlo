@@ -129,6 +129,10 @@ pub enum PeripheralOp {
         current_version: String,
         log_dir: String,
     },
+    LoadStagedUpdate {
+        data_root: String,
+        current_version: String,
+    },
 }
 
 impl PeripheralOp {
@@ -150,6 +154,7 @@ impl PeripheralOp {
             Self::CheckUpdate { .. } => "检查应用更新",
             Self::DownloadUpdate { .. } => "下载并校验应用更新",
             Self::InstallUpdate { .. } => "启动应用更新安装器",
+            Self::LoadStagedUpdate { .. } => "恢复暂存更新信息",
         }
     }
 }
@@ -425,7 +430,8 @@ mod native {
                     },
                     PeripheralOp::CheckUpdate { .. }
                     | PeripheralOp::DownloadUpdate { .. }
-                    | PeripheralOp::InstallUpdate { .. } => PeripheralUpdate::Update(Err(error)),
+                    | PeripheralOp::InstallUpdate { .. }
+                    | PeripheralOp::LoadStagedUpdate { .. } => PeripheralUpdate::Update(Err(error)),
                     PeripheralOp::LoadPlugins
                     | PeripheralOp::PluginStatus { .. }
                     | PeripheralOp::PluginUninstall { .. } => PeripheralUpdate::Plugins(Err(error)),
@@ -538,6 +544,12 @@ mod native {
                     log_dir,
                 ))
             },
+            PeripheralOp::LoadStagedUpdate { data_root, current_version } => {
+                PeripheralUpdate::Update(Ok(crate::update::staged_check(
+                    data_root,
+                    current_version,
+                )))
+            },
             PeripheralOp::DefaultBrowserStatus => {
                 PeripheralUpdate::DefaultBrowser(Ok(crate::default_browser::status()))
             },
@@ -585,7 +597,8 @@ pub fn run(_base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
         },
         PeripheralOp::CheckUpdate { current_version, .. }
         | PeripheralOp::DownloadUpdate { current_version, .. }
-        | PeripheralOp::InstallUpdate { current_version, .. } => {
+        | PeripheralOp::InstallUpdate { current_version, .. }
+        | PeripheralOp::LoadStagedUpdate { current_version, .. } => {
             PeripheralUpdate::Update(Ok(crate::update::UpdateCheckView {
                 current_version: current_version.clone(),
                 error: Some("浏览器模式暂不支持更新检查，请在桌面端执行".to_string()),

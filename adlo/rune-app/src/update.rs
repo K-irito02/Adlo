@@ -373,6 +373,27 @@ mod native {
         view
     }
 
+    /// Startup recovery: inspect the staged update without any network access.
+    pub fn staged_check(data_root: &str, current_version: &str) -> UpdateCheckView {
+        let mut view =
+            UpdateCheckView { current_version: current_version.to_string(), ..Default::default() };
+        let Ok(pubkey) = updater_pubkey() else {
+            return view;
+        };
+        if let Some((meta, _)) = load_staged_update(Path::new(data_root), &pubkey, current_version)
+        {
+            view.available = true;
+            view.version = Some(meta.version);
+            view.notes = meta.notes;
+            view.published_at = meta.published_at;
+            view.source = Some(meta.source);
+            view.downloaded = true;
+            view.install_ready = true;
+            view.action_note = Some("已从暂存恢复通过校验的更新包".to_string());
+        }
+        view
+    }
+
     pub fn check_with_root(data_root: &str, current_version: &str) -> UpdateCheckView {
         let mut view = check(current_version);
         if let Ok(pubkey) = updater_pubkey()
@@ -512,7 +533,7 @@ mod native {
 #[cfg(test)]
 pub use native::{append_install_failure_record, clear_staged_update, stage_update};
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{check_with_root, download_update, install_update};
+pub use native::{check_with_root, download_update, install_update, staged_check};
 
 #[cfg(target_arch = "wasm32")]
 pub fn check(current_version: &str) -> UpdateCheckView {
@@ -526,6 +547,11 @@ pub fn check(current_version: &str) -> UpdateCheckView {
 #[cfg(target_arch = "wasm32")]
 pub fn check_with_root(_data_root: &str, current_version: &str) -> UpdateCheckView {
     check(current_version)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn staged_check(_data_root: &str, current_version: &str) -> UpdateCheckView {
+    UpdateCheckView { current_version: current_version.to_string(), ..Default::default() }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -596,6 +622,19 @@ mod tests {
             ..Default::default()
         };
         assert!(failed.summary().contains("更新检查失败"));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn staged_check_without_staged_update_reports_current_version() {
+        let dir = std::env::temp_dir().join(format!("adlo-rune-staged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let view = staged_check(&dir.display().to_string(), "1.2.3");
+        assert_eq!(view.current_version, "1.2.3");
+        assert!(!view.available);
+        assert!(!view.downloaded);
+        assert!(view.error.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
