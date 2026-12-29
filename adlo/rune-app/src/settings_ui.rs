@@ -868,6 +868,98 @@ fn browser_view(state: &State, t: &Theme, lang: Lang) -> El {
                 .wrap(),
         );
     }
+    let mut background_row = row()
+        .key("settings-browser-background-row")
+        .w_full()
+        .center_y()
+        .gap(6.0)
+        .child(
+            raw_text("自定义背景素材（JPG/PNG/GIF/MP4/WebM）")
+                .key("settings-browser-background-label")
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .grow(1.0),
+        )
+        .child(
+            raw_text("选择文件")
+                .key("settings-browser-background-pick")
+                .role("button")
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.accent)
+                .on_press(move |state: &mut State, tx: &mut rune::Tx| {
+                    let Some(data_dir) = state
+                        .snapshot()
+                        .map(|snap| snap.data_dir.trim().to_string())
+                        .filter(|dir| !dir.is_empty())
+                    else {
+                        state.browser_background_note = Some("数据根不可用".to_string());
+                        return;
+                    };
+                    let options = rune::FileDialogOptions {
+                        title: label(lang, "browserBgSettings"),
+                        ..Default::default()
+                    }
+                    .filter("Image", &["jpg", "jpeg", "png", "gif"])
+                    .filter("Video", &["mp4", "webm"]);
+                    tx.open_file(options, move |state: &mut State, result, _tx| match result {
+                        Ok(Some(path)) => {
+                            match crate::background_asset::import_background_file(
+                                std::path::Path::new(&data_dir),
+                                &path,
+                            ) {
+                                Ok(asset) => {
+                                    state.browser_background_path = Some(asset.path.clone());
+                                    state.browser_background_note =
+                                        Some(format!("已导入背景素材：{}", asset.file_name));
+                                },
+                                Err(error) => {
+                                    state.browser_background_note =
+                                        Some(format!("背景素材加载失败：{error}"));
+                                },
+                            }
+                        },
+                        Ok(None) => {},
+                        Err(error) => {
+                            state.browser_background_note =
+                                Some(format!("背景素材加载失败：{error}"));
+                        },
+                    });
+                }),
+        );
+    if state.browser_background_path.is_some() {
+        background_row = background_row.child(
+            raw_text("移除文件")
+                .key("settings-browser-background-clear")
+                .role("button")
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.danger)
+                .on_press(|state: &mut State| {
+                    state.browser_background_path = None;
+                    state.browser_background_note = None;
+                }),
+        );
+    }
+    view = view.child(background_row);
+    if let Some(path) = &state.browser_background_path {
+        view = view.child(
+            raw_text(format!("当前背景素材：{path}"))
+                .key("settings-browser-background-path")
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .wrap(),
+        );
+    }
+    if let Some(note) = &state.browser_background_note {
+        view = view.child(
+            raw_text(note.clone())
+                .key("settings-browser-background-note")
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .wrap(),
+        );
+    }
     view
 }
 

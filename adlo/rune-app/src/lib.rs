@@ -8,6 +8,7 @@
 //! (node → git → bash → cef → dsh → opencode) plus the read-only CEF row in
 //! environment settings.
 
+mod background_asset;
 mod browser;
 mod commands;
 mod components;
@@ -147,6 +148,8 @@ struct State {
     browser_inspect: bool,
     browser_bookmarks_export: Option<String>,
     browser_bookmarks_export_note: Option<String>,
+    browser_background_path: Option<String>,
+    browser_background_note: Option<String>,
     browser_bookmarks_import_open: bool,
     browser_bookmarks_import_text: TextEdit,
     browser_cdp_method: TextEdit,
@@ -215,6 +218,8 @@ impl State {
             browser_inspect: false,
             browser_bookmarks_export: None,
             browser_bookmarks_export_note: None,
+            browser_background_path: None,
+            browser_background_note: None,
             browser_bookmarks_import_open: false,
             browser_bookmarks_import_text: TextEdit::new(""),
             browser_cdp_method: TextEdit::new("Runtime.evaluate"),
@@ -271,6 +276,8 @@ impl State {
             browser_inspect: false,
             browser_bookmarks_export: None,
             browser_bookmarks_export_note: None,
+            browser_background_path: None,
+            browser_background_note: None,
             browser_bookmarks_import_open: false,
             browser_bookmarks_import_text: TextEdit::new(""),
             browser_cdp_method: TextEdit::new("Runtime.evaluate"),
@@ -4439,6 +4446,7 @@ mod tests {
         state.shell.open_settings_group(SettingsGroup::Browser);
         state.periph.app_info =
             Some(periph::AppInfoView { agent_link_intercept: Some(false), ..Default::default() });
+        state.browser_background_path = Some("C:/bg/demo.png".to_string());
         state.periph.default_browser = Some(default_browser::DefaultBrowserStatus {
             supported: true,
             is_default: false,
@@ -4463,6 +4471,11 @@ mod tests {
             "settings-browser-port-scan-row",
             "settings-browser-port-scan",
             "settings-browser-port-scan-label",
+            "settings-browser-background-row",
+            "settings-browser-background-label",
+            "settings-browser-background-pick",
+            "settings-browser-background-clear",
+            "settings-browser-background-path",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing browser key {key}");
         }
