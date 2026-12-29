@@ -25,25 +25,25 @@ test("extracts backticked source paths and skips globs, commands and prose", () 
   ]);
 });
 
-test("resolves paths with or without adlo/ and frontend/ prefixes", () => {
-  const exists = existsIn(["adlo/frontend/src/app/x.ts", "adlo/crates/server/src/x.rs"]);
-  assert.equal(resolvesInRepo("src/app/x.ts", exists), true);
-  assert.equal(resolvesInRepo("frontend/src/app/x.ts", exists), true);
+test("resolves paths with or without adlo/ prefixes", () => {
+  const exists = existsIn(["adlo/crates/server/src/x.rs", "adlo/rune-app/src/app/x.ts"]);
+  assert.equal(resolvesInRepo("app/x.ts", exists), true);
   assert.equal(resolvesInRepo("crates/server/src/x.rs", exists), true);
-  assert.equal(resolvesInRepo("src/app/gone.ts", exists), false);
+  assert.equal(resolvesInRepo("adlo/crates/server/src/x.rs", exists), true);
+  assert.equal(resolvesInRepo("app/gone.ts", exists), false);
 });
 
 test("reports stale paths with file and line; only the marked line is exempt", () => {
-  const exists = existsIn(["adlo/frontend/src/app/x.ts"]);
-  const text = ["line one", "see `src/app/gone.ts`", "see `src/app/x.ts`"].join("\n");
+  const exists = existsIn(["adlo/rune-app/src/app/x.ts"]);
+  const text = ["line one", "see `app/gone.ts`", "see `app/x.ts`"].join("\n");
   const stale = findStaleDocPaths(text, "docs/architecture/x.md", exists, noFiles);
   assert.deepEqual(
     stale.map((entry) => [entry.line, entry.path]),
-    [[2, "src/app/gone.ts"]],
+    [[2, "app/gone.ts"]],
   );
   assert.deepEqual(
     findStaleDocPaths(
-      "see `src/app/gone.ts` doc-path-allow: historical",
+      "see `app/gone.ts` doc-path-allow: historical",
       "docs/x.md",
       exists,
       noFiles,
@@ -52,18 +52,14 @@ test("reports stale paths with file and line; only the marked line is exempt", (
   );
   // 文件级标记不再放过整份文档：未标记的行仍会被检查。
   assert.deepEqual(
-    findStaleDocPaths(
-      "doc-path-allow: historical\nsee `src/app/gone.ts`",
-      "docs/x.md",
-      exists,
-      noFiles,
-    ).map((entry) => entry.line),
+    findStaleDocPaths("doc-path-allow: historical\nsee `app/gone.ts`", "docs/x.md", exists, noFiles)
+      .map((entry) => entry.line),
     [2],
   );
 });
 
 test("changed-line scan catches new stale paths and ignores untouched historical lines", () => {
-  const exists = existsIn(["adlo/frontend/src/app/x.ts"]);
+  const exists = existsIn(["adlo/rune-app/src/app/x.ts"]);
   const diff = [
     "diff --git a/docs/analysis/adlo/features/builtin-browser.md b/docs/analysis/adlo/features/builtin-browser.md",
     "@@ -1,2 +1,2 @@",

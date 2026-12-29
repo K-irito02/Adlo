@@ -3,11 +3,9 @@
  * into current sources. `tsc` cannot see string keys, mock method names or
  * type-erased casts, so a half-finished rename can compile and still be wrong.
  *
- * Scope: code trees (`adlo/frontend/src`, `adlo/frontend/dev`, `adlo/scripts`,
- * `adlo/frontend/scripts`, `adlo/src-tauri/src`) plus root manifests/configs that
- * carry comments (`adlo/src-tauri/Cargo.toml`, `adlo/Cargo.toml`, Vite/ESLint/
- * package configs). Docs are deliberately excluded — ADRs and plans quote old
- * names on purpose.
+ * Scope: `adlo/scripts`, `adlo/rune-app/src` plus root manifests/configs that
+ * carry comments (`adlo/Cargo.toml`, `adlo/package.json`). Docs are deliberately
+ * excluded — ADRs and plans quote old names on purpose.
  *
  * Opt-out: put `stale-term-allow` on the same line (e.g. a migration note).
  *

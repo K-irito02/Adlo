@@ -823,6 +823,30 @@ fn terminal_group_view(state: &State, t: &Theme, lang: Lang) -> El {
         ));
     }
     view = view.child(default_row);
+    let bash_ready = state
+        .snapshot()
+        .map(|snap| {
+            let dep = snap.dep("bash");
+            !dep.effective.is_empty() && dep.effective != "none"
+        })
+        .unwrap_or(false);
+    let wsl_status = match &state.periph.wsl {
+        Some(wsl) if !wsl.supported => "WSL 不可用".to_string(),
+        Some(wsl) if wsl.distros.is_empty() => "WSL 无发行版".to_string(),
+        Some(wsl) => format!("WSL {} 个发行版", wsl.distros.len()),
+        None => "WSL 未检测".to_string(),
+    };
+    let windows_shell = if cfg!(windows) { "可用" } else { "不可用" };
+    view = view.child(
+        raw_text(format!(
+            "终端可用性：PowerShell {windows_shell} · cmd {windows_shell} · Bash {} · {wsl_status}",
+            if bash_ready { "可用" } else { "未就绪" }
+        ))
+        .key("settings-terminal-availability")
+        .font(type_::LABEL)
+        .color(t.text_secondary)
+        .wrap(),
+    );
     view = view.child(
         row()
             .key("settings-terminal-wsl-row")

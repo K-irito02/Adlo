@@ -4059,6 +4059,7 @@ mod tests {
             "settings-terminal",
             "settings-terminal-default-profile",
             "settings-terminal-default-powershell",
+            "settings-terminal-availability",
             "settings-terminal-wsl-detect",
             "terminal-wsl-reset",
             "settings-terminal-wsl-summary",

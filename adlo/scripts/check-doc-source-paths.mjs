@@ -59,18 +59,14 @@ function normalize(raw) {
   return (colon === -1 ? withoutFragment : withoutFragment.slice(0, colon)).replace(/^\.\//, "");
 }
 
-/** 当前仓库内是否存在这个路径；兼容文档里省略 `adlo/` 或 `frontend/` 前缀。 */
+/** 当前仓库内是否存在这个路径；兼容文档里省略 `adlo/` 前缀。 */
 export function resolvesInRepo(rel, exists = existsSync) {
   if (path.isAbsolute(rel)) return false;
   const candidates = [
     rel,
     `adlo/${rel}`,
-    `adlo/frontend/${rel}`,
-    `adlo/frontend/src/${rel}`,
-    `adlo/frontend/src/app/${rel}`,
-    `adlo/frontend/src/app/features/${rel}`,
-    `adlo/frontend/src/styles/${rel}`,
-    rel.startsWith("frontend/") ? `adlo/${rel}` : null,
+    `adlo/rune-app/${rel}`,
+    `adlo/rune-app/src/${rel}`,
     rel.startsWith("adlo/") ? rel.slice("adlo/".length) : null,
   ].filter(Boolean);
   return candidates.some((candidate) =>

@@ -31,11 +31,7 @@ const DEAD_CODE_ALLOW_RE = /\b(?:allow|expect)\s*\([^)]*\bdead_code\b[^)]*\)/;
 
 export function isDeadCodeAllowScope(file) {
   const normalized = String(file).replace(/\\/g, "/");
-  return (
-    /^adlo\/.*\.rs$/.test(normalized) &&
-    !isVendoredCratePath(normalized) &&
-    !normalized.startsWith("adlo/frontend/")
-  );
+  return /^adlo\/.*\.rs$/.test(normalized) && !isVendoredCratePath(normalized);
 }
 
 function isConditionalAttribute(line) {
