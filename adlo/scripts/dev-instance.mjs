@@ -196,7 +196,7 @@ export function waitForDevUnlock(repoRoot, timeoutMs = 2500) {
   });
 }
 
-/** Wait until the dev frontend port is closed; returns false if it is still listening. */
+/** Wait until the dev server port is closed; returns false if it is still listening. */
 export function waitForPortClosed(port, timeoutMs = 3000) {
   const target = Number(port);
   if (!Number.isInteger(target) || target <= 0) {

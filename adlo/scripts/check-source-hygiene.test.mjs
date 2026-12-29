@@ -120,18 +120,16 @@ test("flags fixed-name test temp dirs on added lines only", () => {
   );
 });
 
-test("flags committed CDP debug ports in Tauri sources/config but not docs or scripts", () => {
+test("flags committed CDP debug ports in Rune sources/config but not docs or scripts", () => {
   const leak = 'let args = "--remote-debugging-port=9222";';
   assert.deepEqual(
-    findDebugPortLeaks("adlo/src-tauri/src/commands/browser_webview_setup.rs", leak).map(
-      (hit) => hit.line,
-    ),
+    findDebugPortLeaks("adlo/rune-app/src/browser.rs", leak).map((hit) => hit.line),
     [1],
   );
-  assert.equal(findDebugPortLeaks("adlo/src-tauri/tauri.conf.json", leak).length, 1);
+  assert.equal(findDebugPortLeaks("adlo/rune-app/rune.conf.json", leak).length, 1);
   assert.deepEqual(findDebugPortLeaks("adlo/scripts/ui-probe.mjs", leak), []);
   assert.deepEqual(findDebugPortLeaks(".agents/rules/desktop-ui-verification.md", leak), []);
-  assert.deepEqual(findDebugPortLeaks("adlo/src-tauri/src/x.rs", `// hygiene-allow: ${leak}`), []);
+  assert.deepEqual(findDebugPortLeaks("adlo/rune-app/src/x.rs", `// hygiene-allow: ${leak}`), []);
 });
 
 test("collects declarations removed by a diff (functions, constants, methods)", () => {

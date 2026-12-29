@@ -1,9 +1,9 @@
-// 开发阶段日志 / 性能遥测 CLI 参数解析：`pnpm dev:tauri -- --log-level trace` 等。
+// 开发阶段日志 / 性能遥测 CLI 参数解析：`pnpm dev -- --log-level trace` 等。
 //
 // 与 Rust 侧保持同一套 flag → env 映射：
 // - 带值日志 flag：`adl_logging::LogOverrides::from_cli_args`；
 // - 布尔 `--perf-telemetry`：`adl_logging::perf_telemetry::apply_cli_args`。
-// 使「启动脚本 → Tauri 应用 / ad-server」与「应用自身解析 argv」两条路径语义一致；
+// 使「启动脚本 → Rune 应用 / ad-server」与「应用自身解析 argv」两条路径语义一致；
 // 取值合法性由 Rust 侧统一校验（非法值打印告警并忽略），此处只做透传。
 
 export const LOG_FLAG_ENV = {

@@ -24,13 +24,12 @@ function suffixFromWorktreeDir(repoRoot) {
 }
 
 /**
- * Resolve the Tauri app identifier for this dev run.
+ * Resolve the app instance identifier for this dev run.
  *
- * Tauri derives both `app_data_dir()` and the Windows WebView2 user-data folder from
- * the identifier, so a distinct identifier per worktree isolates the SQLite DB,
- * `config.json`, logs and the Chromium profile. The main worktree keeps the plain
- * identifier (no behaviour change); a worktree under `*-worktrees/<dir>` gets
- * `<base>.<dir>`, and `ADL_INSTANCE_ID` overrides the directory-derived suffix.
+ * A distinct identifier per worktree isolates the SQLite DB, `config.json` and
+ * logs. The main worktree keeps the plain identifier; a worktree under
+ * `*-worktrees/<dir>` gets `<base>.<dir>`, and `ADL_INSTANCE_ID` overrides the
+ * directory-derived suffix.
  *
  * The locator lives in `<adlo>/.adl-instance/` (gitignored, survives `cargo clean`) so a
  * per-instance storage-root choice cannot leak into other instances, and routine build

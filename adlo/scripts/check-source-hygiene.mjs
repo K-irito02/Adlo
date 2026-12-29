@@ -142,14 +142,13 @@ export function findDebugTags(text) {
 }
 
 /**
- * 调试用 CDP 端口不得写进 Tauri 源码/配置：它会把 WebView 页面暴露给本机其它
- * 进程。桌面验证请用一次性环境变量 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`
- * （见 `.agents/rules/desktop-ui-verification.md`），不要提交到仓库。
+ * 调试用 CDP 端口应避免提交进 Rune 源码/配置：提交后会把调试端口暴露给本机其它进程。
+ * 桌面验证请用一次性环境变量。
  */
 export function findDebugPortLeaks(relative, text) {
   if (
-    !relative.startsWith("adlo/src-tauri/src/") &&
-    relative !== "adlo/src-tauri/tauri.conf.json"
+    !relative.startsWith("adlo/rune-app/src/") &&
+    relative !== "adlo/rune-app/rune.conf.json"
   ) {
     return [];
   }

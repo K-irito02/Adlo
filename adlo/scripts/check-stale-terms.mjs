@@ -219,7 +219,7 @@ export const STALE_TERMS = [
   },
   {
     term: "resolveCalibrationOptions",
-    hint: "removed with the frontend tree-cache calibration gate",
+    hint: "removed with the legacy tree-cache calibration gate",
   },
   {
     term: "applyTreeLoadedPrune",

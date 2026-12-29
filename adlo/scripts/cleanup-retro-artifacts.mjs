@@ -197,11 +197,7 @@ export function cleanupRetroArtifacts({
   }
 
   const deleteDirs = [];
-  for (const relativeDir of [
-    ".playwright-cli",
-    "adlo/.playwright-cli",
-    "adlo/frontend/.playwright-cli",
-  ]) {
+  for (const relativeDir of [".playwright-cli", "adlo/.playwright-cli"]) {
     const absolute = path.join(root, relativeDir);
     if (!existsSync(absolute)) continue;
     if (tracked.has(relativeDir)) {

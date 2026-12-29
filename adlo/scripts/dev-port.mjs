@@ -2,14 +2,12 @@ import net from "node:net";
 import { isPortOpen as probePortOpen } from "./dev-probe.mjs";
 
 /**
- * dev 前端端口的统一分配规则（`run-project-surface.mjs` 与 `frontend/dev/ad-server-launch.mjs` 共用）。
+ * dev 端口的统一分配规则（工作树相互隔离）。
  *
- * 背景（2026-10-25 实测事故）：端口若被**另一个工作树**的 dev server 占用，而本工作树的 vite
- * 静默顺延到下一个端口，Tauri 的 `devUrl` 仍指向原端口 → 窗口渲染别人的前端，
- * 表现为"改了代码却毫无变化"。因此：
+ * 背景（2026-10-25 实测事故）：端口若被**另一个工作树**的 dev server 占用，
+ * 窗口可能连到别人的开发实例。因此：
  * - 每个工作树有稳定首选端口（主工作树 5173，`slot-N` → 5173+N），被占则顺延到空闲端口；
- * - vite 侧 `strictPort: true`（端口被占就失败，绝不静默顺延）；
- * - 桌面入口另有实例令牌校验（见 `run-project-surface.mjs`）。
+ * - 显式端口被占时失败，不静默顺延。
  */
 
 /** dev 端口基准：主工作树 5173，`slot-N` 顺延到 5173+N。 */
@@ -35,7 +33,7 @@ import { CDP_PORT_BASE } from "./cdp-owner.mjs";
 
 /**
  * Explicit `ADL_WEBVIEW_DEBUG_PORT` override (trimmed), or null when unset/blank.
- * The launcher must forward this to the Tauri child and keep it instead of
+ * The launcher must forward this to the child process and keep it instead of
  * replacing it with a worktree-derived port; dev:status reads the marker's
  * recorded port instead.
  */
@@ -245,7 +243,7 @@ export async function findOpenPort(hostname, startPort) {
  * 语义：
  * - `--port` / `--host` 写了但值非法/缺值 → 抛错（不静默回落）；
  * - 显式端口（`--port` 或 `ADL_PORT`/`PORT`）必须空闲，占用即抛错（绝不静默顺延，
- *   否则 Tauri 的 devUrl 会指向另一个工作树的 dev server）；
+ *   否则客户端可能指向另一个工作树的 dev server）；
  * - 未显式指定 → 本工作树的稳定端口优先，被占顺延到下一个空闲端口；
  * - `bindHost` 用于 vite `--host` 与子进程 env；`host` 是可达地址（通配/空回落到回环），
  *   用于探测、`devUrl`、令牌抓取。

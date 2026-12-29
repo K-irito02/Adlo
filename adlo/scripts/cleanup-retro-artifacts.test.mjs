@@ -18,7 +18,7 @@ test("cleans repo logs, test artifacts and playwright dirs while keeping the lat
     mkdirSync(join(root, "adlo", ".adl-logs"), { recursive: true });
     mkdirSync(join(root, "test-artifacts", "nested"), { recursive: true });
     mkdirSync(join(root, ".playwright-cli"), { recursive: true });
-    mkdirSync(join(root, "adlo", "frontend", ".playwright-cli"), { recursive: true });
+    mkdirSync(join(root, "adlo", ".playwright-cli"), { recursive: true });
     writeFileSync(join(root, ".adl-logs", "debug-logs-browser.txt"), "debug");
     writeFileSync(join(root, ".adl-logs", "terminal-logs-old.txt"), "old");
     touchOld(join(root, ".adl-logs", "terminal-logs-old.txt"), 9, now);
@@ -38,7 +38,7 @@ test("cleans repo logs, test artifacts and playwright dirs while keeping the lat
     touchOld(join(root, "test-artifacts", "old.log"), 4, now);
     writeFileSync(join(root, "test-artifacts", "nested", "recent.log"), "recent");
     writeFileSync(join(root, ".playwright-cli", "state.json"), "{}");
-    writeFileSync(join(root, "adlo", "frontend", ".playwright-cli", "shot.png"), "x");
+    writeFileSync(join(root, "adlo", ".playwright-cli", "shot.png"), "x");
 
     const dry = cleanupRetroArtifacts({ repoRoot: root, apply: false, now });
     assert.equal(dry.removed, 0);
@@ -58,7 +58,7 @@ test("cleans repo logs, test artifacts and playwright dirs while keeping the lat
     assert.equal(existsSync(join(root, "test-artifacts", "old.log")), false);
     assert.equal(existsSync(join(root, "test-artifacts", "nested", "recent.log")), true);
     assert.equal(existsSync(join(root, ".playwright-cli")), false);
-    assert.equal(existsSync(join(root, "adlo", "frontend", ".playwright-cli")), false);
+    assert.equal(existsSync(join(root, "adlo", ".playwright-cli")), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

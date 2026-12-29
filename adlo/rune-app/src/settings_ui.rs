@@ -227,6 +227,36 @@ fn environment_view(state: &State, snapshot: Option<&Snapshot>, t: &Theme, lang:
                     .color(if task.error.is_some() { t.danger } else { t.text }),
             );
         }
+        view = view.child(
+            raw_text(format!(
+                "{}：{} {}",
+                label(lang, "settingsDsh"),
+                snap.dsh_ready,
+                snap.dsh_note
+            ))
+            .key("env-dsh-status")
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+            .wrap(),
+        );
+        view = view.child(
+            raw_text(format!(
+                "{}：{} {}",
+                label(lang, "settingsOpencode"),
+                snap.opencode_ready,
+                snap.opencode_note
+            ))
+            .key("env-opencode-status")
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+            .wrap(),
+        );
+        view = view.child(
+            raw_text("网络探测与模型凭据不计入环境就绪")
+                .key("env-diagnostics-note")
+                .font(type_::LABEL)
+                .color(t.text_muted),
+        );
     }
     let deps: [(&str, &str, &[&str], bool); 6] = [
         ("node", "environmentDepNode", &["auto", "system", "host", "custom"], true),
