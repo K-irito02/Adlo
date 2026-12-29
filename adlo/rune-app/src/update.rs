@@ -161,7 +161,7 @@ mod native {
 
     use super::*;
 
-    const TAURI_CONF: &str = include_str!("../../src-tauri/tauri.conf.json");
+    const RUNE_CONF: &str = include_str!("../rune.conf.json");
 
     #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
     #[serde(rename_all = "camelCase")]
@@ -197,13 +197,14 @@ mod native {
     }
 
     pub fn updater_pubkey() -> Result<String, String> {
-        let config: Value = serde_json::from_str(TAURI_CONF)
-            .map_err(|e| format!("invalid tauri.conf.json: {e}"))?;
+        let config: Value =
+            serde_json::from_str(RUNE_CONF).map_err(|e| format!("invalid rune.conf.json: {e}"))?;
         config
-            .pointer("/plugins/updater/pubkey")
+            .pointer("/updater/pubkey")
+            .or_else(|| config.pointer("/plugins/updater/pubkey"))
             .and_then(|v| v.as_str())
             .map(str::to_owned)
-            .ok_or_else(|| "plugins.updater.pubkey missing in tauri.conf.json".to_string())
+            .ok_or_else(|| "updater.pubkey missing in rune.conf.json".to_string())
     }
 
     fn verify_update_signature(
@@ -620,7 +621,9 @@ mod native {
 }
 
 #[cfg(test)]
-pub use native::{append_install_failure_record, clear_staged_update, stage_update};
+pub use native::{
+    append_install_failure_record, clear_staged_update, stage_update, updater_pubkey,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{
     cancel_download, check_with_root, download_update, install_update, progress, staged_check,
@@ -702,6 +705,18 @@ mod tests {
         assert_eq!(manifest.signature.as_deref(), Some("sig"));
         assert!(parse_latest_manifest("{}", "windows-x86_64").is_err());
         assert!(parse_latest_manifest("not json", "windows-x86_64").is_err());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn updater_pubkey_comes_from_rune_config() {
+        let pubkey = updater_pubkey().expect("rune.conf.json pubkey");
+        assert!(!pubkey.is_empty());
+        let decoded =
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, pubkey.trim())
+                .expect("pubkey base64");
+        let text = String::from_utf8(decoded).expect("pubkey utf8");
+        assert!(text.contains("minisign public key"), "{text}");
     }
 
     #[test]
