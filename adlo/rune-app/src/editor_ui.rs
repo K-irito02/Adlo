@@ -489,6 +489,49 @@ fn media_view(state: &State, t: &Theme, workspace_path: &str, relative_path: &st
                 .pixels_fit(pixels, SurfaceFit::Fit),
         );
     }
+    if let Some(player) = &media.player {
+        if media.kind == "video" {
+            view = view.child(
+                el().key("media-video")
+                    .w_full()
+                    .grow(1.0)
+                    .radius(8.0)
+                    .clip_rounded(8.0)
+                    .video(player, SurfaceFit::Fit),
+            );
+        }
+        let playing = player.is_playing();
+        view = view.child(
+            row()
+                .key("media-controls")
+                .w_full()
+                .center_y()
+                .gap(8.0)
+                .child(
+                    raw_text(if playing { "暂停" } else { "播放" })
+                        .key("media-play-toggle")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(|state: &mut State, _tx: &mut rune::Tx| {
+                            if let Some(player) = state.editor.media.player.clone() {
+                                if player.is_playing() {
+                                    player.pause();
+                                } else {
+                                    player.play();
+                                }
+                            }
+                        }),
+                )
+                .child(
+                    raw_text(crate::editor::media_time_label(player))
+                        .key("media-time")
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
+                ),
+        );
+    }
     if let Some(note) = &media.note {
         view = view.child(
             raw_text(note.clone()).key("media-note").font(type_::LABEL).color(t.text_secondary),

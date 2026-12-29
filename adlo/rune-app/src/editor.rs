@@ -251,6 +251,7 @@ pub struct MediaPreview {
     pub height: u32,
     pub pixels: Option<rune::Pixels>,
     pub note: Option<String>,
+    pub player: Option<rune::Player>,
 }
 
 impl MediaPreview {
@@ -502,6 +503,7 @@ pub fn decode_media_preview(relative_path: &str, content_type: &str, bytes: &[u8
         height: 0,
         pixels: None,
         note: None,
+        player: None,
     };
     let ext = relative_path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     if ext == "png" {
@@ -541,6 +543,8 @@ pub fn decode_media_preview(relative_path: &str, content_type: &str, bytes: &[u8
         preview.note = Some(describe_pdf(bytes));
     } else if kind == "audio" {
         preview.note = Some(describe_audio(&ext, bytes));
+    } else if kind == "video" {
+        preview.note = Some(format!("视频 · {} 字节", bytes.len()));
     } else if kind == "office" {
         preview.note = Some(describe_office(&ext, bytes));
     } else {
@@ -565,6 +569,80 @@ fn decode_raster(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
         return Ok((width, height, rgba));
     }
     Err("浏览器模式仅支持 PNG 内联解码".to_string())
+}
+
+/// Build a Rune media player for an in-memory audio/video preview. Desktop
+/// only (browser mode relies on the wasm media backend, not wired yet).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn create_media_player(
+    relative_path: &str,
+    content_type: &str,
+    bytes: &[u8],
+) -> Option<rune::Player> {
+    let ext = relative_path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let mime = if content_type.contains('/') && content_type != "application/octet-stream" {
+        content_type.to_string()
+    } else {
+        match ext.as_str() {
+            "mp3" => "audio/mpeg",
+            "wav" => "audio/wav",
+            "ogg" => "audio/ogg",
+            "flac" => "audio/flac",
+            "m4a" => "audio/mp4",
+            "mp4" => "video/mp4",
+            "webm" => "video/webm",
+            "mov" => "video/quicktime",
+            "mkv" => "video/x-matroska",
+            _ => "application/octet-stream",
+        }
+        .to_string()
+    };
+    let stream = rune::MediaStream::from_bytes(
+        std::sync::Arc::from(bytes.to_vec().into_boxed_slice()),
+        mime,
+        ext,
+    );
+    let kind = media_kind_for(relative_path);
+    match kind {
+        Some("audio") => Some(rune::Player::audio_stream(stream)),
+        Some("video") => Some(rune::Player::stream(stream)),
+        _ => None,
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn create_media_player(
+    _relative_path: &str,
+    _content_type: &str,
+    _bytes: &[u8],
+) -> Option<rune::Player> {
+    None
+}
+
+/// Format a media timestamp as `m:ss` (or `h:mm:ss` past an hour).
+pub fn format_media_time(seconds: f64) -> String {
+    if !seconds.is_finite() || seconds < 0.0 {
+        return "0:00".to_string();
+    }
+    let total = seconds.floor() as u64;
+    let hours = total / 3600;
+    let minutes = (total % 3600) / 60;
+    let secs = total % 60;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{secs:02}")
+    } else {
+        format!("{minutes}:{secs:02}")
+    }
+}
+
+pub fn media_time_label(player: &rune::Player) -> String {
+    let current = format_media_time(player.time());
+    match player.duration() {
+        Some(duration) if duration.is_finite() && duration > 0.0 => {
+            format!("{current} / {}", format_media_time(duration))
+        },
+        _ => current,
+    }
 }
 
 pub struct EditorTab {
@@ -755,6 +833,13 @@ impl EditorState {
             Ok((content_type, bytes)) => {
                 let mut preview = decode_media_preview(relative_path, &content_type, &bytes);
                 preview.workspace_path = workspace_path.to_string();
+                if matches!(preview.kind.as_str(), "audio" | "video") {
+                    preview.player = create_media_player(relative_path, &content_type, &bytes);
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        preview.note = Some("浏览器模式暂不支持内联音视频播放".to_string());
+                    }
+                }
                 self.media = preview;
             },
             Err(error) => {
@@ -1075,6 +1160,39 @@ mod tests {
         let preview = decode_media_preview("docs/spec.pdf", "application/pdf", pdf);
         assert_eq!(preview.kind, "pdf");
         assert!(preview.note.unwrap_or_default().contains("PDF 1.7"));
+    }
+
+    #[test]
+    fn media_time_formatting_and_player_creation() {
+        assert_eq!(format_media_time(0.0), "0:00");
+        assert_eq!(format_media_time(65.9), "1:05");
+        assert_eq!(format_media_time(3661.0), "1:01:01");
+        assert_eq!(format_media_time(-3.0), "0:00");
+        assert_eq!(format_media_time(f64::NAN), "0:00");
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut wav = Vec::new();
+            wav.extend_from_slice(b"RIFF");
+            wav.extend_from_slice(&(36u32 + 16).to_le_bytes());
+            wav.extend_from_slice(b"WAVEfmt ");
+            wav.extend_from_slice(&16u32.to_le_bytes());
+            wav.extend_from_slice(&1u16.to_le_bytes());
+            wav.extend_from_slice(&1u16.to_le_bytes());
+            wav.extend_from_slice(&8000u32.to_le_bytes());
+            wav.extend_from_slice(&16000u32.to_le_bytes());
+            wav.extend_from_slice(&2u16.to_le_bytes());
+            wav.extend_from_slice(&16u16.to_le_bytes());
+            wav.extend_from_slice(b"data");
+            wav.extend_from_slice(&16u32.to_le_bytes());
+            wav.extend_from_slice(&[0u8; 16]);
+            let player = create_media_player("media/tone.wav", "audio/wav", &wav).expect("player");
+            assert!(player.is_audio());
+            assert!(create_media_player("src/main.rs", "text/plain", &wav).is_none());
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            assert!(create_media_player("media/tone.wav", "audio/wav", &[0u8; 4]).is_none());
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
