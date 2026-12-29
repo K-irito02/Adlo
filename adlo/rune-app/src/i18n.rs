@@ -217,6 +217,7 @@ const EN_REPLACE: &[(&str, &str)] = &[
     ("导航中…", "Navigating…"),
     ("引擎未连接", "Engine not connected"),
     ("引擎未连接，无法导航", "Engine not connected; cannot navigate"),
+    ("引擎未连接，无法", "Engine not connected; cannot "),
     ("Web 端浏览器 pane 待接入", "Web browser pane not wired yet"),
     ("Web 端浏览器 pane 暂不可用", "Web browser pane unavailable"),
     ("Web 端终端待接入", "Web terminal not wired yet"),
@@ -336,6 +337,7 @@ mod tests {
             translate(Lang::EnUs, "引擎未连接，无法导航"),
             "Engine not connected; cannot navigate"
         );
+        assert_eq!(translate(Lang::EnUs, "引擎未连接，无法"), "Engine not connected; cannot ");
     }
 
     #[test]

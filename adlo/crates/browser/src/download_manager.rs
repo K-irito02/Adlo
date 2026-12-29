@@ -222,9 +222,9 @@ impl DownloadManager {
     }
 
     /// Reconcile download records left `in_progress` after a crash or unclean
-    /// shutdown. They cannot be resumed because no live native operation exists,
-    /// so mark them as failed to avoid showing fake progress or blocking path
-    /// migration. Returns the number of rows affected.
+    /// shutdown. They have no live HTTP transfer, so mark them as failed to
+    /// avoid showing fake progress or blocking path migration. Returns the
+    /// number of rows affected.
     pub fn reconcile_orphaned_in_progress(&self) -> Result<usize, String> {
         let conn = self.db.conn().map_err(|e| e.to_string())?;
         let affected = conn
@@ -374,10 +374,6 @@ impl DownloadManager {
         // (which would corrupt the file). The retry thread re-clears it on exit
         // (idempotent).
         self.clear_resume_timestamp(id);
-
-        // The retry uses reqwest (RangeResumeDownload); clear any stored handle
-        // so it does not linger in the operations map.
-        self.remove_operation(&record.url);
 
         // Get the current file size from the .crdownload as the true offset. If
         // the metadata call fails (e.g. temp file missing), the DB bytes_received
@@ -951,9 +947,8 @@ impl DownloadManager {
     pub fn check_disk_space(&self, path: &str) -> Result<(), String> {
         let path = Path::new(path);
         let dir = if path.as_os_str().is_empty() {
-            // Empty/root destination (e.g. WebView2 reports no location yet) —
-            // fall back to the default download directory so the check doesn't
-            // fail on an invalid path.
+            // Empty/root destination — fall back to the default download
+            // directory so the check does not fail on an invalid path.
             &self.effective_default_dir("")
         } else {
             path.parent().unwrap_or(Path::new("/"))
@@ -1001,15 +996,13 @@ impl DownloadManager {
         unreachable!()
     }
 
-    /// Resolve an **absolute** download target path from the URL and WebView2's
-    /// suggested destination.
+    /// Resolve an **absolute** download target path from the URL and the
+    /// suggested destination path.
     ///
-    /// The target is always anchored into the user-configured default download
-    /// directory (falling back to the OS default). WebView2's `destination`
-    /// points at the system Downloads folder for every download, so we only use
-    /// its **file name** and never its directory — otherwise the user's custom
-    /// default path would be ignored and downloads would keep landing in the
-    /// C-drive Downloads folder. The directory is created if missing.
+    /// The target is anchored into the user-configured default download
+    /// directory (falling back to the OS default); only the **file name** from
+    /// `suggested_path` is kept so a custom default directory is honored. The
+    /// directory is created if missing.
     pub fn resolve_download_target(&self, url: &str, suggested_path: &str) -> String {
         let settings = self.get_settings();
         let default_dir = self.effective_default_dir(&settings.default_path);
@@ -1102,8 +1095,7 @@ impl DownloadManager {
     ) -> Result<DownloadRecord, String> {
         // Drop stale temp files before resetting: the old record's `.crdownload`
         // (from its previous file_path) and, if the resolved path changed, any
-        // `.crdownload` at the new target too — so WebView2 starts clean in both
-        // cases.
+        // `.crdownload` at the new target too, so the download starts clean.
         let new_temp = format!("{}.crdownload", file_path);
         if let Ok(previous) = self.get_record(id) {
             let old_temp = format!("{}.crdownload", previous.file_path);

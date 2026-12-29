@@ -542,7 +542,11 @@ mod native {
                     state.error = None;
                 } else {
                     state.error = Some("引擎未连接".to_string());
-                    state.status = format!("引擎未连接，无法{label}");
+                    state.status = format!(
+                        "{}{}",
+                        crate::i18n::tr("引擎未连接，无法"),
+                        crate::i18n::tr(label)
+                    );
                 }
                 state.generation = state.generation.saturating_add(1);
             }
