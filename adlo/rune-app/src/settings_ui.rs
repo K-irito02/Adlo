@@ -883,11 +883,18 @@ fn about_view(state: &State, t: &Theme, lang: Lang) -> El {
                                 .snapshot()
                                 .map(|snap| snap.data_dir.clone())
                                 .unwrap_or_default();
+                            let log_dir = state
+                                .periph
+                                .app_info
+                                .as_ref()
+                                .map(|info| info.log_dir.clone())
+                                .unwrap_or_default();
                             crate::periph_ui::request(
                                 state,
                                 crate::periph::PeripheralOp::InstallUpdate {
                                     data_root,
                                     current_version: current,
+                                    log_dir,
                                 },
                             );
                         }),

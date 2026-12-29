@@ -127,6 +127,7 @@ pub enum PeripheralOp {
     InstallUpdate {
         data_root: String,
         current_version: String,
+        log_dir: String,
     },
 }
 
@@ -530,8 +531,12 @@ mod native {
             PeripheralOp::DownloadUpdate { data_root, current_version } => {
                 PeripheralUpdate::Update(crate::update::download_update(data_root, current_version))
             },
-            PeripheralOp::InstallUpdate { data_root, current_version } => {
-                PeripheralUpdate::Update(crate::update::install_update(data_root, current_version))
+            PeripheralOp::InstallUpdate { data_root, current_version, log_dir } => {
+                PeripheralUpdate::Update(crate::update::install_update(
+                    data_root,
+                    current_version,
+                    log_dir,
+                ))
             },
             PeripheralOp::DefaultBrowserStatus => {
                 PeripheralUpdate::DefaultBrowser(Ok(crate::default_browser::status()))

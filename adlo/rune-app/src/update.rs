@@ -445,20 +445,52 @@ mod native {
         Ok(view)
     }
 
+    pub fn append_install_failure_record(
+        log_dir: &Path,
+        fields: &[(&str, &str)],
+    ) -> std::io::Result<()> {
+        use std::io::Write;
+        let path = log_dir.join("update-install-failure.log");
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+        writeln!(file, "[update-install-failure]")?;
+        for (key, value) in fields {
+            writeln!(file, "{key}={value}")?;
+        }
+        Ok(())
+    }
+
     pub fn install_update(
         data_root: &str,
         current_version: &str,
+        log_dir: &str,
     ) -> Result<UpdateCheckView, String> {
-        let version = install_staged(data_root, current_version)?;
-        Ok(UpdateCheckView {
-            current_version: current_version.to_string(),
-            available: true,
-            version: Some(version.clone()),
-            downloaded: true,
-            install_ready: true,
-            action_note: Some(format!("已启动安装器 {version}")),
-            ..Default::default()
-        })
+        match install_staged(data_root, current_version) {
+            Ok(version) => Ok(UpdateCheckView {
+                current_version: current_version.to_string(),
+                available: true,
+                version: Some(version.clone()),
+                downloaded: true,
+                install_ready: true,
+                action_note: Some(format!("已启动安装器 {version}")),
+                ..Default::default()
+            }),
+            Err(error) => {
+                if !log_dir.trim().is_empty() {
+                    let _ = append_install_failure_record(
+                        Path::new(log_dir),
+                        &[
+                            ("stage", "launch"),
+                            ("fromVersion", current_version),
+                            ("error", error.as_str()),
+                        ],
+                    );
+                }
+                Err(error)
+            },
+        }
     }
 
     pub fn install_staged(data_root: &str, current_version: &str) -> Result<String, String> {
@@ -477,10 +509,10 @@ mod native {
     }
 }
 
+#[cfg(test)]
+pub use native::{append_install_failure_record, clear_staged_update, stage_update};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{check_with_root, download_update, install_update};
-#[cfg(test)]
-pub use native::{clear_staged_update, stage_update};
 
 #[cfg(target_arch = "wasm32")]
 pub fn check(current_version: &str) -> UpdateCheckView {
@@ -502,7 +534,11 @@ pub fn download_update(_data_root: &str, current_version: &str) -> Result<Update
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn install_update(_data_root: &str, current_version: &str) -> Result<UpdateCheckView, String> {
+pub fn install_update(
+    _data_root: &str,
+    current_version: &str,
+    _log_dir: &str,
+) -> Result<UpdateCheckView, String> {
     Ok(check(current_version))
 }
 
@@ -560,6 +596,23 @@ mod tests {
             ..Default::default()
         };
         assert!(failed.summary().contains("更新检查失败"));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn install_failure_record_appends_diagnostic_block() {
+        let dir = std::env::temp_dir().join(format!("adlo-rune-updatelog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        append_install_failure_record(
+            &dir,
+            &[("stage", "launch"), ("fromVersion", "1.0.0"), ("error", "spawn failed")],
+        )
+        .expect("write failure record");
+        let content = std::fs::read_to_string(dir.join("update-install-failure.log")).unwrap();
+        assert!(content.contains("[update-install-failure]"));
+        assert!(content.contains("stage=launch"));
+        assert!(content.contains("error=spawn failed"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
