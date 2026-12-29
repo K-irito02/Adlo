@@ -112,6 +112,7 @@ struct State {
     harness_inflight: bool,
     #[cfg(not(target_arch = "wasm32"))]
     harness_latest: Latest<(harness::HarnessOp, harness::HarnessUpdate)>,
+    env_custom_input: TextEdit,
     periph: periph_ui::PeripheralUiState,
     periph_queue: VecDeque<periph::PeripheralOp>,
     periph_inflight: bool,
@@ -166,6 +167,7 @@ impl State {
             harness_queue: VecDeque::new(),
             harness_inflight: false,
             harness_latest: Latest::default(),
+            env_custom_input: TextEdit::new(""),
             periph: periph_ui::PeripheralUiState::default(),
             periph_queue: VecDeque::new(),
             periph_inflight: false,
@@ -210,6 +212,7 @@ impl State {
             harness: harness_ui::HarnessUiState::default(),
             harness_queue: VecDeque::new(),
             harness_inflight: false,
+            env_custom_input: TextEdit::new(""),
             periph: periph_ui::PeripheralUiState::default(),
             periph_queue: VecDeque::new(),
             periph_inflight: false,
@@ -293,9 +296,7 @@ fn request_op(state: &mut State, op: Op) {
         let result = match &op {
             Op::Probe { .. } => transport::wasm_probe_snapshot(&base_url).await,
             Op::Recheck { dep } => transport::wasm_recheck(&base_url, dep.as_deref()).await,
-            Op::Install { .. } | Op::SelectHost { .. } => {
-                Err("浏览器模式暂不支持环境安装/来源写入，请在桌面端执行".to_string())
-            },
+            _ => Err("浏览器模式暂不支持环境安装/来源写入，请在桌面端执行".to_string()),
         };
         handle.update_if(move |state, tx| {
             if state.seq != id {
@@ -396,7 +397,10 @@ fn apply_op_result(state: &mut State, op: Op, result: Result<Snapshot, String>) 
                 state.status = Status::Error(error);
             } else {
                 let key = match &op {
-                    Op::Install { dep } => dep.clone(),
+                    Op::Install { dep }
+                    | Op::SelectSource { dep, .. }
+                    | Op::SetCustomPath { dep, .. }
+                    | Op::Uninstall { dep } => dep.clone(),
                     Op::Recheck { dep: Some(dep) } => dep.clone(),
                     _ => "server".to_string(),
                 };
@@ -877,116 +881,6 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: &Theme) -> El {
         )
         .child(list)
         .child(footer)
-}
-
-fn settings_env_content(_state: &State, snapshot: &Snapshot, t: &Theme, _lang: Lang) -> El {
-    let deps = [
-        ("node", "Node.js"),
-        ("git", "Git"),
-        ("bash", "Bash"),
-        ("cef", "CEF 浏览器引擎（只读）"),
-        ("webview2", "WebView2"),
-        ("adlserver", "adl-server"),
-    ];
-    let mut list = col().key("env-list").w_full().gap(8.0);
-    for (key, label) in deps {
-        let dep = snapshot.dep(key);
-        let mut row_el = row()
-            .key(format!("env-row-{key}"))
-            .w_full()
-            .justify_between()
-            .center_y()
-            .padding(12.0)
-            .radius(10.0)
-            .fill(t.card)
-            .gap(8.0)
-            .child(
-                col()
-                    .gap(4.0)
-                    // i18n-allow: static dependency label
-                    .child(text(label).font(type_::BODY).color(t.text))
-                    .child(
-                        // i18n-allow: status template with static labels and ASCII versions
-                        text(dep.display_line())
-                            .key(format!("env-summary-{key}"))
-                            .font(type_::LABEL)
-                            .color(t.text_secondary),
-                    )
-                    .child(
-                        raw_text(format!(
-                            "{}{}",
-                            i18n::tr("路径："),
-                            dep.path.as_deref().unwrap_or("—")
-                        ))
-                        .key(format!("env-path-{key}"))
-                        .font(type_::LABEL)
-                        .color(t.text_secondary),
-                    ),
-            );
-        if key == "cef" {
-            row_el = row_el.child(
-                row()
-                    .key("env-cef-readonly")
-                    .gap(8.0)
-                    .center_y()
-                    .child(
-                        text("只读 · 宿主托管")
-                            .key("env-cef-readonly-label")
-                            .font(type_::LABEL)
-                            .color(t.text_secondary),
-                    )
-                    .child(
-                        text("刷新")
-                            .key("env-refresh-cef")
-                            .font(type_::LABEL)
-                            .color(t.accent)
-                            .on_press(|state: &mut State| {
-                                request_recheck(state, Some("cef".to_string()))
-                            }),
-                    ),
-            );
-        }
-        list = list.child(row_el);
-    }
-    let task_line = match &snapshot.task {
-        Some(task) if task.is_running() => {
-            format!("{} {}%", task.kind, task.percent.unwrap_or(0))
-        },
-        Some(task) => format!("{} {}", task.kind, task.error.as_deref().unwrap_or("已结束")),
-        None => "空闲".to_string(),
-    };
-    col()
-        .key("settings-env")
-        .w_full()
-        .shrink()
-        .gap(8.0)
-        .child(
-            row()
-                .key("settings-header")
-                .w_full()
-                .justify_between()
-                .center_y()
-                .child(text("设置 · 环境 → 基础依赖").font(type_::BODY).color(t.text))
-                .child(
-                    text("重新检测全部")
-                        .key("env-refresh-all")
-                        .font(type_::LABEL)
-                        .color(t.accent)
-                        .on_press(|state: &mut State| request_recheck(state, None)),
-                ),
-        )
-        .child(list)
-        .child(
-            raw_text(format!(
-                "{}{} · {}{task_line}",
-                i18n::tr("数据根："),
-                snapshot.data_dir,
-                i18n::tr("任务：")
-            ))
-            .key("env-footer")
-            .font(type_::LABEL)
-            .color(t.text_secondary),
-        )
 }
 
 fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
@@ -2201,22 +2095,6 @@ fn tool_content(state: &State, t: &Theme, lang: Lang, dark: bool) -> El {
     }
 }
 
-fn status_placeholder(state: &State, t: &Theme, lang: Lang) -> El {
-    let message = if state.busy.is_some() {
-        i18n::t_lang(lang, "loading")
-    } else if matches!(state.status, Status::Unconfigured) {
-        // i18n-allow: legacy translated status hint
-        i18n::tr("启动 adl-server 后设置 ADL_SERVER_URL 或 ADL_SERVER_PORT")
-    } else {
-        status_line(state)
-    };
-    col()
-        .key("panel-empty")
-        .padding(12.0)
-        .gap(6.0)
-        .child(raw_text(message).font(type_::LABEL).color(t.text_secondary))
-}
-
 fn settings_view(
     state: &State,
     snapshot: Option<&Snapshot>,
@@ -2251,14 +2129,7 @@ fn settings_view(
         );
     }
     let group = state.shell.settings_group;
-    let content = if group == SettingsGroup::Environment {
-        match snapshot {
-            Some(snapshot) => settings_env_content(state, snapshot, t, lang),
-            None => status_placeholder(state, t, lang),
-        }
-    } else {
-        settings_ui::group_content(state, snapshot, group, t, lang)
-    };
+    let content = settings_ui::group_content(state, snapshot, group, t, lang);
     row()
         .key("settings-panel")
         .w_full()
@@ -3641,6 +3512,59 @@ mod tests {
             "dsh-isolated-session-db-toggle",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing harness key {key}");
+        }
+    }
+
+    #[test]
+    fn environment_settings_show_dep_actions_and_custom_path() {
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_settings_group(SettingsGroup::Environment);
+        let snapshot = Snapshot {
+            data_dir: "C:/data".into(),
+            node: DepSummary {
+                effective: "host".into(),
+                mode: "host".into(),
+                installed_version: Some("24.22.1".into()),
+                baseline_version: "24.22.1".into(),
+                meets_baseline: true,
+                path: Some("C:/hosted/node/node.exe".into()),
+            },
+            task: Some(TaskSummary {
+                kind: "env-node-install".into(),
+                phase: "installing".into(),
+                percent: Some(50),
+                error: None,
+            }),
+            ..Default::default()
+        };
+        state.status = Status::Ready(Box::new(snapshot));
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "settings-environment",
+            "env-task",
+            "settings-env-refresh",
+            "env-dep-node",
+            "env-dep-line-node",
+            "env-dep-path-node",
+            "env-mode-node-auto",
+            "env-mode-node-system",
+            "env-mode-node-host",
+            "env-mode-node-custom",
+            "env-refresh-node",
+            "env-uninstall-node",
+            "env-dep-cef",
+            "env-mode-cef-host",
+            "env-dep-webview2",
+            "env-dep-adlserver",
+            "env-custom-input",
+            "env-custom-save-node",
+            "env-custom-save-git",
+            "env-custom-save-bash",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing env key {key}");
         }
     }
 

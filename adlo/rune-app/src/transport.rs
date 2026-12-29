@@ -14,6 +14,9 @@ pub enum Op {
     Install { dep: String },
     Recheck { dep: Option<String> },
     SelectHost { deps: Vec<String> },
+    SelectSource { dep: String, mode: String },
+    SetCustomPath { dep: String, path: String },
+    Uninstall { dep: String },
 }
 
 impl Op {
@@ -24,6 +27,9 @@ impl Op {
             Op::Recheck { dep: Some(dep) } => format!("刷新 {dep}"),
             Op::Recheck { dep: None } => "刷新环境".to_string(),
             Op::SelectHost { deps } => format!("钉定来源 {}", deps.join("/")),
+            Op::SelectSource { dep, mode } => format!("切换 {dep} 来源为 {mode}"),
+            Op::SetCustomPath { dep, .. } => format!("保存 {dep} 自定义路径"),
+            Op::Uninstall { dep } => format!("卸载 {dep}"),
         }
     }
 }
@@ -337,6 +343,57 @@ mod native {
         probe_snapshot(base_url)
     }
 
+    fn select_source(base_url: &str, dep: &str, mode: &str) -> Result<Snapshot, String> {
+        let client = client()?;
+        post_json(
+            &client,
+            &format!("{base_url}/env/select-source"),
+            &serde_json::json!({ "dep": dep, "mode": mode }),
+        )
+        .map_err(|error| format!("切换 {dep} 来源失败：{error}"))?;
+        probe_snapshot(base_url)
+    }
+
+    fn set_custom_path(base_url: &str, dep: &str, path: &str) -> Result<Snapshot, String> {
+        let client = client()?;
+        post_json(
+            &client,
+            &format!("{base_url}/env/set-custom-path"),
+            &serde_json::json!({ "dep": dep, "path": path }),
+        )
+        .map_err(|error| format!("保存 {dep} 自定义路径失败：{error}"))?;
+        probe_snapshot(base_url)
+    }
+
+    fn uninstall(base_url: &str, dep: &str) -> Result<Snapshot, String> {
+        let client = client()?;
+        post_json(
+            &client,
+            &format!("{base_url}/env/uninstall"),
+            &serde_json::json!({ "dep": dep }),
+        )
+        .map_err(|error| format!("卸载 {dep} 失败：{error}"))?;
+        let expect_kind = format!("env-{dep}-uninstall");
+        for _ in 0..240 {
+            std::thread::sleep(Duration::from_millis(500));
+            let env = get_json(&client, &format!("{base_url}/env/status"))?;
+            let snapshot = parse_env_status(&env)?;
+            if let Some(task) = &snapshot.task {
+                if task.kind == expect_kind {
+                    if let Some(error) = &task.error {
+                        return Err(error.clone());
+                    }
+                    continue;
+                }
+                if task.is_running() {
+                    continue;
+                }
+            }
+            return probe_snapshot(base_url);
+        }
+        Err(format!("卸载 {dep} 超时"))
+    }
+
     pub fn run_op(
         base_url: &str,
         op: &Op,
@@ -347,6 +404,9 @@ mod native {
             Op::Recheck { dep } => recheck(base_url, dep.as_deref(), previous),
             Op::Install { dep } => install(base_url, dep, previous),
             Op::SelectHost { deps } => select_host(base_url, deps),
+            Op::SelectSource { dep, mode } => select_source(base_url, dep, mode),
+            Op::SetCustomPath { dep, path } => set_custom_path(base_url, dep, path),
+            Op::Uninstall { dep } => uninstall(base_url, dep),
         }
     }
 

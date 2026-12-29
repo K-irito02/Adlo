@@ -1,7 +1,7 @@
 //! Settings group content for the Rune shell (Slice 5 incremental).
 
 use rune::tok::type_;
-use rune::{Color, El, col, row};
+use rune::{Color, El, col, row, text_input};
 
 use crate::State;
 use crate::commands::{CommandId, display_keybind};
@@ -52,8 +52,193 @@ fn choice_button(
         .color(if active { t.text } else { t.text_secondary })
 }
 
-fn placeholder(key: &'static str, lang: Lang, t: &Theme) -> El {
-    col().key(key).gap(6.0).child(heading(label(lang, "quickSkillsComingSoon"), t))
+#[allow(clippy::too_many_lines)]
+fn environment_view(state: &State, snapshot: Option<&Snapshot>, t: &Theme, lang: Lang) -> El {
+    use crate::transport::Op;
+    let mut view = col()
+        .key("settings-environment")
+        .w_full()
+        .gap(8.0)
+        .child(heading(label(lang, "settingsEnvironment"), t));
+    if let Some(snap) = snapshot {
+        if !snap.data_dir.is_empty() {
+            view = view.child(note(format!("数据根：{}", snap.data_dir), t));
+        }
+        if let Some(task) = &snap.task {
+            let progress = task
+                .percent
+                .map(|percent| format!("{percent}%"))
+                .unwrap_or_else(|| "…".to_string());
+            let detail = match &task.error {
+                Some(error) => format!("环境任务 {} · {} · 失败：{error}", task.kind, task.phase),
+                None => format!("环境任务 {} · {} · {progress}", task.kind, task.phase),
+            };
+            view = view.child(
+                raw_text(detail)
+                    .key("env-task")
+                    .font(type_::LABEL)
+                    .color(if task.error.is_some() { t.danger } else { t.text }),
+            );
+        }
+    }
+    view = view.child(
+        row().key("env-actions").w_full().center_y().gap(6.0).child(
+            raw_text(label(lang, "refresh"))
+                .key("settings-env-refresh")
+                .role("button")
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.accent)
+                .on_press(|state: &mut State| crate::request_probe(state, false)),
+        ),
+    );
+    let deps: [(&str, &str, &[&str], bool); 6] = [
+        ("node", "environmentDepNode", &["auto", "system", "host", "custom"], true),
+        ("git", "environmentDepGit", &["auto", "system", "host", "custom"], true),
+        ("bash", "environmentDepBash", &["auto", "system", "host", "custom"], false),
+        ("cef", "environmentDepCef", &["host"], true),
+        ("webview2", "environmentDepWebview2", &["auto", "system"], false),
+        ("adlserver", "environmentDepAdlserver", &["auto", "system"], false),
+    ];
+    for (dep, label_key, modes, installable) in deps {
+        let summary = snapshot.map(|snap| snap.dep(dep).clone()).unwrap_or_default();
+        let mut dep_card = col().key(format!("env-dep-{dep}")).w_full().gap(4.0).child(
+            raw_text(format!("{}: {}", label(lang, label_key), summary.display_line()))
+                .key(format!("env-dep-line-{dep}"))
+                .font(type_::LABEL)
+                .color(if summary.meets_baseline || summary.effective == "system" {
+                    t.success
+                } else {
+                    t.text_secondary
+                })
+                .wrap(),
+        );
+        if let Some(path) = &summary.path {
+            dep_card = dep_card.child(
+                raw_text(path.clone())
+                    .key(format!("env-dep-path-{dep}"))
+                    .font(type_::LABEL)
+                    .color(t.text_secondary)
+                    .truncate(),
+            );
+        }
+        let mut actions = row().key(format!("env-dep-actions-{dep}")).w_full().center_y().gap(6.0);
+        for mode in modes {
+            let active = summary.mode == *mode;
+            let dep_owned = dep.to_string();
+            let mode_owned = (*mode).to_string();
+            actions = actions.child(
+                raw_text(*mode)
+                    .key(format!("env-mode-{dep}-{mode}"))
+                    .role("button")
+                    .label(*mode)
+                    .checked(active)
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(if active { t.text } else { t.accent })
+                    .on_press(move |state: &mut State, _tx: &mut rune::Tx| {
+                        crate::request_op(
+                            state,
+                            Op::SelectSource { dep: dep_owned.clone(), mode: mode_owned.clone() },
+                        );
+                    }),
+            );
+        }
+        let dep_owned = dep.to_string();
+        actions = actions.child(
+            raw_text(label(lang, "refresh"))
+                .key(format!("env-refresh-{dep}"))
+                .role("button")
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .on_press(move |state: &mut State, _tx: &mut rune::Tx| {
+                    crate::request_recheck(state, Some(dep_owned.clone()));
+                }),
+        );
+        if installable {
+            let dep_owned = dep.to_string();
+            actions = actions.child(
+                raw_text("卸载")
+                    .key(format!("env-uninstall-{dep}"))
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.danger)
+                    .on_press(move |state: &mut State, _tx: &mut rune::Tx| {
+                        crate::request_op(state, Op::Uninstall { dep: dep_owned.clone() });
+                    }),
+            );
+        }
+        dep_card = dep_card.child(actions);
+        view = view.child(dep_card);
+    }
+    view = view.child(
+        row()
+            .key("env-custom-row")
+            .w_full()
+            .center_y()
+            .gap(6.0)
+            .child(
+                text_input(&state.env_custom_input, type_::LABEL.mono())
+                    .key("env-custom-input")
+                    .label("自定义路径")
+                    .placeholder("输入自定义可执行文件路径", t.text_secondary)
+                    .color(t.text)
+                    .grow(1.0)
+                    .h(32.0)
+                    .padding(6.0)
+                    .radius(6.0)
+                    .fill(t.bg_input)
+                    .on_edit(|state: &mut State| &mut state.env_custom_input),
+            )
+            .child(
+                raw_text("保存到 node")
+                    .key("env-custom-save-node")
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(|state: &mut State, _tx: &mut rune::Tx| {
+                        let path = state.env_custom_input.text.trim().to_string();
+                        crate::request_op(
+                            state,
+                            Op::SetCustomPath { dep: "node".to_string(), path },
+                        );
+                    }),
+            )
+            .child(
+                raw_text("保存到 git")
+                    .key("env-custom-save-git")
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(|state: &mut State, _tx: &mut rune::Tx| {
+                        let path = state.env_custom_input.text.trim().to_string();
+                        crate::request_op(
+                            state,
+                            Op::SetCustomPath { dep: "git".to_string(), path },
+                        );
+                    }),
+            )
+            .child(
+                raw_text("保存到 bash")
+                    .key("env-custom-save-bash")
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(|state: &mut State, _tx: &mut rune::Tx| {
+                        let path = state.env_custom_input.text.trim().to_string();
+                        crate::request_op(
+                            state,
+                            Op::SetCustomPath { dep: "bash".to_string(), path },
+                        );
+                    }),
+            ),
+    );
+    view
 }
 
 pub fn group_content(
@@ -75,7 +260,7 @@ pub fn group_content(
         SettingsGroup::OpenMethod => open_method_view(t, lang),
         SettingsGroup::Terminal => terminal_group_view(state, t, lang),
         SettingsGroup::Network => network_view(state, t, lang),
-        SettingsGroup::Environment => placeholder("settings-environment-placeholder", lang, t),
+        SettingsGroup::Environment => environment_view(state, snapshot, t, lang),
     }
 }
 

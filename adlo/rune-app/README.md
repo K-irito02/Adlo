@@ -16,9 +16,7 @@ Adlo Rune 壳（全面迁移首个切片：壳基座 + 既有迁移屏）：同�
 - **快捷键**：`commands.rs` 对齐 `frontend/src/app/commands/defaultCommands.ts`（`mod+n/o`、
   `mod+shift+comma/e/g/b/x/`、`mod+shift+plus`、`mod+-`、`mod+0`），`App::on_key_capture` 分派；
   文本输入优先，不吞普通字符。
-- **设置导航**：12 组设置均已有内容（environment 环境基础依赖；general 主题/语言；shortcuts 快捷键清单；
-  workspace 列表；storage 数据根；browser CEF 状态；terminal 默认壳/布局；network 来源状态；openMethod 提示；
-  dsh/opencode 就绪态与刷新；about 信息）。
+- **设置导航**：12 组设置均已有内容（environment 环境基础依赖诊断/来源模式切换/单项刷新/卸载/自定义路径/任务进度；general 主题/语言与偏好持久化；shortcuts 快捷键清单；workspace 列表；storage 数据根；browser CEF 状态；terminal 默认壳/布局；network 来源状态；openMethod 提示；dsh/opencode 版本管理与下载源/运行态；about 应用信息与刷新）。
 - **编辑器 / 差异 / 预览（Slice 3 进行中）**：多标签 `TextEdit` 编辑器（保存 `mod+s` → `/workspace/update-file`、脏标记、
   自动换行/行号/查找栏、大纲面板）、Markdown 轻量预览切换；Changes 点击变更节点打开 diff（`/workspace/change-preview`，
   并排/内联切换、刷新）；语法高亮/折叠、PDF/Office/媒体预览与 patch 审查待续。
