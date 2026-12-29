@@ -30,6 +30,7 @@ mod periph_ui;
 mod port_scan;
 mod settings_ui;
 mod shell;
+mod single_instance;
 mod terminal;
 mod terminal_ui;
 mod theme;
@@ -821,6 +822,18 @@ fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let mut changed = false;
+        for arg in single_instance::take_pending_args() {
+            if arg.starts_with("http://") || arg.starts_with("https://") {
+                navigate_browser(state, &arg);
+            } else if let Some(path) =
+                dropped_workspace_path(&[std::path::PathBuf::from(arg.clone())])
+            {
+                request_workspace_op(
+                    state,
+                    WorkspaceOp::Open { workspace_path: path, create: false },
+                );
+            }
+        }
         if let Some((op, result)) = state.latest.take() {
             let initial = matches!(&op, Op::Probe { initial: true });
             apply_op_result(state, op, result);
@@ -3271,6 +3284,25 @@ fn scene_shell(state: &mut State) {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
 pub fn start() {
+    #[cfg(not(target_arch = "wasm32"))]
+    let _single_instance_guard = {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let headless = args.iter().any(|arg| {
+            matches!(arg.as_str(), "--scene" | "--tree" | "--snap" | "--script" | "--headless")
+        });
+        if headless || std::env::var_os("ADL_SINGLE_INSTANCE_DISABLE").is_some() {
+            None
+        } else {
+            match single_instance::acquire_or_forward(&single_instance::instance_id(), &args) {
+                Ok(Some(guard)) => {
+                    single_instance::queue_args(&args);
+                    Some(guard)
+                },
+                Ok(None) => return,
+                Err(_) => None,
+            }
+        }
+    };
     let base_url = resolve_server_url();
     let mut spec = AppSpec::new(DEFAULT_TITLE, (820.0, 640.0), || unreachable!(), view);
     spec.min_size = Some((720.0, 520.0));
