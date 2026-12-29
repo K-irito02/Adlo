@@ -1,0 +1,452 @@
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+//! Peripheral domain models and transport: clipboard history, system monitor
+//! snapshot and plugin registry list/control. Pure parsers stay testable on
+//! every target; only the native build talks HTTP to `adl-server`.
+
+use serde_json::Value;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClipboardItemView {
+    pub id: String,
+    pub kind: String,
+    pub preview: String,
+    pub source_app: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProcessView {
+    pub pid: u32,
+    pub name: String,
+    pub cpu_usage: f32,
+    pub memory: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiskView {
+    pub mount: String,
+    pub total: u64,
+    pub available: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NetView {
+    pub name: String,
+    pub rx_bps: u64,
+    pub tx_bps: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SysmonView {
+    pub cpu_total: f32,
+    pub memory_used: u64,
+    pub memory_total: u64,
+    pub swap_used: u64,
+    pub swap_total: u64,
+    pub uptime_secs: u64,
+    pub processes: Vec<ProcessView>,
+    pub disks: Vec<DiskView>,
+    pub networks: Vec<NetView>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PluginView {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub status: String,
+    pub consented: bool,
+    pub builtin: bool,
+    pub panel_entry: Option<String>,
+    pub origins: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PeripheralOp {
+    LoadClipboard,
+    ClipboardWrite { id: String },
+    ClipboardRemove { id: String },
+    ClipboardClear,
+    LoadSysmon,
+    LoadPlugins,
+    PluginStatus { id: String, status: String },
+    PluginUninstall { id: String },
+}
+
+impl PeripheralOp {
+    pub fn busy_label(&self) -> &'static str {
+        match self {
+            Self::LoadClipboard => "读取剪贴板历史",
+            Self::ClipboardWrite { .. } => "写回剪贴板",
+            Self::ClipboardRemove { .. } => "移除剪贴板条目",
+            Self::ClipboardClear => "清空剪贴板历史",
+            Self::LoadSysmon => "读取系统监控",
+            Self::LoadPlugins => "读取插件列表",
+            Self::PluginStatus { .. } => "更新插件状态",
+            Self::PluginUninstall { .. } => "卸载插件",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PeripheralUpdate {
+    Clipboard(Result<Vec<ClipboardItemView>, String>),
+    Sysmon(Result<SysmonView, String>),
+    Plugins(Result<Vec<PluginView>, String>),
+}
+
+fn ipc_data(body: &str) -> Result<Value, String> {
+    let value: Value = serde_json::from_str(body).map_err(|e| format!("解析响应失败：{e}"))?;
+    if value.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+        let message =
+            value.pointer("/error/message").and_then(|v| v.as_str()).unwrap_or("请求失败");
+        return Err(message.to_string());
+    }
+    Ok(value.get("data").cloned().unwrap_or(Value::Null))
+}
+
+fn truncate_preview(text: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    for (idx, ch) in text.chars().enumerate() {
+        if idx >= max_chars {
+            out.push('…');
+            break;
+        }
+        if ch == '\n' || ch == '\r' || ch == '\t' {
+            out.push(' ');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+pub fn parse_clipboard_list(body: &str) -> Result<Vec<ClipboardItemView>, String> {
+    let data = ipc_data(body)?;
+    let items = data.as_array().ok_or_else(|| "剪贴板列表格式错误".to_string())?;
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let id = item.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if id.is_empty() {
+            continue;
+        }
+        let kind = item.get("kind").and_then(|v| v.as_str()).unwrap_or("text").to_string();
+        let content = item.get("content").and_then(|v| v.as_str()).unwrap_or("");
+        let preview = match kind.as_str() {
+            "image" => {
+                let width = item.get("imageWidth").and_then(|v| v.as_u64()).unwrap_or(0);
+                let height = item.get("imageHeight").and_then(|v| v.as_u64()).unwrap_or(0);
+                let bytes = item.get("imageBytes").and_then(|v| v.as_u64()).unwrap_or(0);
+                format!("图片 {width}×{height} · {bytes} B")
+            },
+            _ => {
+                if content.trim().is_empty() {
+                    format!("({kind})")
+                } else {
+                    truncate_preview(content, 80)
+                }
+            },
+        };
+        out.push(ClipboardItemView {
+            id,
+            kind,
+            preview,
+            source_app: item.get("sourceApp").and_then(|v| v.as_str()).map(str::to_string),
+            created_at: item.get("createdAt").and_then(|v| v.as_i64()).unwrap_or(0),
+        });
+    }
+    Ok(out)
+}
+
+pub fn parse_sysmon(body: &str) -> Result<SysmonView, String> {
+    let data = ipc_data(body)?;
+    let num = |value: &Value, key: &str| value.get(key).and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let processes = data
+        .get("processes")
+        .and_then(|v| v.as_array())
+        .map(|list| {
+            list.iter()
+                .map(|proc_item| ProcessView {
+                    pid: proc_item.get("pid").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+                    name: proc_item.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    cpu_usage: num(proc_item, "cpuUsage") as f32,
+                    memory: proc_item.get("memory").and_then(|v| v.as_u64()).unwrap_or(0),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let disks = data
+        .get("disks")
+        .and_then(|v| v.as_array())
+        .map(|list| {
+            list.iter()
+                .map(|disk| DiskView {
+                    mount: disk.get("mount").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    total: disk.get("total").and_then(|v| v.as_u64()).unwrap_or(0),
+                    available: disk.get("available").and_then(|v| v.as_u64()).unwrap_or(0),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let networks = data
+        .get("networks")
+        .and_then(|v| v.as_array())
+        .map(|list| {
+            list.iter()
+                .map(|net| NetView {
+                    name: net.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    rx_bps: net.get("rxBps").and_then(|v| v.as_u64()).unwrap_or(0),
+                    tx_bps: net.get("txBps").and_then(|v| v.as_u64()).unwrap_or(0),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(SysmonView {
+        cpu_total: num(&data, "cpuTotal") as f32,
+        memory_used: data.get("memoryUsed").and_then(|v| v.as_u64()).unwrap_or(0),
+        memory_total: data.get("memoryTotal").and_then(|v| v.as_u64()).unwrap_or(0),
+        swap_used: data.get("swapUsed").and_then(|v| v.as_u64()).unwrap_or(0),
+        swap_total: data.get("swapTotal").and_then(|v| v.as_u64()).unwrap_or(0),
+        uptime_secs: data.get("uptimeSecs").and_then(|v| v.as_u64()).unwrap_or(0),
+        processes,
+        disks,
+        networks,
+    })
+}
+
+pub fn parse_plugins(body: &str) -> Result<Vec<PluginView>, String> {
+    let data = ipc_data(body)?;
+    let items = data.as_array().ok_or_else(|| "插件列表格式错误".to_string())?;
+    Ok(items
+        .iter()
+        .map(|plugin| PluginView {
+            id: plugin.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            name: plugin.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            version: plugin.get("version").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            status: plugin.get("status").and_then(|v| v.as_str()).unwrap_or("disabled").to_string(),
+            consented: plugin.get("consented").and_then(|v| v.as_bool()).unwrap_or(false),
+            builtin: plugin.get("builtin").and_then(|v| v.as_bool()).unwrap_or(false),
+            panel_entry: plugin.get("panelEntry").and_then(|v| v.as_str()).map(str::to_string),
+            origins: plugin
+                .get("origins")
+                .and_then(|v| v.as_array())
+                .map(|list| {
+                    list.iter().filter_map(|v| v.as_str().map(str::to_string)).collect::<Vec<_>>()
+                })
+                .unwrap_or_default(),
+        })
+        .filter(|plugin| !plugin.id.is_empty())
+        .collect())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use std::time::Duration;
+
+    use super::*;
+
+    fn client() -> Result<reqwest::blocking::Client, String> {
+        reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(10))
+            .build()
+            .map_err(|e| format!("http client: {e}"))
+    }
+
+    fn get_body(client: &reqwest::blocking::Client, url: &str) -> Result<String, String> {
+        let response = client.get(url).send().map_err(|e| format!("请求 {url}: {e}"))?;
+        let status = response.status();
+        let body = response.text().map_err(|e| format!("读取 {url}: {e}"))?;
+        if !status.is_success() {
+            return Err(format!("{url} -> HTTP {}", status.as_u16()));
+        }
+        Ok(body)
+    }
+
+    fn post_body(
+        client: &reqwest::blocking::Client,
+        url: &str,
+        body: &Value,
+    ) -> Result<String, String> {
+        let response = client
+            .post(url)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body.to_string())
+            .send()
+            .map_err(|e| format!("请求 {url}: {e}"))?;
+        let status = response.status();
+        let text = response.text().map_err(|e| format!("读取 {url}: {e}"))?;
+        if !status.is_success() {
+            return Err(format!("{url} -> HTTP {}", status.as_u16()));
+        }
+        Ok(text)
+    }
+
+    fn load_clipboard(
+        client: &reqwest::blocking::Client,
+        base: &str,
+    ) -> Result<Vec<ClipboardItemView>, String> {
+        let body = get_body(client, &format!("{base}/clipboard/list?limit=100"))?;
+        parse_clipboard_list(&body)
+    }
+
+    fn load_plugins(
+        client: &reqwest::blocking::Client,
+        base: &str,
+    ) -> Result<Vec<PluginView>, String> {
+        let body = get_body(client, &format!("{base}/plugin/list"))?;
+        parse_plugins(&body)
+    }
+
+    pub fn run(base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
+        let client = match client() {
+            Ok(client) => client,
+            Err(error) => {
+                return match op {
+                    PeripheralOp::LoadSysmon => PeripheralUpdate::Sysmon(Err(error)),
+                    PeripheralOp::LoadPlugins
+                    | PeripheralOp::PluginStatus { .. }
+                    | PeripheralOp::PluginUninstall { .. } => PeripheralUpdate::Plugins(Err(error)),
+                    _ => PeripheralUpdate::Clipboard(Err(error)),
+                };
+            },
+        };
+        match op {
+            PeripheralOp::LoadClipboard => {
+                PeripheralUpdate::Clipboard(load_clipboard(&client, base_url))
+            },
+            PeripheralOp::ClipboardWrite { id } => {
+                let result = post_body(
+                    &client,
+                    &format!("{base_url}/clipboard/write"),
+                    &serde_json::json!({ "id": id }),
+                );
+                match result {
+                    Ok(_) => PeripheralUpdate::Clipboard(load_clipboard(&client, base_url)),
+                    Err(error) => PeripheralUpdate::Clipboard(Err(error)),
+                }
+            },
+            PeripheralOp::ClipboardRemove { id } => {
+                let result = post_body(
+                    &client,
+                    &format!("{base_url}/clipboard/remove"),
+                    &serde_json::json!({ "id": id }),
+                );
+                match result {
+                    Ok(_) => PeripheralUpdate::Clipboard(load_clipboard(&client, base_url)),
+                    Err(error) => PeripheralUpdate::Clipboard(Err(error)),
+                }
+            },
+            PeripheralOp::ClipboardClear => {
+                let result = post_body(
+                    &client,
+                    &format!("{base_url}/clipboard/clear"),
+                    &serde_json::json!({}),
+                );
+                match result {
+                    Ok(_) => PeripheralUpdate::Clipboard(load_clipboard(&client, base_url)),
+                    Err(error) => PeripheralUpdate::Clipboard(Err(error)),
+                }
+            },
+            PeripheralOp::LoadSysmon => {
+                let result = get_body(&client, &format!("{base_url}/sysmon/snapshot"))
+                    .and_then(|body| parse_sysmon(&body));
+                PeripheralUpdate::Sysmon(result)
+            },
+            PeripheralOp::LoadPlugins => PeripheralUpdate::Plugins(load_plugins(&client, base_url)),
+            PeripheralOp::PluginStatus { id, status } => {
+                let result = post_body(
+                    &client,
+                    &format!("{base_url}/plugin/status"),
+                    &serde_json::json!({ "id": id, "status": status }),
+                );
+                match result {
+                    Ok(_) => PeripheralUpdate::Plugins(load_plugins(&client, base_url)),
+                    Err(error) => PeripheralUpdate::Plugins(Err(error)),
+                }
+            },
+            PeripheralOp::PluginUninstall { id } => {
+                let result = post_body(
+                    &client,
+                    &format!("{base_url}/plugin/uninstall"),
+                    &serde_json::json!({ "id": id }),
+                );
+                match result {
+                    Ok(_) => PeripheralUpdate::Plugins(load_plugins(&client, base_url)),
+                    Err(error) => PeripheralUpdate::Plugins(Err(error)),
+                }
+            },
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::run;
+
+#[cfg(target_arch = "wasm32")]
+pub fn run(_base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
+    let error = "浏览器模式暂不支持该周边能力，请在桌面端执行".to_string();
+    match op {
+        PeripheralOp::LoadSysmon => PeripheralUpdate::Sysmon(Err(error)),
+        PeripheralOp::LoadPlugins
+        | PeripheralOp::PluginStatus { .. }
+        | PeripheralOp::PluginUninstall { .. } => PeripheralUpdate::Plugins(Err(error)),
+        _ => PeripheralUpdate::Clipboard(Err(error)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipboard_list_parses_text_and_image_previews() {
+        let body = r#"{"ok":true,"data":[
+            {"id":"a","kind":"text","content":"hello\nworld","sourceApp":"notepad","createdAt":10},
+            {"id":"b","kind":"image","imageWidth":640,"imageHeight":480,"imageBytes":2048,"createdAt":5},
+            {"id":"c","kind":"html","content":null,"createdAt":1}
+        ]}"#;
+        let items = parse_clipboard_list(body).expect("parse");
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0].preview, "hello world");
+        assert_eq!(items[0].source_app.as_deref(), Some("notepad"));
+        assert_eq!(items[1].preview, "图片 640×480 · 2048 B");
+        assert_eq!(items[2].preview, "(html)");
+        let err = parse_clipboard_list(r#"{"ok":false,"error":{"message":"boom"}}"#).unwrap_err();
+        assert_eq!(err, "boom");
+    }
+
+    #[test]
+    fn sysmon_parses_cpu_memory_processes_and_disks() {
+        let body = r#"{"ok":true,"data":{
+            "cpuTotal":12.5,"cpuPerCore":[10.0,15.0],
+            "memoryUsed":100,"memoryTotal":400,
+            "swapUsed":1,"swapTotal":2,"uptimeSecs":3600,
+            "disks":[{"mount":"C:\\","total":1000,"available":250}],
+            "networks":[{"name":"eth0","rxBps":10,"txBps":20}],
+            "processes":[{"pid":42,"name":"adl-server","cpuUsage":3.5,"memory":64}]
+        }}"#;
+        let view = parse_sysmon(body).expect("parse");
+        assert!((view.cpu_total - 12.5).abs() < 0.01);
+        assert_eq!(view.memory_total, 400);
+        assert_eq!(view.uptime_secs, 3600);
+        assert_eq!(view.processes[0].name, "adl-server");
+        assert_eq!(view.disks[0].available, 250);
+        assert_eq!(view.networks[0].tx_bps, 20);
+    }
+
+    #[test]
+    fn plugin_list_parses_status_and_builtin_flags() {
+        let body = r#"{"ok":true,"data":[
+            {"id":"translate","name":"Translate","version":"1.0.0","status":"enabled",
+             "consented":true,"builtin":true,"panelEntry":"panel/index.html",
+             "origins":["https://example.com"]},
+            {"id":"","name":"skip","version":"0","status":"disabled"}
+        ]}"#;
+        let plugins = parse_plugins(body).expect("parse");
+        assert_eq!(plugins.len(), 1);
+        assert_eq!(plugins[0].id, "translate");
+        assert!(plugins[0].builtin && plugins[0].consented);
+        assert_eq!(plugins[0].panel_entry.as_deref(), Some("panel/index.html"));
+        assert_eq!(plugins[0].origins, vec!["https://example.com".to_string()]);
+    }
+}

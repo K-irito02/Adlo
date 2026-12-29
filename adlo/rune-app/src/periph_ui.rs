@@ -1,0 +1,465 @@
+//! Peripheral panels for the Rune shell: clipboard history overlay, system
+//! monitor overlay and the plugin list tool panel (Slice 7).
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
+use rune::tok::type_;
+use rune::{El, col, el, row};
+
+use crate::State;
+use crate::i18n::{Lang, t_lang};
+use crate::periph::{ClipboardItemView, PeripheralOp, PeripheralUpdate, PluginView, SysmonView};
+use crate::shell::ToastKind;
+use crate::theme::Theme;
+
+fn raw_text(value: impl Into<String>) -> El {
+    rune::text(value.into())
+}
+
+fn label(lang: Lang, key: &str) -> String {
+    t_lang(lang, key)
+}
+
+#[derive(Default)]
+pub struct PeripheralUiState {
+    pub clipboard: Vec<ClipboardItemView>,
+    pub sysmon: Option<SysmonView>,
+    pub plugins: Vec<PluginView>,
+    pub error: Option<String>,
+    pub clipboard_open: bool,
+    pub sysmon_open: bool,
+}
+
+pub fn apply_update(state: &mut State, update: PeripheralUpdate) {
+    match update {
+        PeripheralUpdate::Clipboard(Ok(items)) => {
+            state.periph.clipboard = items;
+            state.periph.error = None;
+        },
+        PeripheralUpdate::Clipboard(Err(error)) => {
+            state.periph.error = Some(error.clone());
+            state.shell.push_toast(error, ToastKind::Error);
+        },
+        PeripheralUpdate::Sysmon(Ok(view)) => {
+            state.periph.sysmon = Some(view);
+            state.periph.error = None;
+        },
+        PeripheralUpdate::Sysmon(Err(error)) => {
+            state.periph.error = Some(error.clone());
+            state.shell.push_toast(error, ToastKind::Error);
+        },
+        PeripheralUpdate::Plugins(Ok(plugins)) => {
+            state.periph.plugins = plugins;
+            state.periph.error = None;
+        },
+        PeripheralUpdate::Plugins(Err(error)) => {
+            state.periph.error = Some(error.clone());
+            state.shell.push_toast(error, ToastKind::Error);
+        },
+    }
+}
+
+pub fn request(state: &mut State, op: PeripheralOp) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if state.base_url.is_none() {
+            state.periph.error = Some("adl-server 未连接".to_string());
+            return;
+        }
+        state.last_message = Some(op.busy_label().to_string());
+        state.periph_queue.push_back(op);
+        start_next(state);
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (state, op);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn start_next(state: &mut State) {
+    if state.periph_inflight {
+        return;
+    }
+    let Some(base_url) = state.base_url.clone() else {
+        return;
+    };
+    let Some(op) = state.periph_queue.pop_front() else {
+        return;
+    };
+    state.periph_inflight = true;
+    state.periph_latest.request((op, base_url), |(op, base_url)| {
+        let update = crate::periph::run(&base_url, &op);
+        (op, update)
+    });
+}
+
+pub fn open_clipboard(state: &mut State) {
+    state.periph.clipboard_open = true;
+    state.periph.sysmon_open = false;
+    request(state, PeripheralOp::LoadClipboard);
+}
+
+pub fn open_sysmon(state: &mut State) {
+    state.periph.sysmon_open = true;
+    state.periph.clipboard_open = false;
+    request(state, PeripheralOp::LoadSysmon);
+}
+
+pub fn plugins_view(state: &State, t: &Theme, lang: Lang) -> El {
+    let header = row()
+        .key("plugins-header")
+        .w_full()
+        .justify_between()
+        .center_y()
+        .gap(6.0)
+        .child(
+            raw_text(label(lang, "toolPlugins"))
+                .key("plugins-title")
+                .font(type_::BODY)
+                .color(t.text)
+                .grow(1.0),
+        )
+        .child(
+            raw_text("刷新")
+                .key("plugins-refresh")
+                .role("button")
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.accent)
+                .on_press(|state: &mut State| request(state, PeripheralOp::LoadPlugins)),
+        );
+    let mut body = col().key("plugins-panel").w_full().gap(6.0).child(header);
+    if let Some(error) = &state.periph.error {
+        body = body.child(
+            raw_text(error.clone()).key("plugins-error").font(type_::LABEL).color(t.danger).wrap(),
+        );
+    }
+    if state.periph.plugins.is_empty() {
+        body = body.child(
+            raw_text("暂无插件").key("plugins-empty").font(type_::LABEL).color(t.text_secondary),
+        );
+    }
+    let mut list = col().key("plugins-list").w_full().gap(4.0);
+    for (idx, plugin) in state.periph.plugins.iter().enumerate() {
+        let detail = format!(
+            "{} {} · {}{}",
+            plugin.name,
+            plugin.version,
+            plugin.status,
+            if plugin.builtin { " · 内置" } else { "" }
+        );
+        let plugin_id = plugin.id.clone();
+        let toggle_id = plugin.id.clone();
+        let toggle_status = if plugin.status == "enabled" { "disabled" } else { "enabled" };
+        let toggle_label = if plugin.status == "enabled" { "禁用" } else { "启用" };
+        let stop_id = plugin.id.clone();
+        let uninstall_id = plugin.id.clone();
+        list = list.child(
+            col()
+                .key(format!("plugin-row-{idx}"))
+                .w_full()
+                .gap(2.0)
+                .child(
+                    raw_text(detail)
+                        .key(format!("plugin-{}-{}", plugin_id, idx))
+                        .font(type_::LABEL)
+                        .color(t.text),
+                )
+                .child(
+                    raw_text(plugin.id.clone())
+                        .key(format!("plugin-id-{idx}"))
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
+                )
+                .child(
+                    row()
+                        .key(format!("plugin-actions-{idx}"))
+                        .gap(6.0)
+                        .center_y()
+                        .child(
+                            raw_text(toggle_label)
+                                .key(format!("plugin-toggle-{idx}"))
+                                .role("button")
+                                .focusable(true)
+                                .font(type_::LABEL)
+                                .color(t.accent)
+                                .on_press(move |state: &mut State| {
+                                    request(
+                                        state,
+                                        PeripheralOp::PluginStatus {
+                                            id: toggle_id.clone(),
+                                            status: toggle_status.to_string(),
+                                        },
+                                    );
+                                }),
+                        )
+                        .child(
+                            raw_text("停止")
+                                .key(format!("plugin-stop-{idx}"))
+                                .role("button")
+                                .focusable(true)
+                                .font(type_::LABEL)
+                                .color(t.text_secondary)
+                                .on_press(move |state: &mut State| {
+                                    request(
+                                        state,
+                                        PeripheralOp::PluginStatus {
+                                            id: stop_id.clone(),
+                                            status: "stopped".to_string(),
+                                        },
+                                    );
+                                }),
+                        )
+                        .child(
+                            raw_text("卸载")
+                                .key(format!("plugin-uninstall-{idx}"))
+                                .role("button")
+                                .focusable(true)
+                                .font(type_::LABEL)
+                                .color(t.danger)
+                                .on_press(move |state: &mut State| {
+                                    request(
+                                        state,
+                                        PeripheralOp::PluginUninstall { id: uninstall_id.clone() },
+                                    );
+                                }),
+                        ),
+                ),
+        );
+    }
+    body.child(list.scroll(rune::ScrollSpec { stick_bottom: false }))
+}
+
+fn overlay_shell(key: &'static str, close_key: &'static str, t: &Theme, card: El) -> El {
+    el().key(key).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(t.bg_overlay).center().child(
+        card.child(
+            row().key(close_key).w_full().justify_end().child(
+                raw_text("关闭")
+                    .key(format!("{close_key}-button"))
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(|state: &mut State| {
+                        state.periph.clipboard_open = false;
+                        state.periph.sysmon_open = false;
+                    }),
+            ),
+        ),
+    )
+}
+
+pub fn clipboard_overlay(state: &State, t: &Theme, _lang: Lang) -> El {
+    let mut card = col()
+        .key("clipboard-overlay-card")
+        .role("dialog")
+        .label("剪贴板历史")
+        .w(520.0)
+        .padding(18.0)
+        .gap(8.0)
+        .radius(12.0)
+        .fill(t.surface_raised)
+        .border(1.0, t.border)
+        .child(
+            row()
+                .key("clipboard-overlay-header")
+                .w_full()
+                .center_y()
+                .gap(6.0)
+                .child(
+                    raw_text(format!("剪贴板历史（{}）", state.periph.clipboard.len()))
+                        .key("clipboard-title")
+                        .font(type_::BODY)
+                        .color(t.text)
+                        .grow(1.0),
+                )
+                .child(
+                    raw_text("刷新")
+                        .key("clipboard-refresh")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(|state: &mut State| {
+                            request(state, PeripheralOp::LoadClipboard);
+                        }),
+                )
+                .child(
+                    raw_text("清空")
+                        .key("clipboard-clear")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.text_secondary)
+                        .on_press(|state: &mut State| {
+                            request(state, PeripheralOp::ClipboardClear);
+                        }),
+                ),
+        );
+    if state.periph.clipboard.is_empty() {
+        card = card.child(
+            raw_text("暂无剪贴板记录")
+                .key("clipboard-empty")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        );
+    }
+    let mut list = col().key("clipboard-list").w_full().gap(4.0);
+    for (idx, item) in state.periph.clipboard.iter().enumerate() {
+        let source = item.source_app.clone().unwrap_or_default();
+        let detail = if source.is_empty() {
+            format!("[{}] {}", item.kind, item.preview)
+        } else {
+            format!("[{}] {} · {}", item.kind, item.preview, source)
+        };
+        let write_id = item.id.clone();
+        let remove_id = item.id.clone();
+        list = list.child(
+            row()
+                .key(format!("clipboard-row-{idx}"))
+                .w_full()
+                .center_y()
+                .gap(6.0)
+                .child(
+                    raw_text(detail)
+                        .key(format!("clipboard-item-{idx}"))
+                        .font(type_::LABEL)
+                        .color(t.text)
+                        .grow(1.0),
+                )
+                .child(
+                    raw_text("写回")
+                        .key(format!("clipboard-write-{idx}"))
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(move |state: &mut State| {
+                            request(state, PeripheralOp::ClipboardWrite { id: write_id.clone() });
+                        }),
+                )
+                .child(
+                    raw_text("移除")
+                        .key(format!("clipboard-remove-{idx}"))
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.text_secondary)
+                        .on_press(move |state: &mut State| {
+                            request(state, PeripheralOp::ClipboardRemove { id: remove_id.clone() });
+                        }),
+                ),
+        );
+    }
+    card = card.child(list.scroll(rune::ScrollSpec { stick_bottom: false }));
+    overlay_shell("clipboard-overlay", "clipboard-close", t, card)
+}
+
+fn format_bytes(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 * 1024 {
+        format!("{:.1} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
+    } else if bytes >= 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else if bytes >= 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+pub fn sysmon_overlay(state: &State, t: &Theme, _lang: Lang) -> El {
+    let mut card = col()
+        .key("sysmon-overlay-card")
+        .role("dialog")
+        .label("系统监控")
+        .w(520.0)
+        .padding(18.0)
+        .gap(8.0)
+        .radius(12.0)
+        .fill(t.surface_raised)
+        .border(1.0, t.border)
+        .child(
+            row()
+                .key("sysmon-overlay-header")
+                .w_full()
+                .center_y()
+                .gap(6.0)
+                .child(
+                    raw_text("系统监控")
+                        .key("sysmon-title")
+                        .font(type_::BODY)
+                        .color(t.text)
+                        .grow(1.0),
+                )
+                .child(
+                    raw_text("刷新")
+                        .key("sysmon-refresh")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(|state: &mut State| {
+                            request(state, PeripheralOp::LoadSysmon);
+                        }),
+                ),
+        );
+    if let Some(view) = &state.periph.sysmon {
+        let summary = format!(
+            "CPU {:.1}% · 内存 {} / {} · Swap {} / {} · 运行 {}s",
+            view.cpu_total,
+            format_bytes(view.memory_used),
+            format_bytes(view.memory_total),
+            format_bytes(view.swap_used),
+            format_bytes(view.swap_total),
+            view.uptime_secs
+        );
+        card = card.child(raw_text(summary).key("sysmon-summary").font(type_::LABEL).color(t.text));
+        let mut proc_list = col().key("sysmon-processes").w_full().gap(2.0);
+        for (idx, proc_item) in view.processes.iter().take(10).enumerate() {
+            proc_list = proc_list.child(
+                raw_text(format!(
+                    "{} ({}) · CPU {:.1}% · {}",
+                    proc_item.name,
+                    proc_item.pid,
+                    proc_item.cpu_usage,
+                    format_bytes(proc_item.memory)
+                ))
+                .key(format!("sysmon-process-{idx}"))
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+            );
+        }
+        card = card.child(proc_list);
+        for (idx, disk) in view.disks.iter().enumerate() {
+            card = card.child(
+                raw_text(format!(
+                    "磁盘 {} · 可用 {} / {}",
+                    disk.mount,
+                    format_bytes(disk.available),
+                    format_bytes(disk.total)
+                ))
+                .key(format!("sysmon-disk-{idx}"))
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+            );
+        }
+        for (idx, net) in view.networks.iter().take(4).enumerate() {
+            card = card.child(
+                raw_text(format!(
+                    "网络 {} · ↓ {}/s · ↑ {}/s",
+                    net.name,
+                    format_bytes(net.rx_bps),
+                    format_bytes(net.tx_bps)
+                ))
+                .key(format!("sysmon-net-{idx}"))
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+            );
+        }
+    } else {
+        card = card.child(
+            raw_text("暂无监控数据").key("sysmon-empty").font(type_::LABEL).color(t.text_secondary),
+        );
+    }
+    overlay_shell("sysmon-overlay", "sysmon-close", t, card)
+}

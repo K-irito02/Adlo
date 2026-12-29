@@ -16,6 +16,8 @@ mod editor_ui;
 mod i18n;
 mod i18n_catalog;
 mod model;
+mod periph;
+mod periph_ui;
 mod settings_ui;
 mod shell;
 mod terminal;
@@ -98,6 +100,11 @@ struct State {
     last_message: Option<String>,
     waker: Option<rune::Waker>,
     terminals: TerminalManager,
+    periph: periph_ui::PeripheralUiState,
+    periph_queue: VecDeque<periph::PeripheralOp>,
+    periph_inflight: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    periph_latest: Latest<(periph::PeripheralOp, periph::PeripheralUpdate)>,
     browser: Option<BrowserClient>,
     browser_fixture: Option<BrowserState>,
     browser_url_input: TextEdit,
@@ -141,6 +148,10 @@ impl State {
             last_message: None,
             waker: None,
             terminals: TerminalManager::default(),
+            periph: periph_ui::PeripheralUiState::default(),
+            periph_queue: VecDeque::new(),
+            periph_inflight: false,
+            periph_latest: Latest::default(),
             browser: None,
             browser_fixture: None,
             browser_url_input: TextEdit::new(""),
@@ -177,6 +188,9 @@ impl State {
             last_message: None,
             waker: None,
             terminals: TerminalManager::default(),
+            periph: periph_ui::PeripheralUiState::default(),
+            periph_queue: VecDeque::new(),
+            periph_inflight: false,
             browser: None,
             browser_fixture: None,
             browser_url_input: TextEdit::new(""),
@@ -336,6 +350,9 @@ fn apply_op_result(state: &mut State, op: Op, result: Result<Snapshot, String>) 
             {
                 state.workspace_events =
                     Some(workspace_events::WorkspaceEventsClient::start(&base_url, waker));
+            }
+            if matches!(&op, Op::Probe { .. }) && state.periph.plugins.is_empty() {
+                periph_ui::request(state, periph::PeripheralOp::LoadPlugins);
             }
             if !matches!(&op, Op::Probe { .. }) {
                 state.shell.push_toast(message, ToastKind::Success);
@@ -579,6 +596,12 @@ fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
             state.workspace_inflight = false;
             workspace_ui::apply_update(state, &op, result);
             start_next_workspace_op(state);
+            changed = true;
+        }
+        if let Some((_op, update)) = state.periph_latest.take() {
+            state.periph_inflight = false;
+            periph_ui::apply_update(state, update);
+            periph_ui::start_next(state);
             changed = true;
         }
         let events_gen = state
@@ -1720,6 +1743,12 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     if state.workspace.dialog.is_open() {
         root = root.child(workspace_ui::dialog_overlay(state, &t, lang));
     }
+    if state.periph.clipboard_open {
+        root = root.child(periph_ui::clipboard_overlay(state, &t, lang));
+    }
+    if state.periph.sysmon_open {
+        root = root.child(periph_ui::sysmon_overlay(state, &t, lang));
+    }
     root
 }
 
@@ -1867,25 +1896,42 @@ fn left_sidebar(state: &State, t: &Theme, lang: Lang) -> El {
                 &ICON_CLIPBOARD,
                 i18n::t_lang(lang, "clipboardHistory"),
                 t,
+                |state: &mut State, _tx: &mut Tx| periph_ui::open_clipboard(state),
             ))
             .child(sidebar_card(
                 "leftbar-sysmon",
                 &ICON_ACTIVITY,
                 i18n::t_lang(lang, "systemMonitor"),
                 t,
+                |state: &mut State, _tx: &mut Tx| periph_ui::open_sysmon(state),
             ));
     }
     sidebar
 }
 
-fn sidebar_card(key: &'static str, glyph: &'static rune::Icon, label: String, t: &Theme) -> El {
-    panel_card(t).key(key).w_full().padding(10.0).gap(6.0).child(
-        row()
-            .center_y()
-            .gap(8.0)
-            .child(icon(glyph, 16.0).color(t.text_secondary))
-            .child(raw_text(label).font(type_::LABEL).color(t.text)),
-    )
+fn sidebar_card<S: 'static>(
+    key: &'static str,
+    glyph: &'static rune::Icon,
+    label: String,
+    t: &Theme,
+    on_press: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
+    panel_card(t)
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(true)
+        .w_full()
+        .padding(10.0)
+        .gap(6.0)
+        .on_press(on_press)
+        .child(
+            row()
+                .center_y()
+                .gap(8.0)
+                .child(icon(glyph, 16.0).color(t.text_secondary))
+                .child(raw_text(label).font(type_::LABEL).color(t.text)),
+        )
 }
 
 fn center_pane(state: &State, t: &Theme, lang: Lang) -> El {
@@ -1988,7 +2034,12 @@ fn right_panel(state: &State, t: &Theme, lang: Lang, dark: bool) -> El {
             i18n::t_lang(lang, tool.label_key()),
             active,
             t,
-            move |state: &mut State, _tx: &mut Tx| state.shell.open_tool(tool),
+            move |state: &mut State, _tx: &mut Tx| {
+                state.shell.open_tool(tool);
+                if tool == ToolId::Plugins {
+                    periph_ui::request(state, periph::PeripheralOp::LoadPlugins);
+                }
+            },
         ));
     }
     let content = tool_content(state, t, lang, dark);
@@ -2025,7 +2076,7 @@ fn tool_content(state: &State, t: &Theme, lang: Lang, dark: bool) -> El {
         },
         ToolId::Browser => browser_view(state, t, lang, "panel-"),
         ToolId::Terminal => terminal_ui::terminal_view(state, t, lang, "panel-"),
-        ToolId::Plugins => placeholder_panel("plugins-placeholder", "toolPlugins", t, lang),
+        ToolId::Plugins => periph_ui::plugins_view(state, t, lang),
         ToolId::Settings => settings_view(state, snapshot, t, lang, dark),
     }
 }
@@ -2044,18 +2095,6 @@ fn status_placeholder(state: &State, t: &Theme, lang: Lang) -> El {
         .padding(12.0)
         .gap(6.0)
         .child(raw_text(message).font(type_::LABEL).color(t.text_secondary))
-}
-
-fn placeholder_panel(key: &'static str, label_key: &'static str, t: &Theme, lang: Lang) -> El {
-    col()
-        .key(key)
-        .gap(6.0)
-        .child(raw_text(i18n::t_lang(lang, label_key)).font(type_::BODY).color(t.text))
-        .child(
-            raw_text(i18n::t_lang(lang, "quickSkillsComingSoon"))
-                .font(type_::LABEL)
-                .color(t.text_secondary),
-        )
 }
 
 fn settings_view(
@@ -2402,7 +2441,8 @@ fn setup_state(state: &mut State, waker: rune::Waker) {
     #[cfg(not(target_arch = "wasm32"))]
     {
         state.latest.set_waker(waker.clone());
-        state.workspace_latest.set_waker(waker);
+        state.workspace_latest.set_waker(waker.clone());
+        state.periph_latest.set_waker(waker);
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -3273,6 +3313,113 @@ mod tests {
         std::fs::remove_file(engine_dir.join("libcef.dll")).unwrap();
         assert!(browser_launch_for(&state).is_err());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn peripheral_scenes_expose_clipboard_sysmon_and_plugins() {
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.periph.clipboard = vec![periph::ClipboardItemView {
+            id: "c1".into(),
+            kind: "text".into(),
+            preview: "hello".into(),
+            source_app: Some("notepad".into()),
+            created_at: 1,
+        }];
+        state.periph.clipboard_open = true;
+        state.periph.sysmon = Some(periph::SysmonView {
+            cpu_total: 12.5,
+            memory_used: 100,
+            memory_total: 400,
+            uptime_secs: 60,
+            processes: vec![periph::ProcessView {
+                pid: 42,
+                name: "adl-server".into(),
+                cpu_usage: 1.5,
+                memory: 64,
+            }],
+            ..Default::default()
+        });
+        state.periph.plugins = vec![periph::PluginView {
+            id: "translate".into(),
+            name: "Translate".into(),
+            version: "1.0.0".into(),
+            status: "enabled".into(),
+            consented: true,
+            builtin: true,
+            ..Default::default()
+        }];
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "leftbar-clipboard",
+            "leftbar-sysmon",
+            "clipboard-overlay",
+            "clipboard-title",
+            "clipboard-refresh",
+            "clipboard-clear",
+            "clipboard-item-0",
+            "clipboard-write-0",
+            "clipboard-remove-0",
+            "clipboard-close",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing clipboard key {key}");
+        }
+        let mut state2 = State::new(None);
+        state2.shell.wizard_open = false;
+        state2.shell.open_tool(ToolId::Plugins);
+        state2.periph.plugins = vec![periph::PluginView {
+            id: "translate".into(),
+            name: "Translate".into(),
+            version: "1.0.0".into(),
+            status: "enabled".into(),
+            consented: true,
+            builtin: true,
+            ..Default::default()
+        }];
+        let mut rt = rune::Runtime::new(state2, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "plugins-panel",
+            "plugins-refresh",
+            "plugin-row-0",
+            "plugin-toggle-0",
+            "plugin-stop-0",
+            "plugin-uninstall-0",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing plugins key {key}");
+        }
+        let mut state3 = State::new(None);
+        state3.shell.wizard_open = false;
+        state3.periph.sysmon_open = true;
+        state3.periph.sysmon = Some(periph::SysmonView {
+            cpu_total: 3.0,
+            memory_used: 10,
+            memory_total: 20,
+            uptime_secs: 5,
+            processes: vec![periph::ProcessView {
+                pid: 7,
+                name: "adl-server".into(),
+                cpu_usage: 2.0,
+                memory: 4,
+            }],
+            ..Default::default()
+        });
+        let mut rt = rune::Runtime::new(state3, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "sysmon-overlay",
+            "sysmon-title",
+            "sysmon-refresh",
+            "sysmon-summary",
+            "sysmon-process-0",
+            "sysmon-close",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing sysmon key {key}");
+        }
     }
 
     #[test]
