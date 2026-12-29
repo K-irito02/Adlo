@@ -3661,6 +3661,7 @@ mod tests {
                 ..Default::default()
             }),
             source_errors: Vec::new(),
+            action_note: Some("DSH 已启动：http://127.0.0.1:3080/".into()),
             test_result: Some(harness::DshTestView {
                 reachable: true,
                 latency_ms: Some(42),
@@ -3704,6 +3705,10 @@ mod tests {
             "dsh-test-button",
             "dsh-test-result",
             "dsh-isolated-session-db-toggle",
+            "dsh-runtime-row",
+            "dsh-open",
+            "dsh-restart",
+            "dsh-action-note",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing harness key {key}");
         }
