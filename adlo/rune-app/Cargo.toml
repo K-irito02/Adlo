@@ -11,6 +11,10 @@ crate-type = ["cdylib", "rlib"]
 name = "adlo-media-session"
 path = "src/bin/media_session.rs"
 
+[[bin]]
+name = "adlo-pdf-render"
+path = "src/bin/pdf_render.rs"
+
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "5696bba4", default-features = false, features = [
     "full-runtime",
@@ -51,10 +55,13 @@ uds_windows = "1.2"
 windows = { version = "0.61", features = [
     "Foundation",
     "Media",
+    "Data_Pdf",
+    "Storage_Streams",
     "Win32_Foundation",
     "Win32_System_WinRT",
     "Win32_UI_WindowsAndMessaging",
 ] }
+windows-future = "0.2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

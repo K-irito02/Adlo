@@ -252,6 +252,11 @@ pub struct MediaPreview {
     pub pixels: Option<rune::Pixels>,
     pub note: Option<String>,
     pub player: Option<rune::Player>,
+    pub source_bytes: Option<Vec<u8>>,
+    pub pdf_page: u32,
+    pub pdf_page_count: u32,
+    pub pdf_loading: bool,
+    pub pdf_error: Option<String>,
 }
 
 impl MediaPreview {
@@ -504,6 +509,11 @@ pub fn decode_media_preview(relative_path: &str, content_type: &str, bytes: &[u8
         pixels: None,
         note: None,
         player: None,
+        source_bytes: None,
+        pdf_page: 0,
+        pdf_page_count: 0,
+        pdf_loading: false,
+        pdf_error: None,
     };
     let ext = relative_path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     if ext == "png" {
@@ -541,6 +551,8 @@ pub fn decode_media_preview(relative_path: &str, content_type: &str, bytes: &[u8
         }
     } else if kind == "pdf" {
         preview.note = Some(describe_pdf(bytes));
+        preview.pdf_page_count = count_pdf_pages(bytes) as u32;
+        preview.source_bytes = Some(bytes.to_vec());
     } else if kind == "audio" {
         preview.note = Some(describe_audio(&ext, bytes));
     } else if kind == "video" {
@@ -573,6 +585,63 @@ fn decode_raster(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
 
 /// Build a Rune media player for an in-memory audio/video preview. Desktop
 /// only (browser mode relies on the wasm media backend, not wired yet).
+/// Render one PDF page to RGBA pixels using the `adlo-pdf-render` helper
+/// (Windows `Windows.Data.Pdf`). Desktop only.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn render_pdf_page_bytes(
+    bytes: &[u8],
+    page: u32,
+    width: u32,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let helper = find_pdf_render_helper()
+        .ok_or_else(|| "PDF 渲染辅助程序 adlo-pdf-render 未找到".to_string())?;
+    let mut child = Command::new(&helper)
+        .arg(page.to_string())
+        .arg(width.to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("启动 PDF 渲染辅助程序失败：{error}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(bytes).map_err(|error| format!("写入 PDF 失败：{error}"))?;
+    }
+    let output = child.wait_with_output().map_err(|error| format!("PDF 渲染失败：{error}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() { "PDF 渲染失败".to_string() } else { stderr });
+    }
+    rune::image::png_rgba_bytes(&output.stdout).ok_or_else(|| "PDF 页面图像解码失败".to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn find_pdf_render_helper() -> Option<std::path::PathBuf> {
+    if let Ok(path) = std::env::var("ADLO_PDF_RENDER") {
+        let candidate = std::path::PathBuf::from(path);
+        if candidate.exists() {
+            return Some(candidate);
+        }
+    }
+    let exe = std::env::current_exe().ok()?;
+    let mut dir = exe.parent().map(std::path::Path::to_path_buf);
+    for _ in 0..3 {
+        let Some(current) = dir else {
+            break;
+        };
+        for name in ["adlo-pdf-render.exe", "adlo-pdf-render"] {
+            let candidate = current.join(name);
+            if candidate.exists() {
+                return Some(candidate);
+            }
+        }
+        dir = current.parent().map(std::path::Path::to_path_buf);
+    }
+    None
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn create_media_player(
     relative_path: &str,

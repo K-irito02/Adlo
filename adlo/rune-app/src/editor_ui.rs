@@ -479,6 +479,78 @@ fn media_view(state: &State, t: &Theme, workspace_path: &str, relative_path: &st
         .gap(8.0)
         .padding(8.0)
         .child(raw_text(meta).key("media-meta").font(type_::LABEL).color(t.text_secondary));
+    if media.kind == "pdf" && media.pdf_page_count > 0 {
+        let page = media.pdf_page;
+        let count = media.pdf_page_count;
+        view = view.child(
+            row()
+                .key("media-pdf-controls")
+                .w_full()
+                .center_y()
+                .gap(8.0)
+                .child(
+                    raw_text("上一页")
+                        .key("media-pdf-prev")
+                        .role("button")
+                        .focusable(page > 0)
+                        .font(type_::LABEL)
+                        .color(if page > 0 { t.accent } else { t.text_muted })
+                        .on_press(|state: &mut State, _tx: &mut rune::Tx| {
+                            let media = &mut state.editor.media;
+                            if media.pdf_page > 0 {
+                                media.pdf_page -= 1;
+                                media.pixels = None;
+                                media.pdf_error = None;
+                                media.pdf_loading = false;
+                            }
+                        }),
+                )
+                .child(
+                    raw_text(format!(
+                        "第 {} / {} 页",
+                        page.min(count.saturating_sub(1)) + 1,
+                        count
+                    ))
+                    .key("media-pdf-page")
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+                )
+                .child(
+                    raw_text("下一页")
+                        .key("media-pdf-next")
+                        .role("button")
+                        .focusable(page + 1 < count)
+                        .font(type_::LABEL)
+                        .color(if page + 1 < count { t.accent } else { t.text_muted })
+                        .on_press(|state: &mut State, _tx: &mut rune::Tx| {
+                            let media = &mut state.editor.media;
+                            if media.pdf_page + 1 < media.pdf_page_count {
+                                media.pdf_page += 1;
+                                media.pixels = None;
+                                media.pdf_error = None;
+                                media.pdf_loading = false;
+                            }
+                        }),
+                ),
+        );
+    }
+    if media.pdf_loading {
+        view = view.child(
+            raw_text("PDF 渲染中…")
+                .key("media-pdf-loading")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        );
+    }
+    if let Some(error) = &media.pdf_error {
+        view = view.child(
+            raw_text(error.clone())
+                .key("media-pdf-error")
+                .font(type_::LABEL)
+                .color(t.danger)
+                .wrap(),
+        );
+    }
     if let Some(pixels) = &media.pixels {
         view = view.child(
             el().key("media-image")

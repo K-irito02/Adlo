@@ -20,7 +20,7 @@ test("resolvePackagePlan collects server, rune shell and media-session helper", 
   });
   assert.deepEqual(
     plan.binaries.map((binary) => path.basename(binary.dest)),
-    ["adl-server.exe", "adlo-rune.exe", "adlo-media-session.exe"],
+    ["adl-server.exe", "adlo-rune.exe", "adlo-media-session.exe", "adlo-pdf-render.exe"],
   );
   assert.equal(plan.profile, "release");
   assert.ok(plan.resourcesDir.endsWith(path.join("src-tauri", "resources")));

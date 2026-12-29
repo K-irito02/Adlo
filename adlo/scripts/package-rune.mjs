@@ -51,11 +51,13 @@ export function resolvePackagePlan({
   const resolvedProfile = profile === "release" ? "release" : "debug";
   const target = targetDir ?? path.join(root, "target");
   const out = outDir ? path.resolve(root, outDir) : path.join(root, "rune-app", "package");
-  const binaries = ["adl-server", "adlo-rune", "adlo-media-session"].map((name) => ({
-    name,
-    source: path.join(target, resolvedProfile, `${name}${suffix}`),
-    dest: path.join(out, `${name}${suffix}`),
-  }));
+  const binaries = ["adl-server", "adlo-rune", "adlo-media-session", "adlo-pdf-render"].map(
+    (name) => ({
+      name,
+      source: path.join(target, resolvedProfile, `${name}${suffix}`),
+      dest: path.join(out, `${name}${suffix}`),
+    }),
+  );
   const resourcesDir = path.join(root, "src-tauri", "resources");
   return { profile: resolvedProfile, outDir: out, binaries, resourcesDir };
 }
@@ -109,6 +111,8 @@ function main() {
       "adlo-rune",
       "--bin",
       "adlo-media-session",
+      "--bin",
+      "adlo-pdf-render",
       ...(plan.profile === "release" ? ["--release"] : []),
     ];
     const build = spawnSync("cargo", cargoArgs, { cwd: adloRoot, stdio: "inherit" });

@@ -90,6 +90,9 @@ enum Status {
     Error(String),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+type PdfRenderOutput = (String, String, u32, Result<(u32, u32, Vec<u8>), String>);
+
 struct State {
     base_url: Option<String>,
     status: Status,
@@ -147,6 +150,8 @@ struct State {
     latest: Latest<(Op, Result<Snapshot, String>)>,
     #[cfg(not(target_arch = "wasm32"))]
     workspace_latest: Latest<(WorkspaceOp, Result<WorkspaceUpdate, String>)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pdf_latest: Latest<PdfRenderOutput>,
     #[cfg(target_arch = "wasm32")]
     handle: AppHandle<State>,
     #[cfg(target_arch = "wasm32")]
@@ -207,6 +212,7 @@ impl State {
             browser_cdp_params: TextEdit::new("{}"),
             latest: Latest::default(),
             workspace_latest: Latest::default(),
+            pdf_latest: Latest::default(),
         }
     }
 
@@ -775,6 +781,57 @@ fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
             workspace_ui::apply_update(state, &op, result);
             start_next_workspace_op(state);
             changed = true;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if let Some((workspace_path, relative_path, page, result)) = state.pdf_latest.take() {
+                let media = &mut state.editor.media;
+                if media.matches(&workspace_path, &relative_path) && media.pdf_page == page {
+                    media.pdf_loading = false;
+                    match result {
+                        Ok((width, height, rgba)) => {
+                            media.width = width;
+                            media.height = height;
+                            media.pixels = Some(rune::Pixels::from_rgba(width, height, rgba));
+                            media.pdf_error = None;
+                        },
+                        Err(error) => {
+                            media.pdf_error = Some(error);
+                        },
+                    }
+                    changed = true;
+                }
+            }
+            let pending = {
+                let media = &state.editor.media;
+                if media.kind == "pdf"
+                    && !media.pdf_loading
+                    && media.pdf_error.is_none()
+                    && media.pixels.is_none()
+                {
+                    media.source_bytes.clone().map(|bytes| {
+                        (
+                            media.workspace_path.clone(),
+                            media.relative_path.clone(),
+                            media.pdf_page,
+                            bytes,
+                        )
+                    })
+                } else {
+                    None
+                }
+            };
+            if let Some((workspace_path, relative_path, page, bytes)) = pending {
+                state.editor.media.pdf_loading = true;
+                state.pdf_latest.request(
+                    (workspace_path, relative_path, page, bytes),
+                    |(workspace_path, relative_path, page, bytes)| {
+                        let result = crate::editor::render_pdf_page_bytes(&bytes, page, 1200);
+                        (workspace_path, relative_path, page, result)
+                    },
+                );
+                changed = true;
+            }
         }
         if let Some((_op, update)) = state.periph_latest.take() {
             state.periph_inflight = false;
@@ -2761,7 +2818,8 @@ fn setup_state(state: &mut State, waker: rune::Waker) {
         state.periph_latest.set_waker(waker.clone());
         state.git_vis_latest.set_waker(waker.clone());
         state.harness_latest.set_waker(waker.clone());
-        state.patch_latest.set_waker(waker);
+        state.patch_latest.set_waker(waker.clone());
+        state.pdf_latest.set_waker(waker);
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -4256,6 +4314,36 @@ mod tests {
         for key in ["editor-panel", "media-preview", "media-meta", "media-image"] {
             assert!(by_key(&tree, key).is_some(), "missing media key {key}");
         }
+    }
+
+    #[test]
+    fn editor_pdf_preview_shows_page_controls_and_paging() {
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_center(CenterTabKind::File);
+        state.editor.open_media_tab("/repo", "docs/spec.pdf");
+        state.editor.begin_media("/repo", "docs/spec.pdf");
+        let pdf =
+            b"%PDF-1.7\n1 0 obj\n<< /Type /Page >>\nendobj\n2 0 obj\n<< /Type /Page >>\nendobj\n";
+        state.editor.apply_media(
+            "/repo",
+            "docs/spec.pdf",
+            Ok(("application/pdf".into(), pdf.to_vec())),
+        );
+        state.editor.media.source_bytes = None;
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in ["media-pdf-controls", "media-pdf-prev", "media-pdf-page", "media-pdf-next"] {
+            assert!(by_key(&tree, key).is_some(), "missing pdf key {key}");
+        }
+        assert_eq!(rt.state.editor.media.pdf_page_count, 2);
+        rt.click("media-pdf-next");
+        rt.frame(0.0);
+        assert_eq!(rt.state.editor.media.pdf_page, 1);
+        rt.click("media-pdf-prev");
+        rt.frame(0.0);
+        assert_eq!(rt.state.editor.media.pdf_page, 0);
     }
 
     #[test]

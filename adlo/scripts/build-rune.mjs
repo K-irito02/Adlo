@@ -46,7 +46,7 @@ export function resolveBuildPlan({
   const manifestPath = path.join(root, "Cargo.toml");
   const resolvedTarget = targetDir ?? path.join(root, "target");
   const out = outDir ? path.resolve(root, outDir) : path.join(root, "rune-app", "dist");
-  const artifacts = ["adlo-rune", "adlo-media-session"].map((name) => ({
+  const artifacts = ["adlo-rune", "adlo-media-session", "adlo-pdf-render"].map((name) => ({
     name,
     source: path.join(resolvedTarget, resolvedProfile, `${name}${exeSuffix}`),
     dest: path.join(out, `${name}${exeSuffix}`),
@@ -64,6 +64,8 @@ export function resolveBuildPlan({
       "adlo-rune",
       "--bin",
       "adlo-media-session",
+      "--bin",
+      "adlo-pdf-render",
       ...(resolvedProfile === "release" ? ["--release"] : []),
     ],
   };

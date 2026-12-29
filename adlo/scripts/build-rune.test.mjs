@@ -12,7 +12,7 @@ test("parseBuildArgs reads profile/out/skip-cargo", () => {
   assert.deepEqual(parseBuildArgs([]), { profile: "debug", outDir: null, skipCargo: false });
 });
 
-test("resolveBuildPlan stages both rune binaries including media-session helper", () => {
+test("resolveBuildPlan stages rune shell with media-session and pdf-render helpers", () => {
   const plan = resolveBuildPlan({
     profile: "release",
     platform: "win32",
@@ -27,9 +27,11 @@ test("resolveBuildPlan stages both rune binaries including media-session helper"
     "adlo-rune",
     "--bin",
     "adlo-media-session",
+    "--bin",
+    "adlo-pdf-render",
     "--release",
   ]);
-  assert.equal(plan.artifacts.length, 2);
+  assert.equal(plan.artifacts.length, 3);
   assert.equal(
     plan.artifacts[0].dest,
     path.join("E:/repo/adlo", "rune-app", "dist", "adlo-rune.exe"),
@@ -37,6 +39,10 @@ test("resolveBuildPlan stages both rune binaries including media-session helper"
   assert.equal(
     plan.artifacts[1].dest,
     path.join("E:/repo/adlo", "rune-app", "dist", "adlo-media-session.exe"),
+  );
+  assert.equal(
+    plan.artifacts[2].dest,
+    path.join("E:/repo/adlo", "rune-app", "dist", "adlo-pdf-render.exe"),
   );
   const linux = resolveBuildPlan({ platform: "linux", root: "/repo/adlo" });
   assert.ok(linux.artifacts.every((artifact) => !artifact.dest.endsWith(".exe")));
