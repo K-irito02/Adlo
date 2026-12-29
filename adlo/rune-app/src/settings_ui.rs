@@ -605,6 +605,27 @@ fn general_view(state: &State, t: &Theme, lang: Lang) -> El {
         .child(theme_row)
         .child(note(label(lang, "settingsLanguageDesc"), t))
         .child(language_row)
+        .child(
+            raw_text("重置偏好")
+                .key("settings-reset-preferences")
+                .role("button")
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .on_press(|state: &mut State, _tx: &mut rune::Tx| {
+                    state.theme_mode = ThemeMode::System;
+                    state.lang = crate::i18n::detect_lang();
+                    crate::periph_ui::request(
+                        state,
+                        crate::periph::PeripheralOp::SavePreferences {
+                            language: Some(state.lang.as_code().to_string()),
+                            theme_mode: Some("system".to_string()),
+                            link_open_method: Some("middle".to_string()),
+                            agent_link_intercept: Some(true),
+                        },
+                    );
+                }),
+        )
 }
 
 fn shortcuts_view(t: &Theme, lang: Lang) -> El {

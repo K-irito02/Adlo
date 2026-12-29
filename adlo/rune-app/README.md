@@ -16,7 +16,7 @@ Adlo Rune 壳（全面迁移首个切片：壳基座 + 既有迁移屏）：同�
 - **快捷键**：`commands.rs` 对齐 `frontend/src/app/commands/defaultCommands.ts`（`mod+n/o`、
   `mod+shift+comma/e/g/b/x/`、`mod+shift+plus`、`mod+-`、`mod+0`），`App::on_key_capture` 分派；
   文本输入优先，不吞普通字符。
-- **设置导航**：12 组设置均已有内容（environment 环境基础依赖诊断/来源模式切换/单项刷新/卸载/自定义路径/任务进度；general 主题/语言与偏好持久化；shortcuts 快捷键清单；workspace 列表；storage 数据根；browser CEF 状态；terminal 默认壳/布局；network 来源状态；openMethod 中间/面板打开方式与偏好保存 + Browser 页 Agent 链接拦截开关；dsh/opencode 版本管理与下载源/运行态；about 应用信息与刷新）。
+- **设置导航**：侧栏搜索框过滤 12 组（标签/id 子串，支持清除/空态）、general 重置偏好按钮；12 组设置均已有内容（environment 环境基础依赖诊断/来源模式切换/单项刷新/卸载/自定义路径/任务进度；general 主题/语言与偏好持久化；shortcuts 快捷键清单；workspace 列表；storage 数据根；browser CEF 状态；terminal 默认壳/布局；network 来源状态；openMethod 中间/面板打开方式与偏好保存 + Browser 页 Agent 链接拦截开关；dsh/opencode 版本管理与下载源/运行态；about 应用信息与刷新）。
 - **编辑器 / 差异 / 预览（Slice 3 进行中）**：多标签 `TextEdit` 编辑器（保存 `mod+s` → `/workspace/update-file`、脏标记、
   自动换行/行号/查找栏、大纲面板）、Markdown 轻量预览切换；Changes 点击变更节点打开 diff（`/workspace/change-preview`，
   并排/内联切换、刷新）；媒体预览（`/workspace/media` 流读取：PNG/SVG 解码，桌面端 JPEG/GIF/WebP 经 Rune `decode_rgba_scaled` 解码为像素内联显示，PDF/音频/视频/Office 展示类型与字节元数据）；语法高亮预览与括号折叠（`editor-toggle-highlight`，`rune::rich` 彩色 token + `{}`/`[]` 折叠按钮）；补丁审查（Changes 面板底部：`/patch/:id` 加载补丁集、逐 hunk 接受/拒绝/待定、应用/回滚）；PDF/Office/音视频内联播放待续。

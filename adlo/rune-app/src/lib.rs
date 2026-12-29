@@ -118,6 +118,7 @@ struct State {
     #[cfg(not(target_arch = "wasm32"))]
     harness_latest: Latest<(harness::HarnessOp, harness::HarnessUpdate)>,
     env_custom_input: TextEdit,
+    settings_search_input: TextEdit,
     patch_ui: patch_ui::PatchUiState,
     #[cfg(not(target_arch = "wasm32"))]
     patch_latest: Latest<(patch::PatchOp, patch::PatchUpdate)>,
@@ -178,6 +179,7 @@ impl State {
             harness_inflight: false,
             harness_latest: Latest::default(),
             env_custom_input: TextEdit::new(""),
+            settings_search_input: TextEdit::new(""),
             patch_ui: patch_ui::PatchUiState::default(),
             patch_latest: Latest::default(),
             periph: periph_ui::PeripheralUiState::default(),
@@ -227,6 +229,7 @@ impl State {
             harness_queue: VecDeque::new(),
             harness_inflight: false,
             env_custom_input: TextEdit::new(""),
+            settings_search_input: TextEdit::new(""),
             patch_ui: patch_ui::PatchUiState::default(),
             periph: periph_ui::PeripheralUiState::default(),
             periph_queue: VecDeque::new(),
@@ -2205,13 +2208,47 @@ fn settings_view(
     lang: Lang,
     _dark: bool,
 ) -> El {
-    let mut nav = col().key("settings-nav").w(150.0).shrink().gap(2.0);
+    let query = state.settings_search_input.text.trim().to_lowercase();
+    let mut search_row = row().key("settings-search-row").w_full().center_y().gap(4.0).child(
+        text_input(&state.settings_search_input, type_::LABEL)
+            .key("settings-search")
+            .label("搜索设置")
+            .placeholder("搜索设置", t.text_secondary)
+            .color(t.text)
+            .grow(1.0)
+            .h(28.0)
+            .padding(6.0)
+            .radius(6.0)
+            .fill(t.bg_input)
+            .on_edit(|state: &mut State| &mut state.settings_search_input),
+    );
+    if !query.is_empty() {
+        search_row = search_row.child(
+            raw_text("清除")
+                .key("settings-search-clear")
+                .role("button")
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.accent)
+                .on_press(|state: &mut State| state.settings_search_input.clear()),
+        );
+    }
+    let mut nav = col().key("settings-nav").w(150.0).shrink().gap(2.0).child(search_row);
+    let mut visible_groups = 0usize;
     for group in SettingsGroup::ALL {
+        let group_label = i18n::t_lang(lang, group.label_key());
+        if !query.is_empty()
+            && !group_label.to_lowercase().contains(&query)
+            && !group.id().to_lowercase().contains(&query)
+        {
+            continue;
+        }
+        visible_groups += 1;
         let active = state.shell.settings_group == group;
         nav = nav.child(
             el().key(format!("settings-group-{}", group.id()))
                 .role("tab")
-                .label(i18n::t_lang(lang, group.label_key()))
+                .label(group_label.clone())
                 .checked(active)
                 .focusable(true)
                 .h(28.0)
@@ -2224,11 +2261,19 @@ fn settings_view(
                 .on_press(move |state: &mut State, _tx: &mut Tx| {
                     state.shell.open_settings_group(group);
                 })
-                .child(
-                    raw_text(i18n::t_lang(lang, group.label_key()))
-                        .font(type_::LABEL)
-                        .color(if active { t.text } else { t.text_secondary }),
-                ),
+                .child(raw_text(group_label).font(type_::LABEL).color(if active {
+                    t.text
+                } else {
+                    t.text_secondary
+                })),
+        );
+    }
+    if visible_groups == 0 {
+        nav = nav.child(
+            raw_text("无匹配设置")
+                .key("settings-search-empty")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
         );
     }
     let group = state.shell.settings_group;
@@ -3715,6 +3760,31 @@ mod tests {
         );
         assert_eq!(state.theme_mode, ThemeMode::Light);
         assert_eq!(state.lang, Lang::EnUs);
+    }
+
+    #[test]
+    fn settings_search_filters_groups_and_general_has_reset() {
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_settings_group(SettingsGroup::General);
+        state.settings_search_input = TextEdit::new("browser");
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in ["settings-search", "settings-search-clear", "settings-group-browser"] {
+            assert!(by_key(&tree, key).is_some(), "missing settings search key {key}");
+        }
+        assert!(by_key(&tree, "settings-group-general").is_none());
+        assert!(by_key(&tree, "settings-reset-preferences").is_some());
+
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_settings_group(SettingsGroup::General);
+        state.settings_search_input = TextEdit::new("zzzz-no-match");
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "settings-search-empty").is_some());
     }
 
     #[test]
