@@ -3860,6 +3860,9 @@ mod tests {
             notes: Some("修复若干问题".into()),
             source: Some("gitee".into()),
             install_url: Some("https://example.test/adlo.exe".into()),
+            downloaded: true,
+            install_ready: true,
+            action_note: Some("更新包已下载并通过签名校验".into()),
             ..Default::default()
         });
         let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
@@ -3873,8 +3876,11 @@ mod tests {
             "about-log-dir",
             "about-refresh",
             "about-check-update",
+            "about-download-update",
+            "about-install-update",
             "about-update-status",
             "about-update-notes",
+            "about-update-note",
             "about-update-install-note",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing about key {key}");

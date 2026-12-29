@@ -117,6 +117,15 @@ pub enum PeripheralOp {
     DefaultBrowserStatus,
     DefaultBrowserRegister,
     CheckUpdate {
+        data_root: String,
+        current_version: String,
+    },
+    DownloadUpdate {
+        data_root: String,
+        current_version: String,
+    },
+    InstallUpdate {
+        data_root: String,
         current_version: String,
     },
 }
@@ -138,6 +147,8 @@ impl PeripheralOp {
             Self::DefaultBrowserStatus => "读取默认浏览器状态",
             Self::DefaultBrowserRegister => "注册默认浏览器并打开设置",
             Self::CheckUpdate { .. } => "检查应用更新",
+            Self::DownloadUpdate { .. } => "下载并校验应用更新",
+            Self::InstallUpdate { .. } => "启动应用更新安装器",
         }
     }
 }
@@ -411,7 +422,9 @@ mod native {
                     PeripheralOp::DefaultBrowserStatus | PeripheralOp::DefaultBrowserRegister => {
                         PeripheralUpdate::DefaultBrowser(Err(error))
                     },
-                    PeripheralOp::CheckUpdate { .. } => PeripheralUpdate::Update(Err(error)),
+                    PeripheralOp::CheckUpdate { .. }
+                    | PeripheralOp::DownloadUpdate { .. }
+                    | PeripheralOp::InstallUpdate { .. } => PeripheralUpdate::Update(Err(error)),
                     PeripheralOp::LoadPlugins
                     | PeripheralOp::PluginStatus { .. }
                     | PeripheralOp::PluginUninstall { .. } => PeripheralUpdate::Plugins(Err(error)),
@@ -511,8 +524,14 @@ mod native {
                     Err(error) => PeripheralUpdate::Plugins(Err(error)),
                 }
             },
-            PeripheralOp::CheckUpdate { current_version } => {
-                PeripheralUpdate::Update(Ok(crate::update::check(current_version)))
+            PeripheralOp::CheckUpdate { data_root, current_version } => PeripheralUpdate::Update(
+                Ok(crate::update::check_with_root(data_root, current_version)),
+            ),
+            PeripheralOp::DownloadUpdate { data_root, current_version } => {
+                PeripheralUpdate::Update(crate::update::download_update(data_root, current_version))
+            },
+            PeripheralOp::InstallUpdate { data_root, current_version } => {
+                PeripheralUpdate::Update(crate::update::install_update(data_root, current_version))
             },
             PeripheralOp::DefaultBrowserStatus => {
                 PeripheralUpdate::DefaultBrowser(Ok(crate::default_browser::status()))
@@ -559,7 +578,9 @@ pub fn run(_base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
         PeripheralOp::DefaultBrowserStatus | PeripheralOp::DefaultBrowserRegister => {
             PeripheralUpdate::DefaultBrowser(Err(error))
         },
-        PeripheralOp::CheckUpdate { current_version } => {
+        PeripheralOp::CheckUpdate { current_version, .. }
+        | PeripheralOp::DownloadUpdate { current_version, .. }
+        | PeripheralOp::InstallUpdate { current_version, .. } => {
             PeripheralUpdate::Update(Ok(crate::update::UpdateCheckView {
                 current_version: current_version.clone(),
                 error: Some("浏览器模式暂不支持更新检查，请在桌面端执行".to_string()),

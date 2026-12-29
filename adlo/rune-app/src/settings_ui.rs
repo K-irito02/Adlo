@@ -825,9 +825,68 @@ fn about_view(state: &State, t: &Theme, lang: Lang) -> El {
                                 .as_ref()
                                 .map(|info| info.version.clone())
                                 .unwrap_or_else(|| "0.0.0".to_string());
+                            let data_root = state
+                                .snapshot()
+                                .map(|snap| snap.data_dir.clone())
+                                .unwrap_or_default();
                             crate::periph_ui::request(
                                 state,
                                 crate::periph::PeripheralOp::CheckUpdate {
+                                    data_root,
+                                    current_version: current,
+                                },
+                            );
+                        }),
+                )
+                .child(
+                    raw_text("下载更新")
+                        .key("about-download-update")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(|state: &mut State| {
+                            let current = state
+                                .periph
+                                .app_info
+                                .as_ref()
+                                .map(|info| info.version.clone())
+                                .unwrap_or_else(|| "0.0.0".to_string());
+                            let data_root = state
+                                .snapshot()
+                                .map(|snap| snap.data_dir.clone())
+                                .unwrap_or_default();
+                            crate::periph_ui::request(
+                                state,
+                                crate::periph::PeripheralOp::DownloadUpdate {
+                                    data_root,
+                                    current_version: current,
+                                },
+                            );
+                        }),
+                )
+                .child(
+                    raw_text("安装更新")
+                        .key("about-install-update")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(|state: &mut State| {
+                            let current = state
+                                .periph
+                                .app_info
+                                .as_ref()
+                                .map(|info| info.version.clone())
+                                .unwrap_or_else(|| "0.0.0".to_string());
+                            let data_root = state
+                                .snapshot()
+                                .map(|snap| snap.data_dir.clone())
+                                .unwrap_or_default();
+                            crate::periph_ui::request(
+                                state,
+                                crate::periph::PeripheralOp::InstallUpdate {
+                                    data_root,
                                     current_version: current,
                                 },
                             );
@@ -852,9 +911,25 @@ fn about_view(state: &State, t: &Theme, lang: Lang) -> El {
                     .wrap(),
             );
         }
-        if update.available {
+        if let Some(note) = &update.action_note {
             view = view.child(
-                raw_text("下载与安装由原生更新链处理（Slice 8 迁移）")
+                raw_text(note.clone())
+                    .key("about-update-note")
+                    .font(type_::LABEL)
+                    .color(t.success)
+                    .wrap(),
+            );
+        }
+        if update.available {
+            let hint = if update.install_ready {
+                "更新包已通过签名校验，可启动安装器"
+            } else if update.downloaded {
+                "更新包已下载"
+            } else {
+                "点击「下载更新」获取并校验签名安装包"
+            };
+            view = view.child(
+                raw_text(hint)
                     .key("about-update-install-note")
                     .font(type_::LABEL)
                     .color(t.text_muted),

@@ -1,7 +1,10 @@
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
-//! App update check (Slice 7): fetch and parse `latest.json` manifests from the
-//! configured update sources, compare semver against the running version.
-//! Download/staging/signature verification belongs to the native update chain.
+//! App update check / download / staging / installer launch (Slice 7).
+//!
+//! Contract mirrors `src-tauri/src/update_stage.rs` + `commands/update.rs`:
+//! `latest.json` is fetched from Gitee first and GitHub second; the Windows
+//! installer is verified against the embedded minisign public key and staged
+//! under `<data_root>/updates/{installer.exe,meta.json}` before launch.
 
 use serde_json::Value;
 
@@ -9,6 +12,11 @@ pub const UPDATE_SOURCES: [&str; 2] = [
     "https://gitee.com/K_irito/Adlo/raw/main/release/latest.json",
     "https://github.com/K-irito02/Adlo/releases/latest/download/latest.json",
 ];
+
+const UPDATES_DIR_NAME: &str = "updates";
+const INSTALLER_FILE_NAME: &str = "installer.exe";
+const META_FILE_NAME: &str = "meta.json";
+const TEMP_SUFFIX: &str = ".tmp";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateCheckView {
@@ -20,11 +28,17 @@ pub struct UpdateCheckView {
     pub source: Option<String>,
     pub error: Option<String>,
     pub install_url: Option<String>,
+    pub downloaded: bool,
+    pub install_ready: bool,
+    pub action_note: Option<String>,
 }
 
 impl UpdateCheckView {
     pub fn summary(&self) -> String {
         match (&self.version, self.available) {
+            (Some(version), true) if self.downloaded => {
+                format!("新版本 {version} 已下载并校验（当前 {}）", self.current_version)
+            },
             (Some(version), true) => {
                 format!("发现新版本 {version}（当前 {}）", self.current_version)
             },
@@ -54,11 +68,17 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
     }
 }
 
-/// `(version, notes, pub_date, install_url)` parsed from `latest.json`.
-pub type ManifestData = (String, Option<String>, Option<String>, Option<String>);
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ManifestData {
+    pub version: String,
+    pub notes: Option<String>,
+    pub published_at: Option<String>,
+    pub url: Option<String>,
+    pub signature: Option<String>,
+}
 
-/// Parse the Windows updater manifest: `version`, `notes`, `pub_date`, and
-/// `platforms.<target>.url`.
+/// Parse the updater manifest: `version`, `notes`, `pub_date`, and
+/// `platforms.<target>.{url, signature}`.
 pub fn parse_latest_manifest(body: &str, target: &str) -> Result<ManifestData, String> {
     let value: Value =
         serde_json::from_str(body).map_err(|e| format!("解析 latest.json 失败：{e}"))?;
@@ -78,11 +98,11 @@ pub fn parse_latest_manifest(body: &str, target: &str) -> Result<ManifestData, S
         .or_else(|| value.get("publishedAt"))
         .and_then(|v| v.as_str())
         .map(str::to_string);
-    let url = value
-        .pointer(&format!("/platforms/{target}/url"))
-        .and_then(|v| v.as_str())
-        .map(str::to_string);
-    Ok((version, notes, published_at, url))
+    let platform = value.pointer(&format!("/platforms/{target}"));
+    let url = platform.and_then(|p| p.get("url")).and_then(|v| v.as_str()).map(str::to_string);
+    let signature =
+        platform.and_then(|p| p.get("signature")).and_then(|v| v.as_str()).map(str::to_string);
+    Ok(ManifestData { version, notes, published_at, url, signature })
 }
 
 pub fn target_key() -> &'static str {
@@ -97,11 +117,189 @@ pub fn target_key() -> &'static str {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use std::time::Duration;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    use base64::Engine as _;
+    use minisign_verify::{PublicKey, Signature};
+    use serde::{Deserialize, Serialize};
+    use sha2::{Digest, Sha256};
 
     use super::*;
 
-    fn fetch(client: &reqwest::blocking::Client, url: &str) -> Result<String, String> {
+    const TAURI_CONF: &str = include_str!("../../src-tauri/tauri.conf.json");
+
+    #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+    #[serde(rename_all = "camelCase")]
+    pub struct StagedUpdateMeta {
+        version: String,
+        source: String,
+        notes: Option<String>,
+        published_at: Option<String>,
+        signature: String,
+        size: u64,
+        sha256: String,
+        downloaded_at: u64,
+    }
+
+    fn now_ms() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_millis().min(u128::from(u64::MAX)) as u64)
+            .unwrap_or(0)
+    }
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(bytes);
+        format!("{:x}", hasher.finalize())
+    }
+
+    fn decode_base64_text(label: &str, value: &str) -> Result<String, String> {
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(value.trim())
+            .map_err(|error| format!("invalid {label}: {error}"))?;
+        String::from_utf8(decoded).map_err(|error| format!("invalid {label} utf8: {error}"))
+    }
+
+    pub fn updater_pubkey() -> Result<String, String> {
+        let config: Value = serde_json::from_str(TAURI_CONF)
+            .map_err(|e| format!("invalid tauri.conf.json: {e}"))?;
+        config
+            .pointer("/plugins/updater/pubkey")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+            .ok_or_else(|| "plugins.updater.pubkey missing in tauri.conf.json".to_string())
+    }
+
+    fn verify_update_signature(
+        data: &[u8],
+        signature: &str,
+        pubkey: &str,
+        expected_version: &str,
+    ) -> Result<(), String> {
+        let pubkey_text = decode_base64_text("updater pubkey", pubkey)?;
+        let public_key = PublicKey::decode(&pubkey_text)
+            .map_err(|error| format!("invalid updater pubkey: {error}"))?;
+        let signature_text = decode_base64_text("update signature", signature)?;
+        let parsed_signature = Signature::decode(&signature_text)
+            .map_err(|error| format!("invalid update signature: {error}"))?;
+        public_key
+            .verify(data, &parsed_signature, true)
+            .map_err(|error| format!("update signature verification failed: {error}"))?;
+        if let Some(signed) = parsed_signature
+            .trusted_comment()
+            .split('\t')
+            .find_map(|field| field.strip_prefix("version:"))
+        {
+            let matches = match (parse_semver(signed), parse_semver(expected_version)) {
+                (Some(left), Some(right)) => left == right,
+                _ => signed == expected_version,
+            };
+            if !matches {
+                return Err(format!(
+                    "update signature version mismatch: signed {signed}, expected {expected_version}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn updates_dir(root: &Path) -> PathBuf {
+        root.join(UPDATES_DIR_NAME)
+    }
+
+    pub fn clear_staged_update(root: &Path) {
+        let dir = updates_dir(root);
+        for name in [
+            INSTALLER_FILE_NAME,
+            META_FILE_NAME,
+            &format!("{INSTALLER_FILE_NAME}{TEMP_SUFFIX}"),
+            &format!("{META_FILE_NAME}{TEMP_SUFFIX}"),
+        ] {
+            let _ = fs::remove_file(dir.join(name));
+        }
+        let _ = fs::remove_dir(&dir);
+    }
+
+    pub fn stage_update(
+        root: &Path,
+        pubkey: &str,
+        manifest: &ManifestData,
+        source: &str,
+        bytes: &[u8],
+    ) -> Result<PathBuf, String> {
+        if manifest.version.trim().is_empty() {
+            return Err("empty update version".to_string());
+        }
+        let signature = manifest
+            .signature
+            .as_deref()
+            .ok_or_else(|| "最新版本清单缺少 signature".to_string())?;
+        verify_update_signature(bytes, signature, pubkey, &manifest.version)?;
+        let dir = updates_dir(root);
+        fs::create_dir_all(&dir).map_err(|e| format!("create updates dir: {e}"))?;
+        let installer_path = dir.join(INSTALLER_FILE_NAME);
+        let meta_path = dir.join(META_FILE_NAME);
+        let tmp_installer = dir.join(format!("{INSTALLER_FILE_NAME}{TEMP_SUFFIX}"));
+        let tmp_meta = dir.join(format!("{META_FILE_NAME}{TEMP_SUFFIX}"));
+        let meta = StagedUpdateMeta {
+            version: manifest.version.clone(),
+            source: source.to_string(),
+            notes: manifest.notes.clone(),
+            published_at: manifest.published_at.clone(),
+            signature: signature.to_string(),
+            size: bytes.len() as u64,
+            sha256: sha256_hex(bytes),
+            downloaded_at: now_ms(),
+        };
+        fs::write(&tmp_installer, bytes).map_err(|e| format!("write installer: {e}"))?;
+        let meta_json =
+            serde_json::to_vec_pretty(&meta).map_err(|e| format!("serialize meta: {e}"))?;
+        fs::write(&tmp_meta, meta_json).map_err(|e| format!("write meta: {e}"))?;
+        fs::rename(&tmp_installer, &installer_path)
+            .map_err(|e| format!("rename installer: {e}"))?;
+        fs::rename(&tmp_meta, &meta_path).map_err(|e| format!("rename meta: {e}"))?;
+        Ok(installer_path)
+    }
+
+    /// Validate a staged update; invalid/stale staging is cleared.
+    pub fn load_staged_update(
+        root: &Path,
+        pubkey: &str,
+        current_version: &str,
+    ) -> Option<(StagedUpdateMeta, PathBuf)> {
+        let dir = updates_dir(root);
+        let meta_bytes = fs::read(dir.join(META_FILE_NAME)).ok()?;
+        let meta: StagedUpdateMeta = match serde_json::from_slice(&meta_bytes) {
+            Ok(meta) => meta,
+            Err(_) => {
+                clear_staged_update(root);
+                return None;
+            },
+        };
+        if !is_newer(&meta.version, current_version) {
+            clear_staged_update(root);
+            return None;
+        }
+        let installer_path = dir.join(INSTALLER_FILE_NAME);
+        let Ok(data) = fs::read(&installer_path) else {
+            clear_staged_update(root);
+            return None;
+        };
+        if data.len() as u64 != meta.size || sha256_hex(&data) != meta.sha256 {
+            clear_staged_update(root);
+            return None;
+        }
+        if verify_update_signature(&data, &meta.signature, pubkey, &meta.version).is_err() {
+            clear_staged_update(root);
+            return None;
+        }
+        Some((meta, installer_path))
+    }
+
+    fn fetch_json(client: &reqwest::blocking::Client, url: &str) -> Result<String, String> {
         let response = client
             .get(url)
             .header(reqwest::header::ACCEPT, "application/json")
@@ -113,55 +311,176 @@ mod native {
         response.text().map_err(|e| format!("读取 {url}: {e}"))
     }
 
-    pub fn check(current_version: &str) -> UpdateCheckView {
-        let mut view =
-            UpdateCheckView { current_version: current_version.to_string(), ..Default::default() };
-        let client =
-            match reqwest::blocking::Client::builder().timeout(Duration::from_secs(10)).build() {
-                Ok(client) => client,
-                Err(error) => {
-                    view.error = Some(format!("http client: {error}"));
-                    return view;
-                },
-            };
+    fn find_update(
+        client: &reqwest::blocking::Client,
+        current_version: &str,
+    ) -> (Option<(ManifestData, String)>, Vec<String>) {
         let target = target_key();
         let mut best: Option<(ManifestData, String)> = None;
         let mut errors = Vec::new();
         for source in UPDATE_SOURCES {
-            match fetch(&client, source).and_then(|body| parse_latest_manifest(&body, target)) {
-                Ok((version, notes, published_at, url)) => {
+            match fetch_json(client, source).and_then(|body| parse_latest_manifest(&body, target)) {
+                Ok(manifest) => {
                     let better = best
                         .as_ref()
-                        .map(|((current, ..), _)| is_newer(&version, current))
+                        .map(|(current, _)| is_newer(&manifest.version, &current.version))
                         .unwrap_or(true);
                     if better {
-                        best = Some(((version, notes, published_at, url), source.to_string()));
+                        best = Some((manifest, source.to_string()));
                     }
                 },
                 Err(error) => errors.push(error),
             }
         }
-        match best {
-            Some(((version, notes, published_at, url), source)) => {
-                if is_newer(&version, current_version) {
-                    view.available = true;
-                    view.version = Some(version);
-                    view.notes = notes;
-                    view.published_at = published_at;
-                    view.source = Some(source);
-                    view.install_url = url;
-                }
+        let candidate = best.filter(|(manifest, _)| is_newer(&manifest.version, current_version));
+        (candidate, errors)
+    }
+
+    fn check_client() -> Result<reqwest::blocking::Client, String> {
+        reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(10))
+            .build()
+            .map_err(|error| format!("http client: {error}"))
+    }
+
+    pub fn check(current_version: &str) -> UpdateCheckView {
+        let mut view =
+            UpdateCheckView { current_version: current_version.to_string(), ..Default::default() };
+        let client = match check_client() {
+            Ok(client) => client,
+            Err(error) => {
+                view.error = Some(error);
+                return view;
+            },
+        };
+        let (candidate, errors) = find_update(&client, current_version);
+        match candidate {
+            Some((manifest, source)) => {
+                view.available = true;
+                view.version = Some(manifest.version);
+                view.notes = manifest.notes;
+                view.published_at = manifest.published_at;
+                view.source = Some(source);
+                view.install_url = manifest.url;
+                view.downloaded = false;
             },
             None => {
-                view.error = Some(errors.join("；"));
+                if !errors.is_empty() && errors.len() == UPDATE_SOURCES.len() {
+                    view.error = Some(errors.join("；"));
+                }
             },
         }
         view
     }
+
+    pub fn check_with_root(data_root: &str, current_version: &str) -> UpdateCheckView {
+        let mut view = check(current_version);
+        if let Ok(pubkey) = updater_pubkey()
+            && let Some((meta, _)) =
+                load_staged_update(Path::new(data_root), &pubkey, current_version)
+            && view.version.as_deref() == Some(meta.version.as_str())
+        {
+            view.downloaded = true;
+            view.install_ready = true;
+        }
+        view
+    }
+
+    pub fn download_update(
+        data_root: &str,
+        current_version: &str,
+    ) -> Result<UpdateCheckView, String> {
+        let root = Path::new(data_root);
+        let client = check_client()?;
+        let (candidate, errors) = find_update(&client, current_version);
+        let Some((manifest, source)) = candidate else {
+            let mut view = check(current_version);
+            if errors.len() == UPDATE_SOURCES.len() {
+                view.error = Some(errors.join("；"));
+            }
+            return Ok(view);
+        };
+        if manifest.url.is_none() || manifest.signature.is_none() {
+            return Err("latest.json 缺少当前平台的 url 或 signature".to_string());
+        }
+        let pubkey = updater_pubkey()?;
+        let download_client = reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(900))
+            .build()
+            .map_err(|e| format!("download client: {e}"))?;
+        let response = download_client
+            .get(manifest.url.as_deref().unwrap_or_default())
+            .send()
+            .map_err(|e| format!("下载更新包失败：{e}"))?;
+        if !response.status().is_success() {
+            return Err(format!("下载更新包 HTTP {}", response.status().as_u16()));
+        }
+        let bytes = response.bytes().map_err(|e| format!("读取更新包失败：{e}"))?;
+        let install_ready = stage_update(root, &pubkey, &manifest, &source, &bytes).is_ok();
+        let mut view = UpdateCheckView {
+            current_version: current_version.to_string(),
+            available: true,
+            version: Some(manifest.version),
+            notes: manifest.notes,
+            published_at: manifest.published_at,
+            source: Some(source),
+            install_url: manifest.url,
+            downloaded: install_ready,
+            install_ready,
+            error: if install_ready {
+                None
+            } else {
+                Some("更新包签名或暂存校验失败".to_string())
+            },
+            action_note: if install_ready {
+                Some("更新包已下载并通过签名校验".to_string())
+            } else {
+                None
+            },
+        };
+        if !install_ready {
+            clear_staged_update(root);
+            view.downloaded = false;
+        }
+        Ok(view)
+    }
+
+    pub fn install_update(
+        data_root: &str,
+        current_version: &str,
+    ) -> Result<UpdateCheckView, String> {
+        let version = install_staged(data_root, current_version)?;
+        Ok(UpdateCheckView {
+            current_version: current_version.to_string(),
+            available: true,
+            version: Some(version.clone()),
+            downloaded: true,
+            install_ready: true,
+            action_note: Some(format!("已启动安装器 {version}")),
+            ..Default::default()
+        })
+    }
+
+    pub fn install_staged(data_root: &str, current_version: &str) -> Result<String, String> {
+        let root = Path::new(data_root);
+        let pubkey = updater_pubkey()?;
+        let Some((meta, installer)) = load_staged_update(root, &pubkey, current_version) else {
+            return Err("没有已校验的暂存更新包".to_string());
+        };
+        let mut command = std::process::Command::new(&installer);
+        command.args(["/P", "/UPDATE", "/R", "/ARGS"]);
+        command
+            .env("ADL_UPDATE_FROM_VERSION", current_version)
+            .env("ADL_UPDATE_TO_VERSION", &meta.version);
+        command.spawn().map_err(|error| format!("启动安装器失败：{error}"))?;
+        Ok(meta.version)
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::check;
+pub use native::{check_with_root, download_update, install_update};
+#[cfg(test)]
+pub use native::{clear_staged_update, stage_update};
 
 #[cfg(target_arch = "wasm32")]
 pub fn check(current_version: &str) -> UpdateCheckView {
@@ -170,6 +489,26 @@ pub fn check(current_version: &str) -> UpdateCheckView {
         error: Some("浏览器模式暂不支持更新检查，请在桌面端执行".to_string()),
         ..Default::default()
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn check_with_root(_data_root: &str, current_version: &str) -> UpdateCheckView {
+    check(current_version)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn download_update(_data_root: &str, current_version: &str) -> Result<UpdateCheckView, String> {
+    Ok(check(current_version))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn install_update(_data_root: &str, current_version: &str) -> Result<UpdateCheckView, String> {
+    Ok(check(current_version))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn install_staged(_data_root: &str, _current_version: &str) -> Result<String, String> {
+    Err("浏览器模式不支持安装更新，请在桌面端执行".to_string())
 }
 
 #[cfg(test)]
@@ -194,12 +533,12 @@ mod tests {
             "pub_date":"2026-12-30T00:00:00Z",
             "platforms":{"windows-x86_64":{"signature":"sig","url":"https://example.test/adlo.exe"}}
         }"###;
-        let (version, notes, published, url) =
-            parse_latest_manifest(body, "windows-x86_64").unwrap();
-        assert_eq!(version, "0.2.0");
-        assert_eq!(notes.as_deref(), Some("## Changes\n- fix"));
-        assert_eq!(published.as_deref(), Some("2026-12-30T00:00:00Z"));
-        assert_eq!(url.as_deref(), Some("https://example.test/adlo.exe"));
+        let manifest = parse_latest_manifest(body, "windows-x86_64").unwrap();
+        assert_eq!(manifest.version, "0.2.0");
+        assert_eq!(manifest.notes.as_deref(), Some("## Changes\n- fix"));
+        assert_eq!(manifest.published_at.as_deref(), Some("2026-12-30T00:00:00Z"));
+        assert_eq!(manifest.url.as_deref(), Some("https://example.test/adlo.exe"));
+        assert_eq!(manifest.signature.as_deref(), Some("sig"));
         assert!(parse_latest_manifest("{}", "windows-x86_64").is_err());
         assert!(parse_latest_manifest("not json", "windows-x86_64").is_err());
     }
@@ -221,5 +560,25 @@ mod tests {
             ..Default::default()
         };
         assert!(failed.summary().contains("更新检查失败"));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn stage_update_rejects_invalid_signature_and_clears_staged() {
+        let dir = std::env::temp_dir().join(format!("adlo-rune-update-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = ManifestData {
+            version: "9.9.9".into(),
+            notes: None,
+            published_at: None,
+            url: Some("https://example.test/a.exe".into()),
+            signature: Some("bm90LWEtc2lnbmF0dXJl".into()),
+        };
+        let result = stage_update(&dir, "not-a-pubkey", &manifest, "gitee", b"installer-bytes");
+        assert!(result.is_err());
+        assert!(!dir.join("updates").join("installer.exe").exists());
+        clear_staged_update(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
