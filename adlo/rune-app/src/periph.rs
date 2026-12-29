@@ -70,6 +70,20 @@ pub struct ContentScriptDecisionView {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WslDistroView {
+    pub name: String,
+    pub version: u32,
+    pub is_default: bool,
+    pub duplicate_count: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WslDetectionView {
+    pub supported: bool,
+    pub distros: Vec<WslDistroView>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AppInfoView {
     pub app_name: String,
     pub version: String,
@@ -133,6 +147,7 @@ pub enum PeripheralOp {
         data_root: String,
         current_version: String,
     },
+    WslDetect,
 }
 
 impl PeripheralOp {
@@ -155,6 +170,7 @@ impl PeripheralOp {
             Self::DownloadUpdate { .. } => "下载并校验应用更新",
             Self::InstallUpdate { .. } => "启动应用更新安装器",
             Self::LoadStagedUpdate { .. } => "恢复暂存更新信息",
+            Self::WslDetect => "检测 WSL 发行版",
         }
     }
 }
@@ -165,6 +181,7 @@ pub enum PeripheralUpdate {
     ContentScripts(Result<Vec<ContentScriptDecisionView>, String>),
     DefaultBrowser(Result<crate::default_browser::DefaultBrowserStatus, String>),
     Update(Result<crate::update::UpdateCheckView, String>),
+    Wsl(Result<WslDetectionView, String>),
     Clipboard(Result<Vec<ClipboardItemView>, String>),
     Sysmon(Result<SysmonView, String>),
     Plugins(Result<Vec<PluginView>, String>),
@@ -194,6 +211,31 @@ fn truncate_preview(text: &str, max_chars: usize) -> String {
         }
     }
     out
+}
+
+pub fn parse_wsl_detect(body: &str) -> Result<WslDetectionView, String> {
+    let data = ipc_data(body)?;
+    let distros = data
+        .get("distros")
+        .and_then(|v| v.as_array())
+        .map(|list| {
+            list.iter()
+                .map(|item| WslDistroView {
+                    name: item.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    version: item.get("version").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+                    is_default: item.get("isDefault").and_then(|v| v.as_bool()).unwrap_or(false),
+                    duplicate_count: item
+                        .get("duplicateCount")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(1) as u32,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(WslDetectionView {
+        supported: data.get("supported").and_then(|v| v.as_bool()).unwrap_or(false),
+        distros,
+    })
 }
 
 pub fn parse_content_scripts(body: &str) -> Result<Vec<ContentScriptDecisionView>, String> {
@@ -425,6 +467,7 @@ mod native {
                     PeripheralOp::ContentScripts { .. } => {
                         PeripheralUpdate::ContentScripts(Err(error))
                     },
+                    PeripheralOp::WslDetect => PeripheralUpdate::Wsl(Err(error)),
                     PeripheralOp::DefaultBrowserStatus | PeripheralOp::DefaultBrowserRegister => {
                         PeripheralUpdate::DefaultBrowser(Err(error))
                     },
@@ -544,6 +587,15 @@ mod native {
                     log_dir,
                 ))
             },
+            PeripheralOp::WslDetect => {
+                let result = post_body(
+                    &client,
+                    &format!("{base_url}/env/wsl-detect"),
+                    &serde_json::json!({}),
+                )
+                .and_then(|body| parse_wsl_detect(&body));
+                PeripheralUpdate::Wsl(result)
+            },
             PeripheralOp::LoadStagedUpdate { data_root, current_version } => {
                 PeripheralUpdate::Update(Ok(crate::update::staged_check(
                     data_root,
@@ -592,6 +644,7 @@ pub fn run(_base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
         },
         PeripheralOp::LoadSysmon => PeripheralUpdate::Sysmon(Err(error)),
         PeripheralOp::ContentScripts { .. } => PeripheralUpdate::ContentScripts(Err(error)),
+        PeripheralOp::WslDetect => PeripheralUpdate::Wsl(Err(error)),
         PeripheralOp::DefaultBrowserStatus | PeripheralOp::DefaultBrowserRegister => {
             PeripheralUpdate::DefaultBrowser(Err(error))
         },
@@ -615,6 +668,21 @@ pub fn run(_base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wsl_detect_parses_supported_and_distros() {
+        let body = r#"{"ok":true,"data":{"supported":true,"distros":[
+            {"name":"Ubuntu 24.04","version":2,"isDefault":true,"duplicateCount":1}
+        ]}}"#;
+        let view = parse_wsl_detect(body).unwrap();
+        assert!(view.supported);
+        assert_eq!(view.distros.len(), 1);
+        assert_eq!(view.distros[0].name, "Ubuntu 24.04");
+        assert!(view.distros[0].is_default);
+        let unsupported =
+            parse_wsl_detect(r#"{"ok":true,"data":{"supported":false,"distros":[]}}"#).unwrap();
+        assert!(!unsupported.supported && unsupported.distros.is_empty());
+    }
 
     #[test]
     fn content_scripts_decision_parses() {

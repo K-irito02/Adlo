@@ -441,7 +441,7 @@ fn terminal_group_view(state: &State, t: &Theme, lang: Lang) -> El {
         ));
     }
     let layout = state.terminals.layout;
-    col()
+    let mut view = col()
         .key("settings-terminal")
         .w_full()
         .gap(8.0)
@@ -499,7 +499,58 @@ fn terminal_group_view(state: &State, t: &Theme, lang: Lang) -> El {
                             state.terminals.layout = crate::terminal_ui::TerminalLayout::SplitH
                         }),
                 ),
-        )
+        );
+    view = view.child(
+        row().key("settings-terminal-wsl-row").w_full().center_y().gap(6.0).child(
+            raw_text("检测 WSL 发行版")
+                .key("settings-terminal-wsl-detect")
+                .role("button")
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.accent)
+                .on_press(|state: &mut State| {
+                    crate::periph_ui::request(state, crate::periph::PeripheralOp::WslDetect);
+                }),
+        ),
+    );
+    if let Some(error) = &state.periph.wsl_error {
+        view = view.child(
+            raw_text(error.clone())
+                .key("settings-terminal-wsl-error")
+                .font(type_::LABEL)
+                .color(t.danger)
+                .wrap(),
+        );
+    }
+    if let Some(wsl) = &state.periph.wsl {
+        let summary = if !wsl.supported {
+            "WSL：不可用（仅 Windows 且安装 wsl.exe 时支持）".to_string()
+        } else {
+            format!("WSL 发行版（{}）", wsl.distros.len())
+        };
+        view = view.child(
+            raw_text(summary)
+                .key("settings-terminal-wsl-summary")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        );
+        for (idx, distro) in wsl.distros.iter().enumerate() {
+            let mut line = format!("{} · WSL{}", distro.name, distro.version);
+            if distro.is_default {
+                line.push_str(" · 默认");
+            }
+            if distro.duplicate_count > 1 {
+                line.push_str(&format!(" · 同名 ×{}", distro.duplicate_count));
+            }
+            view = view.child(
+                raw_text(line)
+                    .key(format!("settings-terminal-wsl-distro-{idx}"))
+                    .font(type_::LABEL)
+                    .color(t.text),
+            );
+        }
+    }
+    view
 }
 
 fn network_view(state: &State, t: &Theme, lang: Lang) -> El {

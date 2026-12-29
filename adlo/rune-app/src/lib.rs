@@ -3737,6 +3737,33 @@ mod tests {
     }
 
     #[test]
+    fn terminal_settings_show_wsl_detection_results() {
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_settings_group(SettingsGroup::Terminal);
+        state.periph.wsl = Some(periph::WslDetectionView {
+            supported: true,
+            distros: vec![periph::WslDistroView {
+                name: "Ubuntu 24.04".into(),
+                version: 2,
+                is_default: true,
+                duplicate_count: 1,
+            }],
+        });
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "settings-terminal",
+            "settings-terminal-wsl-detect",
+            "settings-terminal-wsl-summary",
+            "settings-terminal-wsl-distro-0",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing wsl key {key}");
+        }
+    }
+
+    #[test]
     fn app_info_preferences_apply_once_on_first_load() {
         let mut state = State::new(None);
         periph_ui::apply_update(

@@ -10,7 +10,7 @@ use crate::default_browser::DefaultBrowserStatus;
 use crate::i18n::{Lang, t_lang};
 use crate::periph::{
     AppInfoView, ClipboardItemView, ContentScriptDecisionView, PeripheralOp, PeripheralUpdate,
-    PluginView, SysmonView,
+    PluginView, SysmonView, WslDetectionView,
 };
 use crate::shell::ToastKind;
 use crate::theme::Theme;
@@ -35,6 +35,8 @@ pub struct PeripheralUiState {
     pub default_browser: Option<DefaultBrowserStatus>,
     pub default_browser_error: Option<String>,
     pub update_check: Option<UpdateCheckView>,
+    pub wsl: Option<WslDetectionView>,
+    pub wsl_error: Option<String>,
     pub error: Option<String>,
     pub clipboard_open: bool,
     pub sysmon_open: bool,
@@ -116,6 +118,14 @@ pub fn apply_update(state: &mut State, update: PeripheralUpdate) {
             state.periph.update_check = Some(view);
         },
         PeripheralUpdate::Update(Err(error)) => {
+            state.shell.push_toast(error, ToastKind::Error);
+        },
+        PeripheralUpdate::Wsl(Ok(view)) => {
+            state.periph.wsl = Some(view);
+            state.periph.wsl_error = None;
+        },
+        PeripheralUpdate::Wsl(Err(error)) => {
+            state.periph.wsl_error = Some(error.clone());
             state.shell.push_toast(error, ToastKind::Error);
         },
     }
