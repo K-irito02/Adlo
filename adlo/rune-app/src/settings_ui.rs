@@ -26,6 +26,153 @@ fn note(text: String, t: &Theme) -> El {
     raw_text(text).font(type_::LABEL).color(t.text_secondary)
 }
 
+/// One jump target in the settings search index (Slice 5). `target_key` is
+/// the key of the rendered control/row used with `Tx::scroll_into_view_in`.
+#[derive(Clone, Copy, Debug)]
+pub struct SettingsSearchEntry {
+    pub group: SettingsGroup,
+    pub anchor: &'static str,
+    pub target_key: &'static str,
+    pub label_key: &'static str,
+}
+
+pub const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
+    SettingsSearchEntry {
+        group: SettingsGroup::General,
+        anchor: "general.theme",
+        target_key: "settings-theme-row",
+        label_key: "settingsTheme",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::General,
+        anchor: "general.language",
+        target_key: "settings-language-row",
+        label_key: "settingsLanguage",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::General,
+        anchor: "general.reset",
+        target_key: "settings-reset-preferences",
+        label_key: "settingsGeneral",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::Shortcuts,
+        anchor: "group.shortcuts",
+        target_key: "settings-shortcuts",
+        label_key: "settingsShortcuts",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::Workspace,
+        anchor: "group.workspace",
+        target_key: "settings-workspace-group",
+        label_key: "settingsWorkspace",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::Storage,
+        anchor: "group.storage",
+        target_key: "settings-storage",
+        label_key: "storageTitle",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::Terminal,
+        anchor: "terminal.layout",
+        target_key: "settings-terminal-layout",
+        label_key: "settingsTerminal",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::Terminal,
+        anchor: "terminal.wsl",
+        target_key: "settings-terminal-wsl-row",
+        label_key: "settingsTerminal",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::Browser,
+        anchor: "browser.default",
+        target_key: "settings-browser-default-actions",
+        label_key: "settingsBrowser",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::Browser,
+        anchor: "browser.media",
+        target_key: "settings-browser-media-session-row",
+        label_key: "settingsBrowser",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::Browser,
+        anchor: "browser.agent",
+        target_key: "settings-browser-agent-intercept",
+        label_key: "settingsAgentDesktopOnlyHint",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::OpenMethod,
+        anchor: "group.openMethod",
+        target_key: "settings-open-method",
+        label_key: "settingsOpenMethod",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::Dsh,
+        anchor: "dsh.runtime",
+        target_key: "settings-dsh-runtime-row",
+        label_key: "settingsDsh",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::Opencode,
+        anchor: "group.opencode",
+        target_key: "settings-opencode",
+        label_key: "settingsOpencode",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::Network,
+        anchor: "group.network",
+        target_key: "settings-network",
+        label_key: "settingsNetwork",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::Environment,
+        anchor: "group.environment",
+        target_key: "settings-environment",
+        label_key: "settingsEnvironment",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::Environment,
+        anchor: "environment.node",
+        target_key: "env-dep-node",
+        label_key: "settingsEnvironment",
+    },
+    SettingsSearchEntry {
+        group: SettingsGroup::About,
+        anchor: "group.about",
+        target_key: "settings-about",
+        label_key: "settingsAbout",
+    },
+];
+
+/// Filter the settings search index by translated label, group label or anchor id.
+pub fn search_settings_entries(lang: Lang, query: &str) -> Vec<&'static SettingsSearchEntry> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return Vec::new();
+    }
+    SETTINGS_SEARCH_ENTRIES
+        .iter()
+        .filter(|entry| {
+            let label = t_lang(lang, entry.label_key).to_lowercase();
+            let group = t_lang(lang, entry.group.label_key()).to_lowercase();
+            label.contains(&query)
+                || group.contains(&query)
+                || entry.anchor.to_lowercase().contains(&query)
+        })
+        .collect()
+}
+
+fn highlight_if(state: &State, anchor: &str, t: &Theme, el: El) -> El {
+    if state.settings_highlight.as_deref() == Some(anchor) {
+        el.border(1.0, t.accent).radius(6.0).fill(t.bg_active)
+    } else {
+        el
+    }
+}
+
 fn choice_button(
     key: String,
     text: String,
@@ -102,17 +249,18 @@ fn environment_view(state: &State, snapshot: Option<&Snapshot>, t: &Theme, lang:
     ];
     for (dep, label_key, modes, installable) in deps {
         let summary = snapshot.map(|snap| snap.dep(dep).clone()).unwrap_or_default();
-        let mut dep_card = col().key(format!("env-dep-{dep}")).w_full().gap(4.0).child(
-            raw_text(format!("{}: {}", label(lang, label_key), summary.display_line()))
-                .key(format!("env-dep-line-{dep}"))
-                .font(type_::LABEL)
-                .color(if summary.meets_baseline || summary.effective == "system" {
-                    t.success
-                } else {
-                    t.text_secondary
-                })
-                .wrap(),
-        );
+        let mut dep_card =
+            col().key(format!("env-dep-{dep}")).w_full().gap(4.0).padding(2.0).child(
+                raw_text(format!("{}: {}", label(lang, label_key), summary.display_line()))
+                    .key(format!("env-dep-line-{dep}"))
+                    .font(type_::LABEL)
+                    .color(if summary.meets_baseline || summary.effective == "system" {
+                        t.success
+                    } else {
+                        t.text_secondary
+                    })
+                    .wrap(),
+            );
         if let Some(path) = &summary.path {
             dep_card = dep_card.child(
                 raw_text(path.clone())
@@ -171,7 +319,8 @@ fn environment_view(state: &State, snapshot: Option<&Snapshot>, t: &Theme, lang:
             );
         }
         dep_card = dep_card.child(actions);
-        view = view.child(dep_card);
+        let dep_anchor = format!("environment.{dep}");
+        view = view.child(highlight_if(state, &dep_anchor, t, dep_card));
     }
     view = view.child(
         row()
@@ -248,7 +397,7 @@ pub fn group_content(
     t: &Theme,
     lang: Lang,
 ) -> El {
-    match group {
+    let content = match group {
         SettingsGroup::General => general_view(state, t, lang),
         SettingsGroup::Shortcuts => shortcuts_view(t, lang),
         SettingsGroup::Workspace => workspace_group_view(state, t, lang),
@@ -261,7 +410,9 @@ pub fn group_content(
         SettingsGroup::Terminal => terminal_group_view(state, t, lang),
         SettingsGroup::Network => network_view(state, t, lang),
         SettingsGroup::Environment => environment_view(state, snapshot, t, lang),
-    }
+    };
+    let group_anchor = format!("group.{}", group.id());
+    highlight_if(state, &group_anchor, t, content)
 }
 
 fn browser_view(state: &State, t: &Theme, lang: Lang) -> El {
@@ -746,10 +897,13 @@ fn general_view(state: &State, t: &Theme, lang: Lang) -> El {
         .gap(10.0)
         .child(heading(label(lang, "settingsGeneral"), t))
         .child(note(label(lang, "settingsThemeDesc"), t))
-        .child(theme_row)
+        .child(highlight_if(state, "general.theme", t, theme_row))
         .child(note(label(lang, "settingsLanguageDesc"), t))
-        .child(language_row)
-        .child(
+        .child(highlight_if(state, "general.language", t, language_row))
+        .child(highlight_if(
+            state,
+            "general.reset",
+            t,
             raw_text("重置偏好")
                 .key("settings-reset-preferences")
                 .role("button")
@@ -769,7 +923,7 @@ fn general_view(state: &State, t: &Theme, lang: Lang) -> El {
                         },
                     );
                 }),
-        )
+        ))
 }
 
 fn shortcuts_view(t: &Theme, lang: Lang) -> El {

@@ -122,6 +122,7 @@ struct State {
     dsh_port_conflict: Option<harness::DshPortConflict>,
     env_custom_input: TextEdit,
     settings_search_input: TextEdit,
+    settings_highlight: Option<String>,
     update_progress: Option<update::DownloadProgress>,
     patch_ui: patch_ui::PatchUiState,
     #[cfg(not(target_arch = "wasm32"))]
@@ -185,6 +186,7 @@ impl State {
             dsh_port_conflict: None,
             env_custom_input: TextEdit::new(""),
             settings_search_input: TextEdit::new(""),
+            settings_highlight: None,
             update_progress: None,
             patch_ui: patch_ui::PatchUiState::default(),
             patch_latest: Latest::default(),
@@ -237,6 +239,7 @@ impl State {
             dsh_port_conflict: None,
             env_custom_input: TextEdit::new(""),
             settings_search_input: TextEdit::new(""),
+            settings_highlight: None,
             update_progress: None,
             patch_ui: patch_ui::PatchUiState::default(),
             periph: periph_ui::PeripheralUiState::default(),
@@ -2338,6 +2341,11 @@ fn settings_view(
     _dark: bool,
 ) -> El {
     let query = state.settings_search_input.text.trim().to_lowercase();
+    let search_entries = if query.is_empty() {
+        Vec::new()
+    } else {
+        settings_ui::search_settings_entries(lang, &query)
+    };
     let mut search_row = row().key("settings-search-row").w_full().center_y().gap(4.0).child(
         text_input(&state.settings_search_input, type_::LABEL)
             .key("settings-search")
@@ -2359,7 +2367,10 @@ fn settings_view(
                 .focusable(true)
                 .font(type_::LABEL)
                 .color(t.accent)
-                .on_press(|state: &mut State| state.settings_search_input.clear()),
+                .on_press(|state: &mut State| {
+                    state.settings_search_input.clear();
+                    state.settings_highlight = None;
+                }),
         );
     }
     let mut nav = col().key("settings-nav").w(150.0).shrink().gap(2.0).child(search_row);
@@ -2389,6 +2400,7 @@ fn settings_view(
                 .press(t.bg_active)
                 .on_press(move |state: &mut State, _tx: &mut Tx| {
                     state.shell.open_settings_group(group);
+                    state.settings_highlight = None;
                 })
                 .child(raw_text(group_label).font(type_::LABEL).color(if active {
                     t.text
@@ -2397,7 +2409,39 @@ fn settings_view(
                 })),
         );
     }
-    if visible_groups == 0 {
+    if !search_entries.is_empty() {
+        let mut results = col().key("settings-search-results").w_full().gap(2.0);
+        for (idx, entry) in search_entries.iter().enumerate() {
+            let entry_group = entry.group;
+            let anchor = entry.anchor.to_string();
+            let target_key = entry.target_key.to_string();
+            let title = format!(
+                "{} · {}",
+                i18n::t_lang(lang, entry_group.label_key()),
+                i18n::t_lang(lang, entry.label_key)
+            );
+            results = results.child(
+                raw_text(title)
+                    .key(format!("settings-search-result-{idx}"))
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.text_secondary)
+                    .hover(t.bg_hover)
+                    .px(4.0)
+                    .h(24.0)
+                    .center_y()
+                    .radius(6.0)
+                    .on_press(move |state: &mut State, tx: &mut Tx| {
+                        state.shell.open_settings_group(entry_group);
+                        state.settings_highlight = Some(anchor.clone());
+                        tx.scroll_into_view_in("settings-content", target_key.clone());
+                    }),
+            );
+        }
+        nav = nav.child(results);
+    }
+    if visible_groups == 0 && search_entries.is_empty() {
         nav = nav.child(
             raw_text("无匹配设置")
                 .key("settings-search-empty")
@@ -2407,12 +2451,16 @@ fn settings_view(
     }
     let group = state.shell.settings_group;
     let content = settings_ui::group_content(state, snapshot, group, t, lang);
-    row()
-        .key("settings-panel")
-        .w_full()
-        .gap(12.0)
-        .child(nav)
-        .child(col().key("settings-content").grow(1.0).min_w(0.0).child(content))
+    row().key("settings-panel").w_full().gap(12.0).child(nav).child(
+        col()
+            .key("settings-content")
+            .grow(1.0)
+            .min_w(0.0)
+            .min_h(0.0)
+            .h_full()
+            .scroll(rune::ScrollSpec { stick_bottom: false })
+            .child(content),
+    )
 }
 
 fn status_bar(state: &State, t: &Theme, lang: Lang) -> El {
@@ -4000,6 +4048,31 @@ mod tests {
         rt.frame(0.0);
         let tree = rt.accessibility_json();
         assert!(by_key(&tree, "settings-search-empty").is_some());
+    }
+
+    #[test]
+    fn settings_search_result_switches_group_and_highlights_anchor() {
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.lang = Lang::ZhCn;
+        state.shell.open_settings_group(SettingsGroup::Browser);
+        state.settings_search_input = TextEdit::new("主题");
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "settings-search-results").is_some());
+        assert!(by_key(&tree, "settings-search-result-0").is_some());
+        rt.click("settings-search-result-0");
+        rt.frame(0.0);
+        assert_eq!(rt.state.shell.settings_group, SettingsGroup::General);
+        assert_eq!(rt.state.settings_highlight.as_deref(), Some("general.theme"));
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "settings-theme-row").is_some());
+
+        rt.click("settings-search-clear");
+        rt.frame(0.0);
+        assert!(rt.state.settings_highlight.is_none());
+        assert!(by_key(&rt.accessibility_json(), "settings-search-results").is_none());
     }
 
     #[test]
