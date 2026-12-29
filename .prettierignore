@@ -14,6 +14,7 @@ adlo/frontend/node_modules
 adlo/frontend/coverage
 
 # Auto-generated files
+adlo/rune-app/notices/
 adlo/frontend/src/shared/ipc-types.generated.ts
 adlo/frontend/src/shared/ipc/generated/
 adlo/frontend/src/vite-env.d.ts

@@ -6,31 +6,15 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** 读取提交的生成物（属性行是单行 JSON），供「提交数据」级断言使用。 */
+/** 读取 Rune 侧提交的生成物（单行 JSON），供「提交数据」级断言使用。 */
 function readGeneratedNotices() {
-  const file = join(
-    HERE,
-    "..",
-    "frontend",
-    "src",
-    "app",
-    "features",
-    "about",
-    "thirdPartyNotices.generated.ts",
-  );
-  const line = readFileSync(file, "utf8")
-    .split("\n")
-    .find((text) => text.startsWith("export const THIRD_PARTY_NOTICES_DATA"));
-  assert.ok(line, "generated notices declaration not found");
-  return JSON.parse(line.slice(line.indexOf("= ") + 2).replace(/;\s*$/, ""));
+  const file = join(HERE, "..", "rune-app", "notices", "third-party-notices.json");
+  return JSON.parse(readFileSync(file, "utf8"));
 }
 
 it("keeps generated notices out of repo-root Prettier", () => {
-  // lint-staged runs Prettier from the repo root; the frontend-local ignore
-  // file does not apply there. Reformatting the generated declaration breaks
-  // the single-line JSON contract above.
   const ignore = readFileSync(join(HERE, "..", "..", ".prettierignore"), "utf8");
-  assert.match(ignore, /^adlo\/frontend\/src\/app\/features\/about\/\*\.generated\.ts$/m);
+  assert.match(ignore, /^adlo\/rune-app\/notices\/$/m);
 });
 
 import {

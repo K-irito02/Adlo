@@ -16,7 +16,6 @@ import {
   clippyDigest,
   isRustPath,
   parseArgs as parseRustArgs,
-  shouldStageSidecar,
   testCommands,
 } from "./check-rust-changed.mjs";
 import { parseArgs as parseServeArgs } from "./serve-adl-server.mjs";
@@ -133,7 +132,6 @@ test("review-snapshot excludes docs by default but keeps code and config", () =>
 test("check-rust identifies Rust paths only", () => {
   for (const file of [
     "adlo/crates/download-source/src/lib.rs",
-    "adlo/src-tauri/src/main.rs",
     "adlo/browser-engine/src/cef_runtime.rs",
     "adlo/rune-app/src/lib.rs",
     "adlo/Cargo.toml",
@@ -145,6 +143,7 @@ test("check-rust identifies Rust paths only", () => {
     assert.equal(isRustPath(file), true, file);
   }
   for (const file of [
+    "adlo/src-tauri/src/main.rs",
     "adlo/frontend/src/app/App.tsx",
     "adlo/scripts/dev-port.mjs",
     "docs/architecture/x.md",
@@ -165,7 +164,7 @@ test("affectedCrateDirs extracts only crate directories", () => {
   );
   assert.deepEqual(
     affectedCrateDirs(["adlo/src-tauri/src/main.rs", "adlo/src-tauri/tauri.conf.json"]),
-    ["src-tauri"],
+    [],
   );
   assert.deepEqual(affectedCrateDirs(["adlo/Cargo.toml"]), []);
   assert.deepEqual(
@@ -192,15 +191,6 @@ test("clippyArgs scopes to changed crates and excludes the shell when it did not
     // vendored crate 的 examples/tests 作为下游依赖编译不过，必须排除。
     "--exclude",
     "fxtranslate",
-    "--all-targets",
-    "--",
-    "-D",
-    "warnings",
-  ]);
-  assert.deepEqual(clippyArgs(["adlo/src-tauri/src/main.rs"]), [
-    "clippy",
-    "-p",
-    "adlo",
     "--all-targets",
     "--",
     "-D",
@@ -264,18 +254,6 @@ test("cefClippyEnv prepends the MSYS2 UCRT64 bin dir on Windows", () => {
   assert.equal(missing.Path, "C:\\tools");
 });
 
-test("shouldStageSidecar only when clippy compiles the shell", () => {
-  // 壳层文件变更 → 需要 staging。
-  assert.equal(shouldStageSidecar(["adlo/src-tauri/src/main.rs"]), true);
-  // 工作区级文件 + 壳层同时变更 → 需要 staging。
-  assert.equal(shouldStageSidecar(["adlo/Cargo.lock", "adlo/src-tauri/tauri.conf.json"]), true);
-  // 只改 crates/** → 不需要（clippy 只 -p 该 crate）。
-  assert.equal(shouldStageSidecar(["adlo/crates/download-source/src/lib.rs"]), false);
-  // 只改工作区文件 → clippy 走 --workspace --exclude adlo，不编译壳层。
-  assert.equal(shouldStageSidecar(["adlo/Cargo.lock"]), false);
-  assert.equal(shouldStageSidecar([]), false);
-});
-
 test("check-rust parses --all/--skip-fmt/--skip-test/--base/--verbose", () => {
   assert.deepEqual(parseRustArgs([]), {
     base: null,
@@ -307,27 +285,15 @@ test("check-rust scopes affected-crate unit tests", () => {
     ["test", "--workspace", "--exclude", "adlo", "--lib"],
     ["test", "-p", "adlo-browser-engine", "--bins"],
   ]);
-  // 工作区级变更 + 壳层改动：`--workspace --lib` 会静默跳过 bin-only 的 adlo，
-  // 必须补一条 `--bins`，否则壳层单测在推送门禁里漏跑。
-  assert.deepEqual(testCommands(["adlo/Cargo.lock", "adlo/src-tauri/src/commands/browser.rs"]), [
-    ["test", "--workspace", "--lib"],
-    ["test", "-p", "adlo", "--bins"],
-    ["test", "-p", "adlo-browser-engine", "--bins"],
-  ]);
-  // 外壳 crate 是 bin-only：`-p adlo --lib` 会报 no library targets，必须跑 bins。
   assert.deepEqual(testCommands(["adlo/src-tauri/src/commands/browser.rs"]), [
-    ["test", "-p", "adlo", "--bins"],
+    ["test", "--workspace", "--exclude", "adlo", "--lib"],
   ]);
-  // 混合受影响：普通 crate 跑 lib，外壳单独跑 bins（两条命令）。
   assert.deepEqual(
     testCommands([
       "adlo/src-tauri/src/commands/browser.rs",
       "adlo/crates/download-source/src/lib.rs",
     ]),
-    [
-      ["test", "-p", "adl-download-source", "--lib"],
-      ["test", "-p", "adlo", "--bins"],
-    ],
+    [["test", "-p", "adl-download-source", "--lib"]],
   );
 });
 

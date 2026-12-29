@@ -6,11 +6,8 @@
  * （2026-10-30 实测：两个提交带着 `cargo fmt` 差异）。本脚本补上这一腿：
  *
  * - `cargo fmt --all -- --check`：永远执行（秒级）；
- * - 仅当本次推送涉及 Rust 源码/构建配置时执行 clippy（受影响 crate 口径，
- *   未改壳层时 `--workspace --exclude adlo`；与 `check:all` 的全工作区口径
- *   只在「有壳层改动」时才一致）；
- * - 含壳层改动时先调 `scripts/build-stage-sidecar.ps1 -Profile debug` 生成
- *   `src-tauri/binaries/adl-server-<triple>.exe`（重副作用：会写构建产物；该脚本仅 Windows）。
+ * - 仅当本次推送涉及 Rust 源码/构建配置时执行 clippy（受影响 crate 口径；
+ *   工作区级变更走 `--workspace --exclude adlo` 以跳过过渡壳 crate）。
  *
  * 用法：node scripts/check-rust-changed.mjs [--base <ref>] [--all] [--skip-fmt] [--skip-test]
  * 相同 Rust 变更摘要的重复调用会复用 `.adl-instance/check-rust-clippy-cache.json` 跳过 clippy（`--all` 强制重跑）。
@@ -22,7 +19,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { findLockedDevExecutables, devStopHint } from "./dev-instance.mjs";
 import { changedFiles, createGit, resolveBase, resolveRepoRoot } from "./lib/git-scope.mjs";
 import { activeLoggedJobs, worktreeLogRoot } from "./run-logged.mjs";
 import { vendoredPackages } from "./vendored-crates.mjs";
@@ -38,7 +34,6 @@ export function isRustPath(file) {
   }
   return (
     file.includes("/crates/") ||
-    file.startsWith("adlo/src-tauri/") ||
     file.startsWith("adlo/browser-engine/") ||
     file.startsWith("adlo/rune-app/") ||
     file === "adlo/Cargo.toml" ||
@@ -49,11 +44,11 @@ export function isRustPath(file) {
   );
 }
 
-/** 从变更路径提取受影响的 crate 目录（`crates/<dir>`、`src-tauri`、`browser-engine`、`rune-app`）。 */
+/** 从变更路径提取受影响的 crate 目录（`crates/<dir>`、`browser-engine`、`rune-app`）。 */
 export function affectedCrateDirs(files) {
   const dirs = new Set();
   for (const file of files) {
-    const match = /^adlo\/(crates\/[^/]+|src-tauri|browser-engine|rune-app)\//.exec(file);
+    const match = /^adlo\/(crates\/[^/]+|browser-engine|rune-app)\//.exec(file);
     if (match) {
       dirs.add(match[1]);
     }
@@ -205,27 +200,14 @@ function writeClippyCache(cachePath, payload) {
   }
 }
 
-/**
- * pre-push 是否需要先 stage sidecar：仅当 clippy 会编译壳层（`src-tauri`）时。
- * 从受影响 crate 直接判定，避免从 argv 反推（`--exclude adlo` 的值
- * 也会被 `args.includes('adlo')` 命中）。
- */
-export function shouldStageSidecar(files) {
-  return affectedCrateDirs(files).includes("src-tauri");
-}
-
 export function clippyArgs(files) {
   const workspaceLevel = files.some((file) => WORKSPACE_LEVEL_FILES.has(file));
   const dirs = affectedCrateDirs(files);
-  const shellChanged = shouldStageSidecar(files);
   const args = ["clippy"];
   if (workspaceLevel || dirs.length === 0) {
     args.push("--workspace");
-    // 未改壳层时排除 shell：tauri-build 会在构建脚本里复制 sidecar，运行中的桌面实例
-    // 会锁住 target/debug/adl-server.exe，导致 clippy 误报 PermissionDenied。
-    if (!shellChanged) {
-      args.push("--exclude", "adlo");
-    }
+    // 过渡壳 crate `adlo` 仍在 workspace 中时排除它，避免 tauri-build 的 sidecar/资源校验。
+    args.push("--exclude", "adlo");
     // vendored crate 的 examples/tests 依赖上游仓库布局，作为下游依赖编译不过；
     // 它们的正确性由我们自己的测试覆盖（见 scripts/vendored-crates.mjs）。
     for (const pkg of vendoredPackages()) {
@@ -292,41 +274,25 @@ export function cefClippyEnv(
  *
  * - 工作区级变更 / 无法定位 crate：`--workspace --lib`（保持快、稳）；
  * - 只影响普通 crate：`-p <pkg...> --lib`；
- * - 影响外壳 crate（`src-tauri`，**bin-only，无 lib.rs**）：单独 `-p adlo --bins`，
- *   否则 `-p adlo --lib` 会直接以 "no library targets found" 失败（本仓实测）。
+ * - 只影响 bin-only crate（如 `browser-engine`）：`-p <pkg> --bins`。
  *
  * 变更的集成测试目前仍由开发者按需 `cargo test -p <crate> --tests` 覆盖。
  */
 export function testCommands(files) {
   const workspaceLevel = files.some((file) => WORKSPACE_LEVEL_FILES.has(file));
   const dirs = affectedCrateDirs(files);
-  const shellChanged = shouldStageSidecar(files);
   if (workspaceLevel) {
-    const args = ["test", "--workspace"];
-    if (!shellChanged) {
-      args.push("--exclude", "adlo");
-    }
-    args.push("--lib");
-    // `--workspace --lib` 会静默跳过 bin-only crate（adlo、adlo-browser-engine）：
-    // 含壳层改动时补跑 adlo bins；browser-engine 的单元测试在 bin 内，始终补跑。
-    const commands = [args];
-    if (shellChanged) {
-      commands.push(["test", "-p", "adlo", "--bins"]);
-    }
-    commands.push(["test", "-p", "adlo-browser-engine", "--bins"]);
-    return commands;
+    const args = ["test", "--workspace", "--exclude", "adlo", "--lib"];
+    // `--workspace --lib` 会静默跳过 bin-only crate（adlo-browser-engine）。
+    return [args, ["test", "-p", "adlo-browser-engine", "--bins"]];
   }
   if (dirs.length === 0) {
     return [["test", "--workspace", "--exclude", "adlo", "--lib"]];
   }
   const commands = [];
-  const crateDirs = dirs.filter((dir) => dir !== "src-tauri");
   const hasLib = (dir) => fs.existsSync(path.join(implRoot, dir, "src", "lib.rs"));
-  const libDirs = crateDirs.filter(hasLib);
-  const binOnlyDirs = [
-    ...crateDirs.filter((dir) => !hasLib(dir)),
-    ...(dirs.includes("src-tauri") ? ["src-tauri"] : []),
-  ];
+  const libDirs = dirs.filter(hasLib);
+  const binOnlyDirs = dirs.filter((dir) => !hasLib(dir));
   if (libDirs.length > 0) {
     commands.push(["test", ...libDirs.flatMap((dir) => ["-p", packageNameOf(dir)]), "--lib"]);
   }
@@ -424,48 +390,6 @@ function main() {
         `[check-rust] clippy skipped (unchanged since full pass at ${cacheHit.recordedAt ?? "unknown time"})`,
       );
     } else {
-      // 含壳层时先 stage sidecar：`src-tauri` 的 build script 会校验
-      // `bundle.externalBin`（`src-tauri/binaries/adl-server-<triple>.exe`），
-      // 干净工作树直接 clippy 会以「resource path ... doesn't exist」失败。
-      // 与 `pnpm run cargo:build/check/clippy/test` 的前置步骤保持一致（pre-push 也不能漏）。
-      // 判定直接来自受影响 crate（不要从 argv 反推：`--exclude adlo` 的值
-      // 同样会被 `args.includes('adlo')` 命中）。
-      const compilesShell = shouldStageSidecar(rustFiles);
-      if (compilesShell && process.platform !== "win32") {
-        console.error(
-          "[check-rust] 含 src-tauri 改动：externalBin 校验依赖 Windows staging 脚本（scripts/build-stage-sidecar.ps1），" +
-            "当前平台无法自动完成。请在 Windows 环境执行该推送，或在 Windows 上先跑 `pnpm run cargo:check` 再推送。",
-        );
-        process.exit(1);
-      }
-      if (compilesShell) {
-        // 运行中的桌面实例会锁住 target/debug 下的 exe（app 与 adl-server），
-        // 让 staging / clippy 在构建到一半时才以 PermissionDenied 失败。先探测并
-        // 给出可执行的停止命令，避免把环境问题误判成代码问题。
-        const locked = findLockedDevExecutables(implRoot);
-        if (locked.length > 0) {
-          console.error("[check-rust] 本工作树的桌面实例正在运行，构建产物被占用：");
-          for (const file of locked) {
-            console.error(`  - ${file}`);
-          }
-          console.error(`[check-rust] ${devStopHint()}。`);
-          process.exit(1);
-        }
-        // 参数与 package.json#stage:sidecar 保持一致（-Profile debug）。
-        run(
-          "powershell",
-          [
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            path.join(implRoot, "scripts", "build-stage-sidecar.ps1"),
-            "-Profile",
-            "debug",
-          ],
-          "stage sidecar (shell build)",
-        );
-      }
       run(cargo, args, `cargo ${args.join(" ")}`);
       if (cefArgs) {
         run(cargo, cefArgs, `cargo ${cefArgs.join(" ")}`, cefClippyEnv());
