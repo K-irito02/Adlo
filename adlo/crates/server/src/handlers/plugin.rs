@@ -308,6 +308,29 @@ struct BuiltinEntry {
     dismissed: bool,
 }
 
+/// 编译期内嵌的插件规范（APS），桌面与浏览器模式共用同一份本地副本。
+const PLUGIN_SPEC_DOC: &str = include_str!("../../../../../docs/plugin-spec/SPEC.md");
+
+fn write_local_spec(data_dir: &std::path::Path) -> Result<std::path::PathBuf, AppError> {
+    let path = data_dir.join("docs").join("plugin-spec").join("SPEC.md");
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| AppError::Io(e.to_string()))?;
+    }
+    std::fs::write(&path, PLUGIN_SPEC_DOC).map_err(|e| AppError::Io(e.to_string()))?;
+    Ok(path)
+}
+
+/// `GET /plugin/local-spec`：把内嵌规范写到 `<数据根>/docs/plugin-spec/SPEC.md` 并返回路径。
+pub async fn local_spec(State(state): State<ServerState>) -> impl IntoResponse {
+    let data_dir = state.data_dir.clone();
+    let result = run_blocking(move || -> Result<serde_json::Value, AppError> {
+        let path = write_local_spec(&data_dir)?;
+        Ok(serde_json::json!({ "path": path.to_string_lossy() }))
+    })
+    .await;
+    ipc::to_response(result)
+}
+
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetQuery {
@@ -589,6 +612,20 @@ mod tests {
         .expect_err("超过总预算必须拒绝");
 
         assert!(matches!(error, AppError::InvalidInput(_)), "{error}");
+    }
+
+    #[test]
+    fn local_spec_writes_embedded_document_under_data_dir() {
+        let root = std::env::temp_dir().join(format!("adl-local-spec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = write_local_spec(&root).expect("写入本地规范失败");
+        let written = std::fs::read_to_string(&path).expect("读取本地规范失败");
+        assert_eq!(written, PLUGIN_SPEC_DOC);
+        assert!(
+            path.ends_with("docs/plugin-spec/SPEC.md")
+                || path.ends_with("docs\\plugin-spec\\SPEC.md")
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

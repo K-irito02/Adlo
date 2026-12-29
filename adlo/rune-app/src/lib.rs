@@ -3903,6 +3903,7 @@ mod tests {
         let tree = rt.accessibility_json();
         for key in [
             "plugins-panel",
+            "plugins-dev-doc",
             "plugins-refresh",
             "plugin-row-0",
             "plugin-toggle-0",

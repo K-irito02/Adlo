@@ -117,6 +117,7 @@ pub enum PeripheralOp {
     ClipboardClear,
     LoadSysmon,
     LoadPlugins,
+    LocalSpecDoc,
     PluginStatus {
         id: String,
         status: String,
@@ -167,6 +168,7 @@ impl PeripheralOp {
             Self::ClipboardClear => "清空剪贴板历史",
             Self::LoadSysmon => "读取系统监控",
             Self::LoadPlugins => "读取插件列表",
+            Self::LocalSpecDoc => "准备插件开发文档",
             Self::PluginStatus { .. } => "更新插件状态",
             Self::PluginUninstall { .. } => "卸载插件",
             Self::ContentScripts { .. } => "判定插件内容脚本",
@@ -195,6 +197,7 @@ pub enum PeripheralUpdate {
     Clipboard(Result<Vec<ClipboardItemView>, String>),
     Sysmon(Result<SysmonView, String>),
     Plugins(Result<Vec<PluginView>, String>),
+    LocalSpec(Result<String, String>),
 }
 
 fn ipc_data(body: &str) -> Result<Value, String> {
@@ -490,6 +493,7 @@ mod native {
                     | PeripheralOp::DownloadUpdate { .. }
                     | PeripheralOp::InstallUpdate { .. }
                     | PeripheralOp::LoadStagedUpdate { .. } => PeripheralUpdate::Update(Err(error)),
+                    PeripheralOp::LocalSpecDoc => PeripheralUpdate::LocalSpec(Err(error)),
                     PeripheralOp::LoadPlugins
                     | PeripheralOp::PluginStatus { .. }
                     | PeripheralOp::PluginUninstall { .. } => PeripheralUpdate::Plugins(Err(error)),
@@ -578,6 +582,17 @@ mod native {
                 PeripheralUpdate::Sysmon(result)
             },
             PeripheralOp::LoadPlugins => PeripheralUpdate::Plugins(load_plugins(&client, base_url)),
+            PeripheralOp::LocalSpecDoc => {
+                let result = get_body(&client, &format!("{base_url}/plugin/local-spec"))
+                    .and_then(|body| ipc_data(&body))
+                    .and_then(|data| {
+                        data.get("path")
+                            .and_then(|value| value.as_str())
+                            .map(str::to_string)
+                            .ok_or_else(|| "响应缺少 path".to_string())
+                    });
+                PeripheralUpdate::LocalSpec(result)
+            },
             PeripheralOp::PluginStatus { id, status } => {
                 let result = post_body(
                     &client,
@@ -692,6 +707,7 @@ pub fn run(_base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
         },
         PeripheralOp::LoadSysmon => PeripheralUpdate::Sysmon(Err(error)),
         PeripheralOp::ContentScripts { .. } => PeripheralUpdate::ContentScripts(Err(error)),
+        PeripheralOp::LocalSpecDoc => PeripheralUpdate::LocalSpec(Err(error)),
         PeripheralOp::WslDetect => PeripheralUpdate::Wsl(Err(error)),
         PeripheralOp::MediaSessionUpdate { .. }
         | PeripheralOp::MediaSessionClear

@@ -39,6 +39,7 @@ pub struct PeripheralUiState {
     pub wsl_error: Option<String>,
     pub media_session_note: Option<String>,
     pub media_session_error: Option<String>,
+    pub plugin_doc_error: Option<String>,
     pub error: Option<String>,
     pub clipboard_open: bool,
     pub sysmon_open: bool,
@@ -139,6 +140,25 @@ pub fn apply_update(state: &mut State, update: PeripheralUpdate) {
             state.periph.media_session_error = Some(error.clone());
             state.shell.push_toast(error, ToastKind::Error);
         },
+        PeripheralUpdate::LocalSpec(Ok(path)) => {
+            state.periph.plugin_doc_error = None;
+            let path = std::path::Path::new(&path);
+            match (path.parent(), path.file_name().and_then(|name| name.to_str())) {
+                (Some(parent), Some(name)) => crate::workspace_ui::open_file(
+                    state,
+                    parent.to_string_lossy().into_owned(),
+                    name.to_string(),
+                ),
+                _ => {
+                    state.periph.plugin_doc_error =
+                        Some(label(state.lang, "pluginDevDocOpenFailed"));
+                },
+            }
+        },
+        PeripheralUpdate::LocalSpec(Err(error)) => {
+            state.periph.plugin_doc_error = Some(error.clone());
+            state.shell.push_toast(error, ToastKind::Error);
+        },
     }
 }
 
@@ -204,6 +224,15 @@ pub fn plugins_view(state: &State, t: &Theme, lang: Lang) -> El {
                 .grow(1.0),
         )
         .child(
+            raw_text(label(lang, "pluginDevDoc"))
+                .key("plugins-dev-doc")
+                .role("button")
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.accent)
+                .on_press(|state: &mut State| request(state, PeripheralOp::LocalSpecDoc)),
+        )
+        .child(
             raw_text("刷新")
                 .key("plugins-refresh")
                 .role("button")
@@ -213,6 +242,15 @@ pub fn plugins_view(state: &State, t: &Theme, lang: Lang) -> El {
                 .on_press(|state: &mut State| request(state, PeripheralOp::LoadPlugins)),
         );
     let mut body = col().key("plugins-panel").w_full().gap(6.0).child(header);
+    if let Some(error) = &state.periph.plugin_doc_error {
+        body = body.child(
+            raw_text(error.clone())
+                .key("plugins-dev-doc-error")
+                .font(type_::LABEL)
+                .color(t.danger)
+                .wrap(),
+        );
+    }
     if let Some(error) = &state.periph.error {
         body = body.child(
             raw_text(error.clone()).key("plugins-error").font(type_::LABEL).color(t.danger).wrap(),

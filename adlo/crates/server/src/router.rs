@@ -43,6 +43,7 @@ pub fn app_router(_state: ServerState) -> Router<ServerState> {
         .route("/plugin/list", get(handlers::plugin::list))
         .route("/plugin/import", post(handlers::plugin::import))
         .route("/plugin-asset", get(handlers::plugin::asset))
+        .route("/plugin/local-spec", get(handlers::plugin::local_spec))
         .route("/plugin/status", post(handlers::plugin::set_status))
         .route("/plugin/grants", post(handlers::plugin::set_grants))
         .route("/plugin/uninstall", post(handlers::plugin::uninstall))
