@@ -199,6 +199,50 @@ fn choice_button(
         .color(if active { t.text } else { t.text_secondary })
 }
 
+pub(crate) fn environment_diagnostic_report(snapshot: &Snapshot) -> String {
+    let mut lines = vec!["Adlo 环境诊断报告".to_string()];
+    lines.push(format!("dataDir: {}", snapshot.data_dir));
+    if let Some(port) = snapshot.health_port {
+        lines.push(format!("healthPort: {port}"));
+    }
+    if let Some(task) = &snapshot.task {
+        let percent = task.percent.map(|value| format!("{value}%")).unwrap_or_else(|| "—".into());
+        lines.push(format!(
+            "task: kind={} phase={} percent={} error={}",
+            task.kind,
+            task.phase,
+            percent,
+            task.error.as_deref().unwrap_or("none")
+        ));
+    }
+    for (dep, key) in [
+        ("node", "environmentDepNode"),
+        ("git", "environmentDepGit"),
+        ("bash", "environmentDepBash"),
+        ("cef", "environmentDepCef"),
+        ("webview2", "environmentDepWebview2"),
+        ("adlserver", "environmentDepAdlserver"),
+    ] {
+        let summary = snapshot.dep(dep);
+        lines.push(format!(
+            "{key} ({dep}): {} path={}",
+            summary.display_line(),
+            summary.path.as_deref().unwrap_or("—")
+        ));
+    }
+    lines.push(format!(
+        "dsh: ready={} note={}",
+        snapshot.dsh_ready,
+        if snapshot.dsh_note.is_empty() { "—" } else { snapshot.dsh_note.as_str() }
+    ));
+    lines.push(format!(
+        "opencode: ready={} note={}",
+        snapshot.opencode_ready,
+        if snapshot.opencode_note.is_empty() { "—" } else { snapshot.opencode_note.as_str() }
+    ));
+    lines.join("\n")
+}
+
 #[allow(clippy::too_many_lines)]
 fn environment_view(state: &State, snapshot: Option<&Snapshot>, t: &Theme, lang: Lang) -> El {
     use crate::transport::Op;
@@ -320,6 +364,59 @@ fn environment_view(state: &State, snapshot: Option<&Snapshot>, t: &Theme, lang:
                     }),
             ),
     );
+    if let Some(snap) = snapshot {
+        let mut diagnostic_actions = col()
+            .key("env-diagnostic-actions")
+            .w_full()
+            .gap(4.0)
+            .child(
+                raw_text(label(lang, "environmentCopyForAgentNote"))
+                    .key("env-diagnostic-copy")
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(move |state: &mut State, tx: &mut rune::Tx| {
+                        if let Some(snap) = state.snapshot() {
+                            tx.copy(environment_diagnostic_report(snap));
+                            state.env_report_note = Some(label(lang, "firstRunCopySuccess"));
+                        }
+                    }),
+            )
+            .child(
+                raw_text(if state.env_report_open {
+                    label(lang, "firstRunClose")
+                } else {
+                    label(lang, "firstRunPreview")
+                })
+                .key("env-diagnostic-preview-toggle")
+                .role("button")
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .on_press(|state: &mut State, _tx: &mut rune::Tx| {
+                    state.env_report_open = !state.env_report_open;
+                }),
+            );
+        if let Some(note) = &state.env_report_note {
+            diagnostic_actions = diagnostic_actions.child(
+                raw_text(note.clone())
+                    .key("env-diagnostic-copy-note")
+                    .font(type_::LABEL)
+                    .color(t.success),
+            );
+        }
+        view = view.child(diagnostic_actions);
+        if state.env_report_open {
+            view = view.child(
+                raw_text(environment_diagnostic_report(snap))
+                    .key("env-diagnostic-preview")
+                    .font(type_::LABEL.mono())
+                    .color(t.text_secondary)
+                    .wrap(),
+            );
+        }
+    }
     let unmet = deps.len().saturating_sub(ready_count);
     if snapshot.is_some() && unmet > 0 {
         view = view.child(

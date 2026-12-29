@@ -125,6 +125,8 @@ struct State {
     harness_latest: Latest<(harness::HarnessOp, harness::HarnessUpdate)>,
     dsh_port_conflict: Option<harness::DshPortConflict>,
     env_custom_input: TextEdit,
+    env_report_open: bool,
+    env_report_note: Option<String>,
     settings_search_input: TextEdit,
     settings_highlight: Option<String>,
     update_progress: Option<update::DownloadProgress>,
@@ -192,6 +194,8 @@ impl State {
             harness_latest: Latest::default(),
             dsh_port_conflict: None,
             env_custom_input: TextEdit::new(""),
+            env_report_open: false,
+            env_report_note: None,
             settings_search_input: TextEdit::new(""),
             settings_highlight: None,
             update_progress: None,
@@ -247,6 +251,8 @@ impl State {
             harness_inflight: false,
             dsh_port_conflict: None,
             env_custom_input: TextEdit::new(""),
+            env_report_open: false,
+            env_report_note: None,
             settings_search_input: TextEdit::new(""),
             settings_highlight: None,
             update_progress: None,
@@ -4095,7 +4101,7 @@ mod tests {
             ..Default::default()
         };
         state.status = Status::Ready(Box::new(snapshot));
-        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 1600.0), rune::Env::new(false, 1.0));
         rt.frame(0.0);
         let tree = rt.accessibility_json();
         for key in [
@@ -4108,6 +4114,9 @@ mod tests {
             "env-wizard-resume-row",
             "env-wizard-resume-banner",
             "env-wizard-resume",
+            "env-diagnostic-actions",
+            "env-diagnostic-copy",
+            "env-diagnostic-preview-toggle",
             "settings-env-refresh",
             "settings-env-reset-defaults",
             "env-dep-node",
@@ -4130,10 +4139,61 @@ mod tests {
         ] {
             assert!(by_key(&tree, key).is_some(), "missing env key {key}");
         }
+        rt.click("env-diagnostic-preview-toggle");
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "env-diagnostic-preview").is_some());
+        rt.click("env-diagnostic-copy");
+        rt.frame(0.0);
+        assert!(rt.state.env_report_note.is_some());
         assert!(!rt.state.shell.wizard_open);
         rt.click("env-wizard-resume");
         rt.frame(0.0);
         assert!(rt.state.shell.wizard_open);
+    }
+
+    #[test]
+    fn environment_diagnostic_report_lists_all_dependencies_and_task() {
+        let snapshot = Snapshot {
+            data_dir: "/data/root".into(),
+            health_port: Some(41234),
+            node: DepSummary {
+                effective: "host".into(),
+                baseline_version: "24.22.1".into(),
+                installed_version: Some("24.22.1".into()),
+                meets_baseline: true,
+                mode: "host".into(),
+                path: Some("/hosted/node/node.exe".into()),
+            },
+            task: Some(TaskSummary {
+                kind: "env-node-install".into(),
+                phase: "failed".into(),
+                percent: Some(40),
+                error: Some("disk full".into()),
+            }),
+            dsh_ready: true,
+            dsh_note: "system".into(),
+            opencode_ready: false,
+            opencode_note: "missing".into(),
+            ..Default::default()
+        };
+        let report = settings_ui::environment_diagnostic_report(&snapshot);
+        assert!(report.contains("dataDir: /data/root"));
+        assert!(report.contains("healthPort: 41234"));
+        assert!(report.contains("env-node-install"));
+        assert!(report.contains("disk full"));
+        for key in [
+            "environmentDepNode",
+            "environmentDepGit",
+            "environmentDepBash",
+            "environmentDepCef",
+            "environmentDepWebview2",
+            "environmentDepAdlserver",
+        ] {
+            assert!(report.contains(key), "missing {key}");
+        }
+        assert!(report.contains("dsh: ready=true note=system"));
+        assert!(report.contains("opencode: ready=false note=missing"));
     }
 
     #[test]
