@@ -148,6 +148,12 @@ pub enum PeripheralOp {
         current_version: String,
     },
     WslDetect,
+    MediaSessionUpdate {
+        title: String,
+        status: String,
+    },
+    MediaSessionClear,
+    MediaSessionCommands,
 }
 
 impl PeripheralOp {
@@ -171,6 +177,9 @@ impl PeripheralOp {
             Self::InstallUpdate { .. } => "启动应用更新安装器",
             Self::LoadStagedUpdate { .. } => "恢复暂存更新信息",
             Self::WslDetect => "检测 WSL 发行版",
+            Self::MediaSessionUpdate { .. } => "更新系统媒体会话",
+            Self::MediaSessionClear => "清除系统媒体会话",
+            Self::MediaSessionCommands => "读取系统媒体按钮回调",
         }
     }
 }
@@ -182,6 +191,7 @@ pub enum PeripheralUpdate {
     DefaultBrowser(Result<crate::default_browser::DefaultBrowserStatus, String>),
     Update(Result<crate::update::UpdateCheckView, String>),
     Wsl(Result<WslDetectionView, String>),
+    MediaSession(Result<String, String>),
     Clipboard(Result<Vec<ClipboardItemView>, String>),
     Sysmon(Result<SysmonView, String>),
     Plugins(Result<Vec<PluginView>, String>),
@@ -468,6 +478,11 @@ mod native {
                         PeripheralUpdate::ContentScripts(Err(error))
                     },
                     PeripheralOp::WslDetect => PeripheralUpdate::Wsl(Err(error)),
+                    PeripheralOp::MediaSessionUpdate { .. }
+                    | PeripheralOp::MediaSessionClear
+                    | PeripheralOp::MediaSessionCommands => {
+                        PeripheralUpdate::MediaSession(Err(error))
+                    },
                     PeripheralOp::DefaultBrowserStatus | PeripheralOp::DefaultBrowserRegister => {
                         PeripheralUpdate::DefaultBrowser(Err(error))
                     },
@@ -587,6 +602,39 @@ mod native {
                     log_dir,
                 ))
             },
+            PeripheralOp::MediaSessionUpdate { title, status } => {
+                let status = match status.as_str() {
+                    "playing" => crate::media_session::PlaybackStatus::Playing,
+                    "paused" => crate::media_session::PlaybackStatus::Paused,
+                    _ => crate::media_session::PlaybackStatus::Stopped,
+                };
+                let ok = crate::media_session::update(crate::media_session::NowPlaying {
+                    title: title.clone(),
+                    status,
+                    position_ms: Some(0.0),
+                    duration_ms: None,
+                });
+                PeripheralUpdate::MediaSession(if ok {
+                    Ok(format!("已更新系统媒体卡片：{}（{}）", title, status.id()))
+                } else {
+                    Err("系统媒体会话辅助进程不可用（仅 Windows 桌面且随包分发）".to_string())
+                })
+            },
+            PeripheralOp::MediaSessionClear => {
+                PeripheralUpdate::MediaSession(if crate::media_session::clear() {
+                    Ok("已清除系统媒体卡片".to_string())
+                } else {
+                    Err("系统媒体会话辅助进程不可用（仅 Windows 桌面且随包分发）".to_string())
+                })
+            },
+            PeripheralOp::MediaSessionCommands => {
+                let commands = crate::media_session::take_commands();
+                PeripheralUpdate::MediaSession(Ok(if commands.is_empty() {
+                    "无媒体按钮回调".to_string()
+                } else {
+                    format!("媒体按钮回调：{}", commands.join(", "))
+                }))
+            },
             PeripheralOp::WslDetect => {
                 let result = post_body(
                     &client,
@@ -645,6 +693,9 @@ pub fn run(_base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
         PeripheralOp::LoadSysmon => PeripheralUpdate::Sysmon(Err(error)),
         PeripheralOp::ContentScripts { .. } => PeripheralUpdate::ContentScripts(Err(error)),
         PeripheralOp::WslDetect => PeripheralUpdate::Wsl(Err(error)),
+        PeripheralOp::MediaSessionUpdate { .. }
+        | PeripheralOp::MediaSessionClear
+        | PeripheralOp::MediaSessionCommands => PeripheralUpdate::MediaSession(Err(error)),
         PeripheralOp::DefaultBrowserStatus | PeripheralOp::DefaultBrowserRegister => {
             PeripheralUpdate::DefaultBrowser(Err(error))
         },

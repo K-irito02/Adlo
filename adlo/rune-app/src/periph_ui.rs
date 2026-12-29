@@ -37,6 +37,8 @@ pub struct PeripheralUiState {
     pub update_check: Option<UpdateCheckView>,
     pub wsl: Option<WslDetectionView>,
     pub wsl_error: Option<String>,
+    pub media_session_note: Option<String>,
+    pub media_session_error: Option<String>,
     pub error: Option<String>,
     pub clipboard_open: bool,
     pub sysmon_open: bool,
@@ -126,6 +128,14 @@ pub fn apply_update(state: &mut State, update: PeripheralUpdate) {
         },
         PeripheralUpdate::Wsl(Err(error)) => {
             state.periph.wsl_error = Some(error.clone());
+            state.shell.push_toast(error, ToastKind::Error);
+        },
+        PeripheralUpdate::MediaSession(Ok(note)) => {
+            state.periph.media_session_note = Some(note);
+            state.periph.media_session_error = None;
+        },
+        PeripheralUpdate::MediaSession(Err(error)) => {
+            state.periph.media_session_error = Some(error.clone());
             state.shell.push_toast(error, ToastKind::Error);
         },
     }

@@ -371,6 +371,99 @@ fn browser_view(state: &State, t: &Theme, lang: Lang) -> El {
                 .wrap(),
         );
     }
+    view = view.child(
+        row()
+            .key("settings-browser-media-session-row")
+            .w_full()
+            .center_y()
+            .gap(6.0)
+            .child(
+                raw_text("系统媒体卡片")
+                    .key("settings-browser-media-session-label")
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+            )
+            .child(
+                raw_text("播放")
+                    .key("settings-browser-media-play")
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(|state: &mut State| {
+                        crate::periph_ui::request(
+                            state,
+                            crate::periph::PeripheralOp::MediaSessionUpdate {
+                                title: "Adlo 媒体会话".to_string(),
+                                status: "playing".to_string(),
+                            },
+                        );
+                    }),
+            )
+            .child(
+                raw_text("暂停")
+                    .key("settings-browser-media-pause")
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(|state: &mut State| {
+                        crate::periph_ui::request(
+                            state,
+                            crate::periph::PeripheralOp::MediaSessionUpdate {
+                                title: "Adlo 媒体会话".to_string(),
+                                status: "paused".to_string(),
+                            },
+                        );
+                    }),
+            )
+            .child(
+                raw_text("清除")
+                    .key("settings-browser-media-clear")
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.text_secondary)
+                    .on_press(|state: &mut State| {
+                        crate::periph_ui::request(
+                            state,
+                            crate::periph::PeripheralOp::MediaSessionClear,
+                        );
+                    }),
+            )
+            .child(
+                raw_text("回调")
+                    .key("settings-browser-media-commands")
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.text_secondary)
+                    .on_press(|state: &mut State| {
+                        crate::periph_ui::request(
+                            state,
+                            crate::periph::PeripheralOp::MediaSessionCommands,
+                        );
+                    }),
+            ),
+    );
+    if let Some(note) = &state.periph.media_session_note {
+        view = view.child(
+            raw_text(note.clone())
+                .key("settings-browser-media-session-note")
+                .font(type_::LABEL)
+                .color(t.success)
+                .wrap(),
+        );
+    }
+    if let Some(error) = &state.periph.media_session_error {
+        view = view.child(
+            raw_text(error.clone())
+                .key("settings-browser-media-session-error")
+                .font(type_::LABEL)
+                .color(t.danger)
+                .wrap(),
+        );
+    }
     view
 }
 

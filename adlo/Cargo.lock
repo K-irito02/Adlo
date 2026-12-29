@@ -484,6 +484,7 @@ dependencies = [
  "uds_windows",
  "wasm-bindgen",
  "web-sys",
+ "windows 0.61.3",
 ]
 
 [[package]]

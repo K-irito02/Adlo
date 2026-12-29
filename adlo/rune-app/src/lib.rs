@@ -20,6 +20,7 @@ mod harness;
 mod harness_ui;
 mod i18n;
 mod i18n_catalog;
+mod media_session;
 mod model;
 mod patch;
 mod patch_ui;
@@ -3865,6 +3866,11 @@ mod tests {
             "settings-browser-default-actions",
             "settings-browser-default-check",
             "settings-browser-default-register",
+            "settings-browser-media-session-row",
+            "settings-browser-media-play",
+            "settings-browser-media-pause",
+            "settings-browser-media-clear",
+            "settings-browser-media-commands",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing browser key {key}");
         }
