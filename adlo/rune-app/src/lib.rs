@@ -3639,6 +3639,57 @@ mod tests {
     }
 
     #[test]
+    fn editor_highlight_preview_renders_tokens_and_folds() {
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_center(CenterTabKind::File);
+        state.editor.open_document(
+            "/repo",
+            "src/main.rs",
+            workspace::FileDocument {
+                path: "src/main.rs".into(),
+                content: "fn a() {\n    let x = 42;\n}\n".into(),
+                last_modified_at: 1,
+            },
+            Vec::new(),
+        );
+        state.editor.highlight = true;
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "editor-toggle-highlight",
+            "editor-highlighted",
+            "highlight-line-0",
+            "editor-fold-0",
+            "highlight-gutter-1",
+            "highlight-line-2",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing highlight key {key}");
+        }
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_center(CenterTabKind::File);
+        state.editor.open_document(
+            "/repo",
+            "src/main.rs",
+            workspace::FileDocument {
+                path: "src/main.rs".into(),
+                content: "fn a() {\n    let x = 42;\n}\n".into(),
+                last_modified_at: 1,
+            },
+            Vec::new(),
+        );
+        state.editor.highlight = true;
+        state.editor.collapsed_folds.insert(0);
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "editor-fold-summary-0").is_some());
+        assert!(by_key(&tree, "highlight-line-1").is_none());
+    }
+
+    #[test]
     fn editor_media_preview_renders_meta_and_image() {
         let mut state = State::new(None);
         state.shell.wizard_open = false;

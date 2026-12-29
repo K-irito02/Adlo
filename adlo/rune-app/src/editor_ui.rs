@@ -6,7 +6,10 @@ use rune::{Color, El, SurfaceFit, Tx, col, el, icon, row, text_input};
 
 use crate::State;
 use crate::components::{ICON_CLOSE, ICON_FILE, ICON_REFRESH, icon_button};
-use crate::editor::{DiffTag, MarkdownKind, diff_lines, markdown_lines};
+use crate::editor::{
+    DiffTag, MarkdownKind, SyntaxKind, diff_lines, fold_regions, highlight_line, markdown_lines,
+    visible_folded_lines,
+};
 use crate::i18n::{Lang, t_lang};
 use crate::shell::{CenterTabKind, ToastKind};
 use crate::theme::Theme;
@@ -198,6 +201,15 @@ pub fn editor_view(state: &State, t: &Theme, lang: Lang) -> El {
             t,
             |state, _tx| state.editor.line_numbers = !state.editor.line_numbers,
         ));
+    if !is_media && !markdown {
+        toolbar = toolbar.child(text_button(
+            "editor-toggle-highlight".to_string(),
+            if state.editor.highlight { "源码" } else { "高亮" }.to_string(),
+            state.editor.highlight,
+            t,
+            |state, _tx| state.editor.highlight = !state.editor.highlight,
+        ));
+    }
     if markdown {
         toolbar = toolbar.child(text_button(
             "editor-toggle-preview".to_string(),
@@ -256,6 +268,8 @@ pub fn editor_view(state: &State, t: &Theme, lang: Lang) -> El {
             &state.editor.active_tab().map(|tab| tab.edit.text.clone()).unwrap_or_default(),
             t,
         )
+    } else if state.editor.highlight {
+        highlighted_view(state, t, &language)
     } else {
         let edit = match state.editor.active_tab() {
             Some(tab) => &tab.edit,
@@ -354,6 +368,79 @@ pub fn editor_view(state: &State, t: &Theme, lang: Lang) -> El {
                 .child(outline_col.scroll(rune::ScrollSpec { stick_bottom: false })),
         )
         .child(status)
+}
+
+fn highlighted_view(state: &State, t: &Theme, language: &str) -> El {
+    let content = state.editor.active_tab().map(|tab| tab.edit.text.clone()).unwrap_or_default();
+    let regions = fold_regions(&content);
+    let visible = visible_folded_lines(&content, &regions, &state.editor.collapsed_folds);
+    let mut view = col()
+        .key("editor-highlighted")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .padding(8.0)
+        .gap(2.0)
+        .fill(t.bg_input)
+        .scroll(rune::ScrollSpec { stick_bottom: false });
+    for (idx, line) in visible {
+        let fold = regions.iter().filter(|region| region.start == idx).max_by_key(|r| r.end);
+        let mut row_el = row().key(format!("highlight-line-{idx}")).w_full().gap(6.0).center_y();
+        if let Some(region) = fold {
+            let collapsed = state.editor.collapsed_folds.contains(&idx);
+            let toggle_idx = idx;
+            row_el = row_el.child(
+                raw_text(if collapsed { "▸" } else { "▾" })
+                    .key(format!("editor-fold-{idx}"))
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(move |state: &mut State, _tx: &mut Tx| {
+                        if !state.editor.collapsed_folds.remove(&toggle_idx) {
+                            state.editor.collapsed_folds.insert(toggle_idx);
+                        }
+                    }),
+            );
+            if collapsed {
+                row_el = row_el.child(
+                    raw_text(format!("… {} 行", region.end.saturating_sub(region.start)))
+                        .key(format!("editor-fold-summary-{idx}"))
+                        .font(type_::LABEL)
+                        .color(t.text_muted),
+                );
+            }
+        } else {
+            row_el = row_el.child(el().w(10.0));
+        }
+        row_el = row_el.child(
+            raw_text(format!("{:>4}", idx + 1))
+                .key(format!("highlight-gutter-{idx}"))
+                .font(type_::BODY.mono())
+                .color(t.text_muted),
+        );
+        let tokens = highlight_line(line, language);
+        let line_el = if tokens.is_empty() {
+            raw_text(line.to_string()).font(type_::BODY.mono()).color(t.text)
+        } else {
+            let spans: Vec<rune::Span> = tokens
+                .into_iter()
+                .map(|(start, end, kind)| {
+                    let color = match kind {
+                        SyntaxKind::Keyword => t.accent,
+                        SyntaxKind::String => t.success,
+                        SyntaxKind::Comment => t.text_muted,
+                        SyntaxKind::Number => t.warning,
+                    };
+                    rune::Span::new(start, end).color(color)
+                })
+                .collect();
+            rune::rich(line.to_string(), spans).font(type_::BODY.mono()).color(t.text)
+        };
+        row_el = row_el.child(line_el);
+        view = view.child(row_el);
+    }
+    view
 }
 
 fn media_view(state: &State, t: &Theme, workspace_path: &str, relative_path: &str) -> El {

@@ -44,6 +44,200 @@ pub fn is_media_path(path: &str) -> bool {
     media_kind_for(path).is_some()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyntaxKind {
+    Keyword,
+    String,
+    Comment,
+    Number,
+}
+
+fn keywords_for(language: &str) -> &'static [&'static str] {
+    match language {
+        "Rust" => &[
+            "fn", "let", "mut", "pub", "use", "mod", "impl", "struct", "enum", "trait", "match",
+            "if", "else", "for", "while", "loop", "return", "self", "Self", "crate", "where",
+            "async", "await", "move", "ref", "type", "const", "static", "unsafe",
+        ],
+        "TypeScript" | "JavaScript" => &[
+            "function",
+            "const",
+            "let",
+            "var",
+            "if",
+            "else",
+            "for",
+            "while",
+            "return",
+            "import",
+            "export",
+            "from",
+            "class",
+            "interface",
+            "type",
+            "async",
+            "await",
+            "new",
+            "try",
+            "catch",
+            "throw",
+            "switch",
+            "case",
+            "default",
+            "extends",
+            "implements",
+        ],
+        "Python" => &[
+            "def", "class", "import", "from", "as", "if", "elif", "else", "for", "while", "return",
+            "try", "except", "finally", "with", "lambda", "yield", "async", "await", "pass",
+            "raise", "None", "True", "False",
+        ],
+        "Shell" => &[
+            "if", "then", "else", "elif", "fi", "for", "do", "done", "while", "case", "esac",
+            "function", "export", "local", "return", "set", "echo",
+        ],
+        "SQL" => &[
+            "SELECT", "FROM", "WHERE", "INSERT", "UPDATE", "DELETE", "CREATE", "TABLE", "JOIN",
+            "ON", "GROUP", "BY", "ORDER", "LIMIT", "AND", "OR", "NOT", "NULL", "AS",
+        ],
+        _ => &["true", "false", "null", "if", "else", "return"],
+    }
+}
+
+/// Tokenize a single source line into colored byte ranges (strings, comments,
+/// numbers and language keywords). Comments run to end-of-line.
+pub fn highlight_line(line: &str, language: &str) -> Vec<(usize, usize, SyntaxKind)> {
+    let bytes = line.as_bytes();
+    let mut out = Vec::new();
+    let keywords = keywords_for(language);
+    let hash_comment = matches!(language, "Python" | "Shell" | "YAML" | "TOML");
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let c = bytes[i] as char;
+        if c == '/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            out.push((i, bytes.len(), SyntaxKind::Comment));
+            break;
+        }
+        if c == '#' && hash_comment {
+            out.push((i, bytes.len(), SyntaxKind::Comment));
+            break;
+        }
+        if c == '"' || c == '\'' || c == '`' {
+            let quote = bytes[i];
+            let start = i;
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == quote {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            out.push((start, i.min(bytes.len()), SyntaxKind::String));
+            continue;
+        }
+        if c.is_ascii_digit() {
+            let start = i;
+            while i < bytes.len()
+                && (bytes[i].is_ascii_digit()
+                    || bytes[i] == b'.'
+                    || bytes[i] == b'_'
+                    || bytes[i] == b'x'
+                    || (bytes[i] as char).is_ascii_hexdigit())
+            {
+                i += 1;
+            }
+            out.push((start, i, SyntaxKind::Number));
+            continue;
+        }
+        if c.is_ascii_alphabetic() || c == '_' {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let word = &line[start..i];
+            if keywords.contains(&word) {
+                out.push((start, i, SyntaxKind::Keyword));
+            }
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoldRegion {
+    pub start: usize,
+    pub end: usize,
+    pub label: String,
+}
+
+/// Detect brace/bracket fold regions (line spans are inclusive). Nested regions
+/// are reported independently so the caller can collapse any of them.
+pub fn fold_regions(content: &str) -> Vec<FoldRegion> {
+    let lines: Vec<&str> = content.lines().collect();
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+    let mut out = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        let before_depth = stack.len();
+        for ch in line.chars() {
+            match ch {
+                '{' | '[' => stack.push((idx, ch as usize)),
+                '}' | ']' => {
+                    if let Some((start, opener)) = stack.pop() {
+                        let matches = matches!((opener as u8 as char, ch), ('{', '}') | ('[', ']'));
+                        if matches && idx > start {
+                            out.push(FoldRegion {
+                                start,
+                                end: idx,
+                                label: lines[start].trim().to_string(),
+                            });
+                        }
+                    }
+                },
+                _ => {},
+            }
+        }
+        if before_depth == stack.len() && stack.is_empty() {
+            continue;
+        }
+    }
+    out.sort_by_key(|region| (region.start, region.end));
+    out
+}
+
+/// Lines visible when the given fold starts are collapsed: the start line is
+/// kept, hidden lines following it are removed. Returns `(line_index, text)`.
+pub fn visible_folded_lines<'a>(
+    content: &'a str,
+    regions: &[FoldRegion],
+    collapsed: &std::collections::BTreeSet<usize>,
+) -> Vec<(usize, &'a str)> {
+    let lines: Vec<&str> = content.lines().collect();
+    let mut hidden_until: Option<usize> = None;
+    let mut out = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        if let Some(end) = hidden_until {
+            if idx <= end {
+                continue;
+            }
+            hidden_until = None;
+        }
+        out.push((idx, *line));
+        if collapsed.contains(&idx)
+            && let Some(region) = regions.iter().filter(|r| r.start == idx).max_by_key(|r| r.end)
+        {
+            hidden_until = Some(region.end);
+        }
+    }
+    out
+}
+
 #[derive(Default)]
 pub struct MediaPreview {
     pub loading: bool,
@@ -151,6 +345,8 @@ pub struct EditorState {
     next_id: u64,
     pub diff: DiffState,
     pub media: MediaPreview,
+    pub highlight: bool,
+    pub collapsed_folds: std::collections::BTreeSet<usize>,
     pub word_wrap: bool,
     pub line_numbers: bool,
     pub find_input: TextEdit,
@@ -165,6 +361,8 @@ impl Default for EditorState {
             next_id: 1,
             diff: DiffState { side_by_side: true, ..Default::default() },
             media: MediaPreview::default(),
+            highlight: false,
+            collapsed_folds: std::collections::BTreeSet::new(),
             word_wrap: false,
             line_numbers: true,
             find_input: TextEdit::new(""),
@@ -553,6 +751,45 @@ mod tests {
         assert!(editor.media.pixels.is_some());
         editor.apply_media("/repo", "other.png", Err("ignored".into()));
         assert!(editor.media.error.is_none());
+    }
+
+    #[test]
+    fn highlight_line_marks_keywords_strings_comments_numbers() {
+        let tokens = highlight_line("fn main() { let x = 42; // hi", "Rust");
+        assert!(
+            tokens.iter().any(|t| t.2 == SyntaxKind::Keyword
+                && &"fn main() { let x = 42; // hi"[t.0..t.1] == "fn")
+        );
+        assert!(
+            tokens.iter().any(|t| t.2 == SyntaxKind::Keyword
+                && &"fn main() { let x = 42; // hi"[t.0..t.1] == "let")
+        );
+        assert!(tokens.iter().any(
+            |t| t.2 == SyntaxKind::Number && &"fn main() { let x = 42; // hi"[t.0..t.1] == "42"
+        ));
+        assert!(
+            tokens.iter().any(|t| t.2 == SyntaxKind::Comment
+                && &"fn main() { let x = 42; // hi"[t.0..t.1] == "// hi")
+        );
+        let py = highlight_line("def f(): return \"x\" # c", "Python");
+        assert!(py.iter().any(
+            |t| t.2 == SyntaxKind::String && &"def f(): return \"x\" # c"[t.0..t.1] == "\"x\""
+        ));
+        assert!(py.iter().any(|t| t.2 == SyntaxKind::Comment));
+        assert!(highlight_line("plain text", "Text").is_empty());
+    }
+
+    #[test]
+    fn fold_regions_and_visible_lines_collapse_nested_blocks() {
+        let source = "fn a() {\n    if x {\n        1\n    }\n}\nfn b() {}\n";
+        let regions = fold_regions(source);
+        assert!(regions.iter().any(|r| r.start == 0 && r.end == 4 && r.label == "fn a() {"));
+        assert!(regions.iter().any(|r| r.start == 1 && r.end == 3));
+        let mut collapsed = std::collections::BTreeSet::new();
+        collapsed.insert(0);
+        let visible = visible_folded_lines(source, &regions, &collapsed);
+        let indices: Vec<usize> = visible.iter().map(|(idx, _)| *idx).collect();
+        assert_eq!(indices, vec![0, 5]);
     }
 
     #[test]
