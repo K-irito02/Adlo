@@ -114,6 +114,7 @@ struct State {
     terminals: TerminalManager,
     terminal_restored: bool,
     terminal_session_sig: Option<String>,
+    wizard_state_restored: bool,
     git_vis: git_vis_ui::GitVisUiState,
     #[cfg(not(target_arch = "wasm32"))]
     git_vis_latest: Latest<(String, git_vis::GitVisBundle)>,
@@ -182,6 +183,7 @@ impl State {
             terminals: TerminalManager::default(),
             terminal_restored: false,
             terminal_session_sig: None,
+            wizard_state_restored: false,
             git_vis: git_vis_ui::GitVisUiState::default(),
             git_vis_latest: Latest::default(),
             harness: harness_ui::HarnessUiState::default(),
@@ -238,6 +240,7 @@ impl State {
             terminals: TerminalManager::default(),
             terminal_restored: false,
             terminal_session_sig: None,
+            wizard_state_restored: false,
             git_vis: git_vis_ui::GitVisUiState::default(),
             harness: harness_ui::HarnessUiState::default(),
             harness_queue: VecDeque::new(),
@@ -382,6 +385,60 @@ fn request_workspace_op(state: &mut State, op: WorkspaceOp) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+const WIZARD_STATE_FILE: &str = "first-run-wizard.json";
+
+#[cfg(not(target_arch = "wasm32"))]
+fn wizard_state_path(state: &State) -> Option<std::path::PathBuf> {
+    let data_dir = state.snapshot().map(|snap| snap.data_dir.clone()).unwrap_or_default();
+    let trimmed = data_dir.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(std::path::Path::new(trimmed).join(WIZARD_STATE_FILE))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn load_wizard_dismissed(state: &State) -> bool {
+    let Some(path) = wizard_state_path(state) else {
+        return false;
+    };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return false;
+    };
+    serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|value| value.get("dismissed").and_then(|flag| flag.as_bool()))
+        .unwrap_or(false)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn load_wizard_dismissed(_state: &State) -> bool {
+    false
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn persist_wizard_dismissed(state: &State, dismissed: bool) {
+    let Some(path) = wizard_state_path(state) else {
+        return;
+    };
+    let json = serde_json::json!({ "dismissed": dismissed }).to_string();
+    let _ = std::fs::write(&path, json);
+}
+
+#[cfg(target_arch = "wasm32")]
+fn persist_wizard_dismissed(_state: &State, _dismissed: bool) {}
+
+fn dismiss_wizard(state: &mut State) {
+    state.shell.wizard_open = false;
+    persist_wizard_dismissed(state, true);
+}
+
+pub(crate) fn reopen_wizard(state: &mut State) {
+    state.shell.wizard_open = true;
+    persist_wizard_dismissed(state, false);
+}
+
 fn apply_op_result(state: &mut State, op: Op, result: Result<Snapshot, String>) {
     state.busy = None;
     match result {
@@ -390,8 +447,14 @@ fn apply_op_result(state: &mut State, op: Op, result: Result<Snapshot, String>) 
             let message = format!("{}完成", op.busy_label());
             state.last_message = Some(message.clone());
             state.last_error = None;
+            if matches!(&op, Op::Probe { .. }) && !state.wizard_state_restored {
+                state.wizard_state_restored = true;
+                if load_wizard_dismissed(state) {
+                    state.shell.wizard_open = false;
+                }
+            }
             if matches!(&op, Op::SelectHost { .. }) {
-                state.shell.wizard_open = false;
+                dismiss_wizard(state);
                 state.shell.open_settings_group(SettingsGroup::Environment);
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -2585,7 +2648,7 @@ fn wizard_overlay(state: &State, t: &Theme, lang: Lang) -> El {
                             .key("wizard-sheet-close-button")
                             .font(type_::LABEL)
                             .color(t.accent)
-                            .on_press(|state: &mut State| state.shell.wizard_open = false),
+                            .on_press(|state: &mut State| dismiss_wizard(state)),
                     ),
                 ),
         )
@@ -3652,6 +3715,34 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
+    fn wizard_dismiss_state_persists_and_restores_on_probe() {
+        let root = std::env::temp_dir().join(format!("adlo-rune-wizard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let data_dir = root.to_string_lossy().into_owned();
+        let mut state = State::new(None);
+        state.status =
+            Status::Ready(Box::new(Snapshot { data_dir: data_dir.clone(), ..Default::default() }));
+        dismiss_wizard(&mut state);
+        assert!(!state.shell.wizard_open);
+        assert!(load_wizard_dismissed(&state));
+
+        let mut restored = State::new(None);
+        apply_op_result(
+            &mut restored,
+            Op::Probe { initial: true },
+            Ok(Snapshot { data_dir: data_dir.clone(), ..Default::default() }),
+        );
+        assert!(!restored.shell.wizard_open);
+
+        reopen_wizard(&mut restored);
+        assert!(restored.shell.wizard_open);
+        assert!(!load_wizard_dismissed(&restored));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
     fn select_host_propagates_http_errors() {
         let result = transport::run_op(
             "http://127.0.0.1:9",
@@ -3983,7 +4074,10 @@ mod tests {
         state.shell.wizard_open = false;
         state.shell.open_settings_group(SettingsGroup::Environment);
         let snapshot = Snapshot {
-            data_dir: "C:/data".into(),
+            data_dir: std::env::temp_dir()
+                .join(format!("adlo-rune-env-{}", std::process::id()))
+                .to_string_lossy()
+                .into_owned(),
             node: DepSummary {
                 effective: "host".into(),
                 mode: "host".into(),

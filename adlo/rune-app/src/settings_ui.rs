@@ -343,7 +343,7 @@ fn environment_view(state: &State, snapshot: Option<&Snapshot>, t: &Theme, lang:
                         .font(type_::LABEL)
                         .color(t.accent)
                         .on_press(|state: &mut State, _tx: &mut rune::Tx| {
-                            state.shell.wizard_open = true;
+                            crate::reopen_wizard(state);
                         }),
                 ),
         );
