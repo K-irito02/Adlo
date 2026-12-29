@@ -160,6 +160,8 @@ pub struct BrowserState {
     pub site_rules: Vec<SiteRuleView>,
     pub cdp_pending: usize,
     pub cdp_events: usize,
+    pub cdp_request_id: u64,
+    pub cdp_last: Option<String>,
     pub error: Option<String>,
     pub generation: u64,
 }
@@ -395,6 +397,23 @@ pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
                         .collect()
                 })
                 .unwrap_or_default();
+        },
+        "cdp_response" => {
+            let request_id = value.get("request_id").and_then(|v| v.as_u64()).unwrap_or(0);
+            let ok = value.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            let result = value
+                .get("result")
+                .or_else(|| value.get("error"))
+                .map(|v| v.to_string())
+                .unwrap_or_default();
+            let summary = format!("cdp #{request_id} ok={ok}: {result}");
+            state.cdp_last = Some(summary);
+            state.cdp_pending = state.cdp_pending.saturating_sub(1);
+        },
+        "cdp_event" => {
+            let method = value.get("method").and_then(|v| v.as_str()).unwrap_or("");
+            state.cdp_events = state.cdp_events.saturating_add(1);
+            state.events.push(format!("CDP 事件：{method}"));
         },
         "cdp_ledger_state" => {
             state.cdp_pending = value
@@ -859,6 +878,48 @@ mod native {
             self.note_command(sent, "清理站点");
         }
 
+        pub fn cdp_call(&self, method: String, params: serde_json::Value) {
+            let (tab_id, request_id) = match self.state.lock() {
+                Ok(mut state) => {
+                    state.cdp_request_id = state.cdp_request_id.saturating_add(1);
+                    state.cdp_pending = state.cdp_pending.saturating_add(1);
+                    state.generation = state.generation.saturating_add(1);
+                    (state.active_tab_id.max(1), state.cdp_request_id)
+                },
+                Err(_) => return,
+            };
+            let message = serde_json::json!({
+                "type": "cdp_call",
+                "tab_id": tab_id,
+                "request_id": request_id,
+                "method": method,
+                "params": params,
+            });
+            let sent = self.send_command(message);
+            if !sent {
+                self.note_command(false, "CDP");
+            } else {
+                (self.waker)();
+            }
+        }
+
+        pub fn refresh_cdp_ledger(&self) {
+            let request_id = match self.state.lock() {
+                Ok(mut state) => {
+                    state.cdp_request_id = state.cdp_request_id.saturating_add(1);
+                    state.cdp_request_id
+                },
+                Err(_) => return,
+            };
+            let sent = self.send_command(serde_json::json!({
+                "type": "cdp_ledger",
+                "request_id": request_id,
+            }));
+            if !sent {
+                self.note_command(false, "CDP 账本");
+            }
+        }
+
         pub fn set_site_rule(&self, origin: String, kind: String, allow: bool) {
             let message = serde_json::json!({
                 "type": "set_site_rule",
@@ -995,6 +1056,10 @@ impl BrowserClient {
     pub fn clear_profile_data(&self) {}
 
     pub fn set_site_rule(&self, _origin: String, _kind: String, _allow: bool) {}
+
+    pub fn cdp_call(&self, _method: String, _params: serde_json::Value) {}
+
+    pub fn refresh_cdp_ledger(&self) {}
 }
 
 #[cfg(test)]
@@ -1114,6 +1179,23 @@ mod tests {
         );
         assert_eq!(state.cdp_pending, 1);
         assert_eq!(state.cdp_events, 1);
+    }
+
+    #[test]
+    fn cdp_response_and_event_update_ledger_summary() {
+        let mut state = BrowserState::default();
+        apply_engine_line(
+            &mut state,
+            r#"{"type":"cdp_response","tab_id":1,"request_id":7,"ok":true,"result":{"result":{"value":3,"type":"number"}}}"#,
+        );
+        assert!(state.cdp_last.as_deref().unwrap_or("").contains("cdp #7 ok=true"));
+        assert!(state.cdp_last.as_deref().unwrap_or("").contains("\"value\":3"));
+        apply_engine_line(
+            &mut state,
+            r#"{"type":"cdp_event","tab_id":1,"method":"Runtime.executionContextCreated","params":{}}"#,
+        );
+        assert_eq!(state.cdp_events, 1);
+        assert!(state.events.iter().any(|event| event.contains("Runtime.executionContextCreated")));
     }
 
     #[test]

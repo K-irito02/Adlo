@@ -107,6 +107,8 @@ struct State {
     browser_bookmarks_export: Option<String>,
     browser_bookmarks_import_open: bool,
     browser_bookmarks_import_text: TextEdit,
+    browser_cdp_method: TextEdit,
+    browser_cdp_params: TextEdit,
     #[cfg(not(target_arch = "wasm32"))]
     latest: Latest<(Op, Result<Snapshot, String>)>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -148,6 +150,8 @@ impl State {
             browser_bookmarks_export: None,
             browser_bookmarks_import_open: false,
             browser_bookmarks_import_text: TextEdit::new(""),
+            browser_cdp_method: TextEdit::new("Runtime.evaluate"),
+            browser_cdp_params: TextEdit::new("{}"),
             latest: Latest::default(),
             workspace_latest: Latest::default(),
         }
@@ -182,6 +186,8 @@ impl State {
             browser_bookmarks_export: None,
             browser_bookmarks_import_open: false,
             browser_bookmarks_import_text: TextEdit::new(""),
+            browser_cdp_method: TextEdit::new("Runtime.evaluate"),
+            browser_cdp_params: TextEdit::new("{}"),
             handle,
             seq: 0,
         }
@@ -1598,12 +1604,90 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
         }
     }
     content = content.child(
-        // i18n-allow: count-only template
-        text(format!("CDP 账本：pending {} · events {}", bs.cdp_pending, bs.cdp_events))
-            .key(k("browser-cdp"))
-            .font(type_::LABEL)
-            .color(t.text_secondary),
+        row()
+            .key(k("browser-cdp-row"))
+            .w_full()
+            .center_y()
+            .gap(6.0)
+            .child(
+                // i18n-allow: count-only template
+                text(format!("CDP 账本：pending {} · events {}", bs.cdp_pending, bs.cdp_events))
+                    .key(k("browser-cdp"))
+                    .font(type_::LABEL)
+                    .color(t.text_secondary)
+                    .grow(1.0),
+            )
+            .child(
+                text("刷新")
+                    .key(k("browser-cdp-refresh"))
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(|state: &mut State| {
+                        if let Some(client) = &state.browser {
+                            client.refresh_cdp_ledger();
+                        }
+                    }),
+            ),
     );
+    content = content.child(
+        row()
+            .key(k("browser-cdp-call-row"))
+            .w_full()
+            .center_y()
+            .gap(6.0)
+            .child(
+                text_input(&state.browser_cdp_method, type_::LABEL.mono())
+                    .key(k("browser-cdp-method"))
+                    .label("CDP method")
+                    .placeholder("CDP 方法", t.text_secondary)
+                    .color(t.text)
+                    .grow(1.0)
+                    .h(32.0)
+                    .padding(6.0)
+                    .radius(6.0)
+                    .fill(t.bg_input)
+                    .on_edit(|state: &mut State| &mut state.browser_cdp_method),
+            )
+            .child(
+                text_input(&state.browser_cdp_params, type_::LABEL.mono())
+                    .key(k("browser-cdp-params"))
+                    .label("CDP params")
+                    .placeholder("参数 JSON", t.text_secondary)
+                    .color(t.text)
+                    .grow(1.0)
+                    .h(32.0)
+                    .padding(6.0)
+                    .radius(6.0)
+                    .fill(t.bg_input)
+                    .on_edit(|state: &mut State| &mut state.browser_cdp_params),
+            )
+            .child(
+                text("执行").key(k("browser-cdp-run")).font(type_::LABEL).color(t.accent).on_press(
+                    |state: &mut State| {
+                        let method = state.browser_cdp_method.text.trim().to_string();
+                        if method.is_empty() {
+                            return;
+                        }
+                        let params = serde_json::from_str::<serde_json::Value>(
+                            state.browser_cdp_params.text.trim(),
+                        )
+                        .unwrap_or(serde_json::Value::Null);
+                        if let Some(client) = &state.browser {
+                            client.cdp_call(method, params);
+                        }
+                    },
+                ),
+            ),
+    );
+    if let Some(last) = &bs.cdp_last {
+        content = content.child(
+            raw_text(last.clone())
+                .key(k("browser-cdp-last"))
+                .font(type_::LABEL.mono())
+                .color(t.text_secondary)
+                .wrap(),
+        );
+    }
     content
 }
 
@@ -2592,6 +2676,8 @@ fn scene_browser(state: &mut State) {
         }],
         cdp_pending: 1,
         cdp_events: 2,
+        cdp_request_id: 2,
+        cdp_last: Some("cdp #1 ok=true: {\"result\":{\"value\":1}}".to_string()),
         error: None,
         generation: 1,
     });
@@ -2697,6 +2783,13 @@ mod tests {
             "browser-rule-deny-location",
             "browser-rule-allow-notifications",
             "browser-rule-deny-notifications",
+            "browser-cdp-row",
+            "browser-cdp-refresh",
+            "browser-cdp-call-row",
+            "browser-cdp-method",
+            "browser-cdp-params",
+            "browser-cdp-run",
+            "browser-cdp-last",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing browser key {key}");
         }
