@@ -263,10 +263,6 @@ impl ContextKind {
         matches!(self, Self::Default)
     }
 
-    pub fn is_isolated(&self) -> bool {
-        !self.is_default()
-    }
-
     /// Returns a wire-safe copy with `RemoteProxyConfig` credentials omitted for `TabSnapshot`.
     pub fn redacted(&self) -> Self {
         match self {

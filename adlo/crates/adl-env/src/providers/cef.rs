@@ -179,6 +179,7 @@ pub fn host_bin_path(data_dir: &Path, version: &str) -> PathBuf {
 }
 
 /// A complete selected hosted install; incomplete installs are unavailable.
+#[cfg(test)]
 pub fn detect(data_dir: &Path) -> Detection {
     let Some(selected) = read_selected(data_dir) else {
         return Detection::unavailable();

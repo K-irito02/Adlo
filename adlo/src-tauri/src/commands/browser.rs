@@ -1,5 +1,3 @@
-use std::sync::{Arc, LazyLock, Mutex};
-
 use crate::commands::ipc;
 use crate::error::CommandError;
 use crate::state::AppState;
@@ -633,102 +631,12 @@ pub async fn browser_page_meta_get_silent(
     }
 }
 
-/// 浏览器标签命令队列：每个 `tab_id` 持有独立的异步 gate，同标签页的命令按
-/// invoke 到达顺序串行执行，避免旧 bounds 晚到覆盖新 bounds。
-/// 不同标签页的 gate 相互独立，可并行推进。
-static BROWSER_TAB_CMD_LOCKS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-/// 跨标签页 / 全局操作的串行 gate（主题切换、agent intercept 等）。
-static BROWSER_GLOBAL_CMD_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-fn tab_cmd_lock_map() -> std::sync::MutexGuard<'static, HashMap<String, Arc<tokio::sync::Mutex<()>>>>
-{
-    BROWSER_TAB_CMD_LOCKS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-fn tab_cmd_lock(tab_id: &str) -> Arc<tokio::sync::Mutex<()>> {
-    tab_cmd_lock_map()
-        .entry(tab_id.to_owned())
-        .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-        .clone()
-}
-
-fn remove_tab_cmd_lock_entry(tab_id: &str, lock: &Arc<tokio::sync::Mutex<()>>) {
-    let mut map = tab_cmd_lock_map();
-    if map.get(tab_id).is_some_and(|current| Arc::ptr_eq(current, lock)) {
-        map.remove(tab_id);
-    }
-}
-
-struct TabCmdLockCleanup {
-    tab_id: String,
-    lock: Arc<tokio::sync::Mutex<()>>,
-}
-
-impl Drop for TabCmdLockCleanup {
-    fn drop(&mut self) {
-        remove_tab_cmd_lock_entry(&self.tab_id, &self.lock);
-    }
-}
-
-async fn spawn_blocking_browser<T: Send + 'static>(
-    f: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, String> {
-    tokio::task::spawn_blocking(f).await.map_err(|e| format!("spawn_blocking failed: {e}"))
-}
-
 async fn spawn_blocking_command<T: Send + 'static>(
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, CommandError> {
-    spawn_blocking_browser(f)
+    tokio::task::spawn_blocking(f)
         .await
-        .map_err(|message| CommandError::from(AppError::Internal(message)))
-}
-
-async fn serial_browser_cmd_for_tab_inner<T: Send + 'static>(
-    tab_id: String,
-    release_entry_on_exit: bool,
-    f: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, CommandError> {
-    let lock = tab_cmd_lock(&tab_id);
-    let _guard = lock.lock().await;
-    let _cleanup =
-        release_entry_on_exit.then(|| TabCmdLockCleanup { tab_id, lock: Arc::clone(&lock) });
-    spawn_blocking_command(f).await
-}
-
-/// 按 `tab_id` 获取对应 gate，并在 blocking 线程执行命令。
-pub(crate) async fn serial_browser_cmd_for_tab<T: Send + 'static>(
-    tab_id: impl Into<String>,
-    f: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, CommandError> {
-    serial_browser_cmd_for_tab_inner(tab_id.into(), false, f).await
-}
-
-/// 在标签页 gate 内执行命令，并在命令完成或任务被 drop 时移除该 `tab_id` 的映射项。
-/// 映射项在仍持有 gate 时移除；此前已在该 gate 上排队的命令继续经由旧 gate 串行，
-/// 清理之后到达的同 `tab_id` 命令会创建新的 gate。清理守卫在取得 gate 后创建，
-/// 排队等待期间取消的任务不触发守卫。
-pub(crate) async fn serial_browser_cmd_for_tab_and_cleanup<T: Send + 'static>(
-    tab_id: impl Into<String>,
-    f: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, CommandError> {
-    serial_browser_cmd_for_tab_inner(tab_id.into(), true, f).await
-}
-
-/// 在独立的全局 gate 上执行跨标签页 / 全局浏览器命令；join 失败返回
-/// `spawn_blocking failed: ...` 文本。
-pub(crate) async fn serial_browser_global_cmd<T: Send + 'static>(
-    f: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, String> {
-    let _guard = BROWSER_GLOBAL_CMD_LOCK.lock().await;
-    spawn_blocking_browser(f).await
-}
-
-#[cfg(test)]
-pub(crate) fn tab_cmd_lock_registered(tab_id: &str) -> bool {
-    tab_cmd_lock_map().contains_key(tab_id)
+        .map_err(|e| CommandError::from(AppError::Internal(format!("spawn_blocking failed: {e}"))))
 }
 
 #[tauri::command]
@@ -1262,95 +1170,6 @@ fn spawn_meta_refetch(app: &tauri::AppHandle, url: String) {
     });
 }
 
-/// 惯例 favicon 兜底：抓取 `{origin}/favicon.ico` 并写入站点元数据缓存。
-///
-/// 只在 HTTP 元数据路径没拿到图标时调用；下载失败（非图片 / 超时 / 404 / 超限）静默跳过。
-/// 与预览端 `previewFetchPageMeta` 的 origin 惯例兜底同语义（双端一致）。
-fn spawn_convention_favicon(
-    app: tauri::AppHandle,
-    svc: Arc<PageMetaService>,
-    req_url: String,
-    title: String,
-) {
-    let Some(origin) = url_origin(&req_url) else {
-        return;
-    };
-    let favicon_url = format!("{origin}/favicon.ico");
-    // 60s per-origin 冷却：避免同一站点被显式刷新/缓存补抓反复探测惯例图标。
-    if !favicon_download_cooldown_check(&format!("convention:{favicon_url}")) {
-        return;
-    }
-    tokio::spawn(async move {
-        let Ok(_permit) = favicon_download_semaphore().acquire_owned().await else {
-            return;
-        };
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(30))
-            .user_agent(USER_AGENT)
-            .redirect(reqwest::redirect::Policy::limited(10))
-            .build();
-        let Ok(client) = client else {
-            return;
-        };
-        let data_uri = download_favicon_data_uri(&client, &favicon_url, Some(&req_url)).await;
-        if data_uri.is_empty() {
-            tracing::debug!(
-                req_url = %req_url,
-                favicon_url = %favicon_url,
-                "spawn_convention_favicon: no usable icon at convention path"
-            );
-            return;
-        }
-        // `report` 的质量门控只保护 favicon_url 一侧：图标被门控拒绝时 favicon_url
-        // 仍是既有（更优）图标。data-URI 必须与它所属的 URL 一致，否则会把惯例图标的
-        // 字节配到更优图标上，并被 `should_replace_favicon` 的 `data:` 锁永久固化。
-        // 因此回填前复核条目当前 favicon_url（与 `spawn_favicon_download` 的陈旧守卫同口径）。
-        if let Err(e) = svc.report(&req_url, &title, &favicon_url, META_SOURCE_COM).await {
-            tracing::warn!(url = %req_url, error = %e, "spawn_convention_favicon: report failed");
-            return;
-        }
-        if !svc.peek(&req_url).is_some_and(|e| e.favicon_url == favicon_url) {
-            tracing::debug!(
-                req_url = %req_url,
-                favicon_url = %favicon_url,
-                "spawn_convention_favicon: convention icon not adopted (entry kept a better icon)"
-            );
-            return;
-        }
-        match svc.update_favicon_data_uri_async(&req_url, &data_uri).await {
-            Ok(true) => {
-                if let Some(e) = svc.peek(&req_url) {
-                    emit_page_meta_updated_raw(&app, &req_url, &e, META_SOURCE_COM);
-                }
-                tracing::debug!(
-                    req_url = %req_url,
-                    favicon_url = %favicon_url,
-                    data_uri_len = data_uri.len(),
-                    "spawn_convention_favicon: convention icon persisted"
-                );
-            },
-            Ok(false) => {},
-            Err(e) => {
-                tracing::warn!(url = %req_url, error = %e, "spawn_convention_favicon: persist failed");
-            },
-        }
-    });
-}
-
-/// `scheme://host[:port]`（仅 http/https）；解析失败返回 `None`。
-fn url_origin(url: &str) -> Option<String> {
-    let parsed = reqwest::Url::parse(url).ok()?;
-    let scheme = parsed.scheme();
-    if scheme != "http" && scheme != "https" {
-        return None;
-    }
-    let host = parsed.host_str()?;
-    Some(match parsed.port() {
-        Some(port) => format!("{scheme}://{host}:{port}"),
-        None => format!("{scheme}://{host}"),
-    })
-}
-
 /// 后台补全 favicon data-URI（M2 共享入口）：HTTP 元数据抓取与
 /// `browser_page_meta_get` 缓存命中缺 data-URI 的路径（重启后补全）共用。
 ///
@@ -1824,21 +1643,6 @@ mod silent_meta_tests {
         assert!(!favicon_less_refetch_allowed(&favicon_less_refetch_key(
             "https://shared-cooldown.example/p"
         )));
-    }
-
-    #[test]
-    fn url_origin_builds_conventional_favicon_base() {
-        // 惯例兜底 `{origin}/favicon.ico` 的 origin 口径：保留非默认端口、丢弃路径/查询。
-        assert_eq!(
-            url_origin("https://gitee.com/K_irito/Adlo?tab=readme"),
-            Some("https://gitee.com".to_string())
-        );
-        assert_eq!(
-            url_origin("http://127.0.0.1:8082/admin"),
-            Some("http://127.0.0.1:8082".to_string())
-        );
-        assert_eq!(url_origin("file:///C:/a.html"), None);
-        assert_eq!(url_origin("about:blank"), None);
     }
 
     /// 构造一个 SiteMetaCacheEntry 便于断言 `silent_cache_hit`。

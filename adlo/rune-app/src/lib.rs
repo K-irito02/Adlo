@@ -648,7 +648,7 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) ->
         .child(footer)
 }
 
-fn settings_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) -> El {
+fn settings_view(snapshot: &Snapshot, t: tok::Theme, dark: bool) -> El {
     let deps = [
         ("node", "Node.js"),
         ("git", "Git"),
@@ -722,7 +722,6 @@ fn settings_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) 
         Some(task) => format!("{} {}", task.kind, task.error.as_deref().unwrap_or("已结束")),
         None => "空闲".to_string(),
     };
-    let _ = state;
     col()
         .key("settings-env")
         .w_full()
@@ -1419,7 +1418,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     } else if let Some(snapshot) = state.snapshot() {
         let content = match state.screen {
             Screen::Wizard => wizard_view(state, snapshot, t, dark),
-            Screen::Settings => settings_view(state, snapshot, t, dark),
+            Screen::Settings => settings_view(snapshot, t, dark),
             Screen::Workspace => workspace_view(state, snapshot, t, dark),
             Screen::Terminal => terminal_view(state, t, dark),
             Screen::Browser => browser_view(state, t, dark),

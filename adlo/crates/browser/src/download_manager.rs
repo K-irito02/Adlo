@@ -2,10 +2,11 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime};
+use std::time::SystemTime;
 
 use chrono::Utc;
 use serde::Serialize;
+#[cfg(test)]
 use uuid::Uuid;
 
 use adl_errors::AppError;
@@ -142,20 +143,6 @@ fn cleanup_orphaned_tmp_files(file_path: &str, grace_secs: u64) {
     }
 }
 
-/// How long a pending re-download request stays valid before it is ignored.
-const REDOWNLOAD_PENDING_TTL: std::time::Duration = std::time::Duration::from_secs(15);
-
-/// A pending re-download request awaiting the HTTP download to start.
-/// Registered by the `download_redownload` / `download_prepare_redownload`
-/// commands and consumed by `begin_download_record` once the final path is
-/// resolved, so the existing record is reused instead of creating a new one.
-pub(crate) struct PendingRedownload {
-    pub record_id: String,
-    pub tab_id: Option<String>,
-    pub url: String,
-    pub expires_at: Instant,
-}
-
 #[derive(Clone)]
 pub struct DownloadManager {
     db: Database,
@@ -165,10 +152,6 @@ pub struct DownloadManager {
     /// on the progress-monitor thread so `pause_download` can decide without a
     /// blocking network call. `None` = not probed yet.
     resumability: Arc<Mutex<HashMap<String, bool>>>,
-    /// Tracks when each download was last resumed via HTTP Range/reqwest.
-    /// Key: record ID, Value: timestamp of the resume attempt; used to detect
-    /// early failures and auto-retry via Range resume.
-    resume_timestamps: Arc<Mutex<HashMap<String, Instant>>>,
     /// Record IDs for which a fresh reqwest restart download (from offset 0) is
     /// currently in flight. Guards against spawning two concurrent restart
     /// threads appending to the same `.crdownload` (e.g. a fast pause→resume
@@ -187,9 +170,6 @@ pub struct DownloadManager {
     /// 路径变更串行锁：`change_default_path` 读-迁-写三步非原子，并发调用会交错
     ///（A 读旧 A → B/C 同迁）；UI 侧 busy 互斥承担主要串行化，此处再加实例锁兜底。
     migration_lock: Arc<Mutex<()>>,
-    /// 待处理的重下请求（同一时刻至多一条未过期）。由
-    /// `register_pending_redownload` 写入、`take_pending_redownload` 消费。
-    pending_redownload: Arc<Mutex<Option<PendingRedownload>>>,
 }
 
 /// Outcome of a tracked-only default-path migration. `migrated` counts files
@@ -212,12 +192,10 @@ impl DownloadManager {
             settings: Arc::new(Mutex::new(settings)),
             active_downloads: Arc::new(Mutex::new(HashMap::new())),
             resumability: Arc::new(Mutex::new(HashMap::new())),
-            resume_timestamps: Arc::new(Mutex::new(HashMap::new())),
             non_resumable_restarting: Arc::new(Mutex::new(std::collections::HashSet::new())),
             range_resume_inflight: Arc::new(Mutex::new(std::collections::HashSet::new())),
             default_dir_override: Arc::new(Mutex::new(None)),
             migration_lock: Arc::new(Mutex::new(())),
-            pending_redownload: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -302,235 +280,6 @@ impl DownloadManager {
     /// Return the cached resumability for a URL, if it has been probed.
     pub fn resumability(&self, url: &str) -> Option<bool> {
         self.resumability.lock().ok().and_then(|m| m.get(url).copied())
-    }
-
-    /// Record that an HTTP Range/reqwest resume was just started so early
-    /// failures can be retried within the 5-second window.
-    pub fn record_resume(&self, id: &str) {
-        if let Ok(mut m) = self.resume_timestamps.lock() {
-            m.insert(id.to_string(), Instant::now());
-            tracing::debug!(id = id, "[ADL-DL] record_resume: recorded resume timestamp");
-        }
-    }
-
-    /// Check if a download was resumed within the last `window_secs` seconds.
-    /// Returns true if the download failed shortly after a resume attempt.
-    pub fn was_recently_resumed(&self, id: &str, window_secs: u64) -> bool {
-        if let Ok(m) = self.resume_timestamps.lock() {
-            if let Some(ts) = m.get(id) {
-                let recently = ts.elapsed() < std::time::Duration::from_secs(window_secs);
-                tracing::debug!(
-                    id = id,
-                    elapsed_ms = ts.elapsed().as_millis() as u64,
-                    window_ms = window_secs * 1000,
-                    recently,
-                    "[ADL-DL] was_recently_resumed: checking resume window"
-                );
-                return recently;
-            }
-        }
-        false
-    }
-
-    /// Clear the resume timestamp for a download (called after successful
-    /// completion or when auto-retry gives up).
-    pub fn clear_resume_timestamp(&self, id: &str) {
-        if let Ok(mut m) = self.resume_timestamps.lock() {
-            m.remove(id);
-            // trace, not debug: this runs several times per resume lifecycle
-            // (trigger, per-terminal-path, cancel, remove_record) and is pure
-            // diagnostic noise at debug level.
-            tracing::trace!(id = id, "[ADL-DL] clear_resume_timestamp: cleared resume timestamp");
-        }
-    }
-
-    /// Trigger HTTP Range-based resume after an early resume failure detected
-    /// by handle_download_finished within the 5-second window.
-    ///
-    /// Note: this automatic retry deliberately does NOT increment
-    /// `auto_resume_count` / consult `MAX_AUTO_RESUME_ATTEMPTS`. That limit
-    /// governs Chromium-style *automatic* recovery of interrupted downloads in
-    /// `resume_download`'s HTTP Range path; the post-resume retry here is already
-    /// rate-limited to at most once per resume (the 5-second resume-timestamp
-    /// window), so a retry storm cannot occur. Incrementing the shared counter
-    /// here would wrongly make a *user-initiated* resume hit the "auto-resume
-    /// limit reached" gate after a few retries.
-    pub fn trigger_range_resume(
-        &self,
-        id: &str,
-        record: &DownloadRecord,
-        app_handle: &tauri::AppHandle,
-    ) -> Result<(), String> {
-        tracing::info!(
-            id = %id,
-            url = %record.url,
-            bytes_received = record.bytes_received,
-            "[ADL-DL] trigger_range_resume: auto-retrying via HTTP Range after post-resume failure"
-        );
-
-        // Immediately mark the retry as in-flight: clear the resume timestamp so
-        // a second `finished(success=false)` arriving within the 5s window cannot
-        // spawn a concurrent retry thread appending to the same `.crdownload`
-        // (which would corrupt the file). The retry thread re-clears it on exit
-        // (idempotent).
-        self.clear_resume_timestamp(id);
-
-        // Get the current file size from the .crdownload as the true offset. If
-        // the metadata call fails (e.g. temp file missing), the DB bytes_received
-        // may lag the real size — falling back to it could corrupt the file with
-        // an overlap. Treat a missing/unreadable temp as non-retryable instead.
-        let current_offset = match std::fs::metadata(format!("{}.crdownload", record.file_path)) {
-            Ok(m) => m.len(),
-            Err(e) => {
-                return Err(format!("Cannot determine resume offset from .crdownload: {}", e));
-            },
-        };
-
-        let manager_clone = self.clone();
-        let record_id = id.to_string();
-        let url_clone = record.url.clone();
-        let file_path = record.file_path.clone();
-        let total = record.total_bytes;
-        let etag = record.etag.clone();
-        let lm = record.last_modified.clone();
-        let source_tab_id = record.source_tab_id.clone();
-        let app_handle_clone = app_handle.clone();
-
-        std::thread::Builder::new()
-            .name(format!("adl-range-resume-{id}"))
-            .spawn(move || {
-                let rt = tokio::runtime::Runtime::new()
-                    .expect("failed to create tokio runtime for auto-retry HTTP Range resume");
-                rt.block_on(async {
-                    let downloader = RangeResumeDownload::new(
-                        url_clone.clone(),
-                        std::path::PathBuf::from(format!("{}.crdownload", file_path)),
-                        current_offset,
-                        total,
-                        etag,
-                        lm,
-                    );
-
-                    match downloader.start().await {
-                        Ok(result) => {
-                            // Do not report success if the transfer is not actually
-                            // complete (total known but bytes fall short).
-                            let truly_complete = result.completed || total.is_none();
-                            tracing::info!(
-                                record_id = %record_id,
-                                bytes_received = result.bytes_received,
-                                completed = result.completed,
-                                truly_complete,
-                                "[ADL-DL] auto-retry HTTP Range resume succeeded"
-                            );
-                            if !truly_complete {
-                                tracing::warn!(
-                                    record_id = %record_id,
-                                    bytes_received = result.bytes_received,
-                                    total = total,
-                                    "[ADL-DL] auto-retry HTTP Range resume ended early (incomplete transfer); marking failed"
-                                );
-                                let _ = manager_clone.complete_download(
-                                    &record_id,
-                                    false,
-                                    Some("PostResumeRetryFailed"),
-                                );
-                                // If the user canceled during the retry, respect
-                                // that — don't surface a "failed" event on a
-                                // record the user chose to cancel.
-                                if !manager_clone.is_record_canceled(&record_id) {
-                                    let _ = app_handle_clone.emit(
-                                        "browser-download-error",
-                                        &serde_json::json!({
-                                            "id": record_id,
-                                            "url": url_clone,
-                                            "reason": "Resume retry ended before the file was complete (server closed the stream)",
-                                            "canRetry": true,
-                                            "source_tab_id": source_tab_id,
-                                        }),
-                                    );
-                                }
-                                return;
-                            }
-                            // complete_download's terminal-state guard skips a
-                            // canceled record (returns Err without finalizing);
-                            // only report success when finalization actually
-                            // succeeded AND the record is still Completed.
-                            match manager_clone.complete_download(&record_id, true, None) {
-                                Ok(()) => {
-                                    let _ = app_handle_clone.emit(
-                                        "browser-download-finished",
-                                        &serde_json::json!({
-                                            "id": record_id,
-                                            "url": url_clone,
-                                            "filePath": file_path,
-                                            "success": true,
-                                            "source_tab_id": source_tab_id,
-                                        }),
-                                    );
-                                },
-                                Err(e) => {
-                                    // The record was canceled during the retry
-                                    // (guard refused to finalize) or finalization
-                                    // failed. Do NOT emit success. Clean up the
-                                    // leftover temp file a canceled retry may have
-                                    // recreated. The resume timestamp must be
-                                    // cleared here explicitly: complete_download's
-                                    // rename-failure path returns Err early without
-                                    // reaching its own cleanup.
-                                    let canceled = manager_clone.is_record_canceled(&record_id);
-                                    if canceled {
-                                        tracing::info!(
-                                            record_id = %record_id,
-                                            "[ADL-DL] auto-retry finished but record was canceled; skipping completion and removing temp"
-                                        );
-                                        let _ = std::fs::remove_file(
-                                            format!("{}.crdownload", file_path),
-                                        );
-                                    } else {
-                                        tracing::warn!(
-                                            record_id = %record_id,
-                                            error = %e,
-                                            "[ADL-DL] auto-retry finalization failed; progress monitor will retry"
-                                        );
-                                    }
-                                    manager_clone.clear_resume_timestamp(&record_id);
-                                },
-                            }
-                        }
-                        Err(e) => {
-                            tracing::error!(
-                                record_id = %record_id,
-                                error = %e,
-                                "[ADL-DL] auto-retry HTTP Range resume also failed"
-                            );
-                            let _ = manager_clone.complete_download(
-                                &record_id,
-                                false,
-                                Some("PostResumeRetryFailed"),
-                            );
-                            // If the user canceled during the retry, respect that —
-                            // don't surface a "failed" event on a record the user
-                            // chose to cancel.
-                            if !manager_clone.is_record_canceled(&record_id) {
-                                let _ = app_handle_clone.emit(
-                                    "browser-download-error",
-                                    &serde_json::json!({
-                                        "id": record_id,
-                                        "url": url_clone,
-                                        "reason": format!("Resume retry failed: {}", e),
-                                        "canRetry": true,
-                                        "source_tab_id": source_tab_id,
-                                    }),
-                                );
-                            }
-                        }
-                    }
-                });
-            })
-            .map_err(|e| format!("Failed to spawn auto-retry thread: {}", e))?;
-
-        Ok(())
     }
 
     /// Spawn a fresh reqwest download from offset 0 for a NonResumablePaused
@@ -1015,120 +764,7 @@ impl DownloadManager {
         self.resolve_conflict_path(target.to_string_lossy().as_ref())
     }
 
-    /// Register a pending re-download request. At most one unexpired pending may
-    /// exist at a time — a second registration while an unexpired pending is
-    /// still present is rejected, leaving the existing pending in place.
-    ///
-    /// Command-boundary API: called from the `adlo` Tauri command layer.
-    pub fn register_pending_redownload(
-        &self,
-        record_id: &str,
-        tab_id: Option<&str>,
-        url: &str,
-    ) -> Result<(), String> {
-        let mut guard = self
-            .pending_redownload
-            .lock()
-            .map_err(|_| "pending_redownload mutex poisoned".to_string())?;
-        if let Some(existing) = guard.as_ref() {
-            if existing.expires_at > Instant::now() {
-                return Err("another re-download is already pending".to_string());
-            }
-        }
-        *guard = Some(PendingRedownload {
-            record_id: record_id.to_string(),
-            tab_id: tab_id.map(|s| s.to_string()),
-            url: url.to_string(),
-            expires_at: Instant::now() + REDOWNLOAD_PENDING_TTL,
-        });
-        Ok(())
-    }
-
-    /// Consume and return the pending re-download record id, if any.
-    ///
-    /// The exact `(tab_id, url)` match wins. The fallback only applies to the
-    /// SAME tab (a redirect / signed URL change) or to a pending registered
-    /// with no tab (the no-active-tab prepare path); a pending owned by a
-    /// different tab is left in place and reported as no match here.
-    /// `register_pending_redownload`
-    /// enforces at most one unexpired pending, so the fallback sees a single
-    /// candidate. Expired pendings are dropped and treated as absent.
-    ///
-    /// Command-boundary API: called from the `adlo` Tauri command layer (to
-    /// clear a pending on navigation failure) and from `begin_download_record`.
-    pub fn take_pending_redownload(&self, tab_id: Option<&str>, url: &str) -> Option<String> {
-        let mut guard = self.pending_redownload.lock().ok()?;
-        let pending = guard.as_ref()?;
-
-        if pending.expires_at <= Instant::now() {
-            *guard = None;
-            return None;
-        }
-
-        // Stage 1: exact `(tab_id, url)` match. Stage 2 (fallback): the unique
-        // unexpired pending, but only for the same tab (redirect / signed URL)
-        // or a pending with no tab (no-active-tab prepare path). When the tab
-        // differs and the pending has a tab, leave it in place and report no
-        // match. Because pending storage is a single slot
-        // guarded by `register_pending_redownload`, the two consuming stages
-        // resolve to the same pending id here.
-        let exact = pending.tab_id.as_deref() == tab_id && pending.url == url;
-        let same_tab = pending.tab_id.is_none() || pending.tab_id.as_deref() == tab_id;
-        if !exact && !same_tab {
-            return None;
-        }
-        let record_id = pending.record_id.clone();
-        *guard = None;
-        Some(record_id)
-    }
-
-    /// Reuse an existing download record for a re-download: keep the same id,
-    /// remove any stale `.crdownload` for both the old and new targets, write the
-    /// resolved `url` (which may differ after a redirect), and reset every
-    /// per-attempt field so the record reflects a fresh in-progress download.
-    pub fn reset_for_redownload(
-        &self,
-        id: &str,
-        url: &str,
-        file_path: &str,
-        source_tab_id: Option<&str>,
-    ) -> Result<DownloadRecord, String> {
-        // Drop stale temp files before resetting: the old record's `.crdownload`
-        // (from its previous file_path) and, if the resolved path changed, any
-        // `.crdownload` at the new target too, so the download starts clean.
-        let new_temp = format!("{}.crdownload", file_path);
-        if let Ok(previous) = self.get_record(id) {
-            let old_temp = format!("{}.crdownload", previous.file_path);
-            if old_temp != new_temp && Path::new(&old_temp).exists() {
-                let _ = fs::remove_file(&old_temp);
-            }
-        }
-        if Path::new(&new_temp).exists() {
-            let _ = fs::remove_file(&new_temp);
-        }
-
-        let file_name = derive_file_name("", file_path);
-        let conn = self.db.conn().map_err(|e| e.to_string())?;
-        conn.execute(
-            "UPDATE download_history SET status = ?1, bytes_received = 0, total_bytes = NULL, \
-             created_at = ?2, completed_at = NULL, interrupt_reason = NULL, \
-             auto_resume_count = 0, etag = NULL, last_modified = NULL, file_path = ?3, \
-             file_name = ?4, source_tab_id = ?5, url = ?6 WHERE id = ?7",
-            rusqlite::params![
-                DownloadStatus::InProgress.as_str(),
-                Utc::now().timestamp(),
-                file_path,
-                file_name,
-                source_tab_id,
-                url,
-                id,
-            ],
-        )
-        .map_err(|e| format!("Failed to reset download record for re-download: {}", e))?;
-
-        self.get_record(id)
-    }
-
+    #[cfg(test)]
     pub fn create_download(
         &self,
         url: &str,
@@ -1499,11 +1135,7 @@ impl DownloadManager {
         // running for this record. A rapid double-click on "Resume" would
         // otherwise spawn two threads appending to the same `.crdownload` (the
         // second sees the record already InProgress and re-enters this Range
-        // fallback with an overlapping offset → corrupt file). This uses a
-        // DEDICATED in-flight set, NOT the resume_timestamps map — that map also
-        // feeds post-resume auto-retry detection, so stamping it here would arm
-        // `trigger_range_resume` if a `finished(false)` arrived during the
-        // manual Range download, spawning a second concurrent append thread.
+        // fallback with an overlapping offset → corrupt file).
         if !self.try_claim_range_resume_inflight(id) {
             tracing::warn!(
                 id = %id,
@@ -1516,8 +1148,7 @@ impl DownloadManager {
         // Get the current file size from the .crdownload as the true offset. If
         // the metadata call fails (e.g. temp file missing), the DB bytes_received
         // may lag the real size — falling back to it could corrupt the file with
-        // an overlap. Treat a missing/unreadable temp as non-retryable instead
-        // (mirrors trigger_range_resume).
+        // an overlap. Treat a missing/unreadable temp as non-retryable instead.
         let current_offset = match std::fs::metadata(format!("{}.crdownload", record.file_path)) {
             Ok(m) => m.len(),
             Err(e) => {
@@ -1715,10 +1346,6 @@ impl DownloadManager {
             cleanup_orphaned_tmp_files(&record.file_path, TMP_ORPHAN_GRACE_SECS);
         }
 
-        // Clear the post-resume tracking entry — the download is now canceled,
-        // so a stale timestamp would otherwise linger forever.
-        self.clear_resume_timestamp(id);
-
         Ok(())
     }
 
@@ -1764,11 +1391,8 @@ impl DownloadManager {
         let status = if success { DownloadStatus::Completed } else { DownloadStatus::Failed };
 
         // Terminal-state guard: once a download has been canceled, no background
-        // worker — in particular the HTTP Range auto-retry thread — may flip it to
-        // a different state. Otherwise a user's cancel during a retry would be
-        // silently overridden (Canceled → Completed), re-materializing a file the
-        // user deleted. Returns Err so callers can distinguish "not finalized"
-        // (skip emitting success) from a real completion.
+        // worker may flip it to a different state. Returns Err so callers can
+        // distinguish "not finalized" (skip emitting success) from completion.
         if let Ok(current) = self.get_record(id) {
             if current.status == DownloadStatus::Canceled {
                 tracing::info!(
@@ -1777,7 +1401,6 @@ impl DownloadManager {
                     requested_status = status.as_str(),
                     "[ADL-DL] complete_download: SKIPPED — record was canceled; not overriding user intent"
                 );
-                self.clear_resume_timestamp(id);
                 return Err(format!(
                     "download was canceled; not finalizing as {}",
                     status.as_str()
@@ -1909,11 +1532,6 @@ impl DownloadManager {
             .expect("active_downloads mutex should not be poisoned")
             .remove(id);
 
-        // Clear the post-resume tracking entry — the download has reached a
-        // terminal state (completed or failed), so a stale timestamp would
-        // otherwise linger forever (unbounded map growth across many resumes).
-        self.clear_resume_timestamp(id);
-
         Ok(())
     }
 
@@ -1990,10 +1608,6 @@ impl DownloadManager {
         let conn = self.db.conn().map_err(|e| e.to_string())?;
         conn.execute("DELETE FROM download_history", [])
             .map_err(|e| format!("Failed to clear history: {}", e))?;
-        self.resume_timestamps
-            .lock()
-            .map_err(|_| "resume_timestamps mutex poisoned".to_string())?
-            .clear();
         Ok(())
     }
 
@@ -2013,7 +1627,6 @@ impl DownloadManager {
         let conn = self.db.conn().map_err(|e| e.to_string())?;
         conn.execute("DELETE FROM download_history WHERE id = ?1", rusqlite::params![id])
             .map_err(|e| format!("Failed to remove record: {}", e))?;
-        self.clear_resume_timestamp(id);
         Ok(())
     }
 
@@ -2559,6 +2172,18 @@ fn find_non_c_downloads_folder() -> Option<PathBuf> {
     None
 }
 
+/// Build the shell's download manager and reconcile orphaned in-progress rows.
+pub fn create_download_manager(db: Database) -> Arc<DownloadManager> {
+    let manager = Arc::new(DownloadManager::new(db));
+    if let Err(e) = manager.reconcile_orphaned_in_progress() {
+        tracing::warn!(
+            error = %e,
+            "[ADL-DL] create_download_manager: failed to reconcile orphaned in-progress records"
+        );
+    }
+    manager
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2585,6 +2210,14 @@ mod tests {
         )
         .expect("seed completed status");
         record.id
+    }
+
+    #[test]
+    fn create_download_manager_returns_arc() {
+        let db = temp_db("manager-arc");
+        let manager = create_download_manager(db);
+        assert_eq!(manager.get_settings().mode, DownloadMode::Auto);
+        let _ = std::fs::remove_file(std::env::temp_dir().join("adl-download-mgr-manager-arc.db"));
     }
 
     #[test]
@@ -3591,40 +3224,6 @@ mod tests {
     }
 
     #[test]
-    fn resume_timestamp_recently_resumed_within_window() {
-        let db = temp_db("ts-recent");
-        let mgr = DownloadManager::new(db);
-        mgr.record_resume("rec-1");
-        assert!(mgr.was_recently_resumed("rec-1", 5), "resume just recorded must be recent");
-        let _ = std::fs::remove_file(std::env::temp_dir().join("adl-download-mgr-ts-recent.db"));
-    }
-
-    #[test]
-    fn resume_timestamp_not_recent_for_unknown_id() {
-        let db = temp_db("ts-unknown");
-        let mgr = DownloadManager::new(db);
-        assert!(
-            !mgr.was_recently_resumed("missing-id", 5),
-            "unknown id must not be reported as recently resumed"
-        );
-        let _ = std::fs::remove_file(std::env::temp_dir().join("adl-download-mgr-ts-unknown.db"));
-    }
-
-    #[test]
-    fn resume_timestamp_not_recent_after_clear() {
-        let db = temp_db("ts-clear");
-        let mgr = DownloadManager::new(db);
-        mgr.record_resume("rec-1");
-        assert!(mgr.was_recently_resumed("rec-1", 5));
-        mgr.clear_resume_timestamp("rec-1");
-        assert!(
-            !mgr.was_recently_resumed("rec-1", 5),
-            "cleared timestamp must not be reported as recent"
-        );
-        let _ = std::fs::remove_file(std::env::temp_dir().join("adl-download-mgr-ts-clear.db"));
-    }
-
-    #[test]
     fn complete_download_skips_when_record_canceled() {
         // Regression: the HTTP Range auto-retry thread must not override a user's
         // cancel during retry. A Canceled record must stay Canceled even if a
@@ -3651,57 +3250,6 @@ mod tests {
         );
         let _ =
             std::fs::remove_file(std::env::temp_dir().join("adl-download-mgr-complete-cancel.db"));
-    }
-
-    #[test]
-    fn complete_download_clears_resume_timestamp() {
-        let db = temp_db("complete-ts");
-        let mgr = DownloadManager::new(db.clone());
-        let record = mgr
-            .create_download("https://example.com/file.zip", "/tmp/file.zip", None)
-            .expect("create should succeed");
-        mgr.record_resume(&record.id);
-        assert!(mgr.was_recently_resumed(&record.id, 5));
-        mgr.complete_download(&record.id, true, None).expect("complete should succeed");
-        assert!(
-            !mgr.was_recently_resumed(&record.id, 5),
-            "complete_download must clear the resume timestamp (no leak)"
-        );
-        let _ = std::fs::remove_file(std::env::temp_dir().join("adl-download-mgr-complete-ts.db"));
-    }
-
-    #[test]
-    fn cancel_download_clears_resume_timestamp() {
-        let db = temp_db("cancel-ts");
-        let mgr = DownloadManager::new(db.clone());
-        let record = mgr
-            .create_download("https://example.com/file.zip", "/tmp/file.zip", None)
-            .expect("create should succeed");
-        mgr.record_resume(&record.id);
-        assert!(mgr.was_recently_resumed(&record.id, 5));
-        mgr.cancel_download(&record.id).expect("cancel should succeed");
-        assert!(
-            !mgr.was_recently_resumed(&record.id, 5),
-            "cancel_download must clear the resume timestamp (no leak)"
-        );
-        let _ = std::fs::remove_file(std::env::temp_dir().join("adl-download-mgr-cancel-ts.db"));
-    }
-
-    #[test]
-    fn remove_record_clears_resume_timestamp() {
-        let db = temp_db("remove-ts");
-        let mgr = DownloadManager::new(db.clone());
-        let record = mgr
-            .create_download("https://example.com/file.zip", "/tmp/file.zip", None)
-            .expect("create should succeed");
-        mgr.record_resume(&record.id);
-        assert!(mgr.was_recently_resumed(&record.id, 5));
-        mgr.remove_record(&record.id).expect("remove should succeed");
-        assert!(
-            !mgr.was_recently_resumed(&record.id, 5),
-            "remove_record must clear the resume timestamp (no leak)"
-        );
-        let _ = std::fs::remove_file(std::env::temp_dir().join("adl-download-mgr-remove-ts.db"));
     }
 
     #[test]
@@ -3878,194 +3426,5 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         let _ =
             fs::remove_file(std::env::temp_dir().join("adl-download-mgr-file-states-prefix.db"));
-    }
-
-    #[test]
-    fn reset_for_redownload_reuses_id_and_resets_fields() {
-        let db = temp_db("redownload-reset");
-        let mgr = DownloadManager::new(db.clone());
-        let dir = std::env::temp_dir().join("adl-redownload-reset");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-
-        let record = mgr
-            .create_download(
-                "https://example.com/file.zip",
-                dir.join("old-file.zip").to_string_lossy().as_ref(),
-                Some("tab-old".to_string()),
-            )
-            .expect("create should succeed");
-
-        // Seed a completed record with stale per-attempt fields (including a past
-        // created_at) so the reset's field-clearing is observable.
-        {
-            let conn = db.conn().expect("conn");
-            conn.execute(
-                "UPDATE download_history SET status = 'completed', bytes_received = 2048, \
-                 total_bytes = 4096, interrupt_reason = 'UserPaused', created_at = 0, completed_at = 123, \
-                 auto_resume_count = 3, etag = '\"etag\"', last_modified = 'Mon, 01 Jan 2024 00:00:00 GMT' \
-                 WHERE id = ?1",
-                rusqlite::params![record.id],
-            )
-            .expect("seed completed state");
-        }
-
-        let new_path_str = dir.join("new-file.zip").to_string_lossy().into_owned();
-        let stale_temp = dir.join("new-file.zip.crdownload");
-        std::fs::write(&stale_temp, b"stale").expect("write stale crdownload");
-
-        let reset = mgr
-            .reset_for_redownload(
-                &record.id,
-                "https://example.com/file.zip",
-                &new_path_str,
-                Some("tab-new"),
-            )
-            .expect("reset should succeed");
-
-        assert_eq!(reset.id, record.id, "record id must be reused");
-        assert_eq!(reset.url, "https://example.com/file.zip");
-        assert_eq!(reset.status, DownloadStatus::InProgress);
-        assert_eq!(reset.bytes_received, 0);
-        assert_eq!(reset.total_bytes, None, "total_bytes must be cleared on reset");
-        assert!(reset.created_at > 0, "created_at must be refreshed");
-        assert_eq!(reset.completed_at, None);
-        assert_eq!(reset.interrupt_reason, None);
-        assert_eq!(reset.file_path, new_path_str);
-        assert_eq!(reset.file_name, "new-file.zip");
-        assert_eq!(reset.auto_resume_count, 0);
-        assert_eq!(reset.etag, None);
-        assert_eq!(reset.last_modified, None);
-        assert_eq!(reset.source_tab_id.as_deref(), Some("tab-new"));
-        assert!(!stale_temp.exists(), "stale .crdownload at the new path must be removed");
-
-        let list = mgr.list_downloads().expect("list should succeed");
-        assert_eq!(list.len(), 1, "reuse must not create a second record");
-        assert_eq!(list[0].id, record.id);
-        assert_eq!(list[0].status, DownloadStatus::InProgress);
-
-        let _ = std::fs::remove_dir_all(&dir);
-        let _ =
-            std::fs::remove_file(std::env::temp_dir().join("adl-download-mgr-redownload-reset.db"));
-    }
-
-    #[test]
-    fn reset_for_redownload_removes_old_crdownload() {
-        let db = temp_db("redownload-old-temp");
-        let mgr = DownloadManager::new(db.clone());
-        let dir = std::env::temp_dir().join("adl-redownload-old-temp");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-
-        let old_path = dir.join("old-file.zip");
-        let new_path = dir.join("new-file.zip");
-        let record = mgr
-            .create_download(
-                "https://example.com/file.zip",
-                old_path.to_string_lossy().as_ref(),
-                None,
-            )
-            .expect("create should succeed");
-
-        // Stale `.crdownload` for both the old record path and the new resolved path.
-        std::fs::write(dir.join("old-file.zip.crdownload"), b"old").unwrap();
-        std::fs::write(dir.join("new-file.zip.crdownload"), b"new").unwrap();
-
-        mgr.reset_for_redownload(
-            &record.id,
-            "https://example.com/file.zip",
-            new_path.to_string_lossy().as_ref(),
-            None,
-        )
-        .expect("reset should succeed");
-
-        assert!(
-            !dir.join("old-file.zip.crdownload").exists(),
-            "old record .crdownload must be removed"
-        );
-        assert!(
-            !dir.join("new-file.zip.crdownload").exists(),
-            "new target .crdownload must be removed"
-        );
-
-        let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::remove_file(
-            std::env::temp_dir().join("adl-download-mgr-redownload-old-temp.db"),
-        );
-    }
-
-    #[test]
-    fn pending_redownload_is_unique_and_consumed() {
-        let db = temp_db("redownload-pending-unique");
-        let mgr = DownloadManager::new(db);
-        mgr.register_pending_redownload("rec-1", Some("tab-1"), "https://example.com/a.zip")
-            .expect("first register should succeed");
-        let second = mgr.register_pending_redownload("rec-2", None, "https://example.com/b.zip");
-        assert!(second.is_err(), "a second unexpired pending must be rejected");
-
-        let taken = mgr.take_pending_redownload(Some("tab-1"), "https://example.com/a.zip");
-        assert_eq!(taken.as_deref(), Some("rec-1"), "exact match must return the pending id");
-
-        let again = mgr.take_pending_redownload(Some("tab-1"), "https://example.com/a.zip");
-        assert!(again.is_none(), "pending must be consumed after take");
-        let _ = std::fs::remove_file(
-            std::env::temp_dir().join("adl-download-mgr-redownload-pending-unique.db"),
-        );
-    }
-
-    #[test]
-    fn pending_redownload_expires() {
-        let db = temp_db("redownload-pending-expires");
-        let mgr = DownloadManager::new(db);
-        mgr.register_pending_redownload("rec-1", None, "https://example.com/a.zip")
-            .expect("register should succeed");
-
-        // Inject an expired timestamp directly (same module → private field access).
-        {
-            let mut guard = mgr.pending_redownload.lock().expect("pending mutex");
-            let pending = guard.as_mut().expect("pending should exist");
-            pending.expires_at = Instant::now() - std::time::Duration::from_secs(1);
-        }
-
-        let taken = mgr.take_pending_redownload(None, "https://example.com/a.zip");
-        assert!(taken.is_none(), "expired pending must not be returned");
-        let _ = std::fs::remove_file(
-            std::env::temp_dir().join("adl-download-mgr-redownload-pending-expires.db"),
-        );
-    }
-
-    #[test]
-    fn pending_redownload_unique_fallback_on_url_mismatch() {
-        let db = temp_db("redownload-pending-fallback");
-        let mgr = DownloadManager::new(db);
-        mgr.register_pending_redownload("rec-1", None, "https://example.com/a.zip")
-            .expect("register should succeed");
-
-        let taken = mgr.take_pending_redownload(Some("tab-9"), "https://example.com/different.zip");
-        assert_eq!(
-            taken.as_deref(),
-            Some("rec-1"),
-            "unique unexpired pending must be returned as fallback on url mismatch"
-        );
-        let _ = std::fs::remove_file(
-            std::env::temp_dir().join("adl-download-mgr-redownload-pending-fallback.db"),
-        );
-    }
-
-    #[test]
-    fn pending_redownload_fallback_does_not_cross_tabs() {
-        let db = temp_db("redownload-pending-tab-isolation");
-        let mgr = DownloadManager::new(db);
-        mgr.register_pending_redownload("rec-1", Some("tab-1"), "https://example.com/a.zip")
-            .expect("register should succeed");
-
-        let other_tab = mgr.take_pending_redownload(Some("tab-2"), "https://example.com/other.zip");
-        assert!(other_tab.is_none(), "fallback must not consume a pending owned by another tab");
-
-        let owner = mgr.take_pending_redownload(Some("tab-1"), "https://example.com/a.zip");
-        assert_eq!(owner.as_deref(), Some("rec-1"), "the owning tab can still consume its pending");
-        let _ = std::fs::remove_file(
-            std::env::temp_dir().join("adl-download-mgr-redownload-pending-tab-isolation.db"),
-        );
     }
 }

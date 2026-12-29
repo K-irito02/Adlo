@@ -1,8 +1,7 @@
 //! Persistent browser data (bookmarks, history, site permissions) and the CDP ledger.
-#![allow(dead_code)]
 
 use std::collections::{BTreeMap, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -65,6 +64,7 @@ pub struct BrowserData {
 }
 
 impl BrowserData {
+    #[cfg(test)]
     pub fn new() -> Self {
         Self::default()
     }
@@ -108,10 +108,6 @@ impl BrowserData {
         }
         self.next_bookmark_id = self.bookmarks.iter().map(|b| b.id).max().unwrap_or(0) + 1;
         self.next_history_id = self.history.iter().map(|h| h.id).max().unwrap_or(0) + 1;
-    }
-
-    pub fn root(&self) -> Option<&Path> {
-        self.root.as_deref()
     }
 
     fn save<T: Serialize>(&self, name: &str, value: &T) {
@@ -314,6 +310,7 @@ pub struct CdpLedger {
 }
 
 impl CdpLedger {
+    #[cfg(test)]
     pub fn new() -> Self {
         Self::default()
     }
@@ -357,10 +354,12 @@ impl CdpLedger {
         self.events.iter().cloned().collect()
     }
 
+    #[cfg(test)]
     pub fn pending_count(&self) -> usize {
         self.pending.len()
     }
 
+    #[cfg(test)]
     pub fn event_count(&self) -> usize {
         self.events.len()
     }

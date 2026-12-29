@@ -2,7 +2,6 @@
 
 mod browser_manager;
 mod browser_meta;
-pub mod download_handler;
 pub mod download_manager;
 pub mod download_range_resume;
 pub mod download_types;

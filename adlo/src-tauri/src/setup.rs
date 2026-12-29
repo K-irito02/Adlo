@@ -84,7 +84,7 @@ pub(crate) fn cleanup_legacy_browser_profiles(app_data_root: &Path) -> Vec<PathB
             removed.push(dir);
         }
     }
-    if removed.len() == 2 || base.is_dir() {
+    if base.is_dir() {
         if let Ok(mut entries) = std::fs::read_dir(&base) {
             if entries.next().is_none() {
                 let _ = std::fs::remove_dir(&base);
@@ -190,7 +190,7 @@ pub fn init_app_state(
         .map_err(|e| anyhow::anyhow!("failed to init download schema: {e}"))?;
     adl_migration::run_pending(&download_db)
         .map_err(|e| anyhow::anyhow!("failed to apply download migrations: {e}"))?;
-    let download_manager = adl_browser::download_handler::create_download_manager(download_db);
+    let download_manager = adl_browser::download_manager::create_download_manager(download_db);
     download_manager.set_default_dir_override(Some(storage.paths().downloads_default_dir.clone()));
 
     Ok(AppState {

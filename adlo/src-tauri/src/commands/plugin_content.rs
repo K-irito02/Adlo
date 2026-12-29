@@ -2,7 +2,8 @@
 //!
 //! 判定（是否启用、是否授权、origin 是否命中）由 ad-server 内核负责。
 //! 桌面 WebView2 浏览器路径已移除（ADR-0071），在 CEF 浏览器切片提供注入对等前，
-//! 注入/激活/配置推送命令明确返回不可用；`plugin_active_for_tab` 仍可查询激活表。
+//! 注入/激活/配置推送命令明确返回不可用；激活表已移除，`plugin_active_for_tab`
+//! 当前返回空列表。
 
 use adl_errors::AppError;
 
@@ -74,10 +75,10 @@ pub async fn plugin_push_config(
     )
 }
 
-/// `plugin_active_for_tab`：查询该标签页上已激活的插件 id（稳定排序）。
+/// `plugin_active_for_tab`：激活表已移除，当前返回空列表。
 #[tauri::command]
-pub fn plugin_active_for_tab(tab_id: String) -> adl_types::IpcResult<Vec<String>> {
-    crate::commands::ipc(Ok(crate::commands::plugin_activation::active_plugins_for_tab(&tab_id)))
+pub fn plugin_active_for_tab(_tab_id: String) -> adl_types::IpcResult<Vec<String>> {
+    crate::commands::ipc(Ok(Vec::new()))
 }
 
 #[cfg(test)]

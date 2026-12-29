@@ -1,10 +1,4 @@
-import type {
-  BrowserBridge,
-  BrowserMediaCommand,
-  BrowserMediaStatePayload,
-  BrowserNewTabRequest,
-} from '../shared/ipc/browser';
-import type { AgentSiteOverride, AgentSiteRule } from '../shared/ipc-types.generated';
+import type { BrowserBridge } from '../shared/ipc/browser';
 
 /**
  * Desktop WebView2 browser bridge is removed (ADR-0071 / slice 1): the desktop
@@ -52,11 +46,3 @@ export function createTauriBrowserBridge(): BrowserBridge {
     clearSiteCache: () => removedAction(),
   };
 }
-
-export type {
-  BrowserMediaCommand,
-  BrowserMediaStatePayload,
-  BrowserNewTabRequest,
-  AgentSiteOverride,
-  AgentSiteRule,
-};

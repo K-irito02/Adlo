@@ -113,12 +113,13 @@ pub fn read_shared_texture(
     }
     READBACK.with(|cell| {
         let mut guard = cell.borrow_mut();
-        if guard.is_none() {
-            *guard = Some(Readback::new()?);
-        }
-        match guard.as_mut() {
-            Some(readback) => readback.read(handle, width, height),
-            None => Err("D3D11 readback unavailable".to_string()),
-        }
+        let readback = match guard.as_mut() {
+            Some(readback) => readback,
+            None => {
+                let readback = Readback::new()?;
+                guard.insert(readback)
+            },
+        };
+        readback.read(handle, width, height)
     })
 }

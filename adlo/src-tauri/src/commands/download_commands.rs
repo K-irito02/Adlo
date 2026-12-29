@@ -449,10 +449,8 @@ pub async fn download_cancel(
     Ok(ipc(Ok(())))
 }
 
-/// 重新下载：复用原记录（而非新建），在 `tab_id` 标签页导航到原 URL 触发
-/// WebView2 的 `DownloadStarting`，由 `setup_download_handler` 经
-/// `begin_download_record` 命中 pending 后走 `reset_for_redownload` 重置原记录。
-/// 导航失败时清理已登记的 pending，避免后续同名下载被错误归属。
+/// 重新下载入口：桌面 WebView2 浏览器已移除（ADR-0071），在 CEF 浏览器切片
+/// 提供下载对等前明确拒绝。
 #[tauri::command]
 pub async fn download_redownload(
     state: State<'_, AppState>,
@@ -489,8 +487,7 @@ pub async fn download_redownload(
     .into())
 }
 
-/// 无活动 tab 时的重新下载回退：只登记 pending（`tab_id=None`），由前端打开
-/// 新标签页导航到原 URL；`begin_download_record` 按当前 pending 兜底匹配。
+/// 无活动 tab 时的重新下载入口，同样在 CEF 下载对等落地前不可用。
 #[tauri::command]
 pub async fn download_prepare_redownload(
     state: State<'_, AppState>,
@@ -508,12 +505,11 @@ pub async fn download_prepare_redownload(
         .into());
     }
 
-    state
-        .download_manager
-        .register_pending_redownload(&record.id, None, &record.url)
-        .map_err(map_download_err)?;
-
-    Ok(ipc(Ok(())))
+    Err(map_download_err(
+        "Re-download requires the desktop browser engine, unavailable until CEF parity lands"
+            .to_string(),
+    )
+    .into())
 }
 
 #[cfg(test)]

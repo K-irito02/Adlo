@@ -188,11 +188,7 @@ mod native {
         Err(format!("安装 {dep} 超时"))
     }
 
-    fn select_host(
-        base_url: &str,
-        deps: &[String],
-        previous: Option<&Snapshot>,
-    ) -> Result<Snapshot, String> {
+    fn select_host(base_url: &str, deps: &[String]) -> Result<Snapshot, String> {
         let client = client()?;
         for dep in deps {
             post_json(
@@ -202,7 +198,6 @@ mod native {
             )
             .map_err(|error| format!("钉定 {dep} 宿主来源失败：{error}"))?;
         }
-        let _ = previous;
         probe_snapshot(base_url)
     }
 
@@ -215,7 +210,7 @@ mod native {
             Op::Probe { .. } => probe_snapshot(base_url),
             Op::Recheck { dep } => recheck(base_url, dep.as_deref(), previous),
             Op::Install { dep } => install(base_url, dep, previous),
-            Op::SelectHost { deps } => select_host(base_url, deps, previous),
+            Op::SelectHost { deps } => select_host(base_url, deps),
         }
     }
 }

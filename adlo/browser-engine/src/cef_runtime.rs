@@ -67,14 +67,6 @@ fn verified_extension_dirs_slot() -> &'static std::sync::Mutex<Vec<String>> {
     VERIFIED_EXTENSION_DIRS.get_or_init(|| std::sync::Mutex::new(Vec::new()))
 }
 
-/// Replace the unpacked extension directories passed to CEF via
-/// `--load-extension` on the next browser-process command line.
-pub fn set_verified_extension_dirs(dirs: Vec<String>) {
-    if let Ok(mut slot) = verified_extension_dirs_slot().lock() {
-        *slot = dirs;
-    }
-}
-
 /// Add one verified unpacked extension directory to the CEF command line list.
 pub fn register_verified_extension_dir(dir: String) {
     if let Ok(mut slot) = verified_extension_dirs_slot().lock() {
@@ -600,13 +592,6 @@ wrap_client! {
     }
 }
 
-/// Create one windowless (OSR) browser synchronously. Must be called on the
-/// CEF UI thread after `CefRuntime::initialize`. Returns `None` when CEF
-/// refuses to create the browser (e.g. runtime not initialized).
-pub fn create_offscreen_browser(url: &str) -> Option<Browser> {
-    create_offscreen_browser_with_pump(url, None, 0)
-}
-
 /// Create one windowless (OSR) browser whose Render/Load/LifeSpan/Download
 /// callbacks are forwarded to `pump` as tab-scoped events.
 pub fn create_offscreen_browser_with_pump(
@@ -986,10 +971,6 @@ impl CefTabManager {
         };
         host.set_focus(i32::from(focused));
         true
-    }
-
-    pub fn contains_tab(&self, tab_id: u64) -> bool {
-        self.tabs.contains_key(&tab_id)
     }
 
     pub fn close_tab_calls(&self) -> u64 {

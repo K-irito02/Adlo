@@ -1,4 +1,5 @@
 //! Pure download ledger shared by the CEF download callbacks.
+
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;
