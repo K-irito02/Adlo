@@ -120,6 +120,7 @@ struct State {
     harness_latest: Latest<(harness::HarnessOp, harness::HarnessUpdate)>,
     env_custom_input: TextEdit,
     settings_search_input: TextEdit,
+    update_progress: Option<update::DownloadProgress>,
     patch_ui: patch_ui::PatchUiState,
     #[cfg(not(target_arch = "wasm32"))]
     patch_latest: Latest<(patch::PatchOp, patch::PatchUpdate)>,
@@ -181,6 +182,7 @@ impl State {
             harness_latest: Latest::default(),
             env_custom_input: TextEdit::new(""),
             settings_search_input: TextEdit::new(""),
+            update_progress: None,
             patch_ui: patch_ui::PatchUiState::default(),
             patch_latest: Latest::default(),
             periph: periph_ui::PeripheralUiState::default(),
@@ -231,6 +233,7 @@ impl State {
             harness_inflight: false,
             env_custom_input: TextEdit::new(""),
             settings_search_input: TextEdit::new(""),
+            update_progress: None,
             patch_ui: patch_ui::PatchUiState::default(),
             periph: periph_ui::PeripheralUiState::default(),
             periph_queue: VecDeque::new(),
@@ -721,6 +724,11 @@ fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
             changed = true;
         }
         if state.terminals.poll_generation() {
+            changed = true;
+        }
+        let progress = update::progress();
+        if state.update_progress.as_ref() != Some(&progress) {
+            state.update_progress = Some(progress);
             changed = true;
         }
         let terminal_sig =
@@ -3892,6 +3900,13 @@ mod tests {
             action_note: Some("更新包已下载并通过签名校验".into()),
             ..Default::default()
         });
+        state.update_progress = Some(update::DownloadProgress {
+            active: true,
+            downloaded: 512,
+            total: Some(1024),
+            cancel_requested: false,
+            generation: 1,
+        });
         let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
         rt.frame(0.0);
         let tree = rt.accessibility_json();
@@ -3909,6 +3924,9 @@ mod tests {
             "about-update-notes",
             "about-update-note",
             "about-update-install-note",
+            "about-update-progress-row",
+            "about-update-progress",
+            "about-update-cancel",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing about key {key}");
         }

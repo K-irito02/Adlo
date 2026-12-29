@@ -951,6 +951,33 @@ fn about_view(state: &State, t: &Theme, lang: Lang) -> El {
                         }),
                 ),
         );
+    if let Some(progress) = &state.update_progress
+        && progress.active
+    {
+        view = view.child(
+            row()
+                .key("about-update-progress-row")
+                .w_full()
+                .center_y()
+                .gap(6.0)
+                .child(
+                    raw_text(progress.label())
+                        .key("about-update-progress")
+                        .font(type_::LABEL)
+                        .color(t.text)
+                        .grow(1.0),
+                )
+                .child(
+                    raw_text("取消")
+                        .key("about-update-cancel")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.danger)
+                        .on_press(|_state: &mut State| crate::update::cancel_download()),
+                ),
+        );
+    }
     if let Some(update) = &state.periph.update_check {
         let status = update.summary();
         view = view.child(

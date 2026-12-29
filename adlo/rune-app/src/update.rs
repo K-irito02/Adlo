@@ -19,6 +19,36 @@ const META_FILE_NAME: &str = "meta.json";
 const TEMP_SUFFIX: &str = ".tmp";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DownloadProgress {
+    pub active: bool,
+    pub downloaded: u64,
+    pub total: Option<u64>,
+    pub cancel_requested: bool,
+    pub generation: u64,
+}
+
+impl DownloadProgress {
+    pub fn percent(&self) -> Option<u32> {
+        let total = self.total?;
+        if total == 0 {
+            return None;
+        }
+        Some(((self.downloaded.saturating_mul(100)) / total).min(100) as u32)
+    }
+
+    pub fn label(&self) -> String {
+        match self.percent() {
+            Some(percent) => format!(
+                "正在下载更新包：{percent}%（{} / {} 字节）",
+                self.downloaded,
+                self.total.unwrap_or(0)
+            ),
+            None => format!("正在下载更新包：{} 字节", self.downloaded),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateCheckView {
     pub current_version: String,
     pub available: bool,
@@ -118,7 +148,10 @@ pub fn target_key() -> &'static str {
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use std::fs;
+    use std::io::Read;
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use base64::Engine as _;
@@ -407,6 +440,29 @@ mod native {
         view
     }
 
+    static PROGRESS: OnceLock<Mutex<DownloadProgress>> = OnceLock::new();
+    static CANCEL: AtomicBool = AtomicBool::new(false);
+
+    fn progress_slot() -> &'static Mutex<DownloadProgress> {
+        PROGRESS.get_or_init(|| Mutex::new(DownloadProgress::default()))
+    }
+
+    pub fn progress() -> DownloadProgress {
+        progress_slot().lock().map(|guard| guard.clone()).unwrap_or_default()
+    }
+
+    fn update_progress(f: impl FnOnce(&mut DownloadProgress)) {
+        if let Ok(mut guard) = progress_slot().lock() {
+            guard.generation = guard.generation.saturating_add(1);
+            f(&mut guard);
+        }
+    }
+
+    pub fn cancel_download() {
+        CANCEL.store(true, Ordering::SeqCst);
+        update_progress(|p| p.cancel_requested = true);
+    }
+
     pub fn download_update(
         data_root: &str,
         current_version: &str,
@@ -429,14 +485,47 @@ mod native {
             .timeout(Duration::from_secs(900))
             .build()
             .map_err(|e| format!("download client: {e}"))?;
-        let response = download_client
+        let mut response = download_client
             .get(manifest.url.as_deref().unwrap_or_default())
             .send()
             .map_err(|e| format!("下载更新包失败：{e}"))?;
         if !response.status().is_success() {
             return Err(format!("下载更新包 HTTP {}", response.status().as_u16()));
         }
-        let bytes = response.bytes().map_err(|e| format!("读取更新包失败：{e}"))?;
+        let total = response.content_length();
+        CANCEL.store(false, Ordering::SeqCst);
+        update_progress(|p| {
+            p.active = true;
+            p.downloaded = 0;
+            p.total = total;
+            p.cancel_requested = false;
+        });
+        let mut bytes = Vec::new();
+        let mut buffer = [0u8; 64 * 1024];
+        let download_result: Result<(), String> = loop {
+            if CANCEL.load(Ordering::SeqCst) {
+                break Err("更新下载已取消".to_string());
+            }
+            match response.read(&mut buffer) {
+                Ok(0) => break Ok(()),
+                Ok(read) => {
+                    bytes.extend_from_slice(&buffer[..read]);
+                    let downloaded = bytes.len() as u64;
+                    update_progress(|p| p.downloaded = downloaded);
+                },
+                Err(error) => break Err(format!("读取更新包失败：{error}")),
+            }
+        };
+        update_progress(|p| {
+            p.active = false;
+            p.cancel_requested = false;
+        });
+        if let Err(error) = download_result {
+            if CANCEL.load(Ordering::SeqCst) {
+                CANCEL.store(false, Ordering::SeqCst);
+            }
+            return Err(error);
+        }
         let install_ready = stage_update(root, &pubkey, &manifest, &source, &bytes).is_ok();
         let mut view = UpdateCheckView {
             current_version: current_version.to_string(),
@@ -533,7 +622,9 @@ mod native {
 #[cfg(test)]
 pub use native::{append_install_failure_record, clear_staged_update, stage_update};
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{check_with_root, download_update, install_update, staged_check};
+pub use native::{
+    cancel_download, check_with_root, download_update, install_update, progress, staged_check,
+};
 
 #[cfg(target_arch = "wasm32")]
 pub fn check(current_version: &str) -> UpdateCheckView {
@@ -553,6 +644,14 @@ pub fn check_with_root(_data_root: &str, current_version: &str) -> UpdateCheckVi
 pub fn staged_check(_data_root: &str, current_version: &str) -> UpdateCheckView {
     UpdateCheckView { current_version: current_version.to_string(), ..Default::default() }
 }
+
+#[cfg(target_arch = "wasm32")]
+pub fn progress() -> DownloadProgress {
+    DownloadProgress::default()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn cancel_download() {}
 
 #[cfg(target_arch = "wasm32")]
 pub fn download_update(_data_root: &str, current_version: &str) -> Result<UpdateCheckView, String> {
@@ -603,6 +702,23 @@ mod tests {
         assert_eq!(manifest.signature.as_deref(), Some("sig"));
         assert!(parse_latest_manifest("{}", "windows-x86_64").is_err());
         assert!(parse_latest_manifest("not json", "windows-x86_64").is_err());
+    }
+
+    #[test]
+    fn download_progress_label_and_percent() {
+        let progress = DownloadProgress {
+            active: true,
+            downloaded: 512,
+            total: Some(1024),
+            cancel_requested: false,
+            generation: 3,
+        };
+        assert_eq!(progress.percent(), Some(50));
+        assert!(progress.label().contains("50%"));
+        assert!(progress.label().contains("512 / 1024"));
+        let unknown = DownloadProgress { downloaded: 256, active: true, ..Default::default() };
+        assert_eq!(unknown.percent(), None);
+        assert!(unknown.label().contains("256 字节"));
     }
 
     #[test]
