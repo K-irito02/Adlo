@@ -76,6 +76,7 @@
     "rune:package": "node ./scripts/package-rune.mjs",
     "rune:package:release": "node ./scripts/package-rune.mjs --profile release",
     "rune:nsis": "node ./scripts/package-rune-nsis.mjs",
+    "rune:manifest": "node ./scripts/rune-manifest.mjs",
     "frontend:dev": "pnpm --dir frontend run dev",
     "frontend:build": "pnpm --dir frontend run build",
     "frontend:typecheck": "pnpm --dir frontend run typecheck",
