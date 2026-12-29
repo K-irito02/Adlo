@@ -17,6 +17,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 static PAINT_CALLS: AtomicU64 = AtomicU64::new(0);
 static VIEW_RECT_CALLS: AtomicU64 = AtomicU64::new(0);
 static SCREEN_INFO_CALLS: AtomicU64 = AtomicU64::new(0);
+static CEF_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static SOFTWARE_COMPOSITING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 const VIEW_WIDTH: i32 = 800;
@@ -221,13 +222,19 @@ impl CefRuntime {
             Some(&mut app),
             std::ptr::null_mut(),
         );
-        if ok == 1 { Ok(Self) } else { Err(format!("cef::initialize failed ({ok})")) }
+        if ok == 1 {
+            CEF_ACTIVE.store(true, Ordering::SeqCst);
+            Ok(Self)
+        } else {
+            Err(format!("cef::initialize failed ({ok})"))
+        }
     }
 }
 
 impl Drop for CefRuntime {
     fn drop(&mut self) {
         cef::shutdown();
+        CEF_ACTIVE.store(false, Ordering::SeqCst);
     }
 }
 
@@ -630,6 +637,9 @@ fn create_offscreen_browser_with_downloads(
     downloads: Arc<std::sync::Mutex<DownloadLedger>>,
     viewports: ViewportMap,
 ) -> Option<Browser> {
+    if !CEF_ACTIVE.load(Ordering::SeqCst) {
+        return None;
+    }
     let initial = viewport_for(&viewports, tab_id);
     let mut window = WindowInfo::default().set_as_windowless(Default::default());
     window.bounds = Rect { x: 0, y: 0, width: initial.width, height: initial.height };
@@ -806,6 +816,7 @@ pub struct CefTabManager {
     viewports: ViewportMap,
     next_generation: u64,
     tab_generations: HashMap<u64, u64>,
+    close_tab_calls: u64,
 }
 
 impl Default for CefTabManager {
@@ -819,6 +830,7 @@ impl Default for CefTabManager {
             viewports: Arc::new(std::sync::Mutex::new(HashMap::new())),
             next_generation: 0,
             tab_generations: HashMap::new(),
+            close_tab_calls: 0,
         }
     }
 }
@@ -980,6 +992,10 @@ impl CefTabManager {
         self.tabs.contains_key(&tab_id)
     }
 
+    pub fn close_tab_calls(&self) -> u64 {
+        self.close_tab_calls
+    }
+
     pub fn generation(&self, tab_id: u64) -> Option<u64> {
         self.tab_generations.get(&tab_id).copied()
     }
@@ -996,6 +1012,7 @@ impl CefTabManager {
     }
 
     pub fn close_tab(&mut self, tab_id: u64) -> bool {
+        self.close_tab_calls = self.close_tab_calls.saturating_add(1);
         self.tab_generations.remove(&tab_id);
         if let Ok(mut guard) = self.viewports.lock() {
             guard.remove(&tab_id);
@@ -1158,19 +1175,6 @@ fn key_sequence(
     events
 }
 
-fn reset_tab_for_open(
-    tabs: &mut CefTabManager,
-    tab_id: u64,
-    width_pt: f32,
-    height_pt: f32,
-    scale: f32,
-) {
-    if tabs.contains_tab(tab_id) {
-        tabs.close_tab(tab_id);
-    }
-    tabs.set_viewport(tab_id, width_pt, height_pt, scale);
-}
-
 fn prepare_open_tab_meta(
     tabs: &mut CefTabManager,
     generations: &mut HashMap<u64, u64>,
@@ -1180,7 +1184,8 @@ fn prepare_open_tab_meta(
     scale: f32,
 ) {
     generations.remove(&tab_id);
-    reset_tab_for_open(tabs, tab_id, width_pt, height_pt, scale);
+    let _ = tabs.close_tab(tab_id);
+    tabs.set_viewport(tab_id, width_pt, height_pt, scale);
 }
 
 fn named_key_code(named: &str) -> i32 {
@@ -1787,6 +1792,7 @@ mod tests {
         generations.insert(1, 9);
         prepare_open_tab_meta(&mut tabs, &mut generations, 1, 1024.0, 768.0, 1.5);
         assert_eq!(tabs.viewport_bounds(1), Some((1024, 768, 1.5)));
+        assert_eq!(tabs.close_tab_calls(), 1);
         assert!(!generations.contains_key(&1));
         let sequence = key_sequence(true, Some("a"), None, 0);
         assert_eq!(sequence.len(), 2);
@@ -1811,6 +1817,16 @@ mod tests {
         let closed = session.apply_closed_event(1, 2);
         assert!(!closed.is_empty());
         assert!(!session.state.tabs.contains_key(&1));
+
+        let mut meta = CefSession::new();
+        meta.tab_generations.insert(1, 4);
+        let _ = meta.handle_line(
+            r#"{"type":"open_tab","tab_id":1,"url":"https://b.test/","width_pt":1024,"height_pt":768,"scale":1.5,"focused":true}"#,
+            info,
+        );
+        assert_eq!(meta.tabs.viewport_bounds(1), Some((1024, 768, 1.5)));
+        assert_eq!(meta.tabs.close_tab_calls(), 1);
+        assert!(!meta.tab_generations.contains_key(&1));
     }
 
     #[test]

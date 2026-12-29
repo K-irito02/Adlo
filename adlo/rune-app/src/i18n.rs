@@ -271,8 +271,7 @@ pub fn tr_note(text: &str) -> String {
 }
 
 /// Translate browser/connection status labels while preserving dynamic error tails.
-pub fn tr_status(text: &str) -> String {
-    let lang = detect_lang();
+pub fn translate_status(lang: Lang, text: &str) -> String {
     for prefix in [
         "adl-server：连接失败 · ",
         "启动 CEF 引擎失败：",
@@ -283,6 +282,7 @@ pub fn tr_status(text: &str) -> String {
         "已断开：",
         "连接错误：",
         "连接失败：",
+        "引擎未连接，无法导航",
         "引擎未连接，无法",
     ] {
         if let Some(rest) = text.strip_prefix(prefix) {
@@ -290,6 +290,10 @@ pub fn tr_status(text: &str) -> String {
         }
     }
     translate(lang, text)
+}
+
+pub fn tr_status(text: &str) -> String {
+    translate_status(detect_lang(), text)
 }
 
 #[cfg(test)]
@@ -351,5 +355,13 @@ mod tests {
         let status = tr_status("adl-server：连接失败 · boom");
         assert!(status.ends_with(" · boom"), "{status}");
         assert_eq!(translate(Lang::ZhCn, "adl-server：连接失败 · "), "adl-server：连接失败 · ");
+        assert_eq!(
+            translate_status(Lang::EnUs, "引擎未连接，无法导航"),
+            "Engine not connected; cannot navigate"
+        );
+        assert_eq!(
+            translate_status(Lang::EnUs, "引擎未连接，无法"),
+            "Engine not connected; cannot "
+        );
     }
 }
