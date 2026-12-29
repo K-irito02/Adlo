@@ -19,21 +19,6 @@ use super::download_types::{
     DownloadStatus, ResumeMode,
 };
 
-/// Current state of a native browser download operation. After the desktop
-/// WebView2 removal (ADR-0071) no native operation exists, so queries return
-/// `Unknown`; the enum stays as the shared shape for CEF download parity.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum NativeDownloadState {
-    /// The download is actively receiving bytes and can be paused.
-    InProgress,
-    /// The download is interrupted (e.g. already paused, network error).
-    Interrupted,
-    /// The download has fully completed at the byte level.
-    Completed,
-    /// No native operation is captured, or its state could not be queried.
-    Unknown,
-}
-
 /// Remove orphaned WebView2 staging files (`{GUID}.tmp`) that the browser
 /// engine leaves in the destination folder when a transfer ends before it can
 /// rename its staging file to the final target (see
@@ -158,10 +143,8 @@ pub struct DownloadManager {
     /// cycle observed by both `resume_download` and the progress monitor).
     non_resumable_restarting: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Record IDs for which a user-initiated HTTP Range resume thread is
-    /// currently in flight. A dedicated guard (NOT the resume_timestamps map,
-    /// which also feeds post-resume auto-retry detection) so that a
-    /// `finished(false)` arriving during a manual Range resume cannot trigger a
-    /// second concurrent append thread.
+    /// currently in flight, so a duplicate manual resume cannot spawn a second
+    /// concurrent append thread.
     range_resume_inflight: Arc<Mutex<std::collections::HashSet<String>>>,
     /// 覆盖默认下载目录（来自 StoragePaths.downloads_default_dir）。`Some`
     /// 时替代 [`get_default_download_path`] 启发式；用户在设置中显式配置的
@@ -440,14 +423,6 @@ impl DownloadManager {
             })?;
 
         Ok(())
-    }
-
-    /// Drop the native operation handle (no-op after WebView2 removal).
-    pub fn remove_operation(&self, _url: &str) {}
-
-    /// No native WebView2 operation exists after the WebView2 removal.
-    pub fn native_operation_state(&self, _url: &str) -> NativeDownloadState {
-        NativeDownloadState::Unknown
     }
 
     pub fn get_settings(&self) -> DownloadSettings {
@@ -879,45 +854,12 @@ impl DownloadManager {
 
         let url = record.url.clone();
 
-        // Native WebView2 operations no longer exist after the WebView2 removal.
-        let has_native_op = false;
         tracing::debug!(
             id = %id,
             url = %url,
-            has_native_op,
             resumability_cached = self.resumability(&url).map(|r| r.to_string()).unwrap_or_else(|| "not_probed".to_string()),
             "[ADL-DL] pause_download: pre-pause state snapshot"
         );
-
-        // Query the stored operation state first; after WebView2 removal no live
-        // native operation exists, so only completed/interrupted records short-circuit.
-        match self.native_operation_state(&url) {
-            NativeDownloadState::Completed => {
-                tracing::info!(
-                    id = %id,
-                    url = %url,
-                    "[ADL-DL] pause_download: native operation already COMPLETED; marking download completed (pause is a no-op)"
-                );
-                self.complete_download(id, true, None).map_err(|e| e.to_string())?;
-                return Ok(DownloadStatus::Completed);
-            },
-            NativeDownloadState::Interrupted => {
-                tracing::warn!(
-                    id = %id,
-                    url = %url,
-                    "[ADL-DL] pause_download: native operation already INTERRUPTED; cannot pause"
-                );
-                return Err("Download is already interrupted and cannot be paused".to_string());
-            },
-            NativeDownloadState::InProgress => {},
-            NativeDownloadState::Unknown => {
-                tracing::warn!(
-                    id = %id,
-                    url = %url,
-                    "[ADL-DL] pause_download: no live native operation; recording DB pause"
-                );
-            },
-        }
 
         // A non-resumable server cannot resume from a byte offset; mark the
         // record paused and remove the partial temp file so the user can restart
@@ -942,9 +884,6 @@ impl DownloadManager {
             let crdownload_path = format!("{}.crdownload", record.file_path);
             let _ = std::fs::remove_file(&crdownload_path);
 
-            // Clear any stored operation handle
-            self.remove_operation(&url);
-
             return Ok(DownloadStatus::Paused);
         }
 
@@ -966,31 +905,12 @@ impl DownloadManager {
             return Ok(DownloadStatus::Paused);
         }
 
-        // Persist the paused state before any follow-up state query so a racing
-        // completion cannot be misclassified as failed.
         let conn = self.db.conn().map_err(|e| e.to_string())?;
         conn.execute(
             "UPDATE download_history SET status = ?1, interrupt_reason = ?2 WHERE id = ?3",
             rusqlite::params![DownloadStatus::Paused.as_str(), "UserPaused", id],
         )
         .map_err(|e| format!("Failed to pause download: {}", e))?;
-
-        // The DB status above is the pause record; double-check the stored state
-        // in case a very fast transfer completed in between.
-        match self.native_operation_state(&url) {
-            NativeDownloadState::Completed => {
-                tracing::info!(
-                    id = %id,
-                    url = %url,
-                    "[ADL-DL] pause_download: transfer completed during pause (native state=completed); marking download completed"
-                );
-                self.complete_download(id, true, None).map_err(|e| e.to_string())?;
-                return Ok(DownloadStatus::Completed);
-            },
-            _ => {
-                // Interrupted/InProgress/Unknown after recording pause → keep pause intent.
-            },
-        }
 
         Ok(DownloadStatus::Paused)
     }
@@ -1028,14 +948,9 @@ impl DownloadManager {
             ));
         }
 
-        // Native WebView2 operations no longer exist after the WebView2 removal.
-        let has_native_op = false;
-        let native_state = self.native_operation_state(&url);
         tracing::debug!(
             id = %id,
             url = %url,
-            has_native_op,
-            native_state = ?native_state,
             resumability_cached = self.resumability(&url).map(|r| r.to_string()).unwrap_or_else(|| "not_probed".to_string()),
             "[ADL-DL] resume_download: pre-resume state snapshot"
         );
@@ -1067,25 +982,6 @@ impl DownloadManager {
             // total_bytes from the record (may be None if not yet resolved).
             let total = record.total_bytes;
             self.spawn_non_resumable_restart(&record, app_handle, total)?;
-            return Ok(());
-        }
-
-        // A cosmetic pause record can be restored to in_progress when its stored
-        // operation state still reports an active transfer.
-        if record.interrupt_reason.as_deref() == Some("CosmeticPaused")
-            && self.native_operation_state(&url) == NativeDownloadState::InProgress
-        {
-            tracing::info!(
-                id = %id,
-                url = %url,
-                "[ADL-DL] resume_download: cosmetic pause, native transfer still in progress — restoring in_progress"
-            );
-            let conn = self.db.conn().map_err(|e| e.to_string())?;
-            conn.execute(
-                "UPDATE download_history SET status = ?1, interrupt_reason = NULL WHERE id = ?2",
-                rusqlite::params![DownloadStatus::InProgress.as_str(), id],
-            )
-            .map_err(|e| format!("Failed to resume download: {}", e))?;
             return Ok(());
         }
 
@@ -1310,7 +1206,6 @@ impl DownloadManager {
 
     pub fn cancel_download(&self, id: &str) -> Result<(), String> {
         let record = self.get_record(id).ok();
-        let url = record.as_ref().map(|r| r.url.clone()).unwrap_or_default();
 
         let conn = self.db.conn().map_err(|e| e.to_string())?;
         conn.execute(
@@ -1318,8 +1213,6 @@ impl DownloadManager {
             rusqlite::params![DownloadStatus::Canceled.as_str(), "UserCanceled", id],
         )
         .map_err(|e| format!("Failed to cancel download: {}", e))?;
-
-        self.remove_operation(&url);
 
         self.active_downloads
             .lock()

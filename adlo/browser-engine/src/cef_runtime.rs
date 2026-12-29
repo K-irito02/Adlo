@@ -6,7 +6,7 @@
 //! Browser/tab creation, OSR frame handlers, input/IME forwarding, and the
 //! `--cef-smoke` runtime check all drive the same `CefRuntime`/`CefTabManager`.
 
-#![allow(dead_code, unsafe_code)]
+#![allow(unsafe_code)]
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -89,7 +89,6 @@ fn normalize_extension_dir(path: &Path) -> String {
 use crate::browser_data::CdpCallEntry;
 use crate::downloads::{DownloadLedger, DownloadProgress};
 use crate::engine_state::{EngineState, TabEvent};
-use crate::extensions::ExtensionManifest;
 use crate::server::EngineInfo;
 use crate::wire::{DownloadFile, HostMsg, PointerBtn};
 
@@ -152,12 +151,6 @@ pub enum Event {
     Title {
         tab_id: u64,
         title: String,
-    },
-    /// Back/forward availability changed.
-    History {
-        tab_id: u64,
-        can_go_back: bool,
-        can_go_forward: bool,
     },
     /// A CDP method call result arrived from CEF.
     CdpResult {
@@ -592,27 +585,6 @@ wrap_client! {
     }
 }
 
-/// Create one windowless (OSR) browser whose Render/Load/LifeSpan/Download
-/// callbacks are forwarded to `pump` as tab-scoped events.
-pub fn create_offscreen_browser_with_pump(
-    url: &str,
-    pump: Option<Sender<Event>>,
-    tab_id: u64,
-) -> Option<Browser> {
-    let download_dir = std::env::temp_dir().join("adlo-browser-engine-downloads");
-    let downloads = Arc::new(std::sync::Mutex::new(DownloadLedger::new()));
-    let viewports: ViewportMap = Arc::new(std::sync::Mutex::new(HashMap::new()));
-    create_offscreen_browser_with_downloads(
-        url,
-        pump,
-        tab_id,
-        0,
-        &download_dir,
-        downloads,
-        viewports,
-    )
-}
-
 fn create_offscreen_browser_with_downloads(
     url: &str,
     pump: Option<Sender<Event>>,
@@ -742,7 +714,7 @@ pub fn osr_smoke(profile_root: &Path, url: &str, timeout_ms: u64) -> Result<Stri
                     downloads += 1;
                     last_download = Some(file);
                 },
-                Event::Address { .. } | Event::Title { .. } | Event::History { .. } => {},
+                Event::Address { .. } | Event::Title { .. } => {},
                 Event::CdpResult { .. } | Event::CdpNotification { .. } => {},
             }
         }
@@ -829,14 +801,6 @@ impl CefTabManager {
         self.download_dir = dir;
     }
 
-    pub fn len(&self) -> usize {
-        self.tabs.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.tabs.is_empty()
-    }
-
     /// Create a windowless browser for `tab_id` and remember it.
     pub fn open_tab(
         &mut self,
@@ -887,11 +851,6 @@ impl CefTabManager {
         let message = serde_json::json!({"id": request_id, "method": method, "params": params});
         let Ok(bytes) = serde_json::to_vec(&message) else { return false };
         host.send_dev_tools_message(Some(&bytes)) != 0
-    }
-
-    /// Register an externally created browser (e.g. synchronous creation path).
-    pub fn insert(&mut self, tab_id: u64, browser: Browser) {
-        self.tabs.insert(tab_id, browser);
     }
 
     pub fn host(&self, tab_id: u64) -> Option<BrowserHost> {
@@ -973,6 +932,7 @@ impl CefTabManager {
         true
     }
 
+    #[cfg(test)]
     pub fn close_tab_calls(&self) -> u64 {
         self.close_tab_calls
     }
@@ -985,6 +945,7 @@ impl CefTabManager {
         set_viewport(&self.viewports, tab_id, width_pt, height_pt, scale);
     }
 
+    #[cfg(test)]
     pub fn viewport_bounds(&self, tab_id: u64) -> Option<(i32, i32, f32)> {
         self.viewports
             .lock()
@@ -1450,16 +1411,6 @@ impl CefSession {
         out
     }
 
-    /// Verify a CRX3 archive with the production RSA/ECDSA verifier and register
-    /// its manifest in this session's extension registry (CEF extension load path).
-    pub fn load_verified_extension(
-        &mut self,
-        crx_bytes: &[u8],
-        manifest: ExtensionManifest,
-    ) -> Result<String, String> {
-        self.state.load_verified_extension(crx_bytes, manifest)
-    }
-
     /// Verify a CRX3 archive, unpack it under `profile_root/extensions/<id>` and
     /// register the unpacked directory for the next CEF `--load-extension` list.
     pub fn load_verified_crx(
@@ -1532,12 +1483,6 @@ impl CefSession {
                 },
                 Event::Title { tab_id, title } => {
                     out.extend(self.state.apply_tab_event(tab_id, TabEvent::Title(title)));
-                },
-                Event::History { tab_id, can_go_back, can_go_forward } => {
-                    out.extend(self.state.apply_tab_event(
-                        tab_id,
-                        TabEvent::History { can_go_back, can_go_forward },
-                    ));
                 },
                 Event::CdpResult { tab_id, request_id, ok, result } => {
                     out.extend(self.state.apply_cdp_result(tab_id, request_id, ok, result));
