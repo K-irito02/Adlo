@@ -20,6 +20,17 @@ pub struct TerminalCell {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TerminalCursor {
+    pub x: u16,
+    pub y: i32,
+    pub visible: bool,
+    pub wide_tail: bool,
+    pub blinking: bool,
+    pub password: bool,
+    pub style: u8,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TerminalState {
     pub connected: bool,
     pub status: String,
@@ -31,6 +42,10 @@ pub struct TerminalState {
     pub lines: Vec<String>,
     /// Full-color cell grid keyed by row y (synced from render frames).
     pub cell_lines: BTreeMap<i32, Vec<TerminalCell>>,
+    /// Row selection ranges keyed by row y (inclusive start, exclusive end).
+    pub row_selection: BTreeMap<i32, (u16, u16)>,
+    pub cursor: TerminalCursor,
+    pub cursor_color: (u8, u8, u8),
     pub default_bg: (u8, u8, u8),
     pub default_fg: (u8, u8, u8),
     pub error: Option<String>,
@@ -45,8 +60,11 @@ pub struct DecodedFrame {
     pub rows: u16,
     pub background: (u8, u8, u8),
     pub foreground: (u8, u8, u8),
+    pub cursor_color: (u8, u8, u8),
+    pub cursor: TerminalCursor,
     pub rows_data: Vec<(i32, String)>,
     pub row_cells: Vec<(i32, Vec<TerminalCell>)>,
+    pub row_selections: Vec<(i32, Option<(u16, u16)>)>,
 }
 
 struct Reader<'a> {
@@ -108,13 +126,22 @@ pub fn decode_render_frame(bytes: &[u8]) -> Result<DecodedFrame, String> {
     let cols = r.u16()?;
     let rows = r.u16()?;
     let _dirty = r.u8()?;
-    let _viewport_x = r.u16()?;
-    let _viewport_y = r.i32()?;
-    let _cursor_flags = r.u8()?;
-    let _cursor_style = r.u8()?;
+    let cursor_x = r.u16()?;
+    let cursor_y = r.i32()?;
+    let cursor_flags = r.u8()?;
+    let cursor_style = r.u8()?;
+    let cursor = TerminalCursor {
+        x: cursor_x,
+        y: cursor_y,
+        visible: cursor_flags & 4 != 0,
+        wide_tail: cursor_flags & 2 != 0,
+        blinking: cursor_flags & 8 != 0,
+        password: cursor_flags & 16 != 0,
+        style: cursor_style,
+    };
     let background = r.rgb_value()?;
     let foreground = r.rgb_value()?;
-    r.rgb_value()?; // cursor
+    let cursor_color = r.rgb_value()?;
     let _cursor_has_value = r.u8()?;
     if full {
         r.take(256 * 3)?;
@@ -122,11 +149,13 @@ pub fn decode_render_frame(bytes: &[u8]) -> Result<DecodedFrame, String> {
     let row_count = r.u16()?;
     let mut rows_data = Vec::with_capacity(row_count as usize);
     let mut row_cells = Vec::with_capacity(row_count as usize);
+    let mut row_selections = Vec::with_capacity(row_count as usize);
     for _ in 0..row_count {
         let y = r.i32()?;
-        let _row_flags = r.u8()?;
-        let _sel_start = r.u16()?;
-        let _sel_end = r.u16()?;
+        let row_flags = r.u8()?;
+        let sel_start = r.u16()?;
+        let sel_end = r.u16()?;
+        let selection = if row_flags & 2 != 0 { Some((sel_start, sel_end)) } else { None };
         let cell_count = r.u16()?;
         let mut line = String::new();
         let mut cells = Vec::with_capacity(cell_count as usize);
@@ -143,8 +172,20 @@ pub fn decode_render_frame(bytes: &[u8]) -> Result<DecodedFrame, String> {
         }
         rows_data.push((y, line));
         row_cells.push((y, cells));
+        row_selections.push((y, selection));
     }
-    Ok(DecodedFrame { full, cols, rows, background, foreground, rows_data, row_cells })
+    Ok(DecodedFrame {
+        full,
+        cols,
+        rows,
+        background,
+        foreground,
+        cursor_color,
+        cursor,
+        rows_data,
+        row_cells,
+        row_selections,
+    })
 }
 
 pub fn apply_render_frame(
@@ -155,16 +196,26 @@ pub fn apply_render_frame(
     if frame.full || state.cols != frame.cols || state.rows != frame.rows {
         rows.clear();
         state.cell_lines.clear();
+        state.row_selection.clear();
         state.cols = frame.cols;
         state.rows = frame.rows;
         state.default_bg = frame.background;
         state.default_fg = frame.foreground;
     }
+    state.cursor = frame.cursor;
+    state.cursor_color = frame.cursor_color;
     for (y, line) in frame.rows_data {
         rows.insert(y, line);
     }
     for (y, cells) in frame.row_cells {
         state.cell_lines.insert(y, cells);
+    }
+    for (y, selection) in frame.row_selections {
+        if let Some(range) = selection {
+            state.row_selection.insert(y, range);
+        } else {
+            state.row_selection.remove(&y);
+        }
     }
     state.lines = rows.values().cloned().collect();
     state.frame_count = state.frame_count.saturating_add(1);
@@ -529,19 +580,19 @@ mod tests {
         push_u16(&mut out, rows);
         out.push(2);
         push_u16(&mut out, 0);
-        push_i32(&mut out, 0);
-        out.push(0);
+        push_i32(&mut out, 1);
+        out.push(4);
         out.push(1);
-        out.extend_from_slice(&[0, 0, 0, 255, 255, 255, 0, 0, 0, 1]);
+        out.extend_from_slice(&[0, 0, 0, 255, 255, 255, 7, 8, 9, 1]);
         if full {
             out.resize(out.len() + 256 * 3, 0);
         }
         push_u16(&mut out, rows_data.len() as u16);
         for (y, cells) in rows_data {
             push_i32(&mut out, *y);
-            out.push(0);
+            out.push(if *y == 1 { 2 } else { 0 });
             push_u16(&mut out, 0);
-            push_u16(&mut out, 0);
+            push_u16(&mut out, if *y == 1 { 2 } else { 0 });
             push_u16(&mut out, cells.len() as u16);
             for cell in *cells {
                 push_text(&mut out, cell);
@@ -570,6 +621,12 @@ mod tests {
         assert_eq!(first_row[0].text, "h");
         assert_eq!(first_row[0].fg, (1, 2, 3));
         assert_eq!(first_row[0].bg, (4, 5, 6));
+        assert!(frame.cursor.visible);
+        assert_eq!((frame.cursor.x, frame.cursor.y), (0, 1));
+        assert_eq!(frame.cursor.style, 1);
+        assert_eq!(frame.cursor_color, (7, 8, 9));
+        assert_eq!(frame.row_selections[0], (0, None));
+        assert_eq!(frame.row_selections[1], (1, Some((0, 2))));
     }
 
     #[test]
@@ -588,6 +645,10 @@ mod tests {
         assert_eq!(state.cell_lines.len(), 2);
         assert_eq!(state.cell_lines[&0][0].text, "$");
         assert_eq!(state.cell_lines[&0][0].fg, (1, 2, 3));
+        assert_eq!(state.cursor.y, 1);
+        assert_eq!(state.cursor_color, (7, 8, 9));
+        assert_eq!(state.row_selection.get(&1), Some(&(0, 2)));
+        assert!(!state.row_selection.contains_key(&0));
         let partial =
             decode_render_frame(&render_frame(false, 10, 2, &[(1, &["$", " ", "x"])])).unwrap();
         apply_render_frame(&mut state, &mut rows, partial);

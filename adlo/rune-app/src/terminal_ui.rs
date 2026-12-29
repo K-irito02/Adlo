@@ -715,17 +715,17 @@ fn pane_view(
         .iter()
         .filter(|line| query.is_empty() || line.to_ascii_lowercase().contains(&query))
         .collect();
-    let color_rows: Vec<(&Vec<crate::terminal::TerminalCell>, String)> = ts
+    let color_rows: Vec<(i32, &Vec<crate::terminal::TerminalCell>, String)> = ts
         .cell_lines
-        .values()
-        .map(|cells| {
+        .iter()
+        .map(|(y, cells)| {
             let text: String = cells
                 .iter()
                 .map(|cell| if cell.text.is_empty() { " " } else { cell.text.as_str() })
                 .collect();
-            (cells, text)
+            (*y, cells, text)
         })
-        .filter(|(_, text)| query.is_empty() || text.to_ascii_lowercase().contains(&query))
+        .filter(|(_, _, text)| query.is_empty() || text.to_ascii_lowercase().contains(&query))
         .collect();
     let line_total = if ts.cell_lines.is_empty() { matching.len() } else { color_rows.len() };
     let mut output = col()
@@ -763,15 +763,44 @@ fn pane_view(
         }
     } else {
         let skip = color_rows.len().saturating_sub(200);
-        for (idx, (cells, text)) in color_rows.iter().skip(skip).enumerate() {
+        for (idx, (y, cells, text)) in color_rows.iter().skip(skip).enumerate() {
             let mut spans = Vec::new();
             let mut offset = 0usize;
-            for cell in cells.iter() {
+            let selection = ts.row_selection.get(y).copied();
+            for (cell_idx, cell) in cells.iter().enumerate() {
                 let piece = if cell.text.is_empty() { " " } else { cell.text.as_str() };
                 let end = offset + piece.len();
-                let mut span = rune::Span::new(offset, end)
-                    .color(rune::Color::srgb_u8(cell.fg.0, cell.fg.1, cell.fg.2));
-                if cell.bg != ts.default_bg || cell.selected {
+                let cursor_here = ts.cursor.visible
+                    && ts.cursor.y == *y
+                    && ts.cursor.x as usize == cell_idx
+                    && !ts.cursor.wide_tail;
+                let selected = cell.selected
+                    || selection.is_some_and(|(start, end_col)| {
+                        let index = cell_idx as u16;
+                        index >= start && index < end_col
+                    });
+                let mut span = if cursor_here {
+                    rune::Span::new(offset, end)
+                        .color(rune::Color::srgb_u8(
+                            ts.default_bg.0,
+                            ts.default_bg.1,
+                            ts.default_bg.2,
+                        ))
+                        .bg(
+                            rune::Color::srgb_u8(
+                                ts.cursor_color.0,
+                                ts.cursor_color.1,
+                                ts.cursor_color.2,
+                            ),
+                            0.0,
+                        )
+                } else {
+                    rune::Span::new(offset, end)
+                        .color(rune::Color::srgb_u8(cell.fg.0, cell.fg.1, cell.fg.2))
+                };
+                if !cursor_here && selected {
+                    span = span.bg(t.accent_soft, 0.0);
+                } else if !cursor_here && cell.bg != ts.default_bg {
                     span = span.bg(rune::Color::srgb_u8(cell.bg.0, cell.bg.1, cell.bg.2), 0.0);
                 }
                 spans.push(span);
@@ -858,6 +887,14 @@ pub(crate) fn add_fixture_pane(state: &mut State) {
                     }],
                 ),
             ]),
+            row_selection: std::collections::BTreeMap::from([(1, (0, 2))]),
+            cursor: crate::terminal::TerminalCursor {
+                x: 0,
+                y: 1,
+                visible: true,
+                ..Default::default()
+            },
+            cursor_color: (220, 220, 220),
             default_bg: (12, 12, 12),
             default_fg: (220, 220, 220),
             error: None,
