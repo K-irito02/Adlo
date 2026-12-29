@@ -987,6 +987,17 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
                     t.text_secondary
                 }))
                 .child(
+                    text("截")
+                        .key(k(&format!("browser-tab-screenshot-{id}")))
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(move |state: &mut State| {
+                            if let Some(client) = &state.browser {
+                                client.capture_tab_screenshot(id);
+                            }
+                        }),
+                )
+                .child(
                     text("×")
                         .key(k(&format!("browser-tab-close-{id}")))
                         .font(type_::LABEL)
@@ -1380,11 +1391,15 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
                         .center_y()
                         .gap(6.0)
                         .child(
-                            raw_text("页面截图")
-                                .key(k("browser-screenshot-title"))
-                                .font(type_::LABEL)
-                                .color(t.text)
-                                .grow(1.0),
+                            raw_text(if bs.screenshot_tab > 0 {
+                                format!("页面截图（标签 #{}）", bs.screenshot_tab)
+                            } else {
+                                "页面截图".to_string()
+                            })
+                            .key(k("browser-screenshot-title"))
+                            .font(type_::LABEL)
+                            .color(t.text)
+                            .grow(1.0),
                         )
                         .child(
                             text("关闭")
@@ -2842,6 +2857,7 @@ fn scene_browser(state: &mut State) {
         next_tab_id: 2,
         favicon: Some("data:image/png;base64,AA==".to_string()),
         screenshot: Some(rune::Pixels::from_rgba(1, 1, vec![10, 20, 30, 255])),
+        screenshot_tab: 1,
         last_shared_texture: Some("tex-demo".to_string()),
         events: vec!["扩展 popup：abcdefghijklmnopabcdefghijklmnop → popup.html".to_string()],
         downloads: vec![DownloadEntry {
@@ -2958,6 +2974,7 @@ mod tests {
         for key in [
             "browser-tabs",
             "browser-tab-1",
+            "browser-tab-screenshot-1",
             "browser-new-tab",
             "browser-profile-row",
             "browser-profile-shared",

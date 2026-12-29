@@ -165,6 +165,7 @@ pub struct BrowserState {
     pub cdp_request_id: u64,
     pub cdp_last: Option<String>,
     pub screenshot: Option<Pixels>,
+    pub screenshot_tab: u64,
     pub error: Option<String>,
     pub generation: u64,
 }
@@ -417,11 +418,13 @@ pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
                     .or_else(|| value.pointer("/result/data"))
                     .and_then(|v| v.as_str())
                     .filter(|data| !data.is_empty());
+                let tab_id = value.get("tab_id").and_then(|v| v.as_u64()).unwrap_or(0);
                 if let Some(data) = data
                     && let Ok(bytes) = base64_decode(data)
                     && let Some((width, height, rgba)) = rune::image::png_rgba_bytes(&bytes)
                 {
                     state.screenshot = Some(Pixels::from_rgba(width, height, rgba));
+                    state.screenshot_tab = tab_id;
                 }
             }
             let summary = format!("cdp #{request_id} ok={ok}: {result}");
@@ -898,12 +901,17 @@ mod native {
         }
 
         pub fn cdp_call(&self, method: String, params: serde_json::Value) {
+            let tab_id = self.active_tab_id();
+            self.cdp_call_for_tab(tab_id, method, params);
+        }
+
+        pub fn cdp_call_for_tab(&self, tab_id: u64, method: String, params: serde_json::Value) {
             let (tab_id, request_id) = match self.state.lock() {
                 Ok(mut state) => {
                     state.cdp_request_id = state.cdp_request_id.saturating_add(1);
                     state.cdp_pending = state.cdp_pending.saturating_add(1);
                     state.generation = state.generation.saturating_add(1);
-                    (state.active_tab_id.max(1), state.cdp_request_id)
+                    (tab_id.max(1), state.cdp_request_id)
                 },
                 Err(_) => return,
             };
@@ -923,7 +931,13 @@ mod native {
         }
 
         pub fn capture_screenshot(&self) {
-            self.cdp_call(
+            let tab_id = self.active_tab_id();
+            self.capture_tab_screenshot(tab_id);
+        }
+
+        pub fn capture_tab_screenshot(&self, tab_id: u64) {
+            self.cdp_call_for_tab(
+                tab_id,
                 "Page.captureScreenshot".to_string(),
                 serde_json::json!({ "format": "png" }),
             );
@@ -932,6 +946,7 @@ mod native {
         pub fn clear_screenshot(&self) {
             if let Ok(mut state) = self.state.lock() {
                 state.screenshot = None;
+                state.screenshot_tab = 0;
                 state.generation = state.generation.saturating_add(1);
             }
             (self.waker)();
@@ -1097,6 +1112,8 @@ impl BrowserClient {
 
     pub fn capture_screenshot(&self) {}
 
+    pub fn capture_tab_screenshot(&self, _tab_id: u64) {}
+
     pub fn clear_screenshot(&self) {}
 }
 
@@ -1245,7 +1262,7 @@ mod tests {
             .expect("png fixture");
         let line = serde_json::json!({
             "type": "cdp_response",
-            "tab_id": 1,
+            "tab_id": 2,
             "request_id": 9,
             "ok": true,
             "result": { "result": { "data": base64_encode(&png) } },
@@ -1257,6 +1274,7 @@ mod tests {
         let (width, height, rgba) = pixels.to_rgba().expect("rgba pixels");
         assert_eq!((width, height), (2, 1));
         assert_eq!(rgba.len(), 8);
+        assert_eq!(state.screenshot_tab, 2);
     }
 
     #[test]
