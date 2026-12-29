@@ -20,6 +20,8 @@ mod harness_ui;
 mod i18n;
 mod i18n_catalog;
 mod model;
+mod patch;
+mod patch_ui;
 mod periph;
 mod periph_ui;
 mod settings_ui;
@@ -115,6 +117,9 @@ struct State {
     #[cfg(not(target_arch = "wasm32"))]
     harness_latest: Latest<(harness::HarnessOp, harness::HarnessUpdate)>,
     env_custom_input: TextEdit,
+    patch_ui: patch_ui::PatchUiState,
+    #[cfg(not(target_arch = "wasm32"))]
+    patch_latest: Latest<(patch::PatchOp, patch::PatchUpdate)>,
     periph: periph_ui::PeripheralUiState,
     periph_queue: VecDeque<periph::PeripheralOp>,
     periph_inflight: bool,
@@ -172,6 +177,8 @@ impl State {
             harness_inflight: false,
             harness_latest: Latest::default(),
             env_custom_input: TextEdit::new(""),
+            patch_ui: patch_ui::PatchUiState::default(),
+            patch_latest: Latest::default(),
             periph: periph_ui::PeripheralUiState::default(),
             periph_queue: VecDeque::new(),
             periph_inflight: false,
@@ -219,6 +226,7 @@ impl State {
             harness_queue: VecDeque::new(),
             harness_inflight: false,
             env_custom_input: TextEdit::new(""),
+            patch_ui: patch_ui::PatchUiState::default(),
             periph: periph_ui::PeripheralUiState::default(),
             periph_queue: VecDeque::new(),
             periph_inflight: false,
@@ -495,6 +503,26 @@ fn request_harness(state: &mut State, op: harness::HarnessOp) {
     }
 }
 
+fn request_patch(state: &mut State, op: patch::PatchOp) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let Some(base_url) = state.base_url.clone() else {
+            state.patch_ui.error = Some("adl-server 未连接".to_string());
+            state.patch_ui.loading = false;
+            return;
+        };
+        state.last_message = Some(op.busy_label().to_string());
+        state.patch_latest.request((op, base_url), |(op, base_url)| {
+            let update = patch::run(&base_url, &op);
+            (op, update)
+        });
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (state, op);
+    }
+}
+
 fn request_git_vis(state: &mut State, root_path: String) {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -733,6 +761,10 @@ fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
             state.harness_inflight = false;
             harness_ui::apply_update(state, update);
             start_next_harness(state);
+            changed = true;
+        }
+        if let Some((_op, update)) = state.patch_latest.take() {
+            patch_ui::apply_update(state, update);
             changed = true;
         }
         let events_gen = state
@@ -2453,7 +2485,8 @@ fn setup_state(state: &mut State, waker: rune::Waker) {
         state.workspace_latest.set_waker(waker.clone());
         state.periph_latest.set_waker(waker.clone());
         state.git_vis_latest.set_waker(waker.clone());
-        state.harness_latest.set_waker(waker);
+        state.harness_latest.set_waker(waker.clone());
+        state.patch_latest.set_waker(waker);
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -3723,6 +3756,60 @@ mod tests {
         for key in ["editor-panel", "media-preview", "media-meta", "media-image"] {
             assert!(by_key(&tree, key).is_some(), "missing media key {key}");
         }
+    }
+
+    #[test]
+    fn changes_patch_review_shows_set_files_hunks_and_actions() {
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_tool(ToolId::Changes);
+        state.patch_ui.open = true;
+        state.patch_ui.input = TextEdit::new("ps1");
+        state.patch_ui.view = Some(patch::PatchSetView {
+            id: "ps1".into(),
+            title: "Fix bug".into(),
+            summary: "one file".into(),
+            status: "ready".into(),
+            files: vec![patch::FilePatchView {
+                relative_path: "src/a.rs".into(),
+                hunks: vec![patch::PatchHunkView {
+                    id: "h1".into(),
+                    preview: "@@ -1 +1 @@".into(),
+                    before_text: "old".into(),
+                    after_text: "new".into(),
+                    decision: "pending".into(),
+                }],
+            }],
+        });
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "patch-review",
+            "patch-review-title",
+            "patch-id-input",
+            "patch-load",
+            "patch-title",
+            "patch-summary",
+            "patch-apply",
+            "patch-rollback",
+            "patch-file-0",
+            "patch-file-path-0",
+            "patch-hunk-0-0",
+            "patch-hunk-detail-0-0",
+            "patch-hunk-accept-0-0",
+            "patch-hunk-reject-0-0",
+            "patch-hunk-pending-0-0",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing patch key {key}");
+        }
+        let mut state = State::new(None);
+        state.shell.wizard_open = false;
+        state.shell.open_tool(ToolId::Changes);
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        assert!(by_key(&tree, "changes-patch-review-toggle").is_some());
     }
 
     #[test]

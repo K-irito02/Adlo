@@ -895,7 +895,9 @@ pub fn changes_view(state: &State, t: &Theme, lang: Lang) -> El {
         }
         list = list.child(panel_card(t).w_full().padding(8.0).child(block));
     }
-    root = root.child(list.scroll(rune::ScrollSpec { stick_bottom: false }));
+    root = root
+        .child(list.scroll(rune::ScrollSpec { stick_bottom: false }))
+        .child(crate::patch_ui::patch_review_view(state, t, lang));
     root
 }
 
