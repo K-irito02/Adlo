@@ -1509,19 +1509,47 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
             );
         }
     }
-    if !bs.site_rules.is_empty() {
-        content = content.child(
-            // i18n-allow: count-only template
-            text(format!("站点规则（{}）", bs.site_rules.len()))
-                .key(k("browser-site-rules"))
-                .font(type_::LABEL)
-                .color(t.text),
-        );
+    {
+        let current_origin = browser::origin_from_url(&bs.tab_url);
+        let mut rule_header =
+            row().key(k("browser-site-rules-row")).w_full().center_y().gap(6.0).child(
+                // i18n-allow: count-only template
+                text(format!("站点规则（{}）", bs.site_rules.len()))
+                    .key(k("browser-site-rules"))
+                    .font(type_::LABEL)
+                    .color(t.text)
+                    .grow(1.0),
+            );
+        for (key, kind, allow, label) in [
+            ("browser-rule-allow-location", "location", true, "位置允许"),
+            ("browser-rule-deny-location", "location", false, "位置拒绝"),
+            ("browser-rule-allow-notifications", "notifications", true, "通知允许"),
+            ("browser-rule-deny-notifications", "notifications", false, "通知拒绝"),
+        ] {
+            let origin = current_origin.clone();
+            rule_header = rule_header.child(
+                raw_text(label)
+                    .key(k(key))
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(if origin.is_some() { t.accent } else { t.text_muted })
+                    .on_press(move |state: &mut State| {
+                        if let (Some(client), Some(origin)) = (&state.browser, origin.clone()) {
+                            client.set_site_rule(origin, kind.to_string(), allow);
+                        }
+                    }),
+            );
+        }
+        content = content.child(rule_header);
         let skip = bs.site_rules.len().saturating_sub(6);
         for (idx, rule) in bs.site_rules.iter().skip(skip).enumerate() {
             let decision = if rule.allow { "允许" } else { "拒绝" };
             let origin = rule.origin.clone();
             let rule_kind = rule.kind.clone();
+            let toggle_origin = rule.origin.clone();
+            let toggle_kind = rule.kind.clone();
+            let next_allow = !rule.allow;
             content = content.child(
                 row()
                     .key(format!("{}browser-site-rule-row-{idx}", prefix))
@@ -1539,6 +1567,21 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
                         .font(type_::LABEL)
                         .color(t.text_secondary)
                         .grow(1.0),
+                    )
+                    .child(
+                        text("切换")
+                            .key(format!("{}browser-site-rule-toggle-{idx}", prefix))
+                            .font(type_::LABEL)
+                            .color(t.accent)
+                            .on_press(move |state: &mut State| {
+                                if let Some(client) = &state.browser {
+                                    client.set_site_rule(
+                                        toggle_origin.clone(),
+                                        toggle_kind.clone(),
+                                        next_allow,
+                                    );
+                                }
+                            }),
                     )
                     .child(
                         text("移除")
@@ -2650,6 +2693,10 @@ mod tests {
             "browser-devtools",
             "browser-clear-site",
             "browser-clear-profile",
+            "browser-rule-allow-location",
+            "browser-rule-deny-location",
+            "browser-rule-allow-notifications",
+            "browser-rule-deny-notifications",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing browser key {key}");
         }

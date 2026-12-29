@@ -14,6 +14,19 @@ pub struct DownloadEntry {
     pub source_url: Option<String>,
 }
 
+pub fn origin_from_url(url: &str) -> Option<String> {
+    let url = url.trim();
+    let (scheme, rest) = url.split_once("://")?;
+    if scheme.is_empty() {
+        return None;
+    }
+    let host_port = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if host_port.is_empty() {
+        return None;
+    }
+    Some(format!("{}://{}", scheme.to_ascii_lowercase(), host_port.to_ascii_lowercase()))
+}
+
 pub fn bookmarks_to_html(bookmarks: &[BookmarkView]) -> String {
     let mut out = String::from(
         "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n",
@@ -846,6 +859,19 @@ mod native {
             self.note_command(sent, "清理站点");
         }
 
+        pub fn set_site_rule(&self, origin: String, kind: String, allow: bool) {
+            let message = serde_json::json!({
+                "type": "set_site_rule",
+                "request_id": 105,
+                "entry": {
+                    "origin": origin,
+                    "kind": kind,
+                    "allow": allow,
+                },
+            });
+            let _ = self.send_command(message);
+        }
+
         pub fn clear_profile_data(&self) {
             let sent = self.send_command(serde_json::json!({
                 "type": "clear_profile_data",
@@ -967,6 +993,8 @@ impl BrowserClient {
     pub fn clear_site(&self) {}
 
     pub fn clear_profile_data(&self) {}
+
+    pub fn set_site_rule(&self, _origin: String, _kind: String, _allow: bool) {}
 }
 
 #[cfg(test)]
@@ -1086,6 +1114,20 @@ mod tests {
         );
         assert_eq!(state.cdp_pending, 1);
         assert_eq!(state.cdp_events, 1);
+    }
+
+    #[test]
+    fn origin_from_url_extracts_scheme_and_host_port() {
+        assert_eq!(
+            origin_from_url("https://Example.COM:8443/path?q=1"),
+            Some("https://example.com:8443".to_string())
+        );
+        assert_eq!(
+            origin_from_url("http://127.0.0.1:3080/x"),
+            Some("http://127.0.0.1:3080".into())
+        );
+        assert_eq!(origin_from_url("about:blank"), None);
+        assert_eq!(origin_from_url("https://"), None);
     }
 
     #[test]
