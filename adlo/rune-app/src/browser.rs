@@ -49,6 +49,8 @@ pub struct BrowserState {
     pub tab_loading: bool,
     pub can_go_back: bool,
     pub can_go_forward: bool,
+    pub zoom: f64,
+    pub muted: bool,
     pub last_shared_texture: Option<String>,
     pub events: Vec<String>,
     pub downloads: Vec<DownloadEntry>,
@@ -138,6 +140,9 @@ pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
                 }
                 if let Some(can_forward) = tab.get("can_go_forward").and_then(|v| v.as_bool()) {
                     state.can_go_forward = can_forward;
+                }
+                if let Some(muted) = tab.get("muted").and_then(|v| v.as_bool()) {
+                    state.muted = muted;
                 }
             }
             state.status = if state.tab_loading {
@@ -304,6 +309,11 @@ pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
         _ => {},
     }
     state.generation = state.generation.saturating_add(1);
+}
+
+pub fn step_zoom(current: f64, delta: f64) -> f64 {
+    let base = if current.is_finite() { current } else { 1.0 };
+    (((base + delta).clamp(0.25, 5.0)) * 10.0).round() / 10.0
 }
 
 #[derive(Clone, Debug)]
@@ -535,6 +545,73 @@ mod native {
             let _ = self.send_command(message);
         }
 
+        pub fn stop(&self) {
+            let sent = self.send_command(serde_json::json!({"type": "stop", "tab_id": 1}));
+            self.note_command(sent, "停止");
+        }
+
+        pub fn set_zoom(&self, factor: f64) {
+            let sent = self.send_command(serde_json::json!({
+                "type": "set_zoom",
+                "tab_id": 1,
+                "factor": factor,
+            }));
+            if sent && let Ok(mut state) = self.state.lock() {
+                state.zoom = factor;
+                state.generation = state.generation.saturating_add(1);
+            }
+            self.note_command(sent, "缩放");
+        }
+
+        pub fn set_audio_muted(&self, muted: bool) {
+            let sent = self.send_command(serde_json::json!({
+                "type": "set_audio_muted",
+                "tab_id": 1,
+                "muted": muted,
+            }));
+            if sent && let Ok(mut state) = self.state.lock() {
+                state.muted = muted;
+                state.generation = state.generation.saturating_add(1);
+            }
+            self.note_command(sent, "静音");
+        }
+
+        pub fn remove_bookmark(&self, id: u64) {
+            let message = serde_json::json!({
+                "type": "remove_bookmark",
+                "request_id": 103,
+                "id": id,
+            });
+            let _ = self.send_command(message);
+        }
+
+        pub fn remove_site_rule(&self, origin: String, kind: String) {
+            let message = serde_json::json!({
+                "type": "remove_site_rule",
+                "request_id": 104,
+                "origin": origin,
+                "kind": kind,
+            });
+            let _ = self.send_command(message);
+        }
+
+        fn note_command(&self, sent: bool, label: &str) {
+            if let Ok(mut state) = self.state.lock() {
+                if sent {
+                    state.error = None;
+                } else {
+                    state.error = Some("引擎未连接".to_string());
+                    state.status = format!(
+                        "{}{}",
+                        crate::i18n::tr("引擎未连接，无法"),
+                        crate::i18n::tr(label)
+                    );
+                }
+                state.generation = state.generation.saturating_add(1);
+            }
+            (self.waker)();
+        }
+
         fn send_history_command(&self, kind: &str, label: &str) {
             let sent = self.send_command(serde_json::json!({"type": kind, "tab_id": 1}));
             if let Ok(mut state) = self.state.lock() {
@@ -601,6 +678,16 @@ impl BrowserClient {
     pub fn add_bookmark(&self, _url: String, _title: String) {}
 
     pub fn clear_history(&self) {}
+
+    pub fn stop(&self) {}
+
+    pub fn set_zoom(&self, _factor: f64) {}
+
+    pub fn set_audio_muted(&self, _muted: bool) {}
+
+    pub fn remove_bookmark(&self, _id: u64) {}
+
+    pub fn remove_site_rule(&self, _origin: String, _kind: String) {}
 }
 
 #[cfg(test)]
@@ -720,6 +807,14 @@ mod tests {
         );
         assert_eq!(state.cdp_pending, 1);
         assert_eq!(state.cdp_events, 1);
+    }
+
+    #[test]
+    fn zoom_steps_and_clamps() {
+        assert_eq!(step_zoom(1.0, 0.1), 1.1);
+        assert_eq!(step_zoom(5.0, 0.1), 5.0);
+        assert_eq!(step_zoom(0.25, -0.1), 0.3);
+        assert_eq!(step_zoom(f64::NAN, 0.1), 1.1);
     }
 
     #[test]

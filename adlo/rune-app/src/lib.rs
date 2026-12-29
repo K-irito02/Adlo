@@ -916,6 +916,74 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
                                 }),
                         )
                         .child(
+                            text("停止")
+                                .key(k("browser-stop"))
+                                .font(type_::LABEL)
+                                .color(if bs.tab_loading { t.accent } else { t.text_secondary })
+                                .on_press(|state: &mut State| {
+                                    if let Some(client) = &state.browser {
+                                        client.stop();
+                                    }
+                                }),
+                        )
+                        .child(
+                            text("－")
+                                .key(k("browser-zoom-out"))
+                                .font(type_::LABEL)
+                                .color(t.text_secondary)
+                                .on_press(|state: &mut State| {
+                                    if let Some(client) = &state.browser {
+                                        let next = browser::step_zoom(
+                                            client.state().lock().map(|s| s.zoom).unwrap_or(1.0),
+                                            -0.1,
+                                        );
+                                        client.set_zoom(next);
+                                    }
+                                }),
+                        )
+                        .child(
+                            raw_text(format!("{:.0}%", bs.zoom * 100.0))
+                                .key(k("browser-zoom"))
+                                .font(type_::LABEL)
+                                .color(t.text)
+                                .on_press(|state: &mut State| {
+                                    if let Some(client) = &state.browser {
+                                        client.set_zoom(1.0);
+                                    }
+                                }),
+                        )
+                        .child(
+                            text("＋")
+                                .key(k("browser-zoom-in"))
+                                .font(type_::LABEL)
+                                .color(t.text_secondary)
+                                .on_press(|state: &mut State| {
+                                    if let Some(client) = &state.browser {
+                                        let next = browser::step_zoom(
+                                            client.state().lock().map(|s| s.zoom).unwrap_or(1.0),
+                                            0.1,
+                                        );
+                                        client.set_zoom(next);
+                                    }
+                                }),
+                        )
+                        .child(
+                            raw_text(i18n::tr(if bs.muted { "取消静音" } else { "静音" }))
+                                .key(k("browser-mute"))
+                                .font(type_::LABEL)
+                                .color(if bs.muted { t.accent } else { t.text_secondary })
+                                .on_press(|state: &mut State| {
+                                    if let Some(client) = &state.browser {
+                                        let next = !client
+                                            .state()
+                                            .lock()
+                                            .map(|s| s.muted)
+                                            .unwrap_or(false);
+                                        client.set_audio_muted(next);
+                                    }
+                                }),
+                        )
+                        .child(
                             text("收藏")
                                 .key(k("browser-add-bookmark"))
                                 .font(type_::LABEL)
@@ -1072,11 +1140,31 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
             } else {
                 format!("{} — {}", entry.title, entry.url)
             };
+            let bookmark_id = entry.id;
             content = content.child(
-                raw_text(detail)
-                    .key(format!("{}browser-bookmark-{idx}", prefix))
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
+                row()
+                    .key(format!("{}browser-bookmark-row-{idx}", prefix))
+                    .w_full()
+                    .center_y()
+                    .gap(6.0)
+                    .child(
+                        raw_text(detail)
+                            .key(format!("{}browser-bookmark-{idx}", prefix))
+                            .font(type_::LABEL)
+                            .color(t.text_secondary)
+                            .grow(1.0),
+                    )
+                    .child(
+                        text("移除")
+                            .key(format!("{}browser-bookmark-remove-{idx}", prefix))
+                            .font(type_::LABEL)
+                            .color(t.text_secondary)
+                            .on_press(move |state: &mut State| {
+                                if let Some(client) = &state.browser {
+                                    client.remove_bookmark(bookmark_id);
+                                }
+                            }),
+                    ),
             );
         }
     }
@@ -1114,11 +1202,37 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
         let skip = bs.site_rules.len().saturating_sub(6);
         for (idx, rule) in bs.site_rules.iter().skip(skip).enumerate() {
             let decision = if rule.allow { "允许" } else { "拒绝" };
+            let origin = rule.origin.clone();
+            let rule_kind = rule.kind.clone();
             content = content.child(
-                raw_text(format!("{} · {} · {}", rule.origin, rule.kind, i18n::tr(decision)))
-                    .key(format!("{}browser-site-rule-{idx}", prefix))
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
+                row()
+                    .key(format!("{}browser-site-rule-row-{idx}", prefix))
+                    .w_full()
+                    .center_y()
+                    .gap(6.0)
+                    .child(
+                        raw_text(format!(
+                            "{} · {} · {}",
+                            rule.origin,
+                            rule.kind,
+                            i18n::tr(decision)
+                        ))
+                        .key(format!("{}browser-site-rule-{idx}", prefix))
+                        .font(type_::LABEL)
+                        .color(t.text_secondary)
+                        .grow(1.0),
+                    )
+                    .child(
+                        text("移除")
+                            .key(format!("{}browser-site-rule-remove-{idx}", prefix))
+                            .font(type_::LABEL)
+                            .color(t.text_secondary)
+                            .on_press(move |state: &mut State| {
+                                if let Some(client) = &state.browser {
+                                    client.remove_site_rule(origin.clone(), rule_kind.clone());
+                                }
+                            }),
+                    ),
             );
         }
     }
@@ -2079,6 +2193,8 @@ fn scene_browser(state: &mut State) {
         tab_loading: false,
         can_go_back: true,
         can_go_forward: false,
+        zoom: 1.0,
+        muted: false,
         last_shared_texture: Some("tex-demo".to_string()),
         events: vec!["扩展 popup：abcdefghijklmnopabcdefghijklmnop → popup.html".to_string()],
         downloads: vec![DownloadEntry {

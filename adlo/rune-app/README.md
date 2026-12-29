@@ -22,6 +22,7 @@ Adlo Rune 壳（全面迁移首个切片：壳基座 + 既有迁移屏）：同�
 - **编辑器 / 差异 / 预览（Slice 3 进行中）**：多标签 `TextEdit` 编辑器（保存 `mod+s` → `/workspace/update-file`、脏标记、
   自动换行/行号/查找栏、大纲面板）、Markdown 轻量预览切换；Changes 点击变更节点打开 diff（`/workspace/change-preview`，
   并排/内联切换、刷新）；语法高亮/折叠、PDF/Office/媒体预览与 patch 审查待续。
+- **浏览器（Slice 6 进行中）**：在既有 CEF local socket 面板（CPU 帧/地址栏/前进后退刷新/下载/书签/历史/站点规则/CDP 账本）之上新增停止加载、缩放步进/重置、静音切换、书签移除与站点规则移除命令。
 - **终端（Slice 4）**：多标签/多 pane（`TerminalManager`）与镜像/分屏布局（Single/SplitV/SplitH）、壳选择
   （Default/PowerShell/cmd/Bash/WSL）+ 工作区 cwd 随 `/pty` create 下发、标签关闭/新建、菜单弹出层、
   查找过滤+计数、每 pane 标题/状态/尺寸/帧数/cwd、100×30 resize、重连、文本帧渲染与末 200 行；wasm 显式降级提示。
