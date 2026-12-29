@@ -297,10 +297,39 @@ pub fn decode_media_preview(relative_path: &str, content_type: &str, bytes: &[u8
                 preview.note = Some("SVG 渲染失败".to_string());
             },
         }
+    } else if kind == "image" {
+        match decode_raster(bytes) {
+            Ok((width, height, rgba)) => {
+                preview.width = width;
+                preview.height = height;
+                preview.pixels = Some(rune::Pixels::from_rgba(width, height, rgba));
+            },
+            Err(error) => {
+                preview.note = Some(format!("图像解码失败：{error}"));
+            },
+        }
     } else {
         preview.note = Some(format!("{kind} 媒体元数据（内联渲染待后续切片）"));
     }
     preview
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn decode_raster(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+    futures::executor::block_on(rune::image::decode_rgba_scaled(
+        bytes.to_vec(),
+        2048,
+        rune::image::ImageLimits::new(),
+    ))
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn decode_raster(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+    if let Some((width, height, rgba)) = rune::image::png_rgba_bytes(bytes) {
+        return Ok((width, height, rgba));
+    }
+    Err("浏览器模式仅支持 PNG 内联解码".to_string())
 }
 
 pub struct EditorTab {
@@ -751,6 +780,23 @@ mod tests {
         assert!(editor.media.pixels.is_some());
         editor.apply_media("/repo", "other.png", Err("ignored".into()));
         assert!(editor.media.error.is_none());
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let gif: [u8; 43] = [
+                0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255,
+                0x21, 0xF9, 0x04, 0x01, 0, 0, 0, 0, 0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0x02, 0x02,
+                0x44, 0x01, 0, 0x3B,
+            ];
+            let gif_preview = decode_media_preview("assets/anim.gif", "image/gif", &gif);
+            assert_eq!(gif_preview.kind, "image");
+            assert_eq!(gif_preview.width, 1);
+            assert_eq!(gif_preview.height, 1);
+            assert!(gif_preview.pixels.is_some(), "note={:?}", gif_preview.note);
+            let bad = decode_media_preview("assets/bad.jpg", "image/jpeg", &[1, 2, 3]);
+            assert!(bad.pixels.is_none());
+            assert!(bad.note.is_some());
+        }
     }
 
     #[test]
