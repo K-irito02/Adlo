@@ -79,6 +79,7 @@
     "rune:manifest": "node ./scripts/rune-manifest.mjs",
     "rune:verify-signature": "node ./scripts/rune-verify-signature.mjs",
     "rune:sign": "node ./scripts/rune-sign.mjs",
+    "rune:release": "node ./scripts/rune-release.mjs",
     "frontend:dev": "pnpm --dir frontend run dev",
     "frontend:build": "pnpm --dir frontend run build",
     "frontend:typecheck": "pnpm --dir frontend run typecheck",
