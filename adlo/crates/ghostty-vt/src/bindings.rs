@@ -2,7 +2,7 @@
 /* Source attribution: generated from official libghostty-vt 1.1.0 headers;
  * vendored bindings shape adapted from ghostty-vt-rs-sys 0.4.0 (MIT,
  * https://github.com/nklmilojevic/ghostty-vt-rs). Verify against the official
- * release headers under src-tauri/resources/libghostty-vt/x64/include when upgrading. */
+ * release headers under resources/libghostty-vt/x64/include when upgrading. */
 
 pub const VT_VERSION_MAJOR: u32 = 1;
 pub const VT_VERSION_MINOR: u32 = 1;

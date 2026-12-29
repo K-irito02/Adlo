@@ -22,6 +22,7 @@ test("renderNsisScript includes binaries, resources, shortcut and uninstall keys
   assert.match(script, /File "C:[\\/]pkg[\\/]adl-server\.exe"/);
   assert.match(script, /File "C:[\\/]pkg[\\/]adlo-media-session\.exe"/);
   assert.match(script, /File "C:[\\/]pkg[\\/]adlo-pdf-render\.exe"/);
+  assert.match(script, /File "C:[\\/]pkg[\\/]ghostty-vt\.dll"/);
   assert.match(script, /File \/r "C:[\\/]pkg[\\/]resources[\\/]\*\.\*"/);
   assert.match(script, /WriteUninstaller/);
   assert.match(script, /Section "Uninstall"/);

@@ -63,8 +63,8 @@ Windows 上 `CreatePseudoConsole` 的 in-box conhost 会把子进程的 VT 输�
 - 路由：`adlo/Cargo.toml` 的 `[patch.crates-io] rust-pty = { path = "crates/rust-pty" }`。
 - 安装点：`adlo/crates/pty/src/conpty_library.rs` 的 `ensure_conpty_library()`
   （首次建会话前执行，路径候选与回退策略见该文件文档）。
-- 资源：`adlo/src-tauri/resources/conpty/x64/{conpty.dll,OpenConsole.exe}`，
-  由 `tauri.conf.json` 的 `bundle.resources` 随包分发（见该目录的 `VENDORED.md`）。
+- 资源：`adlo/resources/conpty/x64/{conpty.dll,OpenConsole.exe}`，
+  由 `scripts/package-rune.mjs` 与独立 NSIS 安装器随包分发到 `<exe_dir>/resources/conpty/x64/`（见该目录的 `VENDORED.md`）。
 - 源码锁：`adlo/crates/pty/tests/conpty_passthrough.rs` 对上述接线与补丁 4 的 resize
   排空 helper / reader 调用做文本断言，重新 vendor 或删掉 `[patch.crates-io]` 会让门禁变红。
 

@@ -5,7 +5,7 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-const RUNTIME_DIR: &str = "../../src-tauri/resources/libghostty-vt/x64";
+const RUNTIME_DIR: &str = "../../resources/libghostty-vt/x64";
 const IMPORT_LIB: &str = "ghostty-vt.lib";
 const RUNTIME_DLL: &str = "ghostty-vt.dll";
 

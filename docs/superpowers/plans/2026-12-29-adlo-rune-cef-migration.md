@@ -65,7 +65,7 @@
 
 **Files:**
 - Modify: `adlo/frontend/src/shared/env-deps.json`
-- Modify: `adlo/src-tauri/resources/env-baseline.json`
+- Modify: `adlo/resources/env-baseline.json`
 - Modify: `adlo/crates/adl-env/src/baseline.rs`（新增 `CefBaseline` 并校验）
 - Modify: `adlo/crates/adl-env/src/config.rs`（`EnvSourcesConfig.cef: DepSource` 与 `slot_mut`）
 - Test: `adlo/crates/adl-env/src/baseline.rs` tests、`deps.rs` tests、`config.rs` tests；前端 `adlo/frontend/src/shared/__tests__/envDeps.test.ts`（或现有 `envDeps` 测试）

@@ -22,7 +22,7 @@
 ## 背压、宿主和布局
 
 - PTY 读取按 32 KiB / 8 ms 攒批，硬上限 256 KiB；WS 出站 256 帧有界，过载反压至上游；图片缓存 32 MiB。见 [ADR 0052](../../adr/0052-terminal-output-coalescing-and-backpressure.md)。
-- Windows 首选随包 `OpenConsole.exe` + `conpty.dll` 透传，DLL 加载失败才回退 in-box；创建/关闭/尺寸三处使用同一源，不混用它厂 HPCON；宿主版本与补丁来源见 [资源归档](../../../adlo/src-tauri/resources/conpty/VENDORED.md) 与 [补丁记录](../../../adlo/crates/rust-pty/VENDORED.md)。见 [ADR 0050](../../adr/0050-terminal-pty-uses-bundled-openconsole.md)。
+- Windows 首选随包 `OpenConsole.exe` + `conpty.dll` 透传，DLL 加载失败才回退 in-box；创建/关闭/尺寸三处使用同一源，不混用它厂 HPCON；宿主版本与补丁来源见 [资源归档](../../../adlo/resources/conpty/VENDORED.md) 与 [补丁记录](../../../adlo/crates/rust-pty/VENDORED.md)。见 [ADR 0050](../../adr/0050-terminal-pty-uses-bundled-openconsole.md)。
 - 布局由 paneId 稳定身份管理，split 为 row/column + ratio；拖动改比例并夹最小窗格。均分模式保拓扑，自由模式保留 tree 与独立矩形，互换不丢位置；恢复自动布局不等于自由恢复或重排。见 [ADR 0065](../../adr/0065-terminal-pane-layout-tree-and-restore.md)。右侧返回中心只改宿主；Shell 与工作区可选择独立持久化。WSL 仅手动检测，失效项从可用菜单过滤但保留设置反馈；轮廓与字段见 [终端源码参照](../../analysis/adlo/features/terminal-reference.md)。
 
 ## 调试与性能

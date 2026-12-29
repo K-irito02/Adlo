@@ -59,6 +59,6 @@ CONSOLE、`0x20` AMBIGUOUS_IS_WIDE）；实测 0 / 8 / 16 / 24 / 32 输出完全
 - 第一类残影（resize 竞态）见
   [terminal-xterm-tui-hardening-2026-12-01.md](./terminal-xterm-tui-hardening-2026-12-01.md)（xterm 时期）；现行 libghostty-vt 架构下的同类问题与 PTY 确认排空见
   [terminal-resize-ack-drain-2026-12-27.md](./terminal-resize-ack-drain-2026-12-27.md)。
-- 资产来源与校验值：`adlo/src-tauri/resources/conpty/VENDORED.md`。
+- 资产来源与校验值：`adlo/resources/conpty/VENDORED.md`。
 - 补丁与升级步骤：`adlo/crates/rust-pty/VENDORED.md`。
 - 源码锁（防重新 vendor 丢补丁）：`adlo/crates/pty/tests/conpty_passthrough.rs`。

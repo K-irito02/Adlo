@@ -439,7 +439,7 @@ mod tests {
     #[test]
     fn baseline_fields_resolve_in_bundled_resource() {
         let baseline: serde_json::Value =
-            serde_json::from_str(include_str!("../../../src-tauri/resources/env-baseline.json"))
+            serde_json::from_str(include_str!("../../../resources/env-baseline.json"))
                 .expect("bundled env-baseline.json parses");
         for descriptor in all() {
             match descriptor.baseline_field.as_deref() {

@@ -115,9 +115,7 @@ pub fn candidates(exe_dir: &Path) -> Vec<PathBuf> {
     vec![
         exe_dir.join("resources").join(ENV_BASELINE_FILE),
         exe_dir.join(ENV_BASELINE_FILE),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../src-tauri/resources")
-            .join(ENV_BASELINE_FILE),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../resources").join(ENV_BASELINE_FILE),
     ]
 }
 

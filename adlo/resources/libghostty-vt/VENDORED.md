@@ -34,12 +34,12 @@
 
 - Adlo 终端引擎运行在 Rust `adl-server` 中，经官方 C ABI 使用 `libghostty-vt`；WebView 只负责自建渲染与 IME/输入覆盖层（见 [ADR 0057](../../../../docs/adr/0057-terminal-engine-libghostty-vt.md)）。
 - 官方 Windows 预编译为 gnu ABI：MSVC 程序经 import lib 链接 DLL；官方静态库不兼容 MSVC `link.exe`。
-- 运行期 DLL 需位于 `adl-server.exe` 同目录（或 PATH）。安装包通过 NSIS 钩子把 `resources/libghostty-vt/x64/ghostty-vt.dll` 复制到 `$INSTDIR/ghostty-vt.dll`；dev/测试构建由 crate `build.rs` 复制到 `target/<profile>/` 与 `target/<profile>/deps/`。
+- 运行期 DLL 需位于 `adl-server.exe` 同目录（或 PATH）。Rune 打包脚本把 `resources/libghostty-vt/x64/ghostty-vt.dll` 复制到安装包根目录 `ghostty-vt.dll`；dev/测试构建由 crate `build.rs` 复制到 `target/<profile>/` 与 `target/<profile>/deps/`。
 - 运行期不引入 Zig 0.17；只有升级/从源码重打包时才需要 Zig 工具链。
 
 ## 许可
 
-MIT，`Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors`。许可正文见 `x64/LICENSE`，前端关于页声明条目见 `adlo/frontend/src/app/features/about/thirdPartyNotices.ts`（`libghostty-vt`）。
+MIT，`Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors`。许可正文见 `x64/LICENSE`，关于页声明文案见 `adlo/rune-app/i18n/catalog.json`（`aboutNoticeLibghosttyVt`）与第三方声明生成物（`libghostty-vt`）。
 
 ## 升级步骤
 

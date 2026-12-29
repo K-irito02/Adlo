@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn identity_matches_bundled_env_baseline() {
-        let raw = include_str!("../../src-tauri/resources/env-baseline.json");
+        let raw = include_str!("../../resources/env-baseline.json");
         let baseline: serde_json::Value = serde_json::from_str(raw).expect("baseline json");
         let cef = &baseline["cef"];
         assert_eq!(cef["version"].as_str(), Some(CEF_VERSION));

@@ -24,8 +24,8 @@ in-box conhost 重排子进程 VT 输出（OpenCode TUI 残影的根因）。应
 即可得到原始透传（该版本 OpenConsole 默认 passthrough）。
 
 **两个文件必须同目录**：`conpty.dll` 从自身目录启动 `OpenConsole.exe`。
-运行时路径为 `<exe_dir>/resources/conpty/x64/`（dev 构建由 tauri-build 复制到
-`target/<profile>/resources/`；`[patch.crates-io]` 路由见 `adlo/crates/rust-pty/VENDORED.md`）。
+运行时路径为 `<exe_dir>/resources/conpty/x64/`（Rune 打包脚本把 `adlo/resources/` 暂存到安装目录
+`resources/`，源码树作为兜底候选；`[patch.crates-io]` 路由见 `adlo/crates/rust-pty/VENDORED.md`）。
 
 ## 架构
 

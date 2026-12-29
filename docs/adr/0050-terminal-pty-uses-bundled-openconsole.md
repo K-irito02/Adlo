@@ -15,7 +15,7 @@ Windows 的 PTY 由 `CreatePseudoConsole` 创建，宿主是 conhost。kernel32 
 
 ## 决定
 
-1. **随包分发 Microsoft 的 `conpty.dll` + `OpenConsole.exe`**（NuGet `Microsoft.Windows.Console.ConPTY`，MIT，版本、哈希与升级步骤见 `adlo/src-tauri/resources/conpty/VENDORED.md`），经 `bundle.resources` 落在 `<exe_dir>/resources/conpty/<arch>/`。当前只收 x64（发布流水线只构建 `x86_64-pc-windows-msvc`）；其它架构找不到资源时回退 in-box。
+1. **随包分发 Microsoft 的 `conpty.dll` + `OpenConsole.exe`**（NuGet `Microsoft.Windows.Console.ConPTY`，MIT，版本、哈希与升级步骤见 `adlo/resources/conpty/VENDORED.md`），经安装包 `resources/` 落在 `<exe_dir>/resources/conpty/<arch>/`。当前只收 x64（发布流水线只构建 `x86_64-pc-windows-msvc`）；其它架构找不到资源时回退 in-box。
 2. **由 `adl-pty` 在首次建会话前显式安装**：`ensure_conpty_library()` 按「打包资源 → 源码树兜底」找 DLL，要求同目录存在 `OpenConsole.exe`（`conpty.dll` 从自身目录启动宿主），成功记 `info`。加载失败只记 `warn` 并继续 in-box，终端不因此不可用。
 3. **rust-pty 以 vendored 副本打补丁**：新增 `set_conpty_library(path)`，用完整路径 `LoadLibraryW` 并解析 `Create/Close/ResizePseudoConsole` 三个入口；创建、释放、调整必须同源（外挂 `HPCON` 不能交给 kernel32 释放），进程内只解析一次。路由用 `[patch.crates-io] rust-pty = { path = "crates/rust-pty" }`，补丁与升级步骤见 `adlo/crates/rust-pty/VENDORED.md`。
 4. **不引入 flag**：`dwFlags` 固定 0；该版本默认即透传，位语义已随 conhost 版本变化，写死历史位会制造版本相关风险。
@@ -30,7 +30,7 @@ Windows 的 PTY 由 `CreatePseudoConsole` 创建，宿主是 conhost。kernel32 
 
 ## 相关
 
-- 资产与升级：`adlo/src-tauri/resources/conpty/VENDORED.md`
+- 资产与升级：`adlo/resources/conpty/VENDORED.md`
 - 补丁与同步上游：`adlo/crates/rust-pty/VENDORED.md`
 - 接线：`adlo/crates/pty/src/conpty_library.rs`、`adlo/crates/pty/src/rust_pty_impl.rs`
 - 源码锁：`adlo/crates/pty/tests/conpty_passthrough.rs`

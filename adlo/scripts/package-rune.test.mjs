@@ -23,7 +23,7 @@ test("resolvePackagePlan collects server, rune shell and media-session helper", 
     ["adl-server.exe", "adlo-rune.exe", "adlo-media-session.exe", "adlo-pdf-render.exe"],
   );
   assert.equal(plan.profile, "release");
-  assert.ok(plan.resourcesDir.endsWith(path.join("src-tauri", "resources")));
+  assert.ok(plan.resourcesDir.endsWith(path.join("adlo", "resources")));
 });
 
 test("renderManifest writes version, profile and files", () => {

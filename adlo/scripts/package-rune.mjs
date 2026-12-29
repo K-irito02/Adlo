@@ -58,7 +58,7 @@ export function resolvePackagePlan({
       dest: path.join(out, `${name}${suffix}`),
     }),
   );
-  const resourcesDir = path.join(root, "src-tauri", "resources");
+  const resourcesDir = path.join(root, "resources");
   return { profile: resolvedProfile, outDir: out, binaries, resourcesDir };
 }
 
@@ -136,6 +136,16 @@ function main() {
     cpSync(plan.resourcesDir, destResources, { recursive: true });
     files.push("resources/");
     console.log(`[rune:package] staged resources -> ${destResources}`);
+  }
+  const ghosttyDll = path.join(plan.resourcesDir, "libghostty-vt", "x64", "ghostty-vt.dll");
+  if (existsSync(ghosttyDll)) {
+    const destDll = path.join(plan.outDir, "ghostty-vt.dll");
+    copyFileSync(ghosttyDll, destDll);
+    files.push("ghostty-vt.dll");
+    console.log(`[rune:package] staged ghostty-vt.dll -> ${destDll}`);
+  } else {
+    console.error(`[rune:package] missing runtime DLL: ${ghosttyDll}`);
+    process.exit(1);
   }
   const manifestPath = path.join(plan.outDir, "rune-manifest.json");
   writeFileSync(manifestPath, renderManifest({ config, profile: plan.profile, files }), "utf8");

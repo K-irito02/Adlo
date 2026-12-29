@@ -58,7 +58,7 @@
 
 ### 4.2 基线（`env-baseline.json` 与 `adl-env::baseline`）
 
-`adlo/src-tauri/resources/env-baseline.json` 新增 `cef` 段（结构由 `adl-env::baseline::CefBaseline` 定义并校验）：
+`adlo/resources/env-baseline.json` 新增 `cef` 段（结构由 `adl-env::baseline::CefBaseline` 定义并校验）：
 
 - `version`（既有 CEF 三段版本，如 `158.0.7`）与 `engine_revision`（`77`）——拼接成引擎完整版本 `158.0.7.77`，与 OpenCode `Version` 语义一致。
 - Adlo 自身发布索引地址与信任规则（默认钉版索引 URL、SHA-256 或发布者规则）；首期 Windows x64 必填，其余平台字段可空并给出 `unsupported platform` 状态。

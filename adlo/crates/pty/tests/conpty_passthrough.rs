@@ -105,16 +105,14 @@ fn workspace_routes_rust_pty_to_the_vendored_copy() {
 }
 
 #[test]
-fn bundle_ships_the_conpty_dll_with_its_host() {
-    let conf = include_str!("../../../src-tauri/tauri.conf.json");
-    for file in ["conpty.dll", "OpenConsole.exe"] {
-        assert!(
-            conf.contains(&format!("resources/conpty/x64/{file}")),
-            "tauri.conf.json no longer bundles resources/conpty/x64/{file}"
-        );
-    }
+fn rune_package_ships_the_conpty_dll_with_its_host() {
+    let script = include_str!("../../../scripts/package-rune.mjs");
+    assert!(
+        script.contains("\"resources\""),
+        "package-rune.mjs must stage the shared resources directory"
+    );
     // conpty.dll 从自身目录启动 OpenConsole.exe：两者必须一起入库。
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/resources/conpty/x64");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/conpty/x64");
     for file in ["conpty.dll", "OpenConsole.exe"] {
         assert!(
             dir.join(file).is_file(),

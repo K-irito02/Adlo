@@ -56,7 +56,7 @@ function readFileBestEffort(repoRoot, file) {
 // 其英文绝对化措辞不是第一方代码注释，豁免此门禁。 claim-allow: 上游随包资产，逐字可比由 VENDORED.md 与校验测试维护
 function isVendoredResourcePath(relativePath) {
   const normalized = String(relativePath).replace(/\\/g, "/");
-  const root = "adlo/src-tauri/resources/libghostty-vt/";
+  const root = "adlo/resources/libghostty-vt/";
   return normalized.startsWith(root);
 }
 

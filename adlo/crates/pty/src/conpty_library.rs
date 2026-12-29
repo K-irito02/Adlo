@@ -13,7 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
-/// 目标架构下随包分发的子目录名（与 `src-tauri/resources/conpty/<arch>/` 对应）。
+/// 目标架构下随包分发的子目录名（与 `resources/conpty/<arch>/` 对应）。
 #[cfg(target_arch = "aarch64")]
 const CONPTY_ARCH_DIR: &str = "arm64";
 #[cfg(target_arch = "x86")]
@@ -27,8 +27,7 @@ const OPENCONSOLE_EXE: &str = "OpenConsole.exe";
 
 /// 候选 DLL 路径，按优先级：
 ///
-/// 1. 打包布局（Tauri `bundle.resources`）：`<exe_dir>/resources/conpty/<arch>/conpty.dll`；
-///    dev 构建里 tauri-build 会把资源复制到 `target/<profile>/resources/`，同一路径命中。
+/// 1. 打包布局：`<exe_dir>/resources/conpty/<arch>/conpty.dll`（Rune 安装包与开发构建均按此布局暂存）。
 /// 2. dev 源码树兜底（仅从仓库运行时存在，见 `adl-env` 的 `env-baseline.json` 同款做法）。
 ///
 /// 纯函数，便于单测。
@@ -41,7 +40,7 @@ pub(crate) fn conpty_candidates(exe_dir: &Path) -> Vec<PathBuf> {
 /// （与 `adl-env` 的 `env-baseline.json` 同款做法）。
 fn dev_tree_candidate() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../src-tauri/resources/conpty")
+        .join("../../resources/conpty")
         .join(CONPTY_ARCH_DIR)
         .join(CONPTY_DLL)
 }
@@ -104,9 +103,11 @@ mod tests {
             PathBuf::from("D:/app/resources/conpty").join(CONPTY_ARCH_DIR).join("conpty.dll")
         );
         // 兜底候选指向仓库源码树（dev 直接跑 target 时使用）。
-        assert!(list[1].ends_with(
-            PathBuf::from("src-tauri/resources/conpty").join(CONPTY_ARCH_DIR).join("conpty.dll")
-        ));
+        assert!(
+            list[1].ends_with(
+                PathBuf::from("resources/conpty").join(CONPTY_ARCH_DIR).join("conpty.dll")
+            )
+        );
     }
 
     #[test]
