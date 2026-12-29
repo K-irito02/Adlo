@@ -16,6 +16,7 @@ pub enum Op {
     SelectHost { deps: Vec<String> },
     SelectSource { dep: String, mode: String },
     SetCustomPath { dep: String, path: String },
+    ResetEnvironment { deps: Vec<String> },
     Uninstall { dep: String },
 }
 
@@ -29,6 +30,7 @@ impl Op {
             Op::SelectHost { deps } => format!("钉定来源 {}", deps.join("/")),
             Op::SelectSource { dep, mode } => format!("切换 {dep} 来源为 {mode}"),
             Op::SetCustomPath { dep, .. } => format!("保存 {dep} 自定义路径"),
+            Op::ResetEnvironment { .. } => "恢复环境默认".to_string(),
             Op::Uninstall { dep } => format!("卸载 {dep}"),
         }
     }
@@ -375,6 +377,25 @@ mod native {
         probe_snapshot(base_url)
     }
 
+    fn reset_environment(base_url: &str, deps: &[String]) -> Result<Snapshot, String> {
+        let client = client()?;
+        for dep in deps {
+            post_json(
+                &client,
+                &format!("{base_url}/env/select-source"),
+                &serde_json::json!({ "dep": dep, "mode": "auto" }),
+            )
+            .map_err(|error| format!("重置 {dep} 来源为自动失败：{error}"))?;
+            post_json(
+                &client,
+                &format!("{base_url}/env/set-custom-path"),
+                &serde_json::json!({ "dep": dep, "path": "" }),
+            )
+            .map_err(|error| format!("清空 {dep} 自定义路径失败：{error}"))?;
+        }
+        probe_snapshot(base_url)
+    }
+
     fn uninstall(base_url: &str, dep: &str) -> Result<Snapshot, String> {
         let client = client()?;
         post_json(
@@ -416,6 +437,7 @@ mod native {
             Op::SelectHost { deps } => select_host(base_url, deps),
             Op::SelectSource { dep, mode } => select_source(base_url, dep, mode),
             Op::SetCustomPath { dep, path } => set_custom_path(base_url, dep, path),
+            Op::ResetEnvironment { deps } => reset_environment(base_url, deps),
             Op::Uninstall { dep } => uninstall(base_url, dep),
         }
     }

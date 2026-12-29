@@ -4006,7 +4006,9 @@ mod tests {
         for key in [
             "settings-environment",
             "env-task",
+            "env-aggregate-ready",
             "settings-env-refresh",
+            "settings-env-reset-defaults",
             "env-dep-node",
             "env-dep-line-node",
             "env-dep-path-node",

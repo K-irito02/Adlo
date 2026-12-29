@@ -228,17 +228,6 @@ fn environment_view(state: &State, snapshot: Option<&Snapshot>, t: &Theme, lang:
             );
         }
     }
-    view = view.child(
-        row().key("env-actions").w_full().center_y().gap(6.0).child(
-            raw_text(label(lang, "refresh"))
-                .key("settings-env-refresh")
-                .role("button")
-                .focusable(true)
-                .font(type_::LABEL)
-                .color(t.accent)
-                .on_press(|state: &mut State| crate::request_probe(state, false)),
-        ),
-    );
     let deps: [(&str, &str, &[&str], bool); 6] = [
         ("node", "environmentDepNode", &["auto", "system", "host", "custom"], true),
         ("git", "environmentDepGit", &["auto", "system", "host", "custom"], true),
@@ -247,6 +236,60 @@ fn environment_view(state: &State, snapshot: Option<&Snapshot>, t: &Theme, lang:
         ("webview2", "environmentDepWebview2", &["auto", "system"], false),
         ("adlserver", "environmentDepAdlserver", &["auto", "system"], false),
     ];
+    let ready_count = snapshot
+        .map(|snap| {
+            deps.iter()
+                .filter(|(dep, ..)| {
+                    let summary = snap.dep(dep);
+                    summary.meets_baseline || summary.effective == "system"
+                })
+                .count()
+        })
+        .unwrap_or(0);
+    view = view.child(
+        row()
+            .key("env-actions")
+            .w_full()
+            .center_y()
+            .gap(8.0)
+            .child(
+                raw_text(format!("环境就绪 {ready_count}/{}", deps.len()))
+                    .key("env-aggregate-ready")
+                    .font(type_::LABEL)
+                    .color(if ready_count == deps.len() { t.success } else { t.text_secondary }),
+            )
+            .child(
+                raw_text(label(lang, "refresh"))
+                    .key("settings-env-refresh")
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(|state: &mut State| crate::request_probe(state, false)),
+            )
+            .child(
+                raw_text("恢复默认")
+                    .key("settings-env-reset-defaults")
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.text_secondary)
+                    .on_press(|state: &mut State, _tx: &mut rune::Tx| {
+                        crate::request_op(
+                            state,
+                            Op::ResetEnvironment {
+                                deps: vec![
+                                    "node".to_string(),
+                                    "git".to_string(),
+                                    "bash".to_string(),
+                                    "webview2".to_string(),
+                                    "adlserver".to_string(),
+                                ],
+                            },
+                        );
+                    }),
+            ),
+    );
     for (dep, label_key, modes, installable) in deps {
         let summary = snapshot.map(|snap| snap.dep(dep).clone()).unwrap_or_default();
         let mut dep_card =
