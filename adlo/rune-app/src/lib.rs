@@ -102,6 +102,7 @@ struct State {
     browser_fixture: Option<BrowserState>,
     browser_url_input: TextEdit,
     browser_last_gen: u64,
+    browser_profile: String,
     #[cfg(not(target_arch = "wasm32"))]
     latest: Latest<(Op, Result<Snapshot, String>)>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -138,6 +139,7 @@ impl State {
             browser_fixture: None,
             browser_url_input: TextEdit::new(""),
             browser_last_gen: 0,
+            browser_profile: "shared".to_string(),
             latest: Latest::default(),
             workspace_latest: Latest::default(),
         }
@@ -167,6 +169,7 @@ impl State {
             browser_fixture: None,
             browser_url_input: TextEdit::new(""),
             browser_last_gen: 0,
+            browser_profile: "shared".to_string(),
             handle,
             seq: 0,
         }
@@ -432,7 +435,8 @@ fn browser_launch_for(state: &State) -> Result<(String, Option<EngineLaunch>), S
         .display()
         .to_string();
     let _ = std::fs::remove_file(&socket);
-    let profile = std::path::Path::new(data_dir).join("browser").join("rune-profile");
+    let profile_dir = browser::profile_dir_name(&state.browser_profile);
+    let profile = std::path::Path::new(data_dir).join("browser").join(profile_dir);
     std::fs::create_dir_all(&profile)
         .map_err(|error| format!("创建 CEF profile 目录失败：{error}"))?;
     Ok((
@@ -901,6 +905,43 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
                 }
             }),
     );
+    let mut profile_row = row().key(k("browser-profile-row")).w_full().center_y().gap(6.0).child(
+        raw_text("Profile/UDF")
+            .key(k("browser-profile-label"))
+            .font(type_::LABEL)
+            .color(t.text_secondary),
+    );
+    for (mode, mode_label) in [("shared", "共享"), ("isolated", "独立"), ("silent", "静默")] {
+        let active = state.browser_profile == mode;
+        profile_row = profile_row.child(
+            raw_text(mode_label)
+                .key(k(&format!("browser-profile-{mode}")))
+                .role("button")
+                .label(mode_label)
+                .checked(active)
+                .focusable(true)
+                .h(26.0)
+                .px(6.0)
+                .center_y()
+                .radius(6.0)
+                .fill(if active { t.bg_active } else { Color::TRANSPARENT })
+                .hover(t.bg_hover)
+                .press(t.bg_active)
+                .on_press(move |state: &mut State| {
+                    if state.browser_profile == mode {
+                        return;
+                    }
+                    state.browser_profile = mode.to_string();
+                    let url = browser_snapshot(state).tab_url;
+                    state.browser = None;
+                    state.browser_fixture = None;
+                    state.browser_url_input = TextEdit::new(url);
+                    open_browser(state);
+                })
+                .font(type_::LABEL)
+                .color(if active { t.text } else { t.text_secondary }),
+        );
+    }
     let header = row()
         .key(k("browser-header"))
         .w_full()
@@ -1126,6 +1167,7 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
         .shrink()
         .gap(8.0)
         .child(tabs_strip)
+        .child(profile_row)
         .child(header)
         .child(url_row)
         .child(frame)
@@ -1167,13 +1209,32 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
     }
     if !bs.downloads.is_empty() {
         content = content.child(
-            // i18n-allow: count-only template
-            text(format!("下载（{}）", bs.downloads.len()))
-                .key(k("browser-downloads"))
-                .font(type_::LABEL)
-                .color(t.text),
+            row()
+                .key(k("browser-downloads-row"))
+                .w_full()
+                .center_y()
+                .gap(6.0)
+                .child(
+                    // i18n-allow: count-only template
+                    text(format!("下载（{}）", bs.downloads.len()))
+                        .key(k("browser-downloads"))
+                        .font(type_::LABEL)
+                        .color(t.text)
+                        .grow(1.0),
+                )
+                .child(
+                    text("清空")
+                        .key(k("browser-downloads-clear"))
+                        .font(type_::LABEL)
+                        .color(t.text_secondary)
+                        .on_press(|state: &mut State| {
+                            if let Some(client) = &state.browser {
+                                client.clear_downloads();
+                            }
+                        }),
+                ),
         );
-        let skip = bs.downloads.len().saturating_sub(4);
+        let skip = bs.downloads.len().saturating_sub(8);
         for (idx, entry) in bs.downloads.iter().skip(skip).enumerate() {
             let detail = match &entry.error {
                 Some(error) => {
@@ -1181,11 +1242,46 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
                 },
                 None => format!("{} · {} · {} B", entry.name, entry.state, entry.bytes),
             };
+            let entry_id = entry.id.clone();
+            let source_url = entry.source_url.clone();
+            let failed = entry.error.is_some() || entry.state == "failed";
             content = content.child(
-                raw_text(detail)
-                    .key(format!("{}browser-download-{idx}", prefix))
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
+                row()
+                    .key(format!("{}browser-download-row-{idx}", prefix))
+                    .w_full()
+                    .center_y()
+                    .gap(6.0)
+                    .child(
+                        raw_text(detail)
+                            .key(format!("{}browser-download-{idx}", prefix))
+                            .font(type_::LABEL)
+                            .color(if failed { t.danger } else { t.text_secondary })
+                            .grow(1.0),
+                    )
+                    .child(
+                        text("重下")
+                            .key(format!("{}browser-download-redownload-{idx}", prefix))
+                            .font(type_::LABEL)
+                            .color(if source_url.is_some() { t.accent } else { t.text_muted })
+                            .on_press(move |state: &mut State| {
+                                if let (Some(client), Some(url)) =
+                                    (&state.browser, source_url.clone())
+                                {
+                                    client.navigate(url);
+                                }
+                            }),
+                    )
+                    .child(
+                        text("移除")
+                            .key(format!("{}browser-download-remove-{idx}", prefix))
+                            .font(type_::LABEL)
+                            .color(t.text_secondary)
+                            .on_press(move |state: &mut State| {
+                                if let Some(client) = &state.browser {
+                                    client.remove_download(&entry_id);
+                                }
+                            }),
+                    ),
             );
         }
     }
@@ -2276,6 +2372,7 @@ fn scene_browser(state: &mut State) {
             state: "completed".to_string(),
             path: "/tmp/demo.txt".to_string(),
             error: None,
+            source_url: Some("https://example.com/demo.txt".to_string()),
         }],
         bookmarks: vec![BookmarkView {
             id: 1,
@@ -2368,6 +2465,31 @@ mod tests {
 
     fn by_key<'a>(tree: &'a Value, key: &str) -> Option<&'a Value> {
         find_node(tree, &|n| n.get("key").and_then(Value::as_str) == Some(key))
+    }
+
+    #[test]
+    fn browser_scene_exposes_profile_tabs_and_download_actions() {
+        let mut state = State::new(None);
+        scene_browser(&mut state);
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        for key in [
+            "browser-tabs",
+            "browser-tab-1",
+            "browser-new-tab",
+            "browser-profile-row",
+            "browser-profile-shared",
+            "browser-profile-isolated",
+            "browser-profile-silent",
+            "browser-downloads",
+            "browser-downloads-clear",
+            "browser-download-0",
+            "browser-download-redownload-0",
+            "browser-download-remove-0",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing browser key {key}");
+        }
     }
 
     #[test]

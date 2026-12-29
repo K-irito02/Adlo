@@ -11,6 +11,15 @@ pub struct DownloadEntry {
     pub state: String,
     pub path: String,
     pub error: Option<String>,
+    pub source_url: Option<String>,
+}
+
+pub fn profile_dir_name(mode: &str) -> &'static str {
+    match mode {
+        "isolated" => "rune-profile-isolated",
+        "silent" => "rune-profile-silent",
+        _ => "rune-profile",
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -334,6 +343,7 @@ pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
                         .to_string(),
                     path: file.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string(),
                     error: file.get("error").and_then(|v| v.as_str()).map(str::to_string),
+                    source_url: file.get("source_url").and_then(|v| v.as_str()).map(str::to_string),
                 };
                 if let Some(existing) = state.downloads.iter_mut().find(|item| item.id == entry.id)
                 {
@@ -731,6 +741,22 @@ mod native {
             let _ = self.send_command(message);
         }
 
+        pub fn clear_downloads(&self) {
+            if let Ok(mut state) = self.state.lock() {
+                state.downloads.clear();
+                state.generation = state.generation.saturating_add(1);
+            }
+            (self.waker)();
+        }
+
+        pub fn remove_download(&self, id: &str) {
+            if let Ok(mut state) = self.state.lock() {
+                state.downloads.retain(|entry| entry.id != id);
+                state.generation = state.generation.saturating_add(1);
+            }
+            (self.waker)();
+        }
+
         fn note_command(&self, sent: bool, label: &str) {
             if let Ok(mut state) = self.state.lock() {
                 if sent {
@@ -833,6 +859,10 @@ impl BrowserClient {
     pub fn close_tab(&self, _tab_id: u64) {}
 
     pub fn select_tab(&self, _tab_id: u64) {}
+
+    pub fn clear_downloads(&self) {}
+
+    pub fn remove_download(&self, _id: &str) {}
 }
 
 #[cfg(test)]
@@ -952,6 +982,21 @@ mod tests {
         );
         assert_eq!(state.cdp_pending, 1);
         assert_eq!(state.cdp_events, 1);
+    }
+
+    #[test]
+    fn profile_dirs_and_download_source_url() {
+        assert_eq!(profile_dir_name("shared"), "rune-profile");
+        assert_eq!(profile_dir_name("isolated"), "rune-profile-isolated");
+        assert_eq!(profile_dir_name("silent"), "rune-profile-silent");
+        let mut state = BrowserState::default();
+        apply_engine_line(
+            &mut state,
+            r#"{"type":"download","file":{"id":"file_1","name":"a.txt","bytes":4,"state":"failed","path":"/tmp/a.txt","error":"network_failed","source_url":"https://a.test/file"}}"#,
+        );
+        assert_eq!(state.downloads.len(), 1);
+        assert_eq!(state.downloads[0].source_url.as_deref(), Some("https://a.test/file"));
+        assert_eq!(state.downloads[0].error.as_deref(), Some("network_failed"));
     }
 
     #[test]
