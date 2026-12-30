@@ -151,7 +151,7 @@ agent_created: true
 
 加了日志 / 埋点必须产生一次日志再下结论；「加完即认为生效」不算验证。
 
-1. **按手册启动：** 读 `docs/development/logs.md` §1，用 CLI/env 加日志：设置 `$env:ADL_LOG_LEVEL='trace'`、`$env:ADL_CLI_LOG_MODE='multi'` 后运行 `pnpm run dev`（`run-rune-surface.mjs` 启动隔离 `adl-server` + `adlo-rune`），或直接以 `--log-level trace --terminal-log-mode multi` 启动 `adl-server` 并手动设置 `ADL_SERVER_URL`。设过 `RUST_LOG` 先 unset（硬顶）。启动后先断言 `[rune-dev] server=` 与日志中的 `[ADL-LOG]` / `[ADL-CLI]` 行（session-only，重启即失效）。
+1. **按手册启动：** 读 `docs/development/logs.md` §1，用 CLI/env 加日志：设置 `$env:ADL_LOG_LEVEL='trace'`、`$env:ADL_CLI_LOG_MODE='multi'` 后运行 `pnpm run dev`（`run-rune-surface.mjs` 启动隔离 `adl-server` + `adlo-rune`；也可直接传 `pnpm run dev:web -- --log-level debug --log-mode multi --keep-logs`），或直接以 `--log-level trace --terminal-log-mode multi` 启动 `adl-server` 并手动设置 `ADL_SERVER_URL`。设过 `RUST_LOG` 先 unset（硬顶）。启动后先断言 `[rune-dev] mode=/instance=/data=/logs=/server=`（`dev:web`/`dev:both` 另有 `web=`）与日志中的 `[ADL-LOG]` / `[ADL-CLI]` 行（session-only，重启即失效）；不同工作树/每次运行的日志目录与端口互相隔离。
 2. **触发（二选一）：**
    - A. 有自动化能力（优先环境内置 browser 工具，否则 `playwright-cli`；见 `references/playwright-cli-experience.md`）→ 自己驱动，复现后读最新日志断言。
    - B. 无能力 → 用户当「手」：给编号步骤（启动模式 → 打开地址 / 窗口 → 点击 → 看什么）并声明预期日志文件与标记；等用户回复「操作完成」后再读日志。

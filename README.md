@@ -62,6 +62,8 @@ Adlo · 阿洛 是基于 Rust + Rune 构建的桌面应用。打开一个工作�
 | 模式 | 命令（在 `adlo/` 执行） | 说明 |
 | --- | --- | --- |
 | Rune 桌面 | `pnpm run dev` | 启动隔离 `adl-server` 并运行 Rune 桌面壳 |
+| Rune 浏览器预览 | `pnpm run dev:web` | wasm32 预览 + 隔离 `adl-server`（需 `wasm32-unknown-unknown` 目标与匹配的 `wasm-bindgen-cli`） |
+| 双端同时 | `pnpm run dev:both` | 同一隔离后端同时启动桌面与浏览器预览；各工作树/每次运行的数据、端口、日志互相隔离 |
 | 发布构建 | `pnpm run build` | 暂存 release 版服务端、Rune 壳与辅助进程 |
 | 安装包 | `pnpm run rune:package:release && pnpm run rune:nsis -- --package rune-app/package --build` | 暂存发布包并构建 NSIS 安装包（不带 `--build` 只生成 `.nsi` 脚本） |
 

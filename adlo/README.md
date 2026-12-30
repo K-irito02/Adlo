@@ -11,9 +11,12 @@ pnpm --dir adlo install
 
 # 桌面开发（于 adlo/ 执行）：构建并启动隔离 adl-server，再运行 adlo-rune
 pnpm run dev            # 等价于 pnpm run dev:rune
+pnpm run dev:web        # 浏览器预览（wasm32 + 隔离 adl-server，需要 wasm32 目标与匹配的 wasm-bindgen-cli）
+pnpm run dev:both       # 桌面 + 浏览器预览同时启动（同一隔离后端，各自随机端口）
+# 日志参数示例：--log-level debug --log-mode multi --log-dir <dir> --keep-logs
 ```
 
-`pnpm run dev` 由 `scripts/run-rune-surface.mjs` 启动：在系统临时目录创建隔离数据根，打印 `[rune-dev] server=http://127.0.0.1:<port>` 后以 `ADL_SERVER_URL` 运行 `cargo run -p adlo-rune`。浏览器模式与桌面共用 `rune-app/src/` 源码（`cargo check -p adlo-rune --target wasm32-unknown-unknown` 校验编译）。
+`pnpm run dev` / `dev:web` / `dev:both` 均由 `scripts/run-rune-surface.mjs` 启动：每次运行在系统临时目录创建隔离数据根、`ADL_STORAGE_LOCATOR_PATH`、独立 `adl-server` / 预览端口与日志目录，并按工作树派生 `ADL_INSTANCE_ID`；启动后打印 `[rune-dev] mode=/instance=/data=/logs=/server=`（`dev:web`/`dev:both` 另有 `web=`），退出时清理（`--keep-logs` 保留、`--log-dir` 覆盖日志落点）。浏览器预览与桌面共用 `rune-app/src/` 源码，预览服务把本次 server URL 注入 `window.__ADL_SERVER_URL__`；`cargo check -p adlo-rune --target wasm32-unknown-unknown` 仍可用于编译检查。
 
 ## 目录结构
 

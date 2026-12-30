@@ -63,6 +63,8 @@ Adlo Rune 壳（全面 Rune 迁移后的桌面/Web 同源实现）：同一份 `
   启用 `icons`/`svg`/`virtual-list` 供壳内联 SVG 图标与后续列表切片使用。
 - 决策记录：ADR 0071（Rune 壳）、0072（CEF OSR 引擎与发布链）、0073（CEF 环境依赖）、0074（全面 Rune 迁移）。
 - 桌面运行：`pnpm --dir adlo run dev`（隔离 `adl-server` + `adlo-rune`），或直接 `cargo run -p adlo-rune`（需要 `ADL_SERVER_URL` 或 `ADL_SERVER_PORT`）。
+- 浏览器预览：`pnpm --dir adlo run dev:web`（构建 wasm32 并启动隔离 `adl-server` + loopback 预览，打印 `[rune-dev] web=`；需要 `wasm32-unknown-unknown` 与匹配 `adlo/Cargo.lock` 的 `wasm-bindgen-cli`）；双端同时用 `dev:both`。预览服务器把本次 server URL 注入 `window.__ADL_SERVER_URL__`，wasm 端按该全局解析 `adl-server` 地址。
+- 日志参数：`dev` / `dev:web` / `dev:both` 支持 `--log-level` / `--log-mode` / `--terminal-log-mode` / `--debug-log-mode` / `--perf-telemetry` / `--log-dir` / `--keep-logs`；每次运行独立数据根与端口，日志默认在 `<runDir>/logs/` 并 tee 到 `adl-server.log` / `adlo-rune.log` / `web-preview.log` / `build.log` / `dev.log`。
 - 无头验证：`adlo-rune --tree tree.json --scene wizard`、`adlo-rune --snap snap.png --scene ready --settle`；
   真实服务器：`ADL_SERVER_URL=http://127.0.0.1:<port> adlo-rune --realtime --script script.json --duration 2.5 --tree tree.json`。
 - Web 编译检查：`cargo check -p adlo-rune --target wasm32-unknown-unknown`（安装/来源写入在 Web 端暂不支持）。

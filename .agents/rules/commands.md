@@ -12,15 +12,20 @@ alwaysApply: false
 
 | 命令 | 用途 |
 |------|------|
-| `pnpm run dev` / `pnpm run dev:rune` | Rune 桌面开发：`scripts/run-rune-surface.mjs` 构建 `adl-server` 到临时数据根并 `cargo run -p adlo-rune`；启动后打印 `[rune-dev] server=http://127.0.0.1:<port>`，退出清理子进程与临时数据根 |
+| `pnpm run dev` / `pnpm run dev:rune` | Rune 桌面开发：`scripts/run-rune-surface.mjs --mode desktop` 构建 `adl-server` / `adlo-rune`，在系统临时目录创建隔离数据根、locator 与日志目录，启动 `adl-server --port 0` 后运行 `adlo-rune`；打印 `[rune-dev] server=…`，退出清理子进程与临时数据根 |
+| `pnpm run dev:web` | Rune 浏览器预览：构建 wasm32（`cargo build -p adlo-rune --lib --target wasm32-unknown-unknown` + 匹配 `Cargo.lock` 版本的 `wasm-bindgen`），启动隔离 `adl-server` 与 loopback 静态预览服务器；打印 `[rune-dev] server=…` / `[rune-dev] web=http://127.0.0.1:<port>/`，需 `wasm32-unknown-unknown` 目标与 `wasm-bindgen-cli`（版本不符时启动器给出精确安装命令） |
+| `pnpm run dev:both` | 同时启动同一工作树的隔离桌面实例与浏览器预览（共享本次运行的隔离数据根/后端，各有独立端口；关闭桌面窗口或 Ctrl+C 一并清理） |
+| `pnpm run dev -- --help` | 查看 `dev` 全部参数：`--log-level` / `--log-mode` / `--terminal-log-mode` / `--debug-log-mode` / `--perf-telemetry` / `--log-dir <dir>` / `--keep-logs` / `--web-dir <dir>` / `--open` / `--server-port` / `--web-port` |
 | `cargo run -p adlo-rune -- --scene <scene> --tree <json>` | 直接运行无头场景（`shell` / `ready` / `wizard` / `workspace` / `terminal` / `browser` / `error`）；`--snap <png> --settle` 导出快照 |
-| `cargo check -p adlo-rune --target wasm32-unknown-unknown` | 校验 Rune 壳 Web 端同源编译 |
+| `cargo check -p adlo-rune --target wasm32-unknown-unknown` | 校验 Rune 壳 Web 端同源编译（真实浏览器预览用 `pnpm run dev:web`） |
 | `pnpm run e2e:rune` | 构建 `adlo-rune` 后跑全部 7 个无头场景并校验 `--tree` 非空；`-- --skip-build` 或 `ADLO_RUNE_BIN` 复用二进制 |
 | `pnpm run serve:server` | 启动独立 `adl-server`（`serve-adl-server.mjs`），供手工连接或端点调试 |
 | `pnpm run rune:build[:release]` | 构建并暂存 `adlo-rune` / `adlo-media-session` / `adlo-pdf-render` |
 | `pnpm run browser-engine:fetch-cef` / `browser-engine:assemble` / `browser-engine:package` | 拉取钉版 CEF、组装并打包浏览器引擎 stage |
 
 Rune dev 进程与 `adl-server` 均由当前终端托管；长驻运行用 shell 工具的后台模式或重定向到 `$env:TEMP`。OS 级窗口/拖拽/视觉验收由用户手动完成，自动化只做无头树/日志/端点证据。
+
+**每工作树隔离（`dev` / `dev:rune` / `dev:web` / `dev:both` 通用）：** 每次运行使用独立临时数据根（`--data-dir`）、独立 `ADL_STORAGE_LOCATOR_PATH`、独立随机 `adl-server` 端口与预览端口、独立日志目录；`ADL_INSTANCE_ID` 由当前工作树目录派生（如 `slot-1` → `com.adlo.app.slot-1`），不读写其它工作树的 `.adl-instance` / 日志 / 进程。日志默认写本次数据根 `logs/`（`--keep-logs` 保留，`--log-dir <dir>` 改落点）；启动器同时把子进程输出 tee 到 `adl-server.log` / `adlo-rune.log` / `web-preview.log` / `build.log` / `dev.log`。浏览器预览由预览服务器把本次 `adl-server` URL 注入页面 `window.__ADL_SERVER_URL__`，同一时间多工作树可各跑 desktop / web / both 互不影响。
 
 ## 环境变量
 
@@ -51,7 +56,7 @@ Rune dev 进程与 `adl-server` 均由当前终端托管；长驻运行用 shell
 | `pnpm run review:red-proof -- --test <test-file> --revert <source-file>` | 隔离副本删除性推演（Node/脚本测试与 Rust 测试），要求真实 RED |
 | `pnpm run check:review-gate -- --phase r1\|r2` | 审查门禁快照检查 |
 
-`check:changed`、`check:review:since`、`check:slice`、`dev:tauri`、`dev:preview`、`dev:browser`、`dev:status`、`dev:stop`、`e2e:build`、`e2e`（旧 Tauri/WDIO）与 `release:*`（旧打包链）均不存在，不要引用或补写兼容壳。
+`check:changed`、`check:review:since`、`check:slice`、`dev:tauri`、`dev:preview`、`dev:browser`、`dev:status`、`dev:stop`、`e2e:build`、`e2e`（旧 Tauri/WDIO）与 `release:*`（旧打包链）均不存在，不要引用或补写兼容壳；现行 Rune 端入口是 `dev` / `dev:rune` / `dev:web` / `dev:both`。
 
 ## 提交钩子与日志
 
@@ -93,7 +98,7 @@ Rune dev 进程与 `adl-server` 均由当前终端托管；长驻运行用 shell
 | 入口 | 说明 |
 |------|------|
 | 无头场景树 | `cargo run -p adlo-rune -- --scene <scene> --tree <json>` 或 `pnpm run e2e:rune` |
-| 应用日志 | `adl-server` debug 默认 `<worktree>/adlo/.adl-logs/`；`pnpm run dev` 写临时数据根 `logs/`；release `<data_root>/logs/` |
+| 应用日志 | `adl-server` debug 默认 `<worktree>/adlo/.adl-logs/`；`pnpm run dev` / `dev:web` / `dev:both` 写本次临时数据根 `logs/`（`--keep-logs` 保留、`--log-dir` 覆盖）；release `<data_root>/logs/` |
 | 日志检索 | `pnpm run log:tail -- --file <路径> --grep <模式> --tail <行数>` |
 | 后台/长任务 | `pnpm run run:logged -- start --name <name> --force -- <命令>` + `pnpm run wait:logged -- --name <name>` |
 | CEF 引擎直测 | `adlo-browser-engine --cef-smoke <url> [profile] [timeout-ms]`（需 `--features cef` 构建）；`--describe` / `--verify-stage <dir>` |

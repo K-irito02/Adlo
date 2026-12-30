@@ -4,7 +4,9 @@
   "version": "0.3.0",
   "scripts": {
     "dev": "node ./scripts/run-rune-surface.mjs",
-    "dev:rune": "node ./scripts/run-rune-surface.mjs",
+    "dev:rune": "node ./scripts/run-rune-surface.mjs --mode desktop",
+    "dev:web": "node ./scripts/run-rune-surface.mjs --mode web",
+    "dev:both": "node ./scripts/run-rune-surface.mjs --mode both",
     "worktree:env": "node ./scripts/worktree-env.mjs",
     "codegraph:status": "codegraph status",
     "codegraph:sync": "codegraph sync",

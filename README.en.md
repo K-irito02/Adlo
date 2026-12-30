@@ -62,6 +62,8 @@ Requirements: Node.js 24.15+, pnpm 12.x+, Rust 1.85+
 | Mode | Command (run in `adlo/`) | Description |
 | --- | --- | --- |
 | Rune desktop | `pnpm run dev` | Starts isolated `adl-server` and runs the Rune desktop shell |
+| Rune browser preview | `pnpm run dev:web` | wasm32 preview + isolated `adl-server` (needs the `wasm32-unknown-unknown` target and matching `wasm-bindgen-cli`) |
+| Desktop + preview | `pnpm run dev:both` | Starts desktop and browser preview on one isolated backend; data, ports and logs stay isolated per worktree/run |
 | Release build | `pnpm run build` | Stages release `adl-server`, Rune shell and helper binaries |
 | Installer | `pnpm run rune:package:release && pnpm run rune:nsis -- --package rune-app/package --build` | Stages the release package and builds the NSIS installer (without `--build` it only generates the `.nsi` script) |
 

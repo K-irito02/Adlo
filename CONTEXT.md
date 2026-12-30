@@ -65,7 +65,7 @@ Rune 客户端与后端之间的唯一业务通道：`adl-server` 提供本机 H
 Tracing 日志系统的配置层，支持文件输出和结构化字段。
 
 ### Sidecar
-`adl-server` 是独立后端子进程：开发启动器 `pnpm run dev` 在临时数据根上构建并启动它，再以 `ADL_SERVER_URL` 运行 `adlo-rune`；也可直接以 `ADL_SERVER_URL` / `ADL_SERVER_PORT` 连接已运行的实例。CEF 浏览器引擎 `adl-browser-engine` 是另一独立 sidecar，经本地 socket 由 Rune 浏览器面板驱动。
+`adl-server` 是独立后端子进程：开发启动器 `pnpm run dev`（桌面）/ `dev:web`（浏览器预览）/ `dev:both`（双端）在隔离临时数据根、随机端口与独立日志目录上构建并启动它，再以 `ADL_SERVER_URL` 运行 `adlo-rune`（浏览器预览由预览服务把同一 URL 注入 `window.__ADL_SERVER_URL__`）；也可直接以 `ADL_SERVER_URL` / `ADL_SERVER_PORT` 连接已运行的实例。CEF 浏览器引擎 `adl-browser-engine` 是另一独立 sidecar，经本地 socket 由 Rune 浏览器面板驱动。
 
 ### Harness 版本管理 UI
 DSH 与 OpenCode CLI 的版本/来源/下载源/运行态由 `crates/harness-version/` 后端与 `rune-app/src/harness.rs` / `harness_ui.rs` 的 Rune 设置组承载：通用卡片逻辑收敛在 Rune 壳内，工具差异由 HTTP 端点（`/dsh/*`、`/opencode/*`）返回；设置搜索锚点由 `settings_ui.rs` 统一索引。具体显隐、来源与运行态规则仍归后端与 `docs/architecture/current/env-dependencies.md` / `GLOSSARY.md`。
@@ -171,8 +171,9 @@ Rune 原生多标签 `TextEdit` 编辑器（`rune-app/src/editor.rs` / `editor_u
 | 模式 | 命令 | 引擎 | 终端 |
 |------|------|------|------|
 | Rune 桌面开发 | `pnpm run dev` / `dev:rune` | Rune 原生窗口 + 隔离 `adl-server` + CEF sidecar | Rune `terminal.rs` + adl-server 引擎（`/pty` WS） |
+| Rune 浏览器预览 | `pnpm run dev:web` / `dev:both` | wasm32 预览 + 隔离 `adl-server`（`wasm32-unknown-unknown` + 匹配 `wasm-bindgen-cli`） | 同一份 `rune-app/src`，由预览注入 server URL |
 | Rune Web 编译 | `cargo check -p adlo-rune --target wasm32-unknown-unknown` | 同一份 `rune-app/src` 编译到 wasm32 | Web 端依赖 `adl-server` 可达，否则明确降级 |
 | 桌面无头 E2E | `pnpm run e2e:rune` | `adlo-rune --scene <scene> --tree` | 逐场景校验渲染树非空（不进 `check:all`） |
 
 ### 开发实例 (Dev Instance)
-`pnpm run dev` 由 `scripts/run-rune-surface.mjs` 启动：在系统临时目录创建隔离数据根（`ADL_STORAGE_LOCATOR_PATH`、`ADL_LOG_DIR` 指向该目录），启动 `adl-server --port 0 --data-dir <tmp>`，读取 `AD_SERVER_PORT` 后以 `ADL_SERVER_URL` 运行 `cargo run -p adlo-rune`；退出时清理子进程与临时目录。安装版数据根由 locator / 设置解析，见 [存储](docs/architecture/current/storage.md)。
+`pnpm run dev` / `dev:web` / `dev:both` 由 `scripts/run-rune-surface.mjs` 启动：每次运行在系统临时目录创建隔离数据根（`ADL_STORAGE_LOCATOR_PATH`、`ADL_LOG_DIR` 指向该目录），按工作树派生 `ADL_INSTANCE_ID`，启动 `adl-server --port 0 --data-dir <runDir>`，读取 `AD_SERVER_PORT` 后以 `ADL_SERVER_URL` 运行 `adlo-rune`；`dev:web` / `dev:both` 另启 loopback 预览服务并注入 server URL，支持 `--log-level` / `--log-mode` / `--log-dir` / `--keep-logs` 等日志参数；退出时清理子进程与临时目录（`--keep-logs` 保留）。每个工作树/每次运行的端口、数据根与日志目录互不共享。安装版数据根由 locator / 设置解析，见 [存储](docs/architecture/current/storage.md)。

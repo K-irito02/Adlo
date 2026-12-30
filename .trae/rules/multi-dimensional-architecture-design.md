@@ -30,7 +30,7 @@ alwaysApply: false
 ## 部署·运行
 
 - 打包：`adlo/scripts/package-rune.mjs`（`rune:package[:release]`）→ `package-rune-nsis.mjs --build`（`rune:nsis`）→ `rune:release`（minisign + 双源 `latest.json`）。
-- 开发：`pnpm run dev` 启动隔离 `adl-server` 后运行 `cargo run -p adlo-rune`；无头回归 `pnpm run e2e:rune`。
+- 开发：`pnpm run dev` 启动隔离 `adl-server` 后运行 `adlo-rune`（`dev:web` 浏览器预览、`dev:both` 双端，均按工作树隔离数据/端口/日志）；无头回归 `pnpm run e2e:rune`。
 - 发布更新经 `rune.conf.json` 的 minisign 公钥校验（[update.md](../../docs/architecture/current/update.md)）。
 
 ## 接口·网络

@@ -6,7 +6,8 @@
 
 | 命令 | 用途与限制 |
 | --- | --- |
-| `pnpm run dev` / `dev:rune` | Rune 桌面开发：`run-rune-surface.mjs` 构建并启动隔离 `adl-server`（临时数据根），打印 `[rune-dev] server=http://127.0.0.1:<port>` 后以 `ADL_SERVER_URL` 运行 `cargo run -p adlo-rune`；退出时清理子进程与临时目录 |
+| `pnpm run dev` / `dev:rune` | Rune 桌面开发：`run-rune-surface.mjs --mode desktop` 构建并启动隔离 `adl-server`（临时数据根、随机端口、独立日志目录），打印 `[rune-dev] server=http://127.0.0.1:<port>` 后以 `ADL_SERVER_URL` 运行 `adlo-rune`；退出时清理子进程与临时目录 |
+| `pnpm run dev:web` / `dev:both` | Rune 浏览器预览 / 双端同时：`--mode web` 或 `--mode both` 在同一隔离后端上启动 wasm32 预览（`[rune-dev] web=http://127.0.0.1:<port>/`），`dev:both` 另开桌面窗口；支持 `--log-level` / `--log-mode` / `--log-dir` / `--keep-logs` 等日志参数，每工作树独立数据/端口/日志 |
 | `cargo check -p adlo-rune --target wasm32-unknown-unknown` | 校验 Web 端同源编译；桌面/Web 共用 `rune-app/src/` |
 | `pnpm run e2e:rune` | 构建 `adlo-rune` 后跑 7 个无头场景（`shell/ready/wizard/workspace/terminal/browser/error`）并校验 `--tree` 渲染树非空；`-- --skip-build` 或 `ADLO_RUNE_BIN` 复用二进制 |
 | `cargo run -p adlo-rune -- --scene <scene> --tree <json>` | 直接运行单个无头场景；`--snap <png> --scene ready --settle` 可导出快照 |

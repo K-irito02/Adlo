@@ -171,12 +171,13 @@ cd "$WT_ROOT/<branch>/adlo" && pnpm install && pnpm run setup:worktree && pnpm r
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `target/`        | 每工作树独立                                                                                                                                                                                                                                                                                                                                                                                      | 禁止共享 `CARGO_TARGET_DIR`：共享后 exe 路径相同，dev 脚本（`killProcessesByName` 按绝对路径过滤）会跨工作树互杀，且构建退化为串行                           |
 | `node_modules/`  | 每工作树独立，pnpm store 全局共享                                                                                                                                                                                                                                                                                                                                                                 | lock 变了才重装                                                                                                                                              |
-| 运行数据         | `pnpm run dev`（`run-rune-surface.mjs`）每次在系统临时目录创建隔离数据根（`ADL_STORAGE_LOCATOR_PATH` / `ADL_LOG_DIR` 指向其中），启动 `adl-server --port 0 --data-dir <tmp>`，退出清理；安装版默认数据根由 locator 解析，可由 `ADL_INSTANCE_ID` / locator 隔离 | 隔离覆盖 dev 启动器；直接跑 `target/debug/*.exe` 或安装版可能共享默认数据根；OS 密钥环条目按 service 名跨工作树共享 |
-| 服务端端口       | 启动器用 `--port 0` 自动选空闲端口并打印 `[rune-dev] server=http://127.0.0.1:<port>`；独立服务器也可 `serve:server` 或手动 `--port` | 无固定端口冲突；连接以启动行的 server URL 为准 |
-| 实例定位         | 按 `adl-server.exe` 进程命令行（`--port` / `--data-dir`）与 `[rune-dev]` 启动行识别 | 不要按进程名误杀其它工作树实例 |
+| 运行数据         | `pnpm run dev` / `dev:web` / `dev:both`（`run-rune-surface.mjs`）每次在系统临时目录创建隔离数据根（`--data-dir`、`ADL_STORAGE_LOCATOR_PATH` / `ADL_LOG_DIR` 指向其中），按工作树派生 `ADL_INSTANCE_ID`（如 `slot-1` → `com.adlo.app.slot-1`），启动 `adl-server --port 0 --data-dir <tmp>`，退出清理（`--keep-logs` 保留、`--log-dir` 改日志落点）；安装版默认数据根由 locator 解析 | 隔离覆盖 dev 启动器；直接跑 `target/debug/*.exe` 或安装版可能共享默认数据根；OS 密钥环条目按 service 名跨工作树共享 |
+| 服务端/预览端口  | 启动器用 `--port 0` 自动选 `adl-server` 端口并打印 `[rune-dev] server=http://127.0.0.1:<port>`；`dev:web` / `dev:both` 另在 `127.0.0.1:0` 启动静态预览并打印 `[rune-dev] web=http://127.0.0.1:<port>/`（可 `--server-port` / `--web-port` 固定）；独立服务器也可 `serve:server` 或手动 `--port` | 无固定端口冲突；连接以启动行的 server/web URL 为准，不要跨工作树复用地址 |
+| 实例定位         | 按 `adl-server.exe` 进程命令行（`--port` / `--data-dir`）、`[rune-dev] instance=/data=/logs=` 与 `[rune-dev]` server/web 启动行识别本工作树实例 | 不要按进程名误杀其它工作树或安装版实例 |
+| 日志             | 默认 `本次数据根/logs/`（`--keep-logs` 保留、`--log-dir` 覆盖），支持 `--log-level` / `--log-mode` / `--terminal-log-mode` / `--debug-log-mode` / `--perf-telemetry`；启动器 tee `adl-server.log` / `adlo-rune.log` / `web-preview.log` / `build.log` / `dev.log` | 多工作树日志目录不同，取证先核对 `[rune-dev] logs=` 与 `instance=`，不要读别的树或安装版日志 |
 | 无头验证         | `pnpm run e2e:rune` / `cargo run -p adlo-rune -- --scene <scene> --tree <json>` 不占用界面端口、不依赖真实数据根 | 多工作树可并行运行（各自临时目录） |
 
-并行验证按需用 `pnpm run dev`（每个工作树的临时数据根与随机端口互不干扰）；Web 端用 `cargo check -p adlo-rune --target wasm32-unknown-unknown` 与真实 `adl-server` 端点验证。启动行 `[rune-dev] server=…` 是该工作树的服务端地址；多工作树同时运行桌面实例互不干扰（各自临时数据根/端口隔离）。
+并行验证按需用 `pnpm run dev`（桌面）、`pnpm run dev:web`（浏览器预览）或 `pnpm run dev:both`（同一工作树双端）；每个工作树/每次运行都有独立临时数据根、随机 server/预览端口、独立日志目录与工作树派生的 `ADL_INSTANCE_ID`，多工作树同时运行 desktop / web / both 互不干扰。浏览器预览构建需要 `wasm32-unknown-unknown` 与匹配 `Cargo.lock` 的 `wasm-bindgen-cli`，首次构建较慢；`cargo check -p adlo-rune --target wasm32-unknown-unknown` 只作编译检查，真实浏览器验证走 `dev:web`。启动行 `[rune-dev] server=…` / `web=…` 是**本工作树本次运行**的地址；不要按进程名清理旧实例，按 `data=` / `--data-dir` 定位。
 
 ### 4.3 验证
 
@@ -297,7 +298,7 @@ stale 定义统一为注册表文件 mtime 距今 ≥ 24h（`STALE_AFTER_MS` 唯
 完整「现象 → 根因 → 动作 → 禁止」表见 [`references/troubleshooting.md`](references/troubleshooting.md)：分支占用、`index.lock`、stale 产物、端口串台、sidecar 缺失、长路径删除等 17 类。高频两条：
 
 - `branch 'X' is already checked out`：聚焦既有工作树（§3.2）或换名新建（§3.1），禁止 `--force`。
-- 改了代码但窗口无变化：先确认运行的是本工作树构建的 `adlo-rune` 与对应 `adl-server`（核对进程命令行与 `[rune-dev] server=`），别先怀疑代码路径。
+- 改了代码但窗口/页面无变化：先确认运行的是本工作树构建的 `adlo-rune` / wasm 产物与对应 `adl-server`（核对 `[rune-dev] instance=` / `server=` / `web=` / `data=` 与进程命令行），别先怀疑代码路径。
 
 ---
 

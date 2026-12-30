@@ -301,11 +301,26 @@ impl State {
     }
 }
 
-/// Resolve the `adl-server` base URL from the shell environment.
+fn normalize_server_url(raw: &str) -> Option<String> {
+    let url = raw.trim().trim_end_matches('/').to_string();
+    if url.is_empty() { None } else { Some(url) }
+}
+
+/// Resolve the `adl-server` base URL from the shell environment (native) or the
+/// preview server's injected `window.__ADL_SERVER_URL__` global (wasm32).
+#[cfg(target_arch = "wasm32")]
+fn resolve_server_url() -> Option<String> {
+    let global = js_sys::global();
+    let key = wasm_bindgen::JsValue::from_str("__ADL_SERVER_URL__");
+    let value = js_sys::Reflect::get(&global, &key).ok()?;
+    let raw = value.as_string()?;
+    normalize_server_url(&raw)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn resolve_server_url() -> Option<String> {
     if let Ok(url) = std::env::var("ADL_SERVER_URL") {
-        let url = url.trim().trim_end_matches('/').to_string();
-        if !url.is_empty() {
+        if let Some(url) = normalize_server_url(&url) {
             return Some(url);
         }
     }

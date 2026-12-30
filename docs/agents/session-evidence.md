@@ -36,13 +36,13 @@
 只在桌面端出现的症状（窗口/焦点、几何与布局、CEF 浏览器的真实标题/帧状态、Rune 原生控件命中）优先用无头场景与真实日志建立反馈环，再进入 P2：
 
 1. 先跑无头场景复现结构与文案：`pnpm --dir adlo run e2e:rune` 或 `adlo-rune --scene <scene> --tree <json> --settle`；需要快照时用 `--snap <png>`。
-2. 需要真实进程现场时，`pnpm --dir adlo run dev`（后台模式）并读取 `[rune-dev] server=...`；从 `adl-server` 命令行读取 `--data-dir`，查看该数据根日志与 `<data_root>/browser/rune-profile*`。
+2. 需要真实进程现场时，`pnpm --dir adlo run dev`（后台模式）并读取 `[rune-dev] instance=/data=/logs=/server=...`；浏览器预览用 `pnpm --dir adlo run dev:web`（读取 `[rune-dev] web=...` 与 `logs/web-preview.log`），双端同时用 `dev:both`。从启动行 `[rune-dev] data=` 或 `adl-server` 命令行 `--data-dir` 查看该本次数据根日志（启动器 tee 的 `adl-server.log` / `adlo-rune.log` / `web-preview.log` / `build.log` / `dev.log` 与 server 自身 `adl-server-logs*.txt`）与 `<data_root>/browser/rune-profile*`；不同工作树/运行不要互读日志。
 3. CEF 浏览器问题检查 `adl-browser-engine --listen <socket>` 的进程与日志、`browser-engine` 的 `--cef-smoke` 报告（`frames` / `first_frame` / `loading_events` / `downloads`），不要套用旧 WebView2/CDP 流程。
 4. 视觉与命中类结论仍由用户按编号步骤在真实窗口确认；无头场景与日志只证明结构与状态。
 
 ## 跨时段诊断的日志保留
 
-默认日志模式会覆盖上一次会话；需要保留重启前证据时，用 `multi` 模式启动 `adl-server`（`--terminal-log-mode multi --debug-log-mode multi` 或设置 `ADL_CLI_LOG_MODE=multi` 后 `pnpm run dev`）。multi 会为每次启动生成独立文件；事后按 `LastWriteTime` 取对应时段。只说“复现过”而没有对应日志，不算证据；先确认目标时段有独立日志文件，再开始诊断。
+默认日志模式会覆盖上一次会话；需要保留重启前证据时，用 `multi` 模式启动 `adl-server`（`--terminal-log-mode multi --debug-log-mode multi` 或设置 `ADL_CLI_LOG_MODE=multi` 后 `pnpm run dev`；启动器也支持 `pnpm run dev:web -- --log-level debug --log-mode multi --keep-logs`，退出后保留本次数据根与日志并打印 `[rune-dev] kept=...`）。`--log-dir <dir>` 可固定日志落点；每工作树/每次运行默认独立日志目录。multi 会为每次启动生成独立文件；事后按 `LastWriteTime` 取对应时段。只说“复现过”而没有对应日志，不算证据；先确认目标时段有独立日志文件，再开始诊断。
 
 ## 相关
 
