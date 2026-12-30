@@ -68,3 +68,16 @@ test("lintSource treats function parameter and assignment destructuring as patte
   assert.equal(literal.length, 1);
   assert.equal(literal[0].ruleId, "no-dupe-keys");
 });
+
+test("lintSource still checks object literals in parameter defaults and nested calls", () => {
+  for (const code of [
+    "function f(x = { a: 1, a: 2 }) { return x; }\n",
+    "const f = (x = { a: 1, a: 2 }) => x;\n",
+    "function f(x = foo({ a: 1, a: 2 })) { return x; }\n",
+    "function f({ opts = { a: 1, a: 2 } }) { return opts; }\n",
+  ]) {
+    const messages = lintSource(code);
+    assert.equal(messages.length, 1, code);
+    assert.equal(messages[0].ruleId, "no-dupe-keys", code);
+  }
+});

@@ -165,7 +165,7 @@ test("resolves script and Rust tests with matching runner invocations", () => {
   });
   assert.throws(() => resolveTestTarget("adlo/scripts/dev-probe.mjs"), /supports node test files/);
   assert.throws(
-    () => resolveTestTarget("docs/agents/session-evidence.md"),
+    () => resolveTestTarget("adlo/scripts/check-script-lint.mjs"),
     /supports node test files/,
   );
 

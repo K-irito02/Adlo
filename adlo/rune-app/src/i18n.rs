@@ -75,7 +75,7 @@ pub fn translate(lang: Lang, text: &str) -> String {
     if lang == Lang::ZhCn || text.is_empty() {
         return text.to_string();
     }
-    if let Some(en) = translate_exact(text) {
+    if let Some(en) = translate_exact(text, false) {
         return en;
     }
     let mut out = text.to_string();
@@ -335,7 +335,7 @@ pub fn t_lang(lang: Lang, key: &str) -> String {
 
 /// Translate a catalog key using the active locale.
 pub fn t(key: &str) -> String {
-    t_lang(detect_lang(), key)
+    t_lang(current_lang(), key)
 }
 
 /// Translate one user-visible message using the active locale.
@@ -441,6 +441,90 @@ const UI_LABELS: &[(&str, &str)] = &[
     ("已注入", "Injected"),
     ("检测", "Detect"),
     ("扫描", "Scan"),
+    ("新标签页", "New tab"),
+    ("截", "Capture"),
+    ("共享", "Shared"),
+    ("独立", "Isolated"),
+    ("静默", "Silent"),
+    ("清理全部", "Clear all"),
+    ("重下", "Redownload"),
+    ("打开", "Open"),
+    ("后退", "Back"),
+    ("前进", "Forward"),
+    ("收藏", "Bookmark"),
+    ("截图", "Screenshot"),
+    ("清空历史", "Clear history"),
+    ("执行", "Run"),
+    ("导出", "Export"),
+    ("导入", "Import"),
+    ("清除", "Clear"),
+    ("无匹配设置", "No matching settings"),
+    ("位置允许", "Allow location"),
+    ("位置拒绝", "Deny location"),
+    ("通知允许", "Allow notifications"),
+    ("通知拒绝", "Deny notifications"),
+    ("DevTools 开", "DevTools on"),
+    ("CDP 方法", "CDP method"),
+    ("参数 JSON", "Params JSON"),
+    ("站点图标：无", "Site icon: none"),
+    ("页面截图", "Page screenshot"),
+    (
+        "确认后将结束占用进程并重新启动 DSH。",
+        "Confirming will stop the occupying process and restart DSH.",
+    ),
+    ("结束占用进程并重启", "Stop occupying process and restart"),
+    ("粘贴书签 HTML", "Paste bookmark HTML"),
+    ("媒体尚未加载", "Media not loaded"),
+    ("媒体加载中…", "Loading media…"),
+    ("PDF 渲染中…", "Rendering PDF…"),
+    ("上一页", "Previous page"),
+    ("下一页", "Next page"),
+    ("判定插件内容脚本", "Check plugin content scripts"),
+    (
+        "浏览器引擎未连接，无法注入内容脚本",
+        "Browser engine not connected; cannot inject content scripts",
+    ),
+    (
+        "网络探测与模型凭据不计入环境就绪",
+        "Network probes and model credentials are not counted toward environment readiness",
+    ),
+    ("输入自定义可执行文件路径", "Enter custom executable path"),
+    ("保存到 node", "Save to node"),
+    ("保存到 git", "Save to git"),
+    ("保存到 bash", "Save to bash"),
+    ("默认浏览器：尚未检测", "Default browser: not checked yet"),
+    ("注册并打开默认应用设置", "Register and open default app settings"),
+    ("本地端口扫描（3080 / 5173 / 9333）", "Local port scan (3080 / 5173 / 9333)"),
+    ("自定义背景素材（JPG/PNG/GIF/MP4/WebM）", "Custom background asset (JPG/PNG/GIF/MP4/WebM)"),
+    ("选择文件", "Choose file"),
+    ("数据根不可用", "Data root unavailable"),
+    ("WSL 不可用", "WSL unavailable"),
+    ("WSL 无发行版", "No WSL distributions"),
+    ("WSL 未检测", "WSL not checked"),
+    ("可用", "Available"),
+    ("不可用", "Unavailable"),
+    ("检测 WSL 发行版", "Detect WSL distributions"),
+    ("重置 WSL 发行版", "Reset WSL distributions"),
+    (
+        "WSL：不可用（仅 Windows 且安装 wsl.exe 时支持）",
+        "WSL: unavailable (requires Windows with wsl.exe)",
+    ),
+    ("无效", "Invalid"),
+    ("已删除", "Deleted"),
+    (" · 默认", " · default"),
+    ("已暂存", "staged"),
+    ("未暂存", "unstaged"),
+    ("未跟踪", "untracked"),
+    ("冲突", "conflicts"),
+    (
+        "更新包已通过签名校验，可启动安装器",
+        "Update package passed signature verification; installer can be launched",
+    ),
+    ("更新包已下载", "Update package downloaded"),
+    (
+        "点击「下载更新」获取并校验签名安装包",
+        "Click \"Download update\" to fetch and verify the signed installer package",
+    ),
 ];
 
 /// Static formatted UI messages with `{}` placeholders; the matching captures
@@ -450,6 +534,30 @@ const UI_TEMPLATES: &[(&str, &str)] = &[
     ("{} 来源：{}", "{} source: {}"),
     ("当前：{}", "Current: {}"),
     ("日志目录：{}", "Log directory: {}"),
+    ("数据根：{}", "Data root: {}"),
+    ("… {} 行", "… {} lines"),
+    ("{} · {} · {}×{} · {} 字节", "{} · {} · {}×{} · {} bytes"),
+    ("{} · {} · {} 字节", "{} · {} · {} bytes"),
+    ("第 {} / {} 页", "Page {} / {}"),
+    ("已发送 {} 段内容脚本", "Sent {} content scripts"),
+    ("环境任务 {} · {} · 失败：{}", "Environment task {} · {} · failed: {}"),
+    ("环境任务 {} · {} · {}", "Environment task {} · {} · {}"),
+    ("环境就绪 {}/{}", "Environment ready {}/{}"),
+    ("首启准备仍有 {} 项未就绪", "First-run setup still has {} item(s) not ready"),
+    ("已导入背景素材：{}", "Background asset imported: {}"),
+    ("背景素材加载失败：{}", "Background asset load failed: {}"),
+    ("WSL {} 个发行版", "{} WSL distributions"),
+    ("WSL 发行版（{}）", "WSL distributions ({})"),
+    (" · 同名 ×{}", " · duplicate ×{}"),
+    (
+        "终端可用性：PowerShell {} · cmd {} · Bash {} · {}",
+        "Terminal availability: PowerShell {} · cmd {} · Bash {} · {}",
+    ),
+    ("站点图标：已加载（data URL，{} 字节）", "Site icon: loaded (data URL, {} bytes)"),
+    ("页面截图（标签 #{}）", "Page screenshot (tab #{})"),
+    ("DSH 端口 {} 被占用", "DSH port {} is in use"),
+    ("已导出到 {}", "Exported to {}"),
+    ("导出失败：{}", "Export failed: {}"),
     ("当前 {} · 已装 {} · 最新 {} · {}", "Current {} · Installed {} · Latest {} · {}"),
     ("预发布 {} · {}", "Prerelease {} · {}"),
     ("{} · 当前", "{} · current"),
@@ -499,16 +607,18 @@ const UI_TEMPLATES: &[(&str, &str)] = &[
     ("{} · {} 次 · +{} / -{}", "{} · {} changes · +{} / -{}"),
 ];
 
-fn translate_exact(text: &str) -> Option<String> {
+fn translate_exact(text: &str, include_templates: bool) -> Option<String> {
     if let Some(en) = catalog_zh_to_en().get(text) {
         return Some((*en).to_string());
     }
     if let Some((_, en)) = UI_LABELS.iter().find(|(zh, _)| *zh == text) {
         return Some((*en).to_string());
     }
-    for (zh, en) in UI_TEMPLATES {
-        if let Some(captures) = match_template(zh, text) {
-            return Some(render_template(en, &captures));
+    if include_templates {
+        for (zh, en) in UI_TEMPLATES {
+            if let Some(captures) = match_template(zh, text) {
+                return Some(render_template(en, &captures));
+            }
         }
     }
     None
@@ -563,7 +673,7 @@ pub fn tr_live(text: &str) -> String {
     if lang == Lang::ZhCn || text.is_empty() {
         return text.to_string();
     }
-    if let Some(en) = translate_exact(text) {
+    if let Some(en) = translate_exact(text, true) {
         return en;
     }
     let mut out = text.to_string();
@@ -592,7 +702,7 @@ pub fn tr_live(text: &str) -> String {
 
 /// Translate known workspace note labels while preserving the dynamic suffix.
 pub fn tr_note(text: &str) -> String {
-    let lang = detect_lang();
+    let lang = current_lang();
     for prefix in ["工作区加载失败：", "文件树加载失败：", "Git 状态加载失败："]
     {
         if let Some(rest) = text.strip_prefix(prefix) {
@@ -628,7 +738,7 @@ pub fn translate_status(lang: Lang, text: &str) -> String {
 }
 
 pub fn tr_status(text: &str) -> String {
-    translate_status(detect_lang(), text)
+    translate_status(current_lang(), text)
 }
 
 #[cfg(test)]
@@ -770,6 +880,94 @@ mod tests {
             "清理站点",
             "CDP 账本",
             "清理全部站点数据",
+            "未选中",
+            "源码",
+            "高亮",
+            "… 3 行",
+            "媒体尚未加载",
+            "媒体加载中…",
+            "PDF 渲染中…",
+            "2 · text/plain · 10 字节",
+            "2 · text/plain · 10×10 · 10 字节",
+            "第 1 / 2 页",
+            "上一页",
+            "下一页",
+            "判定插件内容脚本",
+            "浏览器引擎未连接，无法注入内容脚本",
+            "已发送 2 段内容脚本",
+            "环境任务 install · download · failed: boom",
+            "环境任务 install · download · 50%",
+            "网络探测与模型凭据不计入环境就绪",
+            "首启准备仍有 2 项未就绪",
+            "输入自定义可执行文件路径",
+            "保存到 node",
+            "保存到 git",
+            "保存到 bash",
+            "默认浏览器：尚未检测",
+            "注册并打开默认应用设置",
+            "本地端口扫描（3080 / 5173 / 9333）",
+            "自定义背景素材（JPG/PNG/GIF/MP4/WebM）",
+            "选择文件",
+            "数据根不可用",
+            "已导入背景素材：x.png",
+            "背景素材加载失败：boom",
+            "WSL 不可用",
+            "WSL 无发行版",
+            "WSL 2 个发行版",
+            "WSL 未检测",
+            "可用",
+            "不可用",
+            "检测 WSL 发行版",
+            "重置 WSL 发行版",
+            "WSL：不可用（仅 Windows 且安装 wsl.exe 时支持）",
+            "WSL 发行版（2）",
+            " · 同名 ×2",
+            " · 默认",
+            "无效",
+            "已删除",
+            "终端可用性：PowerShell Available · cmd Available · Bash Available · WSL unavailable",
+            "更新包已通过签名校验，可启动安装器",
+            "更新包已下载",
+            "点击「下载更新」获取并校验签名安装包",
+            "新标签页",
+            "截",
+            "共享",
+            "独立",
+            "静默",
+            "站点图标：无",
+            "站点图标：已加载（data URL，5 字节）",
+            "清理全部",
+            "重下",
+            "打开",
+            "浏览器 · CEF OSR sidecar",
+            "后退",
+            "前进",
+            "收藏",
+            "截图",
+            "清空历史",
+            "执行",
+            "导出",
+            "导入",
+            "清除",
+            "无匹配设置",
+            "页面截图",
+            "页面截图（标签 #2）",
+            "DSH 端口 3080 被占用",
+            "确认后将结束占用进程并重新启动 DSH。",
+            "结束占用进程并重启",
+            "粘贴书签 HTML",
+            "已导出到 C:/out/bookmarks.html",
+            "导出失败：boom",
+            "数据根：C:/data",
+            "已暂存",
+            "未暂存",
+            "未跟踪",
+            "冲突",
+            "位置允许",
+            "位置拒绝",
+            "通知允许",
+            "通知拒绝",
+            "DevTools 开",
         ] {
             let translated = tr_live(zh);
             assert!(!has_cjk(&translated), "untranslated CJK: {zh} -> {translated}");
@@ -835,14 +1033,14 @@ mod tests {
 
     #[test]
     fn note_and_status_keep_raw_error_suffix() {
+        set_current_lang(Lang::EnUs);
         let note = tr_note("工作区加载失败：/tmp/终端/系统");
         assert!(note.ends_with("/tmp/终端/系统"), "{note}");
-        assert!(
-            note.starts_with("Workspace load failed: ") || note.starts_with("工作区加载失败："),
-            "{note}"
-        );
+        assert!(note.starts_with("Workspace load failed: "), "{note}");
         let status = tr_status("adl-server：连接失败 · boom");
         assert!(status.ends_with(" · boom"), "{status}");
+        assert!(status.starts_with("adl-server: connection failed · "), "{status}");
+        set_current_lang(Lang::ZhCn);
         assert_eq!(translate(Lang::ZhCn, "adl-server：连接失败 · "), "adl-server：连接失败 · ");
         assert_eq!(
             translate_status(Lang::EnUs, "引擎未连接，无法导航"),

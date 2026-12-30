@@ -396,7 +396,7 @@ pub fn plugins_view(state: &State, t: &Theme, lang: Lang) -> El {
                             }
                             let ids: Vec<String> =
                                 state.periph.plugins.iter().map(|p| p.id.clone()).collect();
-                            state.last_message = Some("判定插件内容脚本".to_string());
+                            state.last_message = Some(crate::i18n::tr_live("判定插件内容脚本"));
                             request(state, PeripheralOp::ContentScripts { url, ids });
                         }),
                 ),
@@ -458,7 +458,7 @@ pub fn plugins_view(state: &State, t: &Theme, lang: Lang) -> El {
                         .on_press(move |state: &mut State| {
                             let Some(client) = &state.browser else {
                                 state.shell.push_toast(
-                                    "浏览器引擎未连接，无法注入内容脚本".to_string(),
+                                    crate::i18n::tr_live("浏览器引擎未连接，无法注入内容脚本"),
                                     ToastKind::Error,
                                 );
                                 return;
@@ -470,7 +470,7 @@ pub fn plugins_view(state: &State, t: &Theme, lang: Lang) -> El {
                                 );
                             }
                             state.shell.push_toast(
-                                format!("已发送 {} 段内容脚本", evals.len()),
+                                crate::i18n::tr_live(&format!("已发送 {} 段内容脚本", evals.len())),
                                 ToastKind::Success,
                             );
                         }),

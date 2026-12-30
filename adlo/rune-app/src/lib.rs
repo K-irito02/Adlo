@@ -1059,7 +1059,7 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: &Theme) -> El {
             if wizard_actionable(id) {
                 let dep = id.key().to_string();
                 actions = actions.child(
-                    text("安装")
+                    raw_text("安装")
                         .key(format!("wizard-install-{}", id.key()))
                         .font(type_::LABEL)
                         .color(t.accent)
@@ -1067,7 +1067,7 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: &Theme) -> El {
                 );
             } else if id == WizardItemId::Bash {
                 actions = actions.child(
-                    text("验证")
+                    raw_text("验证")
                         .key("wizard-verify-bash")
                         .font(type_::LABEL)
                         .color(t.accent)
@@ -1087,9 +1087,9 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: &Theme) -> El {
             .w_full()
             .justify_between()
             .center_y()
-            .child(text("六项准备完成").font(type_::BODY).color(t.text))
+            .child(raw_text("六项准备完成").font(type_::BODY).color(t.text))
             .child(
-                text("钉定宿主来源并进入设置")
+                raw_text("钉定宿主来源并进入设置")
                     .key("wizard-finish")
                     .font(type_::LABEL)
                     .color(t.accent)
@@ -1102,10 +1102,12 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: &Theme) -> El {
             .justify_between()
             .center_y()
             .child(
-                text("失败项可稍后在「环境设置」补装").font(type_::LABEL).color(t.text_secondary),
+                raw_text("失败项可稍后在「环境设置」补装")
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
             )
             .child(
-                text("前往环境设置")
+                raw_text("前往环境设置")
                     .key("wizard-goto-settings")
                     .font(type_::LABEL)
                     .color(t.accent)
@@ -1120,7 +1122,7 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: &Theme) -> El {
         .shrink()
         .gap(8.0)
         .child(
-            text("首启运行准备 · node → git → bash → cef → dsh → opencode")
+            raw_text("首启运行准备 · node → git → bash → cef → dsh → opencode")
                 .key("wizard-title")
                 .font(type_::BODY)
                 .color(t.text),
@@ -1141,7 +1143,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
         } else if !tab.url.is_empty() {
             tab.url.clone()
         } else {
-            "新标签页".to_string()
+            crate::i18n::tr_live("新标签页")
         };
         tabs_strip = tabs_strip.child(
             row()
@@ -1169,7 +1171,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                     t.text_secondary
                 }))
                 .child(
-                    text("截")
+                    raw_text("截")
                         .key(k(&format!("browser-tab-screenshot-{id}")))
                         .font(type_::LABEL)
                         .color(t.accent)
@@ -1214,8 +1216,9 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
     );
     for (mode, mode_label) in [("shared", "共享"), ("isolated", "独立"), ("silent", "静默")] {
         let active = state.browser_profile == mode;
+        let mode_label = crate::i18n::tr_live(mode_label);
         profile_row = profile_row.child(
-            raw_text(mode_label)
+            raw_text(mode_label.clone())
                 .key(k(&format!("browser-profile-{mode}")))
                 .role("button")
                 .label(mode_label)
@@ -1263,7 +1266,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
             col()
                 .gap(4.0)
                 .child(
-                    text("浏览器 · CEF OSR sidecar")
+                    raw_text("浏览器 · CEF OSR sidecar")
                         .key(k("browser-title"))
                         .font(type_::BODY)
                         .color(t.text),
@@ -1287,7 +1290,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
             col()
                 .gap(4.0)
                 .child(
-                    raw_text(i18n::tr_status(&bs.status))
+                    crate::dynamic_text(i18n::tr_status(&bs.status))
                         .key(k("browser-status"))
                         .font(type_::LABEL)
                         .color(if bs.connected { t.accent } else { t.text_secondary }),
@@ -1298,7 +1301,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                         .gap(8.0)
                         .center_y()
                         .child(
-                            text("后退")
+                            raw_text("后退")
                                 .key(k("browser-back"))
                                 .font(type_::LABEL)
                                 .color(if bs.can_go_back { t.accent } else { t.text_secondary })
@@ -1309,7 +1312,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                                 }),
                         )
                         .child(
-                            text("前进")
+                            raw_text("前进")
                                 .key(k("browser-forward"))
                                 .font(type_::LABEL)
                                 .color(if bs.can_go_forward { t.accent } else { t.text_secondary })
@@ -1320,7 +1323,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                                 }),
                         )
                         .child(
-                            text("刷新")
+                            raw_text("刷新")
                                 .key(k("browser-reload"))
                                 .font(type_::LABEL)
                                 .color(t.accent)
@@ -1331,7 +1334,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                                 }),
                         )
                         .child(
-                            text("停止")
+                            raw_text("停止")
                                 .key(k("browser-stop"))
                                 .font(type_::LABEL)
                                 .color(if bs.tab_loading { t.accent } else { t.text_secondary })
@@ -1383,30 +1386,31 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                                 }),
                         )
                         .child(
-                            raw_text(i18n::tr(if bs.muted { "取消静音" } else { "静音" }))
-                                .key(k("browser-mute"))
-                                .font(type_::LABEL)
-                                .color(if bs.muted { t.accent } else { t.text_secondary })
-                                .on_press(|state: &mut State| {
-                                    if let Some(client) = &state.browser {
-                                        let next = !client
-                                            .state()
-                                            .lock()
-                                            .map(|s| s.muted)
-                                            .unwrap_or(false);
-                                        client.set_audio_muted(next);
-                                    }
-                                }),
+                            crate::dynamic_text(i18n::tr(if bs.muted {
+                                "取消静音"
+                            } else {
+                                "静音"
+                            }))
+                            .key(k("browser-mute"))
+                            .font(type_::LABEL)
+                            .color(if bs.muted { t.accent } else { t.text_secondary })
+                            .on_press(|state: &mut State| {
+                                if let Some(client) = &state.browser {
+                                    let next =
+                                        !client.state().lock().map(|s| s.muted).unwrap_or(false);
+                                    client.set_audio_muted(next);
+                                }
+                            }),
                         )
                         .child(
-                            text("收藏")
+                            raw_text("收藏")
                                 .key(k("browser-add-bookmark"))
                                 .font(type_::LABEL)
                                 .color(t.accent)
                                 .on_press(bookmark_current),
                         )
                         .child(
-                            text("截图")
+                            raw_text("截图")
                                 .key(k("browser-screenshot"))
                                 .font(type_::LABEL)
                                 .color(t.accent)
@@ -1417,7 +1421,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                                 }),
                         )
                         .child(
-                            text("清空历史")
+                            raw_text("清空历史")
                                 .key(k("browser-clear-history"))
                                 .font(type_::LABEL)
                                 .color(t.text_secondary)
@@ -1441,7 +1445,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                             }),
                         )
                         .child(
-                            text("清理站点")
+                            raw_text("清理站点")
                                 .key(k("browser-clear-site"))
                                 .font(type_::LABEL)
                                 .color(t.text_secondary)
@@ -1452,7 +1456,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                                 }),
                         )
                         .child(
-                            text("清理全部")
+                            raw_text("清理全部")
                                 .key(k("browser-clear-profile"))
                                 .font(type_::LABEL)
                                 .color(t.text_secondary)
@@ -1476,7 +1480,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
         .fill(t.card)
         .on_edit(|state: &mut State| &mut state.browser_url_input)
         .on_submit(|state: &mut State, _| submit_browser_navigate(state));
-    let open_button = text("打开")
+    let open_button = raw_text("打开")
         .key(k("browser-open"))
         .font(type_::LABEL)
         .color(t.accent)
@@ -1509,14 +1513,14 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
     } else if let Some(texture) = &bs.last_shared_texture {
         frame = frame.child(
             // i18n-allow: numeric texture handle template
-            text(format!("共享纹理帧（D3D11）：{texture}"))
+            raw_text(format!("共享纹理帧（D3D11）：{texture}"))
                 .key(k("browser-shared-texture"))
                 .font(type_::BODY.mono())
                 .color(t.text),
         );
     } else {
         frame = frame.child(
-            text("等待 CEF 首帧…")
+            raw_text("等待 CEF 首帧…")
                 .key(k("browser-frame-empty"))
                 .font(type_::BODY)
                 .color(t.text_secondary),
@@ -1554,7 +1558,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
     if let Some(texture) = &bs.last_shared_texture {
         content = content.child(
             // i18n-allow: numeric texture handle template
-            text(format!("共享纹理：{texture}"))
+            raw_text(format!("共享纹理：{texture}"))
                 .key(k("browser-texture"))
                 .font(type_::LABEL)
                 .color(t.text_secondary),
@@ -1584,7 +1588,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                             .grow(1.0),
                         )
                         .child(
-                            text("关闭")
+                            raw_text("关闭")
                                 .key(k("browser-screenshot-clear"))
                                 .font(type_::LABEL)
                                 .color(t.text_secondary)
@@ -1608,7 +1612,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
     let skip = bs.events.len().saturating_sub(4);
     for (idx, event) in bs.events.iter().skip(skip).enumerate() {
         content = content.child(
-            raw_text(event.clone())
+            crate::dynamic_text(event.clone())
                 .key(format!("{}browser-event-{idx}", prefix))
                 .font(type_::LABEL)
                 .color(t.text_secondary),
@@ -1622,15 +1626,14 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                 .center_y()
                 .gap(6.0)
                 .child(
-                    // i18n-allow: count-only template
-                    text(format!("下载（{}）", bs.downloads.len()))
+                    raw_text(format!("下载（{}）", bs.downloads.len()))
                         .key(k("browser-downloads"))
                         .font(type_::LABEL)
                         .color(t.text)
                         .grow(1.0),
                 )
                 .child(
-                    text("清空")
+                    raw_text("清空")
                         .key(k("browser-downloads-clear"))
                         .font(type_::LABEL)
                         .color(t.text_secondary)
@@ -1659,14 +1662,14 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                     .center_y()
                     .gap(6.0)
                     .child(
-                        raw_text(detail)
+                        crate::dynamic_text(detail)
                             .key(format!("{}browser-download-{idx}", prefix))
                             .font(type_::LABEL)
                             .color(if failed { t.danger } else { t.text_secondary })
                             .grow(1.0),
                     )
                     .child(
-                        text("重下")
+                        raw_text("重下")
                             .key(format!("{}browser-download-redownload-{idx}", prefix))
                             .font(type_::LABEL)
                             .color(if source_url.is_some() { t.accent } else { t.text_muted })
@@ -1679,7 +1682,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                             }),
                     )
                     .child(
-                        text("移除")
+                        raw_text("移除")
                             .key(format!("{}browser-download-remove-{idx}", prefix))
                             .font(type_::LABEL)
                             .color(t.text_secondary)
@@ -1700,14 +1703,14 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
             .gap(6.0)
             .child(
                 // i18n-allow: count-only template
-                text(format!("书签（{}）", bs.bookmarks.len()))
+                raw_text(format!("书签（{}）", bs.bookmarks.len()))
                     .key(k("browser-bookmarks"))
                     .font(type_::LABEL)
                     .color(t.text)
                     .grow(1.0),
             )
             .child(
-                text("导出")
+                raw_text("导出")
                     .key(k("browser-bookmarks-export"))
                     .font(type_::LABEL)
                     .color(t.accent)
@@ -1719,7 +1722,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                     }),
             )
             .child(
-                text("导入")
+                raw_text("导入")
                     .key(k("browser-bookmarks-import"))
                     .font(type_::LABEL)
                     .color(t.accent)
@@ -1746,14 +1749,14 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                     .center_y()
                     .gap(6.0)
                     .child(
-                        raw_text(detail)
+                        crate::dynamic_text(detail)
                             .key(format!("{}browser-bookmark-{idx}", prefix))
                             .font(type_::LABEL)
                             .color(t.text_secondary)
                             .grow(1.0),
                     )
                     .child(
-                        text("移除")
+                        raw_text("移除")
                             .key(format!("{}browser-bookmark-remove-{idx}", prefix))
                             .font(type_::LABEL)
                             .color(t.text_secondary)
@@ -1774,7 +1777,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
             .w_full()
             .gap(4.0)
             .child(
-                raw_text(html.clone())
+                crate::dynamic_text(html.clone())
                     .key(k("browser-bookmarks-export-html"))
                     .font(type_::LABEL.mono())
                     .color(t.text_secondary)
@@ -1806,27 +1809,31 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                                         Ok(Some(path)) => {
                                             match std::fs::write(&path, html_to_save.as_bytes()) {
                                                 Ok(()) => {
-                                                    state.browser_bookmarks_export_note = Some(
-                                                        format!("已导出到 {}", path.display()),
-                                                    );
+                                                    state.browser_bookmarks_export_note =
+                                                        Some(i18n::tr_live(&format!(
+                                                            "已导出到 {}",
+                                                            path.display()
+                                                        )));
                                                 },
                                                 Err(error) => {
                                                     state.browser_bookmarks_export_note =
-                                                        Some(format!("导出失败：{error}"));
+                                                        Some(i18n::tr_live(&format!(
+                                                            "导出失败：{error}"
+                                                        )));
                                                 },
                                             }
                                         },
                                         Ok(None) => {},
                                         Err(error) => {
                                             state.browser_bookmarks_export_note =
-                                                Some(format!("导出失败：{error}"));
+                                                Some(i18n::tr_live(&format!("导出失败：{error}")));
                                         },
                                     }
                                 });
                             }),
                     )
                     .child(
-                        text("关闭")
+                        raw_text("关闭")
                             .key(k("browser-bookmarks-export-close"))
                             .font(type_::LABEL)
                             .color(t.accent)
@@ -1838,7 +1845,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
             );
         if let Some(note) = &state.browser_bookmarks_export_note {
             panel = panel.child(
-                raw_text(note.clone())
+                crate::dynamic_text(note.clone())
                     .key(k("browser-bookmarks-export-note"))
                     .font(type_::LABEL)
                     .color(t.text_secondary)
@@ -1857,7 +1864,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                     text_input(&state.browser_bookmarks_import_text, type_::LABEL.mono())
                         .key(k("browser-bookmarks-import-input"))
                         .label("bookmark html")
-                        .placeholder("粘贴书签 HTML", t.text_secondary)
+                        .placeholder(i18n::tr_live("粘贴书签 HTML"), t.text_secondary)
                         .color(t.text)
                         .w_full()
                         .h(72.0)
@@ -1872,7 +1879,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                         .key(k("browser-bookmarks-import-actions"))
                         .gap(8.0)
                         .child(
-                            text("导入")
+                            raw_text("导入")
                                 .key(k("browser-bookmarks-import-confirm"))
                                 .font(type_::LABEL)
                                 .color(t.accent)
@@ -1890,7 +1897,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                                 }),
                         )
                         .child(
-                            text("取消")
+                            raw_text("取消")
                                 .key(k("browser-bookmarks-import-cancel"))
                                 .font(type_::LABEL)
                                 .color(t.text_secondary)
@@ -1903,8 +1910,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
     }
     if !bs.history.is_empty() {
         content = content.child(
-            // i18n-allow: count-only template
-            text(format!("历史（{}）", bs.history.len()))
+            raw_text(format!("历史（{}）", bs.history.len()))
                 .key(k("browser-history"))
                 .font(type_::LABEL)
                 .color(t.text),
@@ -1917,7 +1923,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                 format!("{} — {}", entry.title, entry.url)
             };
             content = content.child(
-                raw_text(detail)
+                crate::dynamic_text(detail)
                     .key(format!("{}browser-history-{idx}", prefix))
                     .font(type_::LABEL)
                     .color(t.text_secondary),
@@ -1928,8 +1934,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
         let current_origin = browser::origin_from_url(&bs.tab_url);
         let mut rule_header =
             row().key(k("browser-site-rules-row")).w_full().center_y().gap(6.0).child(
-                // i18n-allow: count-only template
-                text(format!("站点规则（{}）", bs.site_rules.len()))
+                raw_text(format!("站点规则（{}）", bs.site_rules.len()))
                     .key(k("browser-site-rules"))
                     .font(type_::LABEL)
                     .color(t.text)
@@ -1984,7 +1989,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                         .grow(1.0),
                     )
                     .child(
-                        text("切换")
+                        raw_text("切换")
                             .key(format!("{}browser-site-rule-toggle-{idx}", prefix))
                             .font(type_::LABEL)
                             .color(t.accent)
@@ -1999,7 +2004,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                             }),
                     )
                     .child(
-                        text("移除")
+                        raw_text("移除")
                             .key(format!("{}browser-site-rule-remove-{idx}", prefix))
                             .font(type_::LABEL)
                             .color(t.text_secondary)
@@ -2027,7 +2032,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                     .grow(1.0),
             )
             .child(
-                text("刷新")
+                raw_text("刷新")
                     .key(k("browser-cdp-refresh"))
                     .font(type_::LABEL)
                     .color(t.accent)
@@ -2048,7 +2053,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                 text_input(&state.browser_cdp_method, type_::LABEL.mono())
                     .key(k("browser-cdp-method"))
                     .label("CDP method")
-                    .placeholder("CDP 方法", t.text_secondary)
+                    .placeholder(i18n::tr_live("CDP 方法"), t.text_secondary)
                     .color(t.text)
                     .grow(1.0)
                     .h(32.0)
@@ -2061,7 +2066,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                 text_input(&state.browser_cdp_params, type_::LABEL.mono())
                     .key(k("browser-cdp-params"))
                     .label("CDP params")
-                    .placeholder("参数 JSON", t.text_secondary)
+                    .placeholder(i18n::tr_live("参数 JSON"), t.text_secondary)
                     .color(t.text)
                     .grow(1.0)
                     .h(32.0)
@@ -2071,8 +2076,11 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                     .on_edit(|state: &mut State| &mut state.browser_cdp_params),
             )
             .child(
-                text("执行").key(k("browser-cdp-run")).font(type_::LABEL).color(t.accent).on_press(
-                    |state: &mut State| {
+                raw_text("执行")
+                    .key(k("browser-cdp-run"))
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(|state: &mut State| {
                         let method = state.browser_cdp_method.text.trim().to_string();
                         if method.is_empty() {
                             return;
@@ -2084,13 +2092,12 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                         if let Some(client) = &state.browser {
                             client.cdp_call(method, params);
                         }
-                    },
-                ),
+                    }),
             ),
     );
     if let Some(last) = &bs.cdp_last {
         content = content.child(
-            raw_text(last.clone())
+            crate::dynamic_text(last.clone())
                 .key(k("browser-cdp-last"))
                 .font(type_::LABEL.mono())
                 .color(t.text_secondary)
@@ -2163,7 +2170,7 @@ fn dsh_port_conflict_overlay(state: &State, t: &Theme) -> El {
     for (idx, process) in conflict.processes.iter().enumerate() {
         let suffix = if process.is_dsh { " · DSH" } else { "" };
         processes = processes.child(
-            raw_text(format!("{} (pid {}){}", process.name, process.pid, suffix))
+            crate::dynamic_text(format!("{} (pid {}){}", process.name, process.pid, suffix))
                 .key(format!("dsh-conflict-process-{idx}"))
                 .font(type_::LABEL)
                 .color(t.text),
@@ -2578,7 +2585,7 @@ fn settings_view(
         text_input(&state.settings_search_input, type_::LABEL)
             .key("settings-search")
             .label(i18n::tr_live("搜索设置"))
-            .placeholder("搜索设置", t.text_secondary)
+            .placeholder(i18n::tr_live("搜索设置"), t.text_secondary)
             .color(t.text)
             .grow(1.0)
             .h(28.0)
@@ -2693,17 +2700,16 @@ fn settings_view(
 
 fn status_bar(state: &State, t: &Theme, lang: Lang) -> El {
     let status_text = if let Status::Error(error) = &state.status {
-        raw_text(i18n::tr_status(&format!("adl-server：连接失败 · {error}")))
+        crate::dynamic_text(i18n::tr_status(&format!("adl-server：连接失败 · {error}")))
     } else {
-        raw_text(i18n::tr_status(&status_line(state)))
+        crate::dynamic_text(i18n::tr_status(&status_line(state)))
     };
     let busy_or_refresh = match &state.busy {
-        // i18n-allow: static busy label
-        Some(label) => text(format!("进行中：{label}"))
+        Some(label) => raw_text(format!("进行中：{label}"))
             .key("server-busy")
             .font(type_::LABEL)
             .color(t.text_secondary),
-        None => text("刷新")
+        None => raw_text("刷新")
             .key("refresh")
             .font(type_::LABEL)
             .color(t.accent)
@@ -2724,8 +2730,9 @@ fn status_bar(state: &State, t: &Theme, lang: Lang) -> El {
         .child(busy_or_refresh);
     if let Some((dep, error)) = &state.last_error {
         let message = format!("{} [{dep}]: {error}", i18n::tr("操作失败"));
-        status_row = status_row
-            .child(raw_text(message).key("last-error").font(type_::LABEL).color(t.danger));
+        status_row = status_row.child(
+            crate::dynamic_text(message).key("last-error").font(type_::LABEL).color(t.danger),
+        );
     }
     let _ = lang;
     status_row
@@ -3582,22 +3589,39 @@ mod tests {
 
     #[test]
     fn en_us_keeps_dynamic_workspace_and_file_names_verbatim() {
-        i18n::set_current_lang(i18n::Lang::EnUs);
         let mut state = State::new(None);
+        state.lang = i18n::Lang::EnUs;
         scene_workspace(&mut state);
         state.workspace.current.as_mut().unwrap().name = "更新".into();
         if let Some(nodes) = state.workspace.trees.get_mut("/repo/adlo") {
             nodes[1].name = "安装 任务：x.txt".into();
         }
+        if let Some(tab) = state.editor.active_tab_mut() {
+            tab.edit.text = "安装 任务：line\n".into();
+        }
+        state.periph.clipboard = vec![periph::ClipboardItemView {
+            id: "c1".into(),
+            kind: "text".into(),
+            preview: "安装 任务：clip".into(),
+            source_app: Some("notepad".into()),
+            created_at: 1,
+        }];
+        state.periph.clipboard_open = true;
         let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(true, 1.0));
         rt.frame(0.0);
         let tree = rt.accessibility_json();
         assert_eq!(node_text(&tree, "workspace-name"), Some("更新"));
         assert_eq!(node_text(&tree, "file-node-/repo/adlo-README.md"), Some("安装 任务：x.txt"));
+        assert_eq!(node_text(&tree, "file-rename"), Some("Rename"));
         let json = format!("{tree:?}");
-        assert!(json.contains("Rename") || json.contains("rename"), "en-US labels missing");
+        assert!(json.contains("安装 任务：line"), "editor line was rewritten: {json}");
         assert!(
-            !json.contains("Update \"") && !json.contains("Install 任务"),
+            node_text(&tree, "clipboard-item-0")
+                .is_some_and(|text| text.contains("安装 任务：clip")),
+            "clipboard preview was rewritten"
+        );
+        assert!(
+            !json.contains("\"name\":\"Update\"") && !json.contains("Install 任务"),
             "dynamic text rewritten"
         );
         i18n::set_current_lang(i18n::Lang::ZhCn);

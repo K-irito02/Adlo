@@ -132,14 +132,14 @@ pub struct DownloadManager {
     db: Database,
     settings: Arc<Mutex<DownloadSettings>>,
     active_downloads: Arc<Mutex<HashMap<String, DownloadProgress>>>,
-    /// Cached per-URL resumability (server supports HTTP Range requests), probed
-    /// on the progress-monitor thread so `pause_download` can decide without a
-    /// blocking network call. `None` = not probed yet.
+    /// Cached per-URL resumability (server supports HTTP Range requests), set by
+    /// download probing so `pause_download` can decide without a blocking network
+    /// call. `None` = not probed yet.
     resumability: Arc<Mutex<HashMap<String, bool>>>,
     /// Record IDs for which a fresh reqwest restart download (from offset 0) is
     /// currently in flight. Guards against spawning two concurrent restart
     /// threads appending to the same `.crdownload` (e.g. a fast pause→resume
-    /// cycle observed by both `resume_download` and the progress monitor).
+    /// cycle where the paused worker has not finished its cleanup yet).
     non_resumable_restarting: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Record IDs for which a user-initiated HTTP Range resume thread is
     /// currently in flight, so a duplicate manual resume cannot spawn a second
@@ -154,6 +154,12 @@ pub struct DownloadManager {
     /// 路径变更串行锁：`change_default_path` 读-迁-写三步非原子，并发调用会交错
     ///（A 读旧 A → B/C 同迁）；UI 侧 busy 互斥承担主要串行化，此处再加实例锁兜底。
     migration_lock: Arc<Mutex<()>>,
+    /// Test-only gate invoked by workers after the transfer future returns and
+    /// before cancellation cleanup, letting a test recreate the temp path at the
+    /// exact race window without touching production behavior.
+    #[cfg(test)]
+    worker_cleanup_hook:
+        Arc<Mutex<Option<std::sync::mpsc::SyncSender<std::sync::mpsc::Sender<()>>>>>,
 }
 
 /// Outcome of a tracked-only default-path migration. `migrated` counts files
@@ -181,6 +187,30 @@ impl DownloadManager {
             cancel_tokens: Arc::new(Mutex::new(HashMap::new())),
             default_dir_override: Arc::new(Mutex::new(None)),
             migration_lock: Arc::new(Mutex::new(())),
+            #[cfg(test)]
+            worker_cleanup_hook: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    fn wait_at_worker_cleanup_gate(&self) {
+        #[cfg(test)]
+        {
+            let hook = self.worker_cleanup_hook.lock().ok().and_then(|mut guard| guard.take());
+            if let Some(notify) = hook {
+                let (ack_tx, ack_rx) = std::sync::mpsc::channel();
+                let _ = notify.send(ack_tx);
+                let _ = ack_rx.recv_timeout(std::time::Duration::from_secs(5));
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn set_worker_cleanup_hook(
+        &self,
+        hook: std::sync::mpsc::SyncSender<std::sync::mpsc::Sender<()>>,
+    ) {
+        if let Ok(mut guard) = self.worker_cleanup_hook.lock() {
+            *guard = Some(hook);
         }
     }
 
@@ -226,16 +256,14 @@ impl DownloadManager {
 
     /// Atomically claim the non-resumable restart slot for a record. Returns
     /// `true` if THIS call won the claim (the record was not already in flight);
-    /// returns `false` if a restart for this record is already running. Used by
-    /// both `resume_download` and the progress monitor so only one restart
-    /// thread is ever spawned per record.
-    pub fn try_claim_non_resumable_restart(&self, id: &str) -> bool {
+    /// returns `false` if a restart for this record is already running.
+    fn try_claim_non_resumable_restart(&self, id: &str) -> bool {
         self.non_resumable_restarting.lock().map(|mut m| m.insert(id.to_string())).unwrap_or(false)
     }
 
-    /// Releases the restart-claim for a record (called when the restart thread
-    /// finishes, so a later resume can restart it again).
-    pub fn release_non_resumable_restart(&self, id: &str) {
+    /// Releases the restart-claim for a record (called after the restart thread's
+    /// terminal handling and temp cleanup finish, so a later resume can restart).
+    fn release_non_resumable_restart(&self, id: &str) {
         if let Ok(mut m) = self.non_resumable_restarting.lock() {
             m.remove(id);
         }
@@ -299,29 +327,9 @@ impl DownloadManager {
         self.resumability.lock().ok().and_then(|m| m.get(url).copied())
     }
 
-    /// Spawn a fresh reqwest download from offset 0 for a NonResumablePaused
-    /// record (the server does not support Range, so a restart is the only
-    /// option). Claims the in-flight slot via `try_claim_non_resumable_restart`
-    /// so both `resume_download` and the progress monitor can race safely
-    /// without spawning two concurrent threads appending to the same temp file.
-    /// The claim is released when the thread terminates.
-    pub fn spawn_non_resumable_restart(
-        &self,
-        record: &DownloadRecord,
-        total_bytes: Option<u64>,
-    ) -> Result<(), String> {
-        if !self.try_claim_non_resumable_restart(&record.id) {
-            tracing::info!(
-                record_id = %record.id,
-                "[ADL-DL] spawn_non_resumable_restart: already restarting — skipping duplicate"
-            );
-            return Ok(());
-        }
-        self.spawn_non_resumable_restart_claimed(record, total_bytes)
-    }
-
     /// Spawn the restart worker for a record whose in-flight claim is already
-    /// held by the caller. On spawn failure the claim is released.
+    /// held by the caller. On spawn failure the claim is released; on success
+    /// the worker releases it only after terminal handling and temp cleanup.
     fn spawn_non_resumable_restart_claimed(
         &self,
         record: &DownloadRecord,
@@ -360,9 +368,7 @@ impl DownloadManager {
                     .with_cancel(Arc::clone(&thread_cancel));
 
                     let result = downloader.start().await;
-                    // Release the in-flight claim once the transfer is done so a
-                    // later resume can restart again.
-                    manager_clone.release_non_resumable_restart(&record_id);
+                    manager_clone.wait_at_worker_cleanup_gate();
                     manager_clone.clear_cancel_token(&record_id, &thread_cancel);
                     if thread_cancel.load(Ordering::SeqCst) {
                         if manager_clone.should_remove_temp_after_cancel(&record_id) {
@@ -423,7 +429,7 @@ impl DownloadManager {
                                         tracing::warn!(
                                             record_id = %record_id,
                                             error = %e,
-                                            "[ADL-DL] re-download finalization failed; progress monitor will retry"
+                                            "[ADL-DL] re-download finalization failed; record stays incomplete for retry"
                                         );
                                     }
                                 },
@@ -451,6 +457,9 @@ impl DownloadManager {
                         }
                     }
                 });
+                // Release the claim only after terminal handling and temp
+                // cleanup finished, so a fast retry cannot race a stale delete.
+                manager_clone.release_non_resumable_restart(&record_id);
             })
             .map_err(|e| {
                 // Spawn failed: release the claim so a later resume can retry.
@@ -996,13 +1005,11 @@ impl DownloadManager {
         let user_paused = record.status == DownloadStatus::Paused;
 
         // A NonResumablePaused download was paused by deleting the temp file.
-        // Resuming requires starting a fresh reqwest download from offset 0. Update the
-        // DB to InProgress (clearing interrupt_reason and resetting
-        // bytes_received) and spawn the restart thread DIRECTLY here — not via
-        // the progress monitor — so a fast pause→resume cycle (< one monitor
-        // poll) cannot leave the record stuck InProgress with no download
-        // thread (the monitor only detects the transition when it happened to
-        // observe the Paused state).
+        // Resuming requires starting a fresh reqwest download from offset 0:
+        // claim the in-flight slot, update the DB to InProgress (clearing
+        // interrupt_reason and resetting bytes_received), and spawn the restart
+        // thread directly here so a fast pause→resume cycle cannot leave the
+        // record stuck InProgress with no download thread.
         if record.interrupt_reason.as_deref() == Some("NonResumablePaused") {
             tracing::info!(
                 id = %id,
@@ -1013,9 +1020,9 @@ impl DownloadManager {
             // paused thread is still winding down (e.g. a fast pause→resume
             // while the old request is between chunks), the claim is still held
             // and this call must fail instead of committing InProgress for a
-            // restart that would not spawn. Once the old thread exits it releases
-            // the claim and its Paused-state cleanup removes the temp file, so a
-            // retry of resume_download can start cleanly.
+            // restart that would not spawn. The old thread cleans the temp file
+            // before releasing the claim, so a retry after the claim is free
+            // starts cleanly and cannot race a stale delete.
             if !self.try_claim_non_resumable_restart(id) {
                 tracing::warn!(
                     id = %id,
@@ -1155,9 +1162,7 @@ impl DownloadManager {
                     .with_cancel(Arc::clone(&thread_cancel));
 
                     let result = downloader.start().await;
-                    // Release the in-flight guard now that this Range thread is
-                    // done (covers all terminal paths).
-                    manager_clone.release_range_resume_inflight(&record_id);
+                    manager_clone.wait_at_worker_cleanup_gate();
                     manager_clone.clear_cancel_token(&record_id, &thread_cancel);
                     if thread_cancel.load(Ordering::SeqCst) {
                         if manager_clone.should_remove_temp_after_cancel(&record_id) {
@@ -1225,7 +1230,7 @@ impl DownloadManager {
                                     tracing::warn!(
                                         record_id = %record_id,
                                         error = %e,
-                                        "[ADL-DL] HTTP Range resume finalization failed; progress monitor will retry"
+                                        "[ADL-DL] HTTP Range resume finalization failed; record stays incomplete for retry"
                                     );
                                 }
                             },
@@ -1255,6 +1260,9 @@ impl DownloadManager {
                     }
                 }
             });
+            // Release the in-flight guard only after terminal handling and
+            // temp cleanup finish, so a retry cannot race a stale delete.
+            manager_clone.release_range_resume_inflight(&record_id);
         })
         .map_err(|e| {
             // Spawn failed: release the in-flight guard so a later resume can retry.
@@ -3262,6 +3270,8 @@ mod tests {
             .expect("create record");
         mgr.set_resumability(&url, false);
         seed_non_resumable_paused(&db, &record.id);
+        let (cleanup_tx, cleanup_rx) = std::sync::mpsc::sync_channel(1);
+        mgr.set_worker_cleanup_hook(cleanup_tx);
         mgr.resume_download(&record.id).expect("initial restart should spawn");
         started.recv_timeout(std::time::Duration::from_secs(5)).expect("server saw first request");
         let temp = format!("{}.crdownload", file_path.display());
@@ -3274,13 +3284,21 @@ mod tests {
         let paused = mgr.get_record(&record.id).expect("record");
         assert_eq!(paused.status, DownloadStatus::Paused);
         assert_eq!(paused.interrupt_reason.as_deref(), Some("NonResumablePaused"));
+        // Recreate the temp path after pause removed it but before the paused
+        // worker performs its exit cleanup: the worker cleanup block must delete
+        // this recreated file before releasing the claim.
+        let ack = cleanup_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("worker reached cleanup gate");
+        fs::write(&temp, b"recreated-after-pause").expect("recreate temp");
+        let _ = ack.send(());
         wait_for(
             || {
                 !mgr.non_resumable_restarting.lock().unwrap().contains(&record.id)
                     && !Path::new(&temp).exists()
             },
             std::time::Duration::from_secs(5),
-            "paused worker to release claim and clean temp",
+            "paused worker to release claim and clean recreated temp",
         );
         mgr.resume_download(&record.id).expect("retry resume should start a fresh thread");
         wait_for(
@@ -3313,11 +3331,18 @@ mod tests {
             .expect("create record");
         mgr.set_resumability(&url, false);
         seed_non_resumable_paused(&db, &record.id);
+        let (cleanup_tx, cleanup_rx) = std::sync::mpsc::sync_channel(1);
+        mgr.set_worker_cleanup_hook(cleanup_tx);
         mgr.resume_download(&record.id).expect("initial restart should spawn");
         started.recv_timeout(std::time::Duration::from_secs(5)).expect("server saw request");
         let temp = format!("{}.crdownload", file_path.display());
         wait_for(|| Path::new(&temp).exists(), std::time::Duration::from_secs(3), "temp file");
         mgr.cancel_download(&record.id).expect("cancel");
+        let ack = cleanup_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("canceled worker reached cleanup gate");
+        fs::write(&temp, b"recreated-after-cancel").expect("recreate temp");
+        let _ = ack.send(());
         wait_for(
             || !mgr.non_resumable_restarting.lock().unwrap().contains(&record.id),
             std::time::Duration::from_secs(5),
@@ -3325,10 +3350,66 @@ mod tests {
         );
         let rec = mgr.get_record(&record.id).expect("record");
         assert_eq!(rec.status, DownloadStatus::Canceled);
-        assert!(!Path::new(&temp).exists(), "cancel must not leave .crdownload behind");
+        assert!(
+            !Path::new(&temp).exists(),
+            "canceled worker cleanup must remove recreated .crdownload"
+        );
         assert!(!file_path.exists(), "canceled download must not be finalized");
         let _ =
             std::fs::remove_file(std::env::temp_dir().join("adl-download-mgr-cancel-inflight.db"));
+        let _ = std::fs::remove_file(temp);
+    }
+
+    #[test]
+    fn range_resume_worker_cleanup_removes_recreated_temp_after_cancel() {
+        let workspace = test_workspace("range-cancel-cleanup");
+        let _ = fs::remove_dir_all(&workspace);
+        fs::create_dir_all(&workspace).unwrap();
+        let file_path = workspace.join("payload.bin");
+        let db = temp_db("range-cancel-cleanup");
+        let mgr = DownloadManager::new(db.clone());
+        let (url, started) = spawn_test_http_server(1, |_, _| {
+            (200, vec![], b"0123456789".to_vec(), std::time::Duration::from_millis(800))
+        });
+        let record = mgr
+            .create_download(&url, file_path.to_string_lossy().as_ref(), None)
+            .expect("create record");
+        mgr.set_resumability(&url, true);
+        let temp = format!("{}.crdownload", file_path.display());
+        fs::write(&temp, b"").expect("seed temp");
+        {
+            let conn = db.conn().expect("db conn");
+            conn.execute(
+                "UPDATE download_history SET status = ?1, interrupt_reason = ?2 WHERE id = ?3",
+                rusqlite::params![DownloadStatus::Paused.as_str(), "UserPaused", record.id],
+            )
+            .expect("seed paused state");
+        }
+        let (cleanup_tx, cleanup_rx) = std::sync::mpsc::sync_channel(1);
+        mgr.set_worker_cleanup_hook(cleanup_tx);
+        mgr.resume_download(&record.id).expect("range resume should spawn");
+        started.recv_timeout(std::time::Duration::from_secs(5)).expect("server saw request");
+        mgr.cancel_download(&record.id).expect("cancel range resume");
+        let ack = cleanup_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("range worker reached cleanup gate");
+        fs::write(&temp, b"recreated-after-cancel").expect("recreate temp");
+        let _ = ack.send(());
+        wait_for(
+            || mgr.range_resume_inflight.lock().unwrap().is_empty(),
+            std::time::Duration::from_secs(5),
+            "range worker to release claim",
+        );
+        assert!(
+            !Path::new(&temp).exists(),
+            "range worker cleanup must remove recreated .crdownload"
+        );
+        assert!(!file_path.exists(), "canceled range resume must not be finalized");
+        let rec = mgr.get_record(&record.id).expect("record");
+        assert_eq!(rec.status, DownloadStatus::Canceled);
+        let _ = std::fs::remove_file(
+            std::env::temp_dir().join("adl-download-mgr-range-cancel-cleanup.db"),
+        );
         let _ = std::fs::remove_file(temp);
     }
 

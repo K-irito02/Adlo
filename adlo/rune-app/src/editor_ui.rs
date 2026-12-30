@@ -65,7 +65,7 @@ fn text_button(
     t: &Theme,
     on_press: fn(&mut State, &mut Tx),
 ) -> El {
-    crate::dynamic_text(text)
+    raw_text(text)
         .key(key)
         .role("button")
         .focusable(true)
@@ -482,10 +482,14 @@ fn media_view(state: &State, t: &Theme, workspace_path: &str, relative_path: &st
     } else {
         format!("{} · {} · {} 字节", media.kind, media.content_type, media.bytes_len)
     };
-    let mut view =
-        col().key("media-preview").w_full().h_full().min_h(0.0).gap(8.0).padding(8.0).child(
-            crate::dynamic_text(meta).key("media-meta").font(type_::LABEL).color(t.text_secondary),
-        );
+    let mut view = col()
+        .key("media-preview")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .gap(8.0)
+        .padding(8.0)
+        .child(raw_text(meta).key("media-meta").font(type_::LABEL).color(t.text_secondary));
     if media.kind == "pdf" && media.pdf_page_count > 0 {
         let page = media.pdf_page;
         let count = media.pdf_page_count;

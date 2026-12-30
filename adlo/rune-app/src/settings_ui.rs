@@ -421,7 +421,7 @@ fn environment_view(state: &State, snapshot: Option<&Snapshot>, t: &Theme, lang:
         view = view.child(diagnostic_actions);
         if state.env_report_open {
             view = view.child(
-                raw_text(environment_diagnostic_report(snap))
+                crate::dynamic_text(environment_diagnostic_report(snap))
                     .key("env-diagnostic-preview")
                     .font(type_::LABEL.mono())
                     .color(t.text_secondary)
@@ -473,7 +473,7 @@ fn environment_view(state: &State, snapshot: Option<&Snapshot>, t: &Theme, lang:
             );
         if let Some(path) = &summary.path {
             dep_card = dep_card.child(
-                raw_text(path.clone())
+                crate::dynamic_text(path.clone())
                     .key(format!("env-dep-path-{dep}"))
                     .font(type_::LABEL)
                     .color(t.text_secondary)
@@ -542,7 +542,7 @@ fn environment_view(state: &State, snapshot: Option<&Snapshot>, t: &Theme, lang:
                 text_input(&state.env_custom_input, type_::LABEL.mono())
                     .key("env-custom-input")
                     .label(crate::i18n::tr_live("自定义路径"))
-                    .placeholder("输入自定义可执行文件路径", t.text_secondary)
+                    .placeholder(crate::i18n::tr_live("输入自定义可执行文件路径"), t.text_secondary)
                     .color(t.text)
                     .grow(1.0)
                     .h(32.0)
@@ -860,11 +860,11 @@ fn browser_view(state: &State, t: &Theme, lang: Lang) -> El {
             .periph
             .port_scan
             .iter()
-            .map(|entry| format!("{} {}", entry.port, entry.detail))
+            .map(|entry| format!("{} {}", entry.port, crate::i18n::tr_live(&entry.detail)))
             .collect::<Vec<_>>()
             .join(" · ");
         view = view.child(
-            raw_text(summary)
+            crate::dynamic_text(summary)
                 .key("settings-browser-port-scan-result")
                 .font(type_::LABEL)
                 .color(t.text_secondary)
@@ -905,7 +905,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang) -> El {
                         .map(|snap| snap.data_dir.trim().to_string())
                         .filter(|dir| !dir.is_empty())
                     else {
-                        state.browser_background_note = Some("数据根不可用".to_string());
+                        state.browser_background_note = Some(crate::i18n::tr_live("数据根不可用"));
                         return;
                     };
                     let options = rune::FileDialogOptions {
@@ -922,19 +922,21 @@ fn browser_view(state: &State, t: &Theme, lang: Lang) -> El {
                             ) {
                                 Ok(asset) => {
                                     state.browser_background_path = Some(asset.path.clone());
-                                    state.browser_background_note =
-                                        Some(format!("已导入背景素材：{}", asset.file_name));
+                                    state.browser_background_note = Some(crate::i18n::tr_live(
+                                        &format!("已导入背景素材：{}", asset.file_name),
+                                    ));
                                 },
                                 Err(error) => {
-                                    state.browser_background_note =
-                                        Some(format!("背景素材加载失败：{error}"));
+                                    state.browser_background_note = Some(crate::i18n::tr_live(
+                                        &format!("背景素材加载失败：{error}"),
+                                    ));
                                 },
                             }
                         },
                         Ok(None) => {},
                         Err(error) => {
                             state.browser_background_note =
-                                Some(format!("背景素材加载失败：{error}"));
+                                Some(crate::i18n::tr_live(&format!("背景素材加载失败：{error}")));
                         },
                     });
                 }),
@@ -965,7 +967,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang) -> El {
     }
     if let Some(note) = &state.browser_background_note {
         view = view.child(
-            raw_text(note.clone())
+            crate::dynamic_text(note.clone())
                 .key("settings-browser-background-note")
                 .font(type_::LABEL)
                 .color(t.text_secondary)
@@ -1145,16 +1147,16 @@ fn terminal_group_view(state: &State, t: &Theme, lang: Lang) -> El {
         })
         .unwrap_or(false);
     let wsl_status = match &state.periph.wsl {
-        Some(wsl) if !wsl.supported => "WSL 不可用".to_string(),
-        Some(wsl) if wsl.distros.is_empty() => "WSL 无发行版".to_string(),
-        Some(wsl) => format!("WSL {} 个发行版", wsl.distros.len()),
-        None => "WSL 未检测".to_string(),
+        Some(wsl) if !wsl.supported => crate::i18n::tr_live("WSL 不可用"),
+        Some(wsl) if wsl.distros.is_empty() => crate::i18n::tr_live("WSL 无发行版"),
+        Some(wsl) => crate::i18n::tr_live(&format!("WSL {} 个发行版", wsl.distros.len())),
+        None => crate::i18n::tr_live("WSL 未检测"),
     };
-    let windows_shell = if cfg!(windows) { "可用" } else { "不可用" };
+    let windows_shell = crate::i18n::tr_live(if cfg!(windows) { "可用" } else { "不可用" });
+    let bash_status = crate::i18n::tr_live(if bash_ready { "可用" } else { "未就绪" });
     view = view.child(
         raw_text(format!(
-            "终端可用性：PowerShell {windows_shell} · cmd {windows_shell} · Bash {} · {wsl_status}",
-            if bash_ready { "可用" } else { "未就绪" }
+            "终端可用性：PowerShell {windows_shell} · cmd {windows_shell} · Bash {bash_status} · {wsl_status}"
         ))
         .key("settings-terminal-availability")
         .font(type_::LABEL)
@@ -1202,12 +1204,12 @@ fn terminal_group_view(state: &State, t: &Theme, lang: Lang) -> El {
     let mut detected_names: Vec<String> = Vec::new();
     if let Some(wsl) = &state.periph.wsl {
         let summary = if !wsl.supported {
-            "WSL：不可用（仅 Windows 且安装 wsl.exe 时支持）".to_string()
+            crate::i18n::tr_live("WSL：不可用（仅 Windows 且安装 wsl.exe 时支持）")
         } else {
-            format!("WSL 发行版（{}）", wsl.distros.len())
+            crate::i18n::tr_live(&format!("WSL 发行版（{}）", wsl.distros.len()))
         };
         view = view.child(
-            raw_text(summary)
+            crate::dynamic_text(summary)
                 .key("settings-terminal-wsl-summary")
                 .font(type_::LABEL)
                 .color(t.text_secondary),
@@ -1216,10 +1218,13 @@ fn terminal_group_view(state: &State, t: &Theme, lang: Lang) -> El {
             detected_names.push(distro.name.clone());
             let mut line = format!("{} · WSL{}", distro.name, distro.version);
             if distro.is_default {
-                line.push_str(" · 默认");
+                line.push_str(&crate::i18n::tr_live(" · 默认"));
             }
             if distro.duplicate_count > 1 {
-                line.push_str(&format!(" · 同名 ×{}", distro.duplicate_count));
+                line.push_str(&crate::i18n::tr_live(&format!(
+                    " · 同名 ×{}",
+                    distro.duplicate_count
+                )));
             }
             let injected = state
                 .terminals
@@ -1235,7 +1240,7 @@ fn terminal_group_view(state: &State, t: &Theme, lang: Lang) -> El {
                     .center_y()
                     .gap(6.0)
                     .child(
-                        raw_text(line)
+                        crate::dynamic_text(line)
                             .key(format!("settings-terminal-wsl-distro-label-{idx}"))
                             .font(type_::LABEL)
                             .color(t.text)
@@ -1262,7 +1267,8 @@ fn terminal_group_view(state: &State, t: &Theme, lang: Lang) -> El {
         .filter(|profile| profile.status != "active" || !detected_names.contains(&profile.name))
         .enumerate()
     {
-        let status_label = if profile.status == "invalid" { "无效" } else { "已删除" };
+        let status_label =
+            crate::i18n::tr_live(if profile.status == "invalid" { "无效" } else { "已删除" });
         let name = profile.name.clone();
         view = view.child(
             row()
@@ -1271,7 +1277,7 @@ fn terminal_group_view(state: &State, t: &Theme, lang: Lang) -> El {
                 .center_y()
                 .gap(6.0)
                 .child(
-                    raw_text(format!("{} · {status_label}", profile.name))
+                    crate::dynamic_text(format!("{} · {status_label}", profile.name))
                         .key(format!("settings-terminal-wsl-stale-label-{idx}"))
                         .font(type_::LABEL)
                         .color(t.warning)

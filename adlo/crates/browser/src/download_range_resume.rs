@@ -55,8 +55,8 @@ impl RangeResumeDownload {
             // `timeout()` here would make every resume of a big file fail. A
             // per-read idle timeout still guards against a hung connection that
             // stops sending bytes (firewall/proxy accepting but never writing) —
-            // without it the retry thread would block forever holding the
-            // `.crdownload` handle and the progress monitor would never exit.
+            // without it the resume/restart worker would block holding the
+            // `.crdownload` handle and release its claim only after the hang ends.
             .connect_timeout(std::time::Duration::from_secs(30))
             .read_timeout(std::time::Duration::from_secs(30))
             .build()

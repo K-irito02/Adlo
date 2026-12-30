@@ -859,7 +859,7 @@ pub fn changes_view(state: &State, t: &Theme, lang: Lang) -> El {
             );
         } else {
             block = block.child(
-                raw_text(format!(
+                crate::dynamic_text(format!(
                     "{} {}",
                     label(lang, "gitBranch"),
                     git.branch.as_deref().unwrap_or("—")
@@ -879,8 +879,7 @@ pub fn changes_view(state: &State, t: &Theme, lang: Lang) -> El {
                     continue;
                 }
                 block = block.child(
-                    // i18n-allow: static change-group label with count
-                    raw_text(format!("{} ({})", crate::i18n::tr(group_label), entries.len()))
+                    raw_text(format!("{} ({})", crate::i18n::tr_live(group_label), entries.len()))
                         .key(format!("changes-group-{}-{code}", workspace.id))
                         .font(type_::LABEL)
                         .color(t.text_muted),

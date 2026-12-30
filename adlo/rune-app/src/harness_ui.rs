@@ -137,7 +137,8 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
         );
     }
     if let Some(status) = &bundle.status {
-        let selected = status.current_selected.clone().unwrap_or_else(|| "未选中".to_string());
+        let selected =
+            status.current_selected.clone().unwrap_or_else(|| crate::i18n::tr_live("未选中"));
         view = view.child(
             raw_text(format!(
                 "当前 {} · 已装 {} · 最新 {} · {}",

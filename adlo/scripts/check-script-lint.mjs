@@ -153,9 +153,8 @@ function isFunctionParamParen(tokens, openIndex) {
   return false;
 }
 
-function braceIsDestructuring(tokens, openIndex, parenStack, pendingDestructuring) {
+function braceIsDestructuring(tokens, openIndex, objectScopes, parenStack, pendingDestructuring) {
   if (pendingDestructuring) return true;
-  if (parenStack.some((entry) => entry.isFunctionParams)) return true;
   const closeIndex = findMatchingPunct(tokens, openIndex, "{", "}");
   if (closeIndex >= 0) {
     const next = tokens[closeIndex + 1];
@@ -164,6 +163,23 @@ function braceIsDestructuring(tokens, openIndex, parenStack, pendingDestructurin
       next?.kind === "punct" &&
       next.value === "=" &&
       !(afterNext?.kind === "punct" && afterNext.value === ">")
+    ) {
+      return true;
+    }
+  }
+  const previous = tokens[openIndex - 1];
+  const previousValue = previous?.kind === "punct" ? previous.value : null;
+  const innermostParen = parenStack[parenStack.length - 1];
+  if (innermostParen?.isFunctionParams) {
+    // A pattern starts as a top-level parameter (`(`, `,`) or nested inside an
+    // enclosing pattern (`:`, `,`, `[`); an object literal after `=` is a
+    // default value expression and is linted normally.
+    if (previousValue === "(" || previousValue === ",") return true;
+    const enclosingPattern =
+      objectScopes.length > 0 && objectScopes[objectScopes.length - 1] === null;
+    if (
+      enclosingPattern &&
+      (previousValue === ":" || previousValue === "," || previousValue === "[")
     ) {
       return true;
     }
@@ -243,7 +259,13 @@ export function lintSource(code, filename = "inline.mjs") {
       continue;
     }
     if (token.kind === "punct" && token.value === "{") {
-      const destructuring = braceIsDestructuring(tokens, i, parenStack, pendingDestructuring);
+      const destructuring = braceIsDestructuring(
+        tokens,
+        i,
+        objectScopes,
+        parenStack,
+        pendingDestructuring,
+      );
       objectScopes.push(destructuring ? null : new Map());
       pendingDestructuring = false;
       const pending = pendingSwitches[pendingSwitches.length - 1];
