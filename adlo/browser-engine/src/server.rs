@@ -33,9 +33,8 @@ impl Default for EngineInfo {
     }
 }
 
-/// Current engine capabilities: CEF builds advertise the implemented download,
-/// extension, frame and CDP features; unimplemented lifecycle/permission/agent
-/// capabilities stay off.
+/// Current engine capabilities: CEF builds advertise downloads and extensions;
+/// unimplemented lifecycle/permission/frame/agent capabilities stay off.
 pub fn ready_message(info: EngineInfo) -> EngineMsg {
     let cef = cfg!(feature = "cef");
     EngineMsg::Ready {

@@ -408,6 +408,9 @@ mod tests {
         data.record_visit("https://a.test/", "Page A");
         data.record_visit("https://b.test/", "Page B");
         assert_eq!(data.history.len(), 2);
+        data.update_latest_title("https://b.test/", "");
+        assert_eq!(data.history.last().unwrap().title, "");
+        data.update_latest_title("https://b.test/", "Page B");
         let recent = data.history_recent(Some(1));
         assert_eq!(recent.len(), 1);
         assert_eq!(recent[0].url, "https://b.test/");

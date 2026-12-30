@@ -161,6 +161,16 @@ fn protobuf_fields(data: &[u8]) -> Result<Vec<(u64, &[u8])>, String> {
 /// supplied by the host's crypto backend; tests can inject a deterministic fake).
 pub trait Crx3SignatureVerifier {
     fn verify(&self, public_key: &[u8], signature: &[u8], signed_header_data: &[u8]) -> bool;
+    /// Verify a proof in the context of its CRX3 protobuf field number (2=RSA, 3=ECDSA).
+    fn verify_for_field(
+        &self,
+        _field: u64,
+        public_key: &[u8],
+        signature: &[u8],
+        signed_header_data: &[u8],
+    ) -> bool {
+        self.verify(public_key, signature, signed_header_data)
+    }
 }
 
 const CRX3_SIGNED_DATA_PREFIX: &[u8] = b"CRX3 SignedData\0";
@@ -184,24 +194,11 @@ pub fn verify_crx3_with(
     let _ = parse_crx3_header(bytes)?;
     let header_size = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
     let fields = protobuf_fields(&bytes[12..12 + header_size])?;
-    let proof = fields
-        .iter()
-        .find(|(field, _)| *field == 2 || *field == 3)
-        .map(|(_, payload)| *payload)
-        .ok_or_else(|| "CRX3 header has no RSA/ECDSA proof".to_string())?;
-    let proof_fields = protobuf_fields(proof)?;
-    let public_key = proof_fields
-        .iter()
-        .find(|(field, _)| *field == 1)
-        .map(|(_, payload)| *payload)
-        .filter(|key| !key.is_empty())
-        .ok_or_else(|| "CRX3 proof lacks public key".to_string())?;
-    let signature = proof_fields
-        .iter()
-        .find(|(field, _)| *field == 2)
-        .map(|(_, payload)| *payload)
-        .filter(|sig| !sig.is_empty())
-        .ok_or_else(|| "CRX3 proof lacks signature".to_string())?;
+    let proofs: Vec<(u64, &[u8])> =
+        fields.iter().filter(|(field, _)| *field == 2 || *field == 3).copied().collect();
+    if proofs.is_empty() {
+        return Err("CRX3 header has no RSA/ECDSA proof".to_string());
+    }
     let signed_payload = fields
         .iter()
         .find(|(field, _)| *field == 10000)
@@ -220,10 +217,6 @@ pub fn verify_crx3_with(
     signed_message.extend_from_slice(&signed_len.to_le_bytes());
     signed_message.extend_from_slice(signed_payload);
     signed_message.extend_from_slice(archive);
-    if !verifier.verify(public_key, signature, &signed_message) {
-        return Err("CRX3 signature verification failed".into());
-    }
-    let derived = extension_id_from_public_key(public_key);
     let signed_fields = protobuf_fields(signed_payload)?;
     let crx_id = signed_fields
         .iter()
@@ -233,6 +226,34 @@ pub fn verify_crx3_with(
     if crx_id.len() != 16 {
         return Err("CRX3 crx_id must be 16 bytes".into());
     }
+    let mut verified_key: Option<&[u8]> = None;
+    for (field, proof) in proofs {
+        let proof_fields = protobuf_fields(proof)?;
+        let Some(public_key) = proof_fields
+            .iter()
+            .find(|(field, _)| *field == 1)
+            .map(|(_, payload)| *payload)
+            .filter(|key| !key.is_empty())
+        else {
+            continue;
+        };
+        let Some(signature) = proof_fields
+            .iter()
+            .find(|(field, _)| *field == 2)
+            .map(|(_, payload)| *payload)
+            .filter(|sig| !sig.is_empty())
+        else {
+            continue;
+        };
+        if verifier.verify_for_field(field, public_key, signature, &signed_message) {
+            verified_key = Some(public_key);
+            break;
+        }
+    }
+    let Some(public_key) = verified_key else {
+        return Err("CRX3 signature verification failed".into());
+    };
+    let derived = extension_id_from_public_key(public_key);
     if crx3_id_from_crx_id(crx_id) != derived {
         return Err("CRX3 crx_id does not match public key".into());
     }
@@ -286,6 +307,20 @@ impl Crx3SignatureVerifier for AdloCrx3Verifier {
     fn verify(&self, public_key: &[u8], signature: &[u8], signed_header_data: &[u8]) -> bool {
         RsaPkcs1Sha256Verifier.verify(public_key, signature, signed_header_data)
             || EcdsaP256Sha256Verifier.verify(public_key, signature, signed_header_data)
+    }
+
+    fn verify_for_field(
+        &self,
+        field: u64,
+        public_key: &[u8],
+        signature: &[u8],
+        signed_header_data: &[u8],
+    ) -> bool {
+        match field {
+            2 => RsaPkcs1Sha256Verifier.verify(public_key, signature, signed_header_data),
+            3 => EcdsaP256Sha256Verifier.verify(public_key, signature, signed_header_data),
+            _ => false,
+        }
     }
 }
 

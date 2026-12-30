@@ -1202,8 +1202,8 @@ function main() {
     console.error(`[review-snapshot] ${error.message}`);
     process.exit(1);
   }
-  // `git add -N` 的目的是让未跟踪文件进入 diff；快照写完后恢复索引，
-  // 否则下一次 `git commit` 会被 lint-staged 以 intent-to-add 拒绝。
+  // `git add -N` 的目的是让未跟踪文件进入 diff；恢复索引，避免 intent-to-add
+  // 条目残留到后续暂存或提交操作。
   if (intended.length > 0) {
     process.once("exit", () => {
       git(["reset", "-q", "--", ...intended]);

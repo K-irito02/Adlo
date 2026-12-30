@@ -740,8 +740,9 @@ function formatOutput(data) {
 }
 
 /**
- * Lightweight name index generated alongside the notices data for consumers
- * list third-party names without loading the multi-megabyte license texts.
+ * Optional lightweight name index generated alongside the notices data.
+ * No in-repo consumer reads it currently; callers may use it to list names
+ * without loading the multi-megabyte license texts.
  */
 function formatNamesOutput(data) {
   const names = [...new Set(data.packages.map((pkg) => pkg.name))].sort();

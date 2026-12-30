@@ -351,7 +351,7 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
                     .child(
                         text_input(&state.harness.mirror_input, type_::LABEL.mono())
                             .key(k("mirror-input"))
-                            .label("镜像地址")
+                            .label(crate::i18n::tr_live("镜像地址"))
                             .placeholder("dsh mirror（留空清空）", t.text_secondary)
                             .color(t.text)
                             .grow(1.0)
@@ -386,7 +386,7 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
                     .child(
                         text_input(&state.harness.test_url_input, type_::LABEL.mono())
                             .key(k("test-input"))
-                            .label("测试 URL")
+                            .label(crate::i18n::tr_live("测试 URL"))
                             .placeholder("输入要测试的下载源 URL", t.text_secondary)
                             .color(t.text)
                             .grow(1.0)
@@ -449,7 +449,7 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
                 raw_text(format!("独立会话库：{}", if isolated { "开" } else { "关" }))
                     .key(k("isolated-session-db-toggle"))
                     .role("button")
-                    .label("独立会话库")
+                    .label(crate::i18n::tr_live("独立会话库"))
                     .checked(isolated)
                     .focusable(true)
                     .font(type_::LABEL)
@@ -516,7 +516,7 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
             .child(
                 text_input(&state.harness.version_input, type_::LABEL.mono())
                     .key(k("install-input"))
-                    .label("版本号")
+                    .label(crate::i18n::tr_live("版本号"))
                     .placeholder("输入版本号安装", t.text_secondary)
                     .color(t.text)
                     .grow(1.0)

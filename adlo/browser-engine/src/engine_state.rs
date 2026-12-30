@@ -519,6 +519,7 @@ impl EngineState {
 }
 
 /// Build one `EngineMsg::SharedFrame` wire line for a D3D11 shared texture frame.
+/// Currently kept for wire-protocol/shape tests; no runtime producer emits it.
 pub fn shared_frame_line(
     tab_id: u64,
     frame_id: u64,
@@ -660,6 +661,30 @@ mod tests {
                 .is_empty()
         );
         assert!(state.apply_tab_event(99, TabEvent::Title("missing".into())).is_empty());
+    }
+
+    #[test]
+    fn address_records_empty_title_and_ignores_unknown_tabs() {
+        let root =
+            std::env::temp_dir().join(format!("adlo-address-history-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut state = EngineState::new();
+        state.set_profile_root(&root);
+        let _ = state
+            .handle_line(
+                r#"{"type":"open_tab","tab_id":7,"url":"https://a.test/","width_pt":800,"height_pt":600,"scale":1.0,"focused":true}"#,
+                info(),
+            )
+            .unwrap();
+        state.apply_tab_event(7, TabEvent::Title("Page A".into()));
+        state.apply_tab_event(7, TabEvent::Address("https://b.test/".into()));
+        assert_eq!(state.tabs[&7].title, "");
+        assert_eq!(state.data.history.last().unwrap().url, "https://b.test/");
+        assert_eq!(state.data.history.last().unwrap().title, "");
+        let count = state.data.history.len();
+        state.apply_tab_event(99, TabEvent::Address("https://ghost.test/".into()));
+        assert_eq!(state.data.history.len(), count);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -874,7 +899,7 @@ mod tests {
         proof.extend_from_slice(&public_key_der);
         proof.extend_from_slice(&[(2u8 << 3) | 2, sig.as_bytes().len() as u8]);
         proof.extend_from_slice(sig.as_bytes());
-        let mut header = vec![(2u8 << 3) | 2];
+        let mut header = vec![(3u8 << 3) | 2];
         let mut len = proof.len();
         loop {
             let mut byte = (len & 0x7f) as u8;

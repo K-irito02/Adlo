@@ -541,7 +541,7 @@ fn environment_view(state: &State, snapshot: Option<&Snapshot>, t: &Theme, lang:
             .child(
                 text_input(&state.env_custom_input, type_::LABEL.mono())
                     .key("env-custom-input")
-                    .label("自定义路径")
+                    .label(crate::i18n::tr_live("自定义路径"))
                     .placeholder("输入自定义可执行文件路径", t.text_secondary)
                     .color(t.text)
                     .grow(1.0)
@@ -657,7 +657,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang) -> El {
             raw_text(format!("Agent 链接拦截：{}", if intercept { "开" } else { "关" }))
                 .key("settings-browser-agent-intercept")
                 .role("button")
-                .label("Agent 链接拦截")
+                .label(crate::i18n::tr_live("Agent 链接拦截"))
                 .checked(intercept)
                 .focusable(true)
                 .font(type_::LABEL)
@@ -1323,9 +1323,8 @@ fn network_view(state: &State, t: &Theme, lang: Lang) -> El {
         }
         if let Some(running) = &source.running {
             parts.push(format!(
-                "运行中 {}:{} ({} )",
+                "运行中 {} ({})",
                 running.url,
-                running.port,
                 if running.managed { "宿主托管" } else { "外部进程" }
             ));
         }

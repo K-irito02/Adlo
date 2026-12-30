@@ -428,6 +428,7 @@ pub enum EngineMsg {
         tab_id: u64,
         method: String,
         params: Value,
+        /// Flattened OOPIF session id; `None` while frame authority is not advertised.
         session_id: Option<String>,
     },
     CpuFrame {

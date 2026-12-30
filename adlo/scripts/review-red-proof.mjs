@@ -739,8 +739,9 @@ function removeLinkedDirectory(linkPath) {
 
 /**
  * Copy only the minimal working tree needed to run the test into a fresh temp
- * directory; link `node_modules` rather than copying it. Script tests only need
- * `adlo/scripts`; Rust tests also copy workspace manifests and `adlo/crates`.
+ * directory; link `node_modules` rather than copying it. Node tests copy
+ * `adlo/scripts` (and `adlo/packages` for package tests); Rust tests also copy
+ * workspace manifests and the workspace crate directories.
  */
 export function createIsolatedCopy(target, { tempRoot } = {}) {
   const root = tempRoot ?? mkdtempSync(path.join(tmpdir(), "adl-red-proof-"));
@@ -749,6 +750,21 @@ export function createIsolatedCopy(target, { tempRoot } = {}) {
     recursive: true,
     filter: (source) => path.basename(source) !== "node_modules",
   });
+  const copyDir = (name) => {
+    const source = path.join(ADLO_DIR, name);
+    if (!existsSync(source)) return;
+    cpSync(source, path.join(tempAdlo, name), {
+      recursive: true,
+      filter: (entry) => {
+        const rel = path.relative(source, entry).replace(/\\/g, "/");
+        if (!rel) return true;
+        return !["node_modules", "target", ".git"].includes(rel.split("/")[0]);
+      },
+    });
+  };
+  if (target.kind === "node-test" && target.repoFile.startsWith("adlo/packages/")) {
+    copyDir("packages");
+  }
   const realAdloNodeModules = path.join(ADLO_DIR, "node_modules");
   if (existsSync(realAdloNodeModules)) {
     linkDirectory(realAdloNodeModules, path.join(tempAdlo, "node_modules"));
@@ -762,18 +778,6 @@ export function createIsolatedCopy(target, { tempRoot } = {}) {
     if (existsSync(cargoConfig)) {
       cpSync(cargoConfig, path.join(tempAdlo, ".cargo"), { recursive: true });
     }
-    const copyDir = (name) => {
-      const source = path.join(ADLO_DIR, name);
-      if (!existsSync(source)) return;
-      cpSync(source, path.join(tempAdlo, name), {
-        recursive: true,
-        filter: (entry) => {
-          const rel = path.relative(source, entry).replace(/\\/g, "/");
-          if (!rel) return true;
-          return !["node_modules", "target", ".git"].includes(rel.split("/")[0]);
-        },
-      });
-    };
     for (const name of ["crates", "rune-app", "browser-engine", "resources", "packages"]) {
       copyDir(name);
     }
@@ -825,6 +829,7 @@ export function hasExecutedTestFailure(targetKind, status, output) {
   if (status === 0) return false;
   const text = String(output ?? "");
   if (/No test found/i.test(text)) return false;
+  if (/Could not find|No such file or directory/i.test(text)) return false;
   if (/Failed to resolve import|Failed to load url|Tests\s+no tests\b/i.test(text)) return false;
   if (targetKind === "rust") {
     return /test result:\s*FAILED/i.test(text) && /\b[1-9]\d*\s+failed\b/i.test(text);
@@ -910,7 +915,7 @@ function main() {
       [
         "usage: node scripts/review-red-proof.mjs --test <test-file> (--revert <source-file> | --revert-hunk <file>:<hunk|start-end>)... [--name <substr>] [--base <ref>] [--timeout <ms>]",
         "       node scripts/review-red-proof.mjs --from-tests-ack <tests-ack-r1-revN.md> [--revert <file> | --revert-hunk <file>:<selector>] [--base <ref>] [--record-ack [--concise-ack]]",
-        "  Runs a node test file (adlo/scripts/**/*.test.mjs) or a Rust test (adlo/crates/**/*.rs)",
+        "  Runs a node test file (adlo/scripts or adlo/packages **/*.test.mjs) or a Rust test (adlo/crates, adlo/rune-app or adlo/browser-engine **/*.rs)",
         "  in an isolated temp copy with selected source files/hunks reverted to --base (default HEAD); requires it to fail (RED). The live worktree is not modified.",
         "  --from-tests-ack batches every actionable test case in the ack (lines marked `manual-red-proof` are skipped for review-agent verification).",
         "  Without explicit revert flags, batch mode reverts non-test files from the same manifest scope.",

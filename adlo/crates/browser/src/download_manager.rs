@@ -271,6 +271,14 @@ impl DownloadManager {
         }
     }
 
+    fn should_remove_temp_after_cancel(&self, id: &str) -> bool {
+        self.get_record(id).is_ok_and(|record| {
+            record.status == DownloadStatus::Canceled
+                || (record.status == DownloadStatus::Paused
+                    && record.interrupt_reason.as_deref() == Some("NonResumablePaused"))
+        })
+    }
+
     fn clear_cancel_token(&self, id: &str, token: &Arc<AtomicBool>) {
         if let Ok(mut tokens) = self.cancel_tokens.lock()
             && tokens.get(id).is_some_and(|current| Arc::ptr_eq(current, token))
@@ -348,7 +356,7 @@ impl DownloadManager {
                     manager_clone.release_non_resumable_restart(&record_id);
                     manager_clone.clear_cancel_token(&record_id, &thread_cancel);
                     if thread_cancel.load(Ordering::SeqCst) {
-                        if manager_clone.is_record_canceled(&record_id) {
+                        if manager_clone.should_remove_temp_after_cancel(&record_id) {
                             let _ = std::fs::remove_file(&path_clone);
                         }
                         return;
@@ -907,9 +915,8 @@ impl DownloadManager {
             return Ok(DownloadStatus::Paused);
         }
 
-        // Resumability not yet probed (None) — cosmetic pause: transfer continues
-        // but UI shows paused. Conservative: losing real pause is harmless;
-        // corrupting the op loses the file.
+        // Resumability not yet probed (None) — mark paused and signal any
+        // manager-spawned transfer thread to stop before it completes.
         if self.resumability(&url) != Some(true) {
             tracing::info!(
                 id = %id,
@@ -1105,7 +1112,7 @@ impl DownloadManager {
                     manager_clone.release_range_resume_inflight(&record_id);
                     manager_clone.clear_cancel_token(&record_id, &thread_cancel);
                     if thread_cancel.load(Ordering::SeqCst) {
-                        if manager_clone.is_record_canceled(&record_id) {
+                        if manager_clone.should_remove_temp_after_cancel(&record_id) {
                             let _ = std::fs::remove_file(format!("{}.crdownload", file_path));
                         }
                         return;

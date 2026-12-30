@@ -98,7 +98,7 @@
     "docs:index": "node ./scripts/docs-index.mjs",
     "check:docs-index": "node ./scripts/docs-index.mjs --check",
     "check:readme-parity": "node ./scripts/check-readme-parity.mjs",
-    "check:repo": "pnpm run check:docs-links && pnpm run check:doc-source-paths && pnpm run check:docs-index && pnpm run check:readme-parity && pnpm run check:brand && pnpm run check:stale-terms && pnpm run check:deleted-crates && pnpm run check:vendored-pristine && pnpm run check:tracked-ignored && pnpm run check:context-budget && pnpm run check:rust-platform-cfg && pnpm run check:rust-pub-docs && pnpm run check:kb-counts && pnpm run check:kb-index && pnpm run check:skills && pnpm run check:script-lint && pnpm run test:scripts && pnpm run test:plugin-sdk && pnpm run test:builtin-plugins && pnpm run check:plugin-kernel",
+    "check:repo": "pnpm run check:docs-links && pnpm run check:doc-source-paths && pnpm run check:docs-index && pnpm run check:readme-parity && pnpm run check:brand && pnpm run check:stale-terms && pnpm run check:deleted-crates && pnpm run check:vendored-pristine && pnpm run check:tracked-ignored && pnpm run check:context-budget && pnpm run check:rust-platform-cfg && pnpm run check:rust-pub-docs && node ./scripts/gen-rune-i18n.mjs --check && pnpm run check:kb-counts && pnpm run check:kb-index && pnpm run check:skills && pnpm run check:script-lint && pnpm run test:scripts && pnpm run test:plugin-sdk && pnpm run test:builtin-plugins && pnpm run check:plugin-kernel",
     "setup:worktree": "node ./scripts/setup-worktree.mjs",
     "push:both": "node ./scripts/push-both.mjs",
     "ci:status": "node ./scripts/ci-status.mjs",

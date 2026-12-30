@@ -14,7 +14,7 @@
  *
  * # 用法
  *
- * - `dev:status` 用它打印每个 CDP 端口的归属；
+ * - 工具脚本用它判断当前工作树的 CDP 端口归属；
  * - 启动器用它选端口（见 `dev-port.mjs` 的 `preferredCdpPort`）。
  */
 
@@ -108,7 +108,7 @@ export function evaluateCdpOwnership({
   };
 }
 
-/** Display ownership for `dev:status` rows (marker-labeled custom instances included). */
+/** Display ownership for CDP rows (marker-labeled custom instances included). */
 export function evaluateCdpRowOwnership(
   row,
   { ownCdpPort = null, ownDevPort = null, ownLabel = "(unknown)" } = {},
@@ -131,7 +131,7 @@ export function foreignCdpMessage({ port, pageUrl, verdict }) {
   return (
     `[cdp] refused: CDP port ${port} belongs to ${verdict.owner} (${pageUrl}), ` +
     `but current worktree is ${verdict.ownOwner}. Use this worktree's own CDP port ` +
-    `(pnpm run dev:status) or pass --allow-foreign to override.`
+    `(pass this worktree's own CDP port) or --allow-foreign to override.`
   );
 }
 
@@ -184,7 +184,7 @@ export function portFromUrl(url) {
  *   否则是 `"(unknown)"`（例如只开了浏览器标签页、没有 dev 页面）。
  * - 端口无人监听时返回 `null`，让调用方跳过。
  *
- * 超时 400ms：探测不能拖慢 `dev:status`。
+ * 超时 400ms：探测不能拖慢调用方。
  */
 export async function probeCdp(port, { host = "127.0.0.1", timeoutMs = 400 } = {}) {
   let targets;

@@ -29,4 +29,10 @@ test("renderNsisScript includes binaries, resources, shortcut and uninstall keys
   assert.match(script, /DisplayVersion" "0\.3\.0"/);
   assert.match(script, /DeleteRegKey HKCU "Software\\Classes\\com\.adlo\.app"/);
   assert.match(script, /WriteRegStr HKCU "Software\\Classes\\com\.adlo\.app" "URL Protocol"/);
+  assert.match(script, /taskkill\.exe" \/F \/IM adl-server\.exe \/T/);
+  assert.match(script, /!insertmacro AdlWaitFileUnlocked "\$INSTDIR\\adlo-rune\.exe"/);
+  assert.match(script, /!insertmacro AdlWaitFileUnlocked "\$INSTDIR\\adl-server\.exe"/);
+  assert.match(script, /AdlRecordUpdateFailure preinstall/);
+  assert.match(script, /AdlRecordUpdateFailure preuninstall/);
+  assert.match(script, /update-install-failure\.log/);
 });

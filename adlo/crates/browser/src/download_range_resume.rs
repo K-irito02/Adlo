@@ -123,9 +123,14 @@ impl RangeResumeDownload {
         if self.is_canceled() {
             return Err(RangeResumeError::Canceled);
         }
-        let mut file = tokio::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
+        let mut options = tokio::fs::OpenOptions::new();
+        options.create(true).write(true);
+        if self.offset > 0 {
+            options.append(true);
+        } else {
+            options.truncate(true);
+        }
+        let mut file = options
             .open(&self.file_path)
             .await
             .map_err(|e| RangeResumeError::FileError(e.to_string()))?;
@@ -305,6 +310,7 @@ mod tests {
     async fn start_without_offset_accepts_200() {
         let path = temp_path("range_200");
         let _ = tokio::fs::remove_file(&path).await;
+        tokio::fs::write(&path, b"stale-prefix").await.expect("seed stale file");
         let url = spawn_single_response_server(|request, _| {
             assert!(
                 !request.to_ascii_lowercase().contains("range:"),
@@ -316,7 +322,24 @@ mod tests {
         let result = dl.start().await.expect("200 without offset should succeed");
         assert_eq!(result.bytes_received, 3);
         assert!(result.completed);
+        assert_eq!(tokio::fs::read(&path).await.unwrap(), b"abc");
         let _ = tokio::fs::remove_file(&path).await;
+    }
+
+    #[tokio::test]
+    async fn canceled_transfer_stops_before_network() {
+        let path = temp_path("range_canceled");
+        let dl = RangeResumeDownload::new(
+            "http://127.0.0.1:19999/should-not-connect".into(),
+            path.clone(),
+            0,
+            Some(3),
+            None,
+            None,
+        )
+        .with_cancel(Arc::new(AtomicBool::new(true)));
+        assert!(matches!(dl.start().await, Err(RangeResumeError::Canceled)));
+        assert!(!path.exists());
     }
 
     #[tokio::test]

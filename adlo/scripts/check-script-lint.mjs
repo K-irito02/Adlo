@@ -123,9 +123,17 @@ export function lintSource(code, filename = "inline.mjs") {
   const objectScopes = [];
   const switchScopes = [];
   let pendingSwitch = false;
+  let pendingDestructuring = false;
 
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i];
+    if (
+      token.kind === "ident" &&
+      (token.value === "const" || token.value === "let" || token.value === "var")
+    ) {
+      pendingDestructuring = true;
+      continue;
+    }
     if (token.kind === "ident" && token.value === "switch") {
       pendingSwitch = true;
       continue;
@@ -156,7 +164,8 @@ export function lintSource(code, filename = "inline.mjs") {
       continue;
     }
     if (token.kind === "punct" && token.value === "{") {
-      objectScopes.push(new Map());
+      objectScopes.push(pendingDestructuring ? null : new Map());
+      pendingDestructuring = false;
       if (pendingSwitch) {
         switchScopes.push({ depth: objectScopes.length, seen: new Map() });
         pendingSwitch = false;
@@ -165,10 +174,16 @@ export function lintSource(code, filename = "inline.mjs") {
     }
     if (token.kind === "punct" && token.value === "}") {
       if (objectScopes.length > 0) objectScopes.pop();
-      while (switchScopes.length > 0 && switchScopes[switchScopes.length - 1].depth >= objectScopes.length) {
+      while (
+        switchScopes.length > 0 &&
+        switchScopes[switchScopes.length - 1].depth > objectScopes.length
+      ) {
         switchScopes.pop();
       }
       continue;
+    }
+    if (token.kind === "ident") {
+      pendingDestructuring = false;
     }
     if (token.kind === "punct" && token.value === ":") {
       continue;
@@ -188,6 +203,9 @@ export function lintSource(code, filename = "inline.mjs") {
       objectScopes.length > 0
     ) {
       const scope = objectScopes[objectScopes.length - 1];
+      if (!scope) {
+        continue;
+      }
       const key = token.kind === "string" ? token.value : token.value;
       if (scope.has(key)) {
         const position = lineInfo(code, token.index);

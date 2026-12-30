@@ -187,6 +187,41 @@ test("resolves script and Rust tests with matching runner invocations", () => {
   assert.equal(scriptCall.args.at(-3), "--test-name-pattern");
   assert.equal(scriptCall.args.at(-2), "isPortOpen \\(connect\\)");
   assert.equal(scriptCall.args.at(-1), "scripts/dev-probe.test.mjs");
+
+  const packageTest = resolveTestTarget("adlo/packages/plugin-sdk/test/capability-parity.test.mjs");
+  assert.equal(packageTest.kind, "node-test");
+  assert.equal(packageTest.file, "packages/plugin-sdk/test/capability-parity.test.mjs");
+  const runeRust = resolveTestTarget("adlo/rune-app/src/lib.rs");
+  assert.deepEqual(runeRust, {
+    kind: "rust",
+    file: "adlo/rune-app/src/lib.rs",
+    repoFile: "adlo/rune-app/src/lib.rs",
+    packageName: "adlo-rune",
+    targetArgs: ["--lib"],
+  });
+  const engineRust = resolveTestTarget("adlo/browser-engine/src/extensions.rs");
+  assert.equal(engineRust.packageName, "adlo-browser-engine");
+  assert.deepEqual(engineRust.targetArgs, ["--bins"]);
+  assert.equal(
+    hasExecutedTestFailure("node-test", 1, "Could not find 'packages/missing.test.mjs'"),
+    false,
+  );
+});
+
+test("isolated copy includes package node tests", () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), "adl-red-proof-packages-"));
+  const target = resolveTestTarget("adlo/packages/plugin-sdk/test/capability-parity.test.mjs");
+  const copy = createIsolatedCopy(target, { tempRoot });
+  try {
+    assert.equal(
+      existsSync(
+        join(copy.root, "adlo", "packages", "plugin-sdk", "test", "capability-parity.test.mjs"),
+      ),
+      true,
+    );
+  } finally {
+    removeIsolatedCopy(copy);
+  }
 });
 
 test("requires a test file and at least one revert target", () => {

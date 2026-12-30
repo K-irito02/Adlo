@@ -2573,7 +2573,7 @@ fn settings_view(
     let mut search_row = row().key("settings-search-row").w_full().center_y().gap(4.0).child(
         text_input(&state.settings_search_input, type_::LABEL)
             .key("settings-search")
-            .label("搜索设置")
+            .label(i18n::tr_live("搜索设置"))
             .placeholder("搜索设置", t.text_secondary)
             .color(t.text)
             .grow(1.0)

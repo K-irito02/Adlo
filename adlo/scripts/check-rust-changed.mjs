@@ -323,7 +323,7 @@ function main() {
   const git = createGit(repoRoot);
   const { base } = resolveBase(git, options.base);
   // 用 `git diff <base>`（工作树 vs base）而不是 `<base>..HEAD`：
-  // 否则未提交的 Rust 改动会被漏掉，日常 `check:changed` 里形同虚设。
+  // 否则未提交的 Rust 改动会被漏掉。
   const { files } = changedFiles(git, base, { diffFilter: null });
   const rustFiles = files.filter(isRustPath);
   console.log(`[check-rust] base=${base} changed=${files.length} rust=${rustFiles.length > 0}`);

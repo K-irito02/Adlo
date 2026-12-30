@@ -70,6 +70,7 @@ test("rune i18n and rust dead-code allows are wired into fast and pre-commit gat
   assert.equal(pkg.scripts["check:rust-dead-code"], "node ./scripts/check-rust-dead-code.mjs");
   assert.match(pkg.scripts["check:fast"], /check-rune-i18n\.mjs/);
   assert.match(pkg.scripts["check:fast"], /gen-rune-i18n\.mjs --check/);
+  assert.match(pkg.scripts["check:repo"], /gen-rune-i18n\.mjs --check/);
   assert.match(pkg.scripts["check:fast"], /check-rust-dead-code\.mjs/);
   const hook = readFileSync(new URL("../../.husky/pre-commit", import.meta.url), "utf8");
   assert.match(hook, /STEP="check:rune-i18n"/);

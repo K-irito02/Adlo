@@ -91,7 +91,7 @@ pub fn patch_review_view(state: &State, t: &Theme, _lang: Lang) -> El {
                 .child(
                     text_input(&state.patch_ui.input, type_::LABEL.mono())
                         .key("patch-id-input")
-                        .label("补丁集 ID")
+                        .label(crate::i18n::tr_live("补丁集 ID"))
                         .placeholder("输入补丁集 ID", t.text_secondary)
                         .color(t.text)
                         .grow(1.0)

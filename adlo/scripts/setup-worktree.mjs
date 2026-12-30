@@ -49,9 +49,9 @@ if (currentHooks === ".husky") {
   console.log("[setup] git hooks enabled: core.hooksPath=.husky");
 }
 
-// 1b) 根钩子依赖（husky + lint-staged）缺失时安装一次；prepare 会同步 hooksPath。
-if (!existsSync(path.join(repoRoot, "node_modules/lint-staged"))) {
-  console.log("[setup] installing root hook dependencies (husky + lint-staged)...");
+// 1b) 根钩子依赖（husky）缺失时安装一次；prepare 会同步 hooksPath。
+if (!existsSync(path.join(repoRoot, "node_modules/husky"))) {
+  console.log("[setup] installing root hook dependencies (husky)...");
   if (!run("pnpm", ["--dir", repoRoot, "install"], { cwd: repoRoot, shell: true })) {
     console.warn("[setup] root hook dependencies install failed; run `pnpm install` at repo root.");
   }

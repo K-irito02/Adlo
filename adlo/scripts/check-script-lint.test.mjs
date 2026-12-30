@@ -40,3 +40,13 @@ test("lintSource scopes duplicate switch cases per switch block", () => {
   assert.equal(messages.length, 1);
   assert.equal(messages[0].ruleId, "no-duplicate-case");
 });
+
+test("lintSource keeps switch scope across nested blocks and allows destructuring", () => {
+  const nested = lintSource(
+    'switch (a) { case "x": if (b) { f(); } break; case "x": break; }\n',
+  );
+  assert.equal(nested.length, 1);
+  assert.equal(nested[0].ruleId, "no-duplicate-case");
+  const destructured = lintSource("const { a: x, a: y } = obj;\n");
+  assert.deepEqual(destructured, []);
+});

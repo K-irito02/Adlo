@@ -127,6 +127,16 @@ const EN_PREFIX: &[(&str, &str)] = &[
     ("分支：", "Branch: "),
     ("工作区 · ", "Workspace · "),
     ("进行中：", "Running: "),
+    ("运行中 ", "Running "),
+    ("偏好 ", "Preference "),
+    ("实际 ", "Effective "),
+    ("宿主 ", "Hosted "),
+    ("代理 ", "Proxy "),
+    ("剪贴板历史（", "Clipboard history ("),
+    ("系统监控（", "System monitor ("),
+    ("DSH 版本管理", "DSH version management"),
+    ("OpenCode 版本管理", "OpenCode version management"),
+    ("来源偏好 ", "Source preference "),
     ("扩展 action：", "Extension action: "),
     ("扩展 popup：", "Extension popup: "),
     ("已就绪（", "Ready ("),
@@ -141,7 +151,6 @@ const EN_PREFIX: &[(&str, &str)] = &[
     ("Git 状态加载失败：", "Git status load failed: "),
     ("安装 ", "Install "),
     ("宿主 ", "Hosted "),
-    ("系统", "System "),
     ("{}完成", "{} done"),
     ("未找到 CEF 引擎可执行文件：", "CEF engine executable not found: "),
     ("读取 CEF selected.txt 失败：", "Failed to read CEF selected.txt: "),
@@ -334,9 +343,92 @@ pub fn tr(text: &str) -> String {
     translate(current_lang(), text)
 }
 
-/// Translate text using the language set by the current UI frame.
+const UI_LABELS: &[(&str, &str)] = &[
+    ("更新", "Update"),
+    ("重装", "Reinstall"),
+    ("切换", "Switch"),
+    ("卸载", "Uninstall"),
+    ("登录", "Login"),
+    ("刷新", "Refresh"),
+    ("安装", "Install"),
+    ("补丁审查", "Patch review"),
+    ("返回变更", "Back to changes"),
+    ("重置偏好", "Reset preferences"),
+    ("下载更新", "Download update"),
+    ("安装更新", "Install update"),
+    ("源码", "Source"),
+    ("高亮", "Highlight"),
+    ("注入", "Inject"),
+    ("写回", "Write back"),
+    ("启动 DSH", "Start DSH"),
+    ("重启 DSH", "Restart DSH"),
+    ("未就绪", "Not ready"),
+    ("版本管理", "Version management"),
+    ("Git 可视化", "Git visualization"),
+    ("清理站点", "Clear site"),
+    ("清理全部站点数据", "Clear all site data"),
+    ("独立会话库", "Isolated session DB"),
+    ("镜像地址", "Mirror URL"),
+    ("测试 URL", "Test URL"),
+    ("版本号", "Version"),
+    ("补丁集 ID", "Patch set ID"),
+    ("自定义路径", "Custom path"),
+    ("Agent 链接拦截", "Agent link interception"),
+    ("搜索设置", "Search settings"),
+    ("剪贴板历史", "Clipboard history"),
+    ("系统监控", "System monitor"),
+    ("接受", "Accept"),
+    ("拒绝", "Reject"),
+    ("待定", "Pending"),
+    ("等待", "Pending"),
+    ("提交", "Commit"),
+    ("贡献者", "Contributors"),
+    ("文件热点", "File hotspots"),
+    ("代码演进", "Code evolution"),
+    ("分支图谱", "Branch graph"),
+    ("最近提交", "Recent commits"),
+    ("未运行", "Not running"),
+    ("启动中…", "Starting…"),
+    ("外部进程", "External process"),
+    ("宿主托管", "Host-managed"),
+    ("剪贴板", "Clipboard"),
+];
+
+/// Translate text using the language set by the current UI frame without
+/// substring-replacing short words inside dynamic paths/titles.
 pub fn tr_live(text: &str) -> String {
-    translate(current_lang(), text)
+    let lang = current_lang();
+    if lang == Lang::ZhCn || text.is_empty() {
+        return text.to_string();
+    }
+    if let Some(en) = catalog_zh_to_en().get(text) {
+        return (*en).to_string();
+    }
+    if let Some((_, en)) = UI_LABELS.iter().find(|(zh, _)| *zh == text) {
+        return (*en).to_string();
+    }
+    let mut out = text.to_string();
+    for (zh, en) in EN_PREFIX {
+        if let Some(rest) = out.strip_prefix(zh) {
+            out = format!("{en}{rest}");
+            break;
+        }
+    }
+    let mut pairs: Vec<&(&str, &str)> = EN_REPLACE
+        .iter()
+        .filter(|(zh, _)| {
+            zh.chars().count() >= 3
+                && (zh.contains(' ') || zh.contains('：') || zh.contains('（') || zh.contains('…'))
+        })
+        .collect();
+    pairs.sort_by_key(|(zh, _)| std::cmp::Reverse(zh.chars().count()));
+    for (zh, en) in pairs {
+        out = out.replace(zh, en);
+    }
+    if out != text {
+        out = out.replace('（', "(").replace('）', ")");
+    }
+    out
 }
 
 /// Translate known workspace note labels while preserving the dynamic suffix.
@@ -426,6 +518,18 @@ mod tests {
             "Engine not connected; cannot navigate"
         );
         assert_eq!(translate(Lang::EnUs, "引擎未连接，无法"), "Engine not connected; cannot ");
+    }
+
+    #[test]
+    fn live_translation_keeps_dynamic_names_and_translates_static_labels() {
+        set_current_lang(Lang::EnUs);
+        assert_eq!(tr_live("更新"), "Update");
+        assert_eq!(tr_live("补丁审查"), "Patch review");
+        assert_eq!(tr_live("剪贴板历史（3）"), "Clipboard history (3)");
+        assert_eq!(tr_live("C:/系统/app"), "C:/系统/app");
+        assert_eq!(tr_live("系统配置"), "系统配置");
+        assert_eq!(tr_live("完成.txt"), "完成.txt");
+        set_current_lang(Lang::ZhCn);
     }
 
     #[test]

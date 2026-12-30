@@ -3,9 +3,9 @@
  * themselves at their call sites).
  *
  * The desktop app and its adl-server child live under `<adlo>/target/debug/`.
- * A running instance keeps both images open, which makes sidecar staging and
- * `cargo check -p adlo` fail with `PermissionDenied`. Detection is path-scoped so
- * another worktree's instance (or an installed release build) is never touched.
+ * A running instance keeps both images open, which makes rebuilding/staging
+ * trigger `PermissionDenied` on Windows. Detection is path-scoped so another
+ * worktree's instance (or an installed release build) is left untouched.
  */
 import fs from "node:fs";
 import path from "node:path";

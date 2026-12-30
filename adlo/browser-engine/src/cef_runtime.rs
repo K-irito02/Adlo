@@ -132,7 +132,8 @@ pub enum Event {
         tab_id: u64,
         generation: u64,
     },
-    /// Windows accelerated OSR paint arrived (D3D11 shared texture handle).
+    /// Reserved shared-texture frame event; no producer currently emits it and
+    /// hosts must not rely on it while frame authority is not advertised.
     SharedFrame {
         tab_id: u64,
         generation: u64,
@@ -306,7 +307,8 @@ wrap_render_handler! {
                 },
                 Err(_) => {
                     // Readback failure must not leak a process-local HANDLE as a shared texture.
-                    // The CEF software path delivers a CPU frame through on_paint instead.
+                    // Hosts that need CPU frames request `software_frames` in Hello so CEF uses
+                    // on_paint instead of accelerated OSR.
                 },
             }
         }
@@ -618,6 +620,7 @@ fn create_offscreen_browser_with_downloads(
     pump: Option<Sender<Event>>,
     tab_id: u64,
     generation: u64,
+    software_frames: bool,
     download_dir: &Path,
     downloads: Arc<std::sync::Mutex<DownloadLedger>>,
     viewports: ViewportMap,
@@ -628,7 +631,8 @@ fn create_offscreen_browser_with_downloads(
     let initial = viewport_for(&viewports, tab_id);
     let mut window = WindowInfo::default().set_as_windowless(Default::default());
     window.bounds = Rect { x: 0, y: 0, width: initial.width, height: initial.height };
-    window.shared_texture_enabled = 1;
+    window.shared_texture_enabled =
+        if software_frames || SOFTWARE_COMPOSITING.load(Ordering::Relaxed) { 0 } else { 1 };
     let settings = BrowserSettings {
         windowless_frame_rate: 60,
         background_color: 0xFF20_2020,
@@ -801,6 +805,7 @@ pub struct CefTabManager {
     viewports: ViewportMap,
     next_generation: u64,
     tab_generations: HashMap<u64, u64>,
+    software_frames: bool,
     close_tab_calls: u64,
 }
 
@@ -815,6 +820,7 @@ impl Default for CefTabManager {
             viewports: Arc::new(std::sync::Mutex::new(HashMap::new())),
             next_generation: 0,
             tab_generations: HashMap::new(),
+            software_frames: false,
             close_tab_calls: 0,
         }
     }
@@ -827,6 +833,10 @@ impl CefTabManager {
 
     pub fn set_download_dir(&mut self, dir: std::path::PathBuf) {
         self.download_dir = dir;
+    }
+
+    pub fn set_software_frames(&mut self, enabled: bool) {
+        self.software_frames = enabled;
     }
 
     /// Create a windowless browser for `tab_id` and remember it.
@@ -847,6 +857,7 @@ impl CefTabManager {
             pump,
             tab_id,
             generation,
+            self.software_frames,
             &self.download_dir,
             Arc::clone(&self.downloads),
             Arc::clone(&self.viewports),
@@ -1313,6 +1324,9 @@ impl CefSession {
     /// (wire replies + any drained CEF callback updates).
     pub fn handle_line(&mut self, line: &str, info: EngineInfo) -> Result<Vec<String>, String> {
         let msg = HostMsg::from_json_str(line).map_err(|e| e.to_string())?;
+        if let HostMsg::Hello { software_frames, .. } = &msg {
+            self.tabs.set_software_frames(*software_frames);
+        }
         if let HostMsg::CdpCall { tab_id, request_id, method, params, session_id } = &msg {
             let entry = CdpCallEntry {
                 tab_id: *tab_id,
@@ -1818,6 +1832,18 @@ mod tests {
         session.tab_generations.insert(1, 2);
         assert!(session.apply_closed_event(1, 1).is_empty());
         assert!(session.state.tabs.contains_key(&1));
+        let _ = session.pump_tx.send(Event::Address {
+            tab_id: 1,
+            generation: 1,
+            url: "https://old.test/".into(),
+        });
+        assert!(session.poll_events().is_empty());
+        let _ = session.pump_tx.send(Event::Address {
+            tab_id: 1,
+            generation: 2,
+            url: "https://new.test/".into(),
+        });
+        assert!(!session.poll_events().is_empty());
         let closed = session.apply_closed_event(1, 2);
         assert!(!closed.is_empty());
         assert!(!session.state.tabs.contains_key(&1));

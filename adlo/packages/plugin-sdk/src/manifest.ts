@@ -2,8 +2,7 @@
  * Adlo Plugin Spec (APS) 0.1 —— 插件侧的公开表面。
  *
  * 本文件只依赖标准 Web 平台类型，不引用 Adlo 应用代码。
- * 宿主侧对照实现见 `adlo/frontend/src/shared/ipc/plugin.ts` 与 `plugin-bus.ts`
- * （规范真源是 `docs/plugin-spec/SPEC.md`；本文件与它冲突时以规范为准）。
+ * 规范真源是 `docs/plugin-spec/SPEC.md`；本文件与它冲突时以规范为准。
  */
 
 /** 总线协议版本；宿主与插件据此判断兼容。 */

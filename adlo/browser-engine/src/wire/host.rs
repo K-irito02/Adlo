@@ -402,7 +402,8 @@ define_type_tagged_enum! {
             method: String,
             params: Value,
             session_id: Option<String>,
-            /// The frame an element ref came from; the engine checks it belongs to `session_id`.
+            /// The frame an element ref came from; until ownership checks exist the engine
+            /// rejects non-empty frame ids (fail-closed).
             @serde(default)
             frame_id: Option<String>,
         },

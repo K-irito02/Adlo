@@ -16,8 +16,7 @@ pub(crate) const DEFAULT_QUOTA_KB: u32 = 5120;
 
 /// 单条键的长度上限（字节）；键是插件自定义的短标识，不需要长文本。
 ///
-/// 与 `shared/ipc/plugin-bus.ts` 的 `KEY_MAX_BYTES` 成对：两侧的边界用例各自钉住
-/// 字面量，改动一侧必须同步另一侧，否则超长键会在总线放行、到内核才被拒绝。
+/// 本文件边界用例钉住该上限；总线/宿主侧键校验需与其保持一致。
 const KEY_MAX_BYTES: usize = 256;
 
 /// 已用字节数的统计口径：SQLite 的 `LENGTH` 对 TEXT 返回字符数，转 BLOB 才是字节。
