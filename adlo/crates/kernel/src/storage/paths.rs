@@ -16,7 +16,8 @@ pub struct StorageDefaults {
     pub downloads_dir: PathBuf,
 }
 
-/// 解析后的各分类绝对路径。壳层与 adl-server 各持一份。
+/// 解析后的各分类绝对路径。由 adl-server 解析并持有，Rune 壳层经 `/env/status`
+/// 快照消费。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoragePaths {
     pub root: PathBuf,
@@ -65,8 +66,8 @@ impl StoragePaths {
     /// 与 `resolve` 的拼接规则互逆（DB 四类实际路径是固定文件名拼接结果 `X/data.db`
     /// → 覆盖值 `X`；其余分类覆盖值即其目录本身）。
     ///
-    /// 状态回报（`category_statuses.path`）用此值，保证「状态 → 前端草稿 → patch
-    /// 回传 → resolve」round-trip 恒等——未修改分类不再产生 `data.db/data.db`
+    /// 状态回报（`category_statuses.path`）用此值，保证「状态 → patch 调用方回传
+    /// → resolve」round-trip 恒等——未修改分类避免产生 `data.db/data.db`
     /// 假路径（事项 9 根因）。
     pub fn override_dir(&self, category: StorageCategory) -> PathBuf {
         let actual = self.dir(category);

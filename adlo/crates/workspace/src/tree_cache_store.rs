@@ -44,8 +44,8 @@ pub struct CachedTreeRow {
     pub captured_at: i64,
 }
 
-/// 设置页展示用的缓存统计（空表时计数为 0、时间为 `None`；
-/// `enabled`/`ttl_minutes` 与 `get_options()` 同源）。
+/// 树缓存统计（供 `/storage/tree-cache/stats` 等端点使用；空表时计数为 0、
+/// 时间为 `None`，`enabled`/`ttl_minutes` 与 `get_options()` 同源）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TreeCacheStats {
@@ -148,7 +148,7 @@ impl TreeCacheStore {
         Ok(())
     }
 
-    /// 删除全部缓存行（设置页"清除缓存"语义）；`tree_cache_meta`（开关/TTL）保留。
+    /// 删除全部缓存行（供清空缓存端点使用）；`tree_cache_meta`（开关/TTL）保留。
     pub fn clear(&self) -> Result<(), AppError> {
         let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute("DELETE FROM tree_cache", [])

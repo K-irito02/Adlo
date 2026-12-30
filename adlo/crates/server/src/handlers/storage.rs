@@ -1,16 +1,13 @@
-//! Storage domain HTTP handlers — the browser/preview-mode mirror of the shell
-//! storage commands (Plan C Task 1, `src-tauri/src/commands/storage.rs`), so the
-//! frontend can read/update storage paths through adl-server without a Tauri
-//! backend. Responses use the [`crate::ipc::to_response`] `IpcResult` wire format
-//! and blocking filesystem work runs in `spawn_blocking`, following
-//! `handlers/reference.rs`.
+//! Storage domain HTTP handlers for adl-server: callers read/update storage
+//! paths and tree-cache settings through these endpoints. Responses use the
+//! [`crate::ipc::to_response`] `IpcResult` wire format and blocking filesystem
+//! work runs in `spawn_blocking`, following `handlers/reference.rs`.
 //!
-//! DTO field names are camelCase and are kept byte-compatible with the shell
-//! DTOs — Plan C Task 6 asserts cross-mode parity.
+//! DTO field names are camelCase; the wire shape is locked by the handler tests.
 //!
-//! B5 (re-review ruling): there is intentionally **no** `/storage/restart-backend`
-//! endpoint. adl-server never restarts itself; a requested migration is always
-//! deferred to the next process launch (the shell/dev launcher owns restarts).
+//! There is intentionally **no** `/storage/restart-backend` endpoint:
+//! adl-server does not restart itself; a requested migration is deferred to
+//! the next process launch (the caller/launcher owns restarts).
 
 use super::run_blocking;
 use crate::ServerState;
@@ -53,10 +50,9 @@ fn defaults_for(state: &ServerState) -> st::StorageDefaults {
 
 /// Shared preflight computation (used by both `preflight` and `set_paths`).
 ///
-/// Mirrors the shell `storage_preflight_cmd` except for the disk-space guard:
-/// adl-server has no `DownloadManager`, and `PreflightDto.freeBytes` is not
-/// surfaced by the settings UI (Plan C Task 4 has no copy key for it), so the
-/// value is reported as 0 and no space error is synthesized.
+/// The disk-space guard is not enforced here: adl-server has no
+/// `DownloadManager`, and `PreflightDto.freeBytes` is reported as 0 with no
+/// space error synthesized.
 fn preflight_dto(
     state: &ServerState,
     patch: &st::StoragePathPatch,
@@ -109,9 +105,8 @@ pub async fn preflight(
 /// POST `/storage/set-paths` — persist a pending migration (`{ patch, applyNow }`).
 ///
 /// The migration itself runs on the next process launch; this handler never
-/// restarts the server (B5 — the shell owns restarts). `restartRequired` mirrors
-/// `applyNow`, exactly like the shell `storage_set_paths`, so the shared frontend
-/// flow behaves identically in both modes.
+/// restarts the server (the caller/launcher owns restarts). `restartRequired`
+/// mirrors `applyNow` for callers.
 pub async fn set_paths(
     State(state): State<ServerState>,
     body: axum::body::Bytes,
@@ -349,8 +344,7 @@ mod tests {
         dir
     }
 
-    /// Wire-format lock: the server DTO keys must stay camelCase and match the
-    /// shell DTOs that Plan C Task 6 compares against.
+    /// Wire-format lock: the server DTO keys stay camelCase for HTTP callers.
     #[test]
     fn dtos_serialize_with_camel_case_keys() {
         let status = st::StorageStatus {
