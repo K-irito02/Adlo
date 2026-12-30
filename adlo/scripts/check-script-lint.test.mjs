@@ -86,6 +86,8 @@ test("lintSource still checks object literals in parameter defaults and nested c
     "obj.let[{ a: 1, a: 2 }];\n",
     "obj.var[{ a: 1, a: 2 }];\n",
     "obj?.const[{ a: 1, a: 2 }];\n",
+    "this.#const[{ a: 1, a: 2 }];\n",
+    "const o = { const: 1, const: 2 };\n",
   ]) {
     const messages = lintSource(code);
     assert.equal(messages.length, 1, code);

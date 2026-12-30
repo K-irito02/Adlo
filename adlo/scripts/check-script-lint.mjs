@@ -210,11 +210,19 @@ export function lintSource(code, filename = "inline.mjs") {
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i];
     const previousToken = tokens[i - 1];
+    const nextToken = tokens[i + 1];
     const isMemberProperty =
-      previousToken?.kind === "punct" && previousToken.value === ".";
+      previousToken?.kind === "punct" &&
+      (previousToken.value === "." || previousToken.value === "#");
+    const isObjectKeyToken =
+      nextToken?.kind === "punct" &&
+      nextToken.value === ":" &&
+      previousToken?.kind === "punct" &&
+      (previousToken.value === "{" || previousToken.value === ",");
     if (
       token.kind === "ident" &&
       !isMemberProperty &&
+      !isObjectKeyToken &&
       (token.value === "const" || token.value === "let" || token.value === "var")
     ) {
       pendingDestructuring = true;
