@@ -6,6 +6,10 @@
 //! Emits JSON lines on stdout for system media card button presses:
 //!   {"command":"play"} / {"command":"pause"} / {"command":"stop"}
 
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "../media_ticks.rs"]
+mod media_ticks;
+
 fn main() {
     #[cfg(windows)]
     windows_main();
@@ -37,10 +41,6 @@ fn windows_main() {
     use windows::core::{HSTRING, w};
 
     const CLASS_NAME: &str = "Windows.Media.SystemMediaTransportControls";
-
-    fn ticks_from_ms(ms: f64) -> i64 {
-        if !ms.is_finite() || ms <= 0.0 { 0 } else { (ms * 10_000.0).round() as i64 }
-    }
 
     // SAFETY: helper process owns this thread; WinRT requires an initialized apartment.
     let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
@@ -154,8 +154,9 @@ fn windows_main() {
                     && let Ok(props) = SystemMediaTransportControlsTimelineProperties::new()
                 {
                     let start = TimeSpan { Duration: 0 };
-                    let end = TimeSpan { Duration: ticks_from_ms(duration) };
-                    let position = TimeSpan { Duration: ticks_from_ms(position.min(duration)) };
+                    let end = TimeSpan { Duration: media_ticks::ticks_from_ms(duration) };
+                    let position =
+                        TimeSpan { Duration: media_ticks::ticks_from_ms(position.min(duration)) };
                     let _ = props.SetStartTime(start);
                     let _ = props.SetMinSeekTime(start);
                     let _ = props.SetEndTime(end);

@@ -12,7 +12,6 @@ mod cef_runtime;
 mod downloads;
 mod engine_state;
 mod extensions;
-#[allow(dead_code)] // dead-code-allow: protocol helpers used by feature-gated paths and tests
 mod protocol;
 mod server;
 #[cfg(all(windows, feature = "cef"))]
@@ -24,20 +23,12 @@ const ENGINE_REVISION: u32 = 77;
 const CEF_VERSION: &str = "158.0.7";
 const CEF_BUILD: &str = "158.1.0";
 const ENGINE_VERSION: &str = "158.0.7-77";
-const REQUIRED_BUNDLE_FILES: &[&str] = &[
-    "Adlo Browser Engine/adlo-browser-engine.exe",
-    "Adlo Browser Engine/adlo-browser-engine.dll",
-    "Adlo Browser Engine/chrome_elf.dll",
-    "Adlo Browser Engine/libcef.dll",
-    "Adlo Browser Engine/dxcompiler.dll",
-    "Adlo Browser Engine/resources.pak",
-    "Adlo Browser Engine/icudtl.dat",
-    "Adlo Browser Engine/chrome_200_percent.pak",
-    "Adlo Browser Engine/v8_context_snapshot.bin",
-    "Adlo Browser Engine/chrome_100_percent.pak",
-    "Adlo Browser Engine/CREDITS.html",
-    "Adlo Browser Engine/LICENSE.txt",
-];
+const REQUIRED_BUNDLE_FILES_JSON: &str = include_str!("../../resources/cef-required-files.json");
+
+fn required_bundle_files() -> Vec<&'static str> {
+    serde_json::from_str(REQUIRED_BUNDLE_FILES_JSON)
+        .expect("bundled cef-required-files.json parses")
+}
 
 fn describe_json() -> String {
     serde_json::json!({
@@ -51,7 +42,7 @@ fn describe_json() -> String {
 }
 
 fn missing_bundle_files(stage_dir: &std::path::Path) -> Vec<&'static str> {
-    REQUIRED_BUNDLE_FILES.iter().copied().filter(|rel| !stage_dir.join(rel).is_file()).collect()
+    required_bundle_files().into_iter().filter(|rel| !stage_dir.join(rel).is_file()).collect()
 }
 
 fn verify_stage_json(stage_dir: &std::path::Path) -> String {
@@ -208,7 +199,7 @@ mod tests {
         ));
         let bundle = root.join("Adlo Browser Engine");
         std::fs::create_dir_all(&bundle).expect("mkdir");
-        for rel in REQUIRED_BUNDLE_FILES {
+        for rel in required_bundle_files() {
             let name = rel.trim_start_matches("Adlo Browser Engine/");
             std::fs::write(bundle.join(name), b"x").expect("write");
         }

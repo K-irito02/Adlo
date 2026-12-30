@@ -42,6 +42,7 @@ test("allow marker and definition/Method forms are ignored", () => {
   const currentLines = [
     "fn text(value: impl Into<String>) -> El {",
     'rune::text("raw");',
+    "el.text(label);",
     'let ok = text(format!("文件（{}）", count)); // i18n-allow: count-only template',
     "// i18n-allow: static dep label",
     "let ok2 = text(label);",

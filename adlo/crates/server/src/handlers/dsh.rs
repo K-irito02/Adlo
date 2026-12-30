@@ -1454,9 +1454,10 @@ async fn test_source_inner(
     let status =
         adl_download_source::test_source(url, config, std::time::Duration::from_secs(10)).await;
 
-    // 键名与前端 `DshTestResult` 对齐（全 snake_case，`error_kind`/`proxy` 供本地化
-    // 文案与诊断；原始 `error` 仅供日志）。曾误写 `latencyMs` 致前端读到 undefined
-    // 显示 "-ms"，且自动检测的延迟比较恒取首项。
+    // 键名与 Rune 客户端 `harness.rs` 的 `DshTestView` 对齐（全 snake_case，
+    // `error_kind`/`proxy` 供本地化文案与诊断；原始 `error` 仅供日志）。
+    // 曾误写 `latencyMs` 致客户端读到 undefined 显示 "-ms"，自动检测的延迟比较
+    // 取首项。
     Ok(serde_json::json!({
         "reachable": status.reachable,
         "latency_ms": status.latency_ms,
@@ -1679,11 +1680,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// `/dsh/test-source` 响应键名与前端 `DshTestResult` 对齐（全 snake_case）：
-    /// 曾误写 `latencyMs`，前端 `latency_ms` 读到 undefined 显示 "-ms"，
-    /// 且自动检测的延迟比较恒取首项。用必拒连的本地端口，快失败、无外部网络依赖。
+    /// `/dsh/test-source` 响应键名与 Rune 客户端 `harness.rs` 的 `DshTestView`
+    /// 对齐（全 snake_case）：曾误写 `latencyMs`，客户端 `latency_ms` 读到
+    /// undefined 显示 "-ms"，自动检测的延迟比较取首项。用必拒连的本地端口，
+    /// 快失败、无外部网络依赖。
     #[tokio::test]
-    async fn test_source_response_keys_match_frontend_type() {
+    async fn test_source_response_keys_match_rune_client() {
         let body = axum::body::Bytes::from(r#"{ "url": "http://127.0.0.1:1/" }"#);
         let config = adl_download_source::DownloadSourceConfig {
             proxy: adl_download_source::ProxyConfig {

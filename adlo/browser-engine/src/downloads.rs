@@ -131,16 +131,8 @@ impl DownloadLedger {
         Some((existing.clone(), cancel))
     }
 
-    pub fn get(&self, cef_id: u32) -> Option<&DownloadFile> {
-        self.entries.get(&cef_id)
-    }
-
     pub fn len(&self) -> usize {
         self.entries.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
     }
 }
 

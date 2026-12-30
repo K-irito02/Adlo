@@ -15,7 +15,7 @@ fn hostname_without_www(url: &str) -> String {
 
 /// 无 scheme 的"主机[/路径]"标签（如 "douyin.com"、"douyin.com/jingxuan"、
 /// "m.youtube.com/watch"）。SPA 水合前 document.title 常回落成这种 URL 片段，
-/// 属于占位而非真实标题（与前端 SCHEME_LESS_URL_LABEL 语义一致）。
+/// 属于占位而非真实标题。
 fn is_scheme_less_url_label(title: &str) -> bool {
     let t = title.trim();
     if t.is_empty() || !t.is_ascii() || t.contains("://") || !t.contains('.') {
@@ -149,8 +149,8 @@ pub fn should_apply_exact_match_title(
 }
 
 pub fn get_favicon_quality_score(favicon: &str) -> i32 {
-    // 与前端 faviconQuality.ts 完全一致（Google S2=1, /favicon.ico=2, .ico=4,
-    // svg=10, png 按尺寸 11-15, 其余=3）
+    // 评分档位（Google S2=1, /favicon.ico=2, .ico=4, svg=10,
+    // png 按尺寸 11-15, 其余=3）。
     let lower = favicon.to_lowercase();
     if lower.is_empty() {
         return 0;
@@ -207,8 +207,8 @@ pub fn get_favicon_quality_score(favicon: &str) -> i32 {
     3
 }
 
-/// 与前端 faviconQuality.ts 的 /(\d+)(?:x\d+)?\.(?:png|jpg|webp|gif)$/ 完全同构：
-/// 仅命中文件名结尾的 "NNN" 或 "NNNxMMM" 数字段，返回第一个数字段（group1）。
+/// 提取图标文件名尺寸：仅命中文件名结尾的 "NNN" 或 "NNNxMMM" 数字段，
+/// 返回第一个数字段（`NNNxMMM` 的 `NNN`）。
 fn regex_size(lower: &str) -> Option<i32> {
     let rest = [".png", ".jpg", ".jpeg", ".webp", ".gif"]
         .iter()
@@ -224,7 +224,7 @@ fn regex_size(lower: &str) -> Option<i32> {
     let second: &str = &rest[end..];
     let before = &rest[..end];
     if let Some(first_rest) = before.strip_suffix('x') {
-        // "NNNxMMM"：前端正则 group1 是 'x' 前的数字段
+        // "NNNxMMM"：取 'x' 前的数字段
         let fb = first_rest.as_bytes();
         let mut fe = first_rest.len();
         while fe > 0 && fb[fe - 1].is_ascii_digit() {
@@ -272,13 +272,13 @@ mod tests {
         assert!(is_placeholder_title("https://a.com/", "https://a.com/"));
         assert!(is_placeholder_title("douyin.com", "https://www.douyin.com/"));
         assert!(!is_placeholder_title("真实标题", "https://a.com/"));
-        // scheme 前缀大小写不敏感（与前端 /^https?:\/\//i 一致）
+        // scheme 前缀大小写不敏感
         assert!(is_placeholder_title("HTTP://A.COM/", "https://a.com/"));
     }
 
     #[test]
     fn placeholder_title_scheme_less_url_label() {
-        // 无 scheme 的主机[/路径]占位（与前端 SCHEME_LESS_URL_LABEL 一致）
+        // 无 scheme 的主机[/路径]占位
         assert!(is_placeholder_title("douyin.com/jingxuan", "https://www.douyin.com/jingxuan"));
         assert!(is_placeholder_title(
             "m.youtube.com/watch?v=AAA",
@@ -398,12 +398,12 @@ mod tests {
     }
 
     #[test]
-    fn favicon_quality_size_extraction_matches_frontend_regex() {
-        // 不等宽 NNNxMMM：前端 group1 取第一个数字段
+    fn favicon_quality_size_extraction_takes_first_dimension() {
+        // 不等宽 NNNxMMM：取第一个数字段
         assert_eq!(get_favicon_quality_score("https://x.com/icon-256x128.png"), 15);
         assert_eq!(get_favicon_quality_score("https://x.com/icon-128x256.png"), 14);
-        // 带 query：前端 faviconQuality.ts 的尺寸/回落分支以 endsWith('.png'|'.jpg'|'.webp'|'.gif')
-        // 为门，'.png?v=2' 结尾不命中 → 直接返回 3（与前端实测行为一致）
+        // 带 query：尺寸/回落分支以 '.png'/'.jpg'/'.webp'/'.gif' 结尾为门，
+        // '.png?v=2' 结尾不命中 → 直接返回 3。
         assert_eq!(get_favicon_quality_score("https://x.com/icon-256.png?v=2"), 3);
         // 无数字结尾
         assert_eq!(get_favicon_quality_score("https://x.com/icon.png"), 11);

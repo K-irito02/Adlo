@@ -1399,7 +1399,7 @@ function main() {
     "",
     "`.agents/skills/root-cause-to-close/references/review-brief.md`（规约、气味基线、强制检查项、报告契约）。",
     "",
-    `增量静态基线：\`state-${phase}-rev${rev}.json\`（下一 rev 用 \`check:review:since -- --since-state <path>\` 只查变化文件）。`,
+    `增量静态基线：\`state-${phase}-rev${rev}.json\`（下一 rev 中间修复轮用 \`pnpm --dir adlo run check:fast\` 复查）。`,
     "",
     "architecture-deepening 的 Phase 4 另读 `.agents/skills/architecture-deepening/references/dual-axis-review.md`（双轴循环与归档契约）。",
     "",

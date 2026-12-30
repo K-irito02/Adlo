@@ -1,8 +1,7 @@
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 /// Configuration for a user-defined slash command.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 
 pub struct CommandConfig {
     /// The command name (without leading /). E.g., "refactor", "deploy".
@@ -18,7 +17,7 @@ pub struct CommandConfig {
 }
 
 /// A hint about a command parameter.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 
 pub struct CommandHint {
     /// The variable name (e.g., "1", "ARGUMENTS", "WORKSPACE").

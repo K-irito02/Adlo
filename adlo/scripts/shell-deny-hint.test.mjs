@@ -80,7 +80,7 @@ test("findWorkdirHint catches root cargo and .git/ log redirects with determinis
   assert.match(gitRedirect.hint, /\$env:TEMP/);
   assert.equal(
     findWorkdirHint(
-      "pnpm --dir adlo run check:changed > $env:TEMP/check.log",
+      "pnpm --dir adlo run check:fast > $env:TEMP/check.log",
       REPO_ROOT,
       REPO_ROOT,
     ),

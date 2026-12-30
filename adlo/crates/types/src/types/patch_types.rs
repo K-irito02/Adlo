@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use super::TimestampMs;
 
@@ -7,7 +6,7 @@ use super::TimestampMs;
 // Retained: command risk level and validation diagnostics serve the patch flow
 // (CommandRequest / ValidationResult below) and host crates (change-engine).
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RiskLevel {
     Low,
@@ -15,7 +14,7 @@ pub enum RiskLevel {
     High,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticSummary {
     pub id: String,
@@ -29,7 +28,7 @@ pub struct DiagnosticSummary {
 
 // ─── Command types ────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CommandProfile {
     Build,
@@ -39,14 +38,14 @@ pub enum CommandProfile {
     Custom,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommandProfileSummary {
     pub id: String,
     pub label: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommandRequest {
     pub id: String,
@@ -60,7 +59,7 @@ pub struct CommandRequest {
     pub created_at: TimestampMs,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommandExecutionResult {
     pub request: CommandRequest,
@@ -76,7 +75,7 @@ pub struct CommandExecutionResult {
 
 // ─── Patch types ──────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PatchHunkDecision {
     Pending,
@@ -84,7 +83,7 @@ pub enum PatchHunkDecision {
     Rejected,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PatchSetStatus {
     Draft,
@@ -95,7 +94,7 @@ pub enum PatchSetStatus {
     RolledBack,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PatchHunk {
     pub id: String,
@@ -112,7 +111,7 @@ pub struct PatchHunk {
     pub decision: PatchHunkDecision,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FilePatch {
     pub id: String,
@@ -125,7 +124,7 @@ pub struct FilePatch {
     pub hunks: Vec<PatchHunk>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PatchSet {
     pub id: String,
@@ -141,7 +140,7 @@ pub struct PatchSet {
     pub updated_at: TimestampMs,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ValidationResult {
     pub id: String,
@@ -154,7 +153,7 @@ pub struct ValidationResult {
     pub created_at: TimestampMs,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PatchApplicationResult {
     pub patch_set: PatchSet,

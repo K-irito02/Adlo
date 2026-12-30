@@ -15,7 +15,7 @@ const noFiles = new Map();
 test("extracts backticked source paths and skips globs, commands and prose", () => {
   const text = [
     "见 `terminalXtermPool.applyGrid` 与 `src/app/features/terminal/terminalXtermPool.ts`。",
-    "通配 `crates/pty/src/*`、命令 `pnpm run check:changed`、外部 `references/foo.ts`。",
+    "通配 `crates/pty/src/*`、命令 `pnpm run check:fast`、外部 `references/foo.ts`。",
     "锚点 `src/app/stores/slices/tabLocation.ts:12-34` 仍应被抽取。",
   ].join("\n");
   const paths = extractDocSourcePaths(text).map((entry) => entry.path);

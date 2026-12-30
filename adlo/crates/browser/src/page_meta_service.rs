@@ -8,10 +8,10 @@ use crate::meta_merge::{
 };
 use crate::site_meta_cache::{SiteMetaCacheEntry, SiteMetaCacheStore, normalize_cache_key};
 
-/// 成功条目默认容量（对齐前端 `SITE_META_MAX_ENTRIES`）。
+/// 成功条目默认容量。
 const SITE_META_MAX_SUCCESS_ENTRIES: usize = 1200;
-/// favicon data-URI 默认总字节容量（对齐前端 `SITE_META_MAX_FAVICON_CHARS`）。
-/// data-URI 为 base64 ASCII，`.len()` 字节数与前端字符计数同口径。
+/// favicon data-URI 默认总字节容量。
+/// data-URI 为 base64 ASCII，`.len()` 字节数即字符数。
 const SITE_META_MAX_FAVICON_CHARS: usize = 16 * 1024 * 1024;
 /// 失败墓碑条目默认容量。
 const SITE_META_MAX_TOMBSTONES: usize = 1800;
@@ -635,8 +635,7 @@ mod tests {
 
     #[tokio::test]
     async fn upsert_and_remove_update_memory_and_store() {
-        // 前端写路径（tauri/preview 双端一致）：upsert 写内存 + 磁盘且键归一化，
-        // remove 同步删除。
+        // 写路径：upsert 写内存 + 磁盘且键归一化，remove 同步删除。
         let (svc, dir) = open_service("upsert-remove");
         let mut entries = HashMap::new();
         entries.insert(

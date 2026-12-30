@@ -13,7 +13,7 @@ pub mod install_opencode;
 pub mod spec;
 
 /// `ProgressTask::begin(kind, ...)` 的 kind 命名空间（dsh 版本任务）。
-/// 纯字符串常量，不是旧的枚举/别名层；线装值必须与前端轮询过滤保持一致。
+/// 纯字符串常量，不是旧的枚举/别名层；取值供 Rune 客户端任务过滤匹配。
 pub mod task_kind {
     pub const INSTALL: &str = "dsh-install";
     pub const UNINSTALL: &str = "dsh-uninstall";
@@ -1916,10 +1916,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// 跨语言契约：`VersionStatus` 的序列化必须与前端共享夹具逐字段一致。
-    /// 改字段/改 camelCase 命名时，两侧测试会同时失败（夹具是唯一真源）。
+    /// 序列化契约：`VersionStatus` 的 JSON 字段形状由本 crate 夹具锁定；
+    /// 改字段或 camelCase 命名时由本测试捕获。
     #[test]
-    fn version_status_matches_shared_frontend_fixture() {
+    fn version_status_matches_fixture() {
         let raw = include_str!("harness-version-status.fixture.json");
         let expected: serde_json::Value = serde_json::from_str(raw).expect("parse fixture");
         let status = VersionStatus {
@@ -1934,10 +1934,10 @@ mod tests {
         assert_eq!(serde_json::to_value(&status).expect("serialize"), expected);
     }
 
-    /// 跨语言契约：前端 mock 纯规则夹具（`mock/harnessRules.ts`）与 Rust
-    /// `parse_catalog` / `merge_catalog` / `resolve_effective_source` / semver 排序一致。
+    /// 夹具回归：锁定 `parse_catalog` / `merge_catalog` /
+    /// `resolve_effective_source` / semver 排序行为。
     #[test]
-    fn frontend_harness_rules_fixture_parity() {
+    fn harness_rules_fixture_parity() {
         let raw = include_str!("harness-rules-parity.fixture.json");
         let fixture: serde_json::Value = serde_json::from_str(raw).expect("parse parity fixture");
         let policy_of = |value: &serde_json::Value| -> &spec::CatalogPolicy {

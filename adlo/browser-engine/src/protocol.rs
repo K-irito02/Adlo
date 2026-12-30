@@ -1,58 +1,9 @@
 //! Wire protocol primitives for the Adlo Browser Engine sidecar.
 //!
-//! Ported from OpenCode `apps/browser-engine/src/wire/mod.rs` (MIT, see
-//! `NOTICE.md`). The full HostMsg/EngineMsg enum set is ported with the CEF OSR
-//! host loop; this module owns the shared framing constants and small enums.
+//! Owns newline-delimited JSON framing and base64 frame-payload encoding; the
+//! wire message/type definitions live in [`crate::wire`].
 
-use serde::{Deserialize, Serialize};
-
-pub const MOD_SHIFT: u8 = 1 << 0;
-pub const MOD_CTRL: u8 = 1 << 1;
-pub const MOD_ALT: u8 = 1 << 2;
-pub const MOD_CMD: u8 = 1 << 3;
-/// Damage-aware shared-memory CPU OSR transport version negotiated in Hello/Ready.
-pub const CPU_SHM_PROTOCOL_VERSION: u32 = 1;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Playback {
-    #[default]
-    Idle,
-    Started,
-    Playing,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CpuPixelFormat {
-    #[default]
-    Bgra8Premul,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PointerBtn {
-    #[default]
-    Primary,
-    Secondary,
-    Middle,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CursorKind {
-    #[default]
-    Default,
-    Pointer,
-    Text,
-    Crosshair,
-    ResizeColumn,
-    ResizeRow,
-    Grab,
-    Grabbing,
-    NotAllowed,
-    Move,
-}
+use serde::Serialize;
 
 /// Encode one newline-delimited JSON wire message.
 pub fn encode_line<T: Serialize>(message: &T) -> Result<String, serde_json::Error> {
@@ -85,14 +36,21 @@ pub fn base64_encode(data: &[u8]) -> String {
     out
 }
 
-/// Decode one newline-delimited JSON wire message.
-pub fn decode_line<T: for<'de> Deserialize<'de>>(line: &str) -> Result<T, serde_json::Error> {
+/// Decode one newline-delimited JSON wire message (test helper).
+#[cfg(test)]
+pub fn decode_line<T: for<'de> serde::Deserialize<'de>>(
+    line: &str,
+) -> Result<T, serde_json::Error> {
     serde_json::from_str(line.trim_end_matches(['\r', '\n']))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::{
+        CPU_SHM_PROTOCOL_VERSION, CookieSameSite, CpuPixelFormat, CursorKind, MOD_ALT, MOD_CMD,
+        MOD_CTRL, MOD_SHIFT, Playback, PointerBtn,
+    };
 
     #[test]
     fn wire_constants_match_reference_protocol() {
@@ -124,9 +82,9 @@ mod tests {
 
     #[test]
     fn line_framing_roundtrips_newline_delimited_json() {
-        let encoded = encode_line(&Playback::Playing).unwrap();
+        let encoded = encode_line(&CookieSameSite::Lax).unwrap();
         assert!(encoded.ends_with('\n'));
-        assert_eq!(decode_line::<Playback>(&encoded).unwrap(), Playback::Playing);
-        assert!(decode_line::<Playback>("not-json").is_err());
+        assert_eq!(decode_line::<CookieSameSite>(&encoded).unwrap(), CookieSameSite::Lax);
+        assert!(decode_line::<CookieSameSite>("not-json").is_err());
     }
 }

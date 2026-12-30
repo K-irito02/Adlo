@@ -9,8 +9,8 @@
  * CI 等待：默认对包含 main 的推送等 GitHub CI 到终态（成功 0 / 失败 1 / 读取超时 2）；
  * `--watch-ci` 仍接受为兼容别名，`--no-watch-ci` 显式跳过（CI 结果仍可用 `pnpm run ci:status` 查）。
  *
- * 为什么（2026-11-21 retro）：两个 remote 各自触发一次 pre-push，`check:repo` +
- * `check:changed` 会在同一条提交上重复跑（首推约 5 分钟）。这里先按正常流程推
+ * 为什么（2026-11-21 retro）：两个 remote 各自触发一次 pre-push，`check:repo` 与
+ * `check:fast` 等门禁会在同一条提交上重复跑（首推约 5 分钟）。这里先按正常流程推
  * 第一个远程（钩子照常执行），成功后第二个远程用 `--no-verify`：两次推送的是
  * 同一批 SHA，门禁结论对第二个远程同样成立。最后用 `ls-remote` 校验两端 SHA。
  *
@@ -340,7 +340,7 @@ function main() {
   REMOTES.forEach((remote, index) => {
     const args = ["push"];
     if (index > 0) {
-      // 同一批 SHA 已在第一个远程过门禁；避免重复执行 check:repo + check:changed。
+      // 同一批 SHA 已在第一个远程过门禁；避免重复执行 check:repo 与 check:fast 等门禁。
       args.push("--no-verify");
     }
     args.push(remote, ...targets);

@@ -834,8 +834,3 @@ mod wasm {
 
 #[cfg(target_arch = "wasm32")]
 pub use wasm::{probe_snapshot as wasm_probe_snapshot, recheck as wasm_recheck};
-
-#[cfg(target_arch = "wasm32")]
-pub async fn wasm_workspace_op(_base_url: &str, _op: &WorkspaceOp) -> WorkspaceUpdate {
-    WorkspaceUpdate::Error("浏览器模式暂不支持工作区操作，请在桌面端执行".to_string())
-}

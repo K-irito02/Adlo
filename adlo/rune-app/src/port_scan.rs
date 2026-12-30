@@ -15,28 +15,6 @@ pub fn default_ports() -> Vec<u16> {
     vec![3080, 5173, 9333]
 }
 
-#[cfg(test)]
-pub fn parse_port_list(input: &str) -> Result<Vec<u16>, String> {
-    let mut ports = Vec::new();
-    for token in input.split(|c: char| c == ',' || c.is_whitespace()) {
-        let token = token.trim();
-        if token.is_empty() {
-            continue;
-        }
-        let port: u16 = token.parse().map_err(|_| format!("无效端口：{token}"))?;
-        if port == 0 {
-            return Err("端口必须在 1-65535 之间".to_string());
-        }
-        if !ports.contains(&port) {
-            ports.push(port);
-        }
-    }
-    if ports.is_empty() {
-        return Err("请至少输入一个端口".to_string());
-    }
-    Ok(ports)
-}
-
 pub fn scan_ports(ports: &[u16]) -> Vec<PortScanEntry> {
     let timeout = Duration::from_millis(150);
     ports
@@ -55,15 +33,6 @@ pub fn scan_ports(ports: &[u16]) -> Vec<PortScanEntry> {
 mod tests {
     use super::*;
     use std::net::TcpListener;
-
-    #[test]
-    fn parses_deduplicated_port_lists_and_rejects_bad_tokens() {
-        assert_eq!(parse_port_list("3080, 5173 3080\n9333").unwrap(), vec![3080, 5173, 9333]);
-        assert!(parse_port_list("0").is_err());
-        assert!(parse_port_list("70000").is_err());
-        assert!(parse_port_list("abc").is_err());
-        assert!(parse_port_list("  ").is_err());
-    }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]

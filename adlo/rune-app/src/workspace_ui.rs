@@ -312,7 +312,7 @@ pub fn files_view(state: &State, t: &Theme, lang: Lang) -> El {
         },
     );
     if let Some(selected) = &ws.selected_file {
-        root = root.child(selected_file_bar(state, selected, t, lang));
+        root = root.child(selected_file_bar(selected, t, lang));
     }
     root
 }
@@ -707,8 +707,7 @@ fn tree_nodes(
     col_el
 }
 
-fn selected_file_bar(state: &State, selected: &SelectedFile, t: &Theme, lang: Lang) -> El {
-    let _ = state;
+fn selected_file_bar(selected: &SelectedFile, t: &Theme, lang: Lang) -> El {
     let ws_path = selected.workspace_path.clone();
     let rel = selected.relative_path.clone();
     let rename_ws = ws_path.clone();

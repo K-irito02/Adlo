@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { STEPS } from "./check-all.mjs";
 
 /**
  * Release-boundary guards for the Rune-only shell. These replace the old
@@ -44,12 +45,9 @@ test("rune config defines production identity and dual-source updater endpoints"
 
 test("check:all never launches the desktop E2E suite", () => {
   const checkAll = packageJson.scripts?.["check:all"] ?? "";
-  assert.ok(checkAll, "package.json is missing check:all");
-  assert.doesNotMatch(
-    checkAll,
-    /(^|[\s&|])e2e([\s:&|]|$)/,
-    "check:all must not include the GUI-launching e2e suite",
-  );
+  assert.ok(checkAll.includes("scripts/check-all.mjs"), "check:all must run scripts/check-all.mjs");
+  const e2eSteps = STEPS.filter((step) => /^e2e(?::|$)/.test(step));
+  assert.deepEqual(e2eSteps, [], "check:all STEPS must not include the GUI-launching e2e suite");
 });
 
 test("rune release flow signs with the configured key before writing manifests", () => {

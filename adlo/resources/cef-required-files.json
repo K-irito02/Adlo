@@ -1,0 +1,14 @@
+[
+  "Adlo Browser Engine/adlo-browser-engine.exe",
+  "Adlo Browser Engine/adlo-browser-engine.dll",
+  "Adlo Browser Engine/chrome_elf.dll",
+  "Adlo Browser Engine/libcef.dll",
+  "Adlo Browser Engine/dxcompiler.dll",
+  "Adlo Browser Engine/resources.pak",
+  "Adlo Browser Engine/icudtl.dat",
+  "Adlo Browser Engine/chrome_200_percent.pak",
+  "Adlo Browser Engine/v8_context_snapshot.bin",
+  "Adlo Browser Engine/chrome_100_percent.pak",
+  "Adlo Browser Engine/CREDITS.html",
+  "Adlo Browser Engine/LICENSE.txt"
+]

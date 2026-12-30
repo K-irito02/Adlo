@@ -202,6 +202,7 @@ fn choice_button(
 pub(crate) const ENVIRONMENT_RUNBOOKS: &[(&str, &str)] = &[
     ("env-node", include_str!("../../resources/runbooks/env-node.md")),
     ("env-git-bash", include_str!("../../resources/runbooks/env-git-bash.md")),
+    ("env-cef", include_str!("../../resources/runbooks/env-cef.md")),
     ("env-webview2", include_str!("../../resources/runbooks/env-webview2.md")),
     ("env-adlserver", include_str!("../../resources/runbooks/env-adlserver.md")),
     ("env-net-download", include_str!("../../resources/runbooks/env-net-download.md")),

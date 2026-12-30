@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 // 注：`rename_all` 现仅约束序列化（反序列化走下方手写 `Deserialize`，复用
 // 大小写不敏感的 `FromStr`）；线格式仍为全小写 snake_case。
 #[serde(rename_all = "snake_case")]
@@ -46,7 +45,7 @@ impl std::fmt::Display for LogMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
     Light,
@@ -54,7 +53,7 @@ pub enum ThemeMode {
     System,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
     Light,
@@ -62,7 +61,7 @@ pub enum Theme {
 }
 
 /// 内部网址链接的默认打开落点：`middle` = 中心新标签，`panel` = 右侧浏览器面板新标签。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 // 注：`rename_all` 现仅约束序列化（反序列化走下方手写 `Deserialize`，与 LogLevel 同口径）。
 #[serde(rename_all = "lowercase")]
 pub enum LinkOpenMethod {
@@ -92,7 +91,7 @@ impl std::str::FromStr for LinkOpenMethod {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum LanguageCode {
     ZhCn,
@@ -110,7 +109,7 @@ impl LanguageCode {
 
 /// 日志详细程度。声明顺序即 verbosity 顺序（`Error` 最粗 … `Trace` 最细），
 /// 因此 `Ord` 可直接用于 `max_verbosity`（取更详细者）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, TS, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Default)]
 // 注：`rename_all` 现仅约束序列化（反序列化走下方手写 `Deserialize`）。
 #[serde(rename_all = "lowercase")]
 pub enum LogLevel {
@@ -140,8 +139,8 @@ impl LogLevel {
 
 impl std::str::FromStr for LogLevel {
     type Err = String;
-    /// 输入侧宽容（含 `"warning"` 别名）；序列化/TS 线格式恒为 `"warn"`
-    ///（input-only alias，后人勿误以为 wire 格式含 `warning`）。
+    /// 输入侧宽容（含 `"warning"` 别名）；序列化输出为 `"warn"`
+    ///（input-only alias，wire 格式不含 `warning`）。
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
             "error" => Ok(Self::Error),
@@ -169,57 +168,35 @@ impl std::fmt::Display for LogLevel {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AppPreferencePatch {
-    #[ts(optional)]
     pub language: Option<String>,
-    #[ts(optional)]
     pub theme_mode: Option<ThemeMode>,
-    #[ts(optional)]
     pub log_level: Option<LogLevel>,
-    #[ts(optional)]
     pub terminal_log_mode: Option<LogMode>,
-    #[ts(optional)]
     pub debug_log_mode: Option<LogMode>,
-    #[ts(optional)]
     pub keybinds: Option<std::collections::BTreeMap<String, String>>,
-    #[ts(optional)]
     pub fonts: Option<FontPreferences>,
-    #[ts(optional)]
     pub max_concurrent_workspaces: Option<usize>,
-    #[ts(optional)]
     pub workspace_priority_ids: Option<Vec<String>>,
-    #[ts(optional)]
     pub workspace_deferred_ids: Option<Vec<String>>,
-    #[ts(optional)]
     pub workspace_natural_order: Option<Vec<String>>,
-    #[ts(optional)]
     pub browser_inactive_tab_suspend_ms: Option<u64>,
-    #[ts(optional)]
     pub link_open_method: Option<LinkOpenMethod>,
-    #[ts(optional)]
     pub agent_link_intercept: Option<bool>,
-    #[ts(optional)]
     pub agent_site_whitelist: Option<Vec<AgentSiteAllowEntry>>,
-    #[ts(optional)]
     pub agent_site_rules: Option<Vec<AgentSiteRule>>,
-    #[ts(optional)]
     pub agent_site_overrides: Option<Vec<AgentSiteOverride>>,
-    #[ts(optional)]
     pub reset_agent_site_rules: Option<bool>,
-    #[ts(optional)]
     pub reset_agent_site_overrides: Option<bool>,
-    #[ts(optional)]
     pub reset_agent_site_override: Option<String>,
-    #[ts(optional)]
     pub browser_suspend_whitelist_enabled: Option<bool>,
-    #[ts(optional)]
     pub browser_suspend_whitelist: Option<Vec<AgentSiteAllowEntry>>,
 }
 
 /// How a rule's `value` should be matched against the clicked element attribute.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum AgentSiteRulePathPreset {
     /// Built-in local path forms (file://, drive letters, UNC). Attribute values
@@ -231,7 +208,7 @@ pub enum AgentSiteRulePathPreset {
 }
 
 /// What the intercepted agent-site link should open in the app.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum AgentSiteInterceptAction {
     /// Open the matched value in the right-side file panel.
@@ -242,7 +219,7 @@ pub enum AgentSiteInterceptAction {
 }
 
 /// One agent-site interception rule. Users can copy/edit even the built-in default.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSiteRule {
     pub id: String,
@@ -263,7 +240,7 @@ pub struct AgentSiteRule {
 }
 
 /// Per-site override stored beside the global rules.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSiteOverride {
     pub origin: String,
@@ -290,28 +267,24 @@ fn default_agent_site_attributes() -> Vec<String> {
 }
 
 /// Agent-site allowlist entry: optional display alias plus a normalized origin.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSiteAllowEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub alias: Option<String>,
     pub origin: String,
 }
 
 /// User-defined font preferences. All fields optional — `None` means "use default".
-#[derive(Debug, Clone, Serialize, Deserialize, Default, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct FontPreferences {
-    #[ts(optional)]
     pub ui_font: Option<String>,
-    #[ts(optional)]
     pub code_font: Option<String>,
-    #[ts(optional)]
     pub terminal_font: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigSnapshot {
     pub language: String,
@@ -360,25 +333,21 @@ fn default_browser_inactive_tab_suspend_ms() -> u64 {
     900_000
 }
 
-/// 运行形态：桌面壳（Tauri WebView）或浏览器（ad-server HTTP 客户端）。
+/// 运行形态：Rune 界面经 ad-server HTTP 客户端连接。
 ///
-/// 由各自的宿主填充，不靠前端猜测 —— 同一份 `AppInfo` 契约在两种形态下
-/// 如实回答「这个界面跑在什么壳里」。见「关于」组的运行时行。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// 由宿主填充，不靠界面猜测 —— `AppInfo` 如实回答「这个界面跑在什么壳里」。
+/// 见「关于」组的运行时行。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RuntimeShell {
-    Tauri,
     Browser,
 }
 
 /// 应用自身运行时信息（不是用户机器上的 Node/Git 等工具链 —— 那些属于环境组）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeInfo {
     pub shell: RuntimeShell,
-    /// Tauri 版本；浏览器形态为 `None`。
-    #[serde(default)]
-    pub tauri_version: Option<String>,
     /// 渲染引擎版本：桌面为 WebView2 运行时版本，浏览器为客户端引擎版本。
     /// 取不到时为 `None`（界面显示「未知」，不编造）。
     #[serde(default)]
@@ -397,7 +366,7 @@ pub struct RuntimeInfo {
     pub perf_telemetry_enabled: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfo {
     pub app_name: String,
@@ -413,7 +382,7 @@ pub struct AppInfo {
 ///
 /// 被锁字段仍会落盘（下次无 CLI 覆盖启动时生效），但本次运行期保持 CLI 值；
 /// 前端凭此弹"下次启动生效"提示，消除双进程静默分歧（Phase 4 F3）。
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdatePreferencesResult {
     pub info: AppInfo,
@@ -421,7 +390,7 @@ pub struct UpdatePreferencesResult {
     pub session_locked_fields: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LogEntrySummary {
     pub timestamp: super::TimestampMs,

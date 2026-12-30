@@ -3,7 +3,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
 use chrono::Utc;
 use serde::Serialize;
@@ -17,115 +16,6 @@ use super::download_types::{
 };
 use adl_errors::AppError;
 use adl_storage::Database;
-
-/// Remove orphaned WebView2 staging files (`{GUID}.tmp`) that the browser
-/// engine leaves in the destination folder when a transfer ends before it can
-/// rename its staging file to the final target (see
-/// MicrosoftEdge/WebView2Feedback#3356). These are invisible to our own code
-/// (we only ever write `.crdownload`), but a non-technical user can be confused
-/// by the leftover GUID-named `.tmp` files sitting next to their downloads.
-///
-/// Safety: only files whose name matches WebView2's `{GUID}.tmp` staging shape
-/// AND whose modification time is at least `grace_secs` old are removed — an
-/// arbitrary `.tmp` file from another application is never touched, and a
-/// staging file actively being written by an in-progress download in the same
-/// directory is not deleted within the grace window (on Windows a still-locked
-/// file fails to delete anyway, leaving a warn log).
-const TMP_ORPHAN_GRACE_SECS: u64 = 30;
-
-/// Whether `name` matches WebView2's download staging shape `{GUID}.tmp`
-/// (`GUID` = 8-4-4-4-12 hex digits). The `.tmp` extension is matched
-/// case-insensitively because the destination folder may live on a
-/// case-insensitive filesystem (Windows/macOS).
-fn is_webview2_staging_tmp(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    let Some(inner) = lower
-        .strip_prefix('{')
-        .and_then(|n| n.strip_suffix(".tmp"))
-        .and_then(|n| n.strip_suffix('}'))
-    else {
-        return false;
-    };
-    if inner.len() != 36 {
-        return false;
-    }
-    inner.as_bytes().iter().enumerate().all(|(i, b)| {
-        if matches!(i, 8 | 13 | 18 | 23) { *b == b'-' } else { b.is_ascii_hexdigit() }
-    })
-}
-
-fn cleanup_orphaned_tmp_files(file_path: &str, grace_secs: u64) {
-    let Some(dir) = Path::new(file_path).parent() else { return };
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) => {
-            tracing::debug!(
-                dir = %dir.display(),
-                error = %e,
-                "[ADL-DL] cleanup_orphaned_tmp_files: cannot list directory; skipping"
-            );
-            return;
-        },
-    };
-    let now = SystemTime::now();
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if !is_webview2_staging_tmp(&name) {
-            continue;
-        }
-        let meta = match entry.metadata() {
-            Ok(meta) => meta,
-            Err(e) => {
-                // The file can vanish between read_dir and metadata (a sibling
-                // cleanup or the user deleting it) — benign, log at debug.
-                // modified()/duration_since() failures are rarer clock-skew
-                // races and intentionally left silent in this best-effort sweep.
-                tracing::debug!(
-                    file = %name,
-                    dir = %dir.display(),
-                    error = %e,
-                    "[ADL-DL] cleanup_orphaned_tmp_files: cannot stat candidate; skipping"
-                );
-                continue;
-            },
-        };
-        // A file-like name could still be a directory; never attempt to remove it.
-        if !meta.is_file() {
-            continue;
-        }
-        let Ok(modified) = meta.modified() else { continue };
-        let Ok(age) = now.duration_since(modified) else { continue };
-        if age.as_secs() < grace_secs {
-            continue;
-        }
-        match fs::remove_file(entry.path()) {
-            Ok(()) => tracing::debug!(
-                file = %name,
-                dir = %dir.display(),
-                "[ADL-DL] cleanup_orphaned_tmp_files: removed orphaned WebView2 staging temp"
-            ),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                // A concurrent sweep (another download in the same directory) may
-                // have already removed the file — benign, log at debug to avoid
-                // misleading "in use" noise. (Directories can't reach here: the
-                // is_file() guard above already skipped them.)
-                tracing::debug!(
-                    file = %name,
-                    dir = %dir.display(),
-                    error = %e,
-                    "[ADL-DL] cleanup_orphaned_tmp_files: remove_file returned NotFound (concurrent cleanup)"
-                );
-            },
-            Err(e) => tracing::warn!(
-                file = %name,
-                dir = %dir.display(),
-                error = %e,
-                "[ADL-DL] cleanup_orphaned_tmp_files: failed to remove staging temp (probably in use)"
-            ),
-        }
-    }
-}
 
 #[derive(Clone)]
 pub struct DownloadManager {
@@ -173,7 +63,6 @@ pub struct DownloadMigrationResult {
     pub failed: usize,
 }
 
-#[allow(dead_code)]
 impl DownloadManager {
     pub fn new(db: Database) -> Self {
         let settings = Self::load_settings(&db).unwrap_or_default();
@@ -1312,9 +1201,6 @@ impl DownloadManager {
                 }
             }
             self.resumability.lock().ok().map(|mut m| m.remove(&record.url));
-            // Legacy staging `{GUID}.tmp` files may exist in the destination
-            // folder; clean them up like `.crdownload` above.
-            cleanup_orphaned_tmp_files(&record.file_path, TMP_ORPHAN_GRACE_SECS);
         }
 
         Ok(())
@@ -1493,9 +1379,6 @@ impl DownloadManager {
         // URL won't be probed again; keeps the map bounded).
         if let Ok(record) = self.get_record(id) {
             self.resumability.lock().ok().map(|mut m| m.remove(&record.url));
-            // Legacy `{GUID}.tmp` staging files may remain in the destination
-            // folder; clean stale ones so users do not see temp files.
-            cleanup_orphaned_tmp_files(&record.file_path, TMP_ORPHAN_GRACE_SECS);
         }
 
         self.active_downloads
@@ -2051,8 +1934,8 @@ pub(crate) fn get_download_resume_mode(
         Some("UserCanceled") | Some("UserShutdown") | Some("FileMalicious") => {
             return ResumeMode::Invalid;
         },
-        // ResumeFailed / legacy WebView2InternalError can try HTTP Range resume.
-        Some("ResumeFailed") | Some("WebView2InternalError") => {},
+        // ResumeFailed can try HTTP Range resume.
+        Some("ResumeFailed") => {},
         // User-initiated pause records the user intent; caller flags may require
         // explicit action.
         Some("UserPaused") => {},
@@ -3470,79 +3353,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let _ =
             std::fs::remove_file(std::env::temp_dir().join("adl-download-mgr-complete-size.db"));
-    }
-
-    #[test]
-    fn cleanup_orphaned_tmp_files_removes_stale_and_keeps_others() {
-        // Legacy `{GUID}.tmp` staging files can remain after an interrupted
-        // download. Cleanup removes only stale staging files (age >= grace) and
-        // leaves recent, arbitrary `.tmp`, and non-`.tmp` files intact.
-        let dir = std::env::temp_dir().join("adl-dl-tmp-cleanup");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create dir");
-
-        let recent = dir.join("{11111111-1111-1111-1111-111111111111}.tmp");
-        let stale = dir.join("{22222222-2222-2222-2222-222222222222}.tmp");
-        let other_tmp = dir.join("notes.tmp");
-        let normal = dir.join("final.exe");
-        std::fs::write(&recent, b"recent").expect("write recent");
-        std::fs::write(&stale, b"stale").expect("write stale");
-        std::fs::write(&other_tmp, b"other").expect("write other");
-        std::fs::write(&normal, b"final").expect("write final");
-
-        let file_path = dir.join("final.exe");
-
-        // A freshly created `{GUID}.tmp` file (age ~0) is within a large grace
-        // period and must be preserved.
-        cleanup_orphaned_tmp_files(file_path.to_str().unwrap(), 3600);
-        assert!(recent.exists(), "fresh WebView2 staging tmp must be kept when within grace");
-        assert!(stale.exists(), "fresh WebView2 staging tmp must be kept when within grace");
-        assert!(other_tmp.exists(), "arbitrary .tmp must never be removed");
-        assert!(normal.exists(), "non-.tmp file must never be removed");
-
-        // grace = 0: every `{GUID}.tmp` file is stale and must be removed, but
-        // arbitrary `.tmp` and non-`.tmp` files are still untouched.
-        cleanup_orphaned_tmp_files(file_path.to_str().unwrap(), 0);
-        assert!(!recent.exists(), "stale WebView2 staging tmp must be removed when grace is 0");
-        assert!(!stale.exists(), "stale WebView2 staging tmp must be removed when grace is 0");
-        assert!(other_tmp.exists(), "arbitrary .tmp must never be removed");
-        assert!(normal.exists(), "non-.tmp file must never be removed");
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn is_webview2_staging_tmp_matches_only_guid_shape() {
-        // Guard against H1 regression: the matcher must accept only WebView2's
-        // `{8-4-4-4-12 hex}.tmp` staging shape (case-insensitive) and reject every
-        // other naming form, so unrelated user `.tmp` files are never deleted.
-        let accept = [
-            "{11111111-1111-1111-1111-111111111111}.tmp",
-            "{22222222-2222-2222-2222-222222222222}.TMP",
-            "{abcdef12-3456-7890-abcd-ef1234567890}.tmp",
-            "{ABCDEF12-3456-7890-ABCD-EF1234567890}.tmp",
-        ];
-        for name in accept {
-            assert!(is_webview2_staging_tmp(name), "should accept {name}");
-        }
-
-        let reject = [
-            "notes.tmp",
-            "download.tmp",
-            "{11111111-1111-1111-1111-111111111111}",
-            "11111111-1111-1111-1111-111111111111.tmp",
-            "{11111111-1111-1111-1111-11111111111}.tmp",
-            "{11111111-1111-1111-1111-1111111111111}.tmp",
-            "{gggggggg-1111-1111-1111-111111111111}.tmp",
-            "{11111111-1111-1111-1111-11111111111g}.tmp",
-            "{11111111-1111_1111-1111-111111111111}.tmp",
-            "{11111111-1111-1111-1111-111111111111}.tmp.bak",
-            "{11111111-1111-1111-1111-111111111111}.tmp ",
-            "x{11111111-1111-1111-1111-111111111111}.tmp",
-        ];
-        for name in reject {
-            assert!(!is_webview2_staging_tmp(name), "should reject {name}");
-        }
     }
 
     #[test]

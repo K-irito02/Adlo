@@ -93,7 +93,7 @@ pub struct ForeignScanDto {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreflightIssueDto {
-    /// 分类 key（与前端 `CATEGORY_COPY` 键一致）；`None` = 根级问题（如磁盘空间、root 检查）。
+    /// 分类 key（供界面分类展示）；`None` = 根级问题（如磁盘空间、root 检查）。
     pub category: Option<String>,
     pub message: String,
 }

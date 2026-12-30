@@ -21,23 +21,15 @@ use crate::baseline::CefBaseline;
 pub const HOSTED_NAME: &str = "env-hosted/cef";
 /// Marker inside each installed version dir (same as manifest `hosted.marker`).
 pub const MARKER_REL: &str = "Adlo Browser Engine/adlo-browser-engine.exe";
-/// Engine executables/libraries that must all be present for a usable install.
-pub const REQUIRED_REL: &[&str] = &[
-    MARKER_REL,
-    "Adlo Browser Engine/adlo-browser-engine.dll",
-    "Adlo Browser Engine/chrome_elf.dll",
-    "Adlo Browser Engine/libcef.dll",
-    "Adlo Browser Engine/dxcompiler.dll",
-    "Adlo Browser Engine/resources.pak",
-    "Adlo Browser Engine/icudtl.dat",
-    "Adlo Browser Engine/chrome_200_percent.pak",
-    "Adlo Browser Engine/v8_context_snapshot.bin",
-    "Adlo Browser Engine/chrome_100_percent.pak",
-    "Adlo Browser Engine/CREDITS.html",
-    "Adlo Browser Engine/LICENSE.txt",
-];
+const REQUIRED_REL_JSON: &str = include_str!("../../../../resources/cef-required-files.json");
+
+/// Engine binary and runtime assets required for a usable hosted install.
+fn required_rel() -> Vec<&'static str> {
+    serde_json::from_str(REQUIRED_REL_JSON).expect("bundled cef-required-files.json parses")
+}
+
 /// Release index target key for the first supported platform.
-pub const TARGET_WINDOWS_X64: &str = "windows-x64";
+const TARGET_WINDOWS_X64: &str = "windows-x64";
 
 /// System-side detection outcome (same shape as `node`/`git`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,7 +157,7 @@ fn write_selected(data_dir: &Path, version: &str) -> Result<(), AppError> {
 }
 
 fn is_complete(version_dir: &Path) -> bool {
-    REQUIRED_REL.iter().all(|rel| version_dir.join(rel).is_file())
+    required_rel().iter().all(|rel| version_dir.join(rel).is_file())
 }
 
 fn installed_versions(data_dir: &Path) -> Vec<Version> {
@@ -438,7 +430,12 @@ fn extract_zip(archive: &Path, staging: &Path) -> Result<(), AppError> {
         }
     }
     if !is_complete(staging) {
-        return Err(bad(format!("cef archive lacks required engine files ({MARKER_REL})")));
+        let missing: Vec<&str> =
+            required_rel().into_iter().filter(|rel| !staging.join(rel).is_file()).collect();
+        return Err(bad(format!(
+            "cef archive lacks required engine files: {}",
+            missing.join(", ")
+        )));
     }
     Ok(())
 }
@@ -610,8 +607,8 @@ mod tests {
         let file = std::fs::File::create(path).expect("create zip");
         let mut zip = zip::ZipWriter::new(file);
         let options = zip::write::SimpleFileOptions::default();
-        for rel in REQUIRED_REL {
-            zip.start_file(*rel, options).expect("start file");
+        for rel in required_rel() {
+            zip.start_file(rel, options).expect("start file");
             zip.write_all(rel.as_bytes()).expect("write");
         }
         zip.finish().expect("finish zip");
@@ -645,7 +642,7 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("adl_cef_incomplete_{}", nanos()));
         let dir = tmp.join("Adlo Browser Engine");
         std::fs::create_dir_all(&dir).unwrap();
-        for rel in REQUIRED_REL {
+        for rel in required_rel() {
             let path = tmp.join(rel);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent).unwrap();
@@ -655,6 +652,29 @@ mod tests {
         assert!(is_complete(&tmp));
         std::fs::remove_file(tmp.join("Adlo Browser Engine/resources.pak")).unwrap();
         assert!(!is_complete(&tmp));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn extract_zip_reports_missing_required_files() {
+        let tmp = std::env::temp_dir().join(format!("adl_cef_zip_missing_{}", nanos()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let archive = tmp.join("engine.zip");
+        let file = std::fs::File::create(&archive).expect("create zip");
+        let mut zip = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default();
+        for rel in required_rel() {
+            if rel == "Adlo Browser Engine/resources.pak" {
+                continue;
+            }
+            zip.start_file(rel, options).expect("start file");
+            zip.write_all(rel.as_bytes()).expect("write");
+        }
+        zip.finish().expect("finish zip");
+        let staging = tmp.join("staging");
+        std::fs::create_dir_all(&staging).unwrap();
+        let err = extract_zip(&archive, &staging).expect_err("incomplete archive must fail");
+        assert!(err.to_string().contains("Adlo Browser Engine/resources.pak"), "{err}");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

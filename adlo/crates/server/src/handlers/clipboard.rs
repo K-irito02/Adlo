@@ -1,7 +1,6 @@
-//! Clipboard domain HTTP handlers — exposed to the browser-preview frontend so
-//! it can reach clipboard history without a Tauri backend. Mirrors the Tauri
-//! `clipboard_list/remove/clear` commands (Task 6) over
-//! `crate::ipc::to_response` (`IpcResult`).
+//! Clipboard domain HTTP handlers — served by adl-server for the Rune
+//! interface, returning clipboard history over `crate::ipc::to_response`
+//! (`IpcResult`).
 //!
 //! Routes: `list` / `remove` / `clear` / `write` / `update` (store CRUD +
 //! clipboard write-back + in-place text edit) plus the static assets
@@ -10,7 +9,7 @@
 //! `html/:filename` / `rtf/:filename` (rich-text sidecars) and
 //! `export?id=N` (the item payload streamed as a downloadable file).
 //!
-//! Clipboard change notifications are pushed to the frontend over the WebSocket
+//! Clipboard change notifications are pushed to the Rune client over the WebSocket
 //! route (`/ws/workspace` → `clipboard-changed`), not through this HTTP surface.
 //! These handlers expose the store CRUD surface plus the static asset routes;
 //! change events are deliberately not part of the HTTP contract.
@@ -231,7 +230,7 @@ async fn serve_asset(dir: &Path, filename: &str, content_type: &'static str) -> 
 }
 
 /// GET `/clipboard/thumb/:filename` — serves a stored thumbnail image (PNG) from
-/// the clipboard store's `thumbs_dir`, for the frontend `<img src>` in the
+/// the clipboard store's `thumbs_dir`, for the `<img src>` in the Rune
 /// clipboard history panel.
 pub async fn thumb(
     State(state): State<ServerState>,
@@ -241,7 +240,7 @@ pub async fn thumb(
 }
 
 /// GET `/clipboard/image/:filename` — serves the stored full-resolution PNG from
-/// the clipboard store's `images_dir`, so the frontend "zoom in" viewer can show
+/// the clipboard store's `images_dir`, so the Rune "zoom in" viewer can show
 /// the original image instead of the 256px-capped thumbnail.
 pub async fn image(
     State(state): State<ServerState>,

@@ -17,16 +17,16 @@ pub fn app_version() -> String {
         .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string())
 }
 
-/// 构造跨进程一致的 `AppInfo`（Tauri shell 与 adl-server 共用，杜绝两份契约面漂移）。
+/// 构造 `AppInfo`（adl-server 与测试共用，避免字段契约漂移）。
 ///
-/// `resolved_theme`：`System` 在**后端**统一解析为 `Light`（前端 `useThemeSync` 会用
-/// `systemPrefersDark()` 覆盖为真实值），保持与既有 shell 行为一致。
+/// `resolved_theme`：`System` 在**后端**解析为 `Light`；Rune 界面按当前
+/// `theme_mode` 与系统深浅色决定实际主题。
 ///
 /// `WorkspaceMeta` 的 verbatim 前缀剥离由调用方完成后传入 —— 该 helper 属
 /// workspace crate，kernel 不得反向依赖。
 ///
-/// `runtime` 由宿主提供（壳层读 Tauri/WebView2，ad-server 读客户端 User-Agent）：
-/// kernel 不依赖 tauri，也不该猜「当前是谁在调用」。
+/// `runtime` 由调用方提供（ad-server 读客户端 User-Agent 等）：
+/// kernel 不猜「当前是谁在调用」。
 pub fn build(
     config: &AppConfig,
     current_workspace: Option<WorkspaceMeta>,
@@ -87,7 +87,6 @@ mod tests {
     fn test_runtime() -> RuntimeInfo {
         RuntimeInfo {
             shell: adl_types::types::config::RuntimeShell::Browser,
-            tauri_version: None,
             webview_version: Some("141.0.0.0".into()),
             os: "windows".into(),
             arch: "x86_64".into(),

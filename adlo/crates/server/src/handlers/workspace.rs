@@ -357,7 +357,7 @@ struct SearchBody {
     /// 手动忽略名单（可选）：工作区相对路径，目录隐含后代；与 `.gitignore` 并集生效。
     #[serde(default)]
     excluded_paths: Vec<String>,
-    /// `.gitignore` 开关（可选）：缺省启用，与前端 `selectSearchFilter` 缺省一致。
+    /// `.gitignore` 开关（可选）：缺省启用。
     #[serde(default = "default_true")]
     use_gitignore: bool,
     /// 显式检索根（工作区绝对路径，可选）：缺省用后端当前激活工作区。

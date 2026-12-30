@@ -1,12 +1,11 @@
 #![forbid(unsafe_code)]
 
-//! Adlo shell skeleton on Rune (Slice 4).
+//! Adlo Rune shell.
 //!
-//! Shared source renders on desktop and `wasm32`; the shell talks to the local
-//! `adl-server` over HTTP (`/health`, `/env/status`, `/env/install`,
-//! `/env/recheck`, `/env/select-source`) and exposes the first-run wizard
-//! (node → git → bash → cef → dsh → opencode) plus the read-only CEF row in
-//! environment settings.
+//! Shared source renders on desktop and `wasm32`; domain requests go through
+//! the local `adl-server` HTTP/WS transport (`transport.rs`) for workspace,
+//! browser, terminal, harness, settings/environment, git visualization, patch
+//! review, and update flows. Module map: see the `mod` list below.
 
 mod background_asset;
 mod browser;
@@ -22,6 +21,8 @@ mod harness_ui;
 mod i18n;
 mod i18n_catalog;
 mod media_session;
+#[cfg(test)]
+mod media_ticks;
 mod model;
 mod patch;
 mod patch_ui;
@@ -569,27 +570,20 @@ fn request_select_host(state: &mut State) {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn start_next_harness(state: &mut State) {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        if state.harness_inflight {
-            return;
-        }
-        let Some(base_url) = state.base_url.clone() else {
-            return;
-        };
-        let Some(op) = state.harness_queue.pop_front() else {
-            return;
-        };
-        state.harness_inflight = true;
-        state.harness_latest.request((op, base_url), |(op, base_url)| {
-            let update = harness::run(&base_url, &op);
-            (op, update)
-        });
+    if state.harness_inflight {
+        return;
     }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = state;
-    }
+    let Some(base_url) = state.base_url.clone() else {
+        return;
+    };
+    let Some(op) = state.harness_queue.pop_front() else {
+        return;
+    };
+    state.harness_inflight = true;
+    state.harness_latest.request((op, base_url), |(op, base_url)| {
+        let update = harness::run(&base_url, &op);
+        (op, update)
+    });
 }
 
 fn request_harness(state: &mut State, op: harness::HarnessOp) {
@@ -2131,8 +2125,8 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         .fill(t.bg)
         .child(titlebar(state, &t, lang, insets))
         .child(el().key("titlebar-border").w_full().h(1.0).fill(t.border))
-        .child(shell_body(state, &t, lang, dark))
-        .child(status_bar(state, &t, lang))
+        .child(shell_body(state, &t, lang))
+        .child(status_bar(state, &t))
         .on_drop_files(|state: &mut State, files: &[std::path::PathBuf], _tx: &mut Tx| {
             if let Some(workspace_path) = dropped_workspace_path(files) {
                 request_workspace_op(state, WorkspaceOp::Open { workspace_path, create: false });
@@ -2356,7 +2350,7 @@ fn titlebar(state: &State, t: &Theme, lang: Lang, insets: rune::ChromeInsets) ->
         )
 }
 
-fn shell_body(state: &State, t: &Theme, lang: Lang, dark: bool) -> El {
+fn shell_body(state: &State, t: &Theme, lang: Lang) -> El {
     row()
         .key("shell-body")
         .w_full()
@@ -2364,7 +2358,7 @@ fn shell_body(state: &State, t: &Theme, lang: Lang, dark: bool) -> El {
         .min_h(0.0)
         .child(left_sidebar(state, t, lang))
         .child(center_pane(state, t, lang))
-        .child(right_panel(state, t, lang, dark))
+        .child(right_panel(state, t, lang))
 }
 
 fn left_sidebar(state: &State, t: &Theme, lang: Lang) -> El {
@@ -2502,7 +2496,7 @@ fn launcher_entry<S: 'static>(
         .child(raw_text(label).font(type_::BODY).color(t.text))
 }
 
-fn right_panel(state: &State, t: &Theme, lang: Lang, dark: bool) -> El {
+fn right_panel(state: &State, t: &Theme, lang: Lang) -> El {
     let mut switcher =
         row().key("tool-switcher").w_full().center_y().gap(2.0).padding(4.0).fill(t.surface);
     for tool in ToolId::ALL {
@@ -2529,7 +2523,7 @@ fn right_panel(state: &State, t: &Theme, lang: Lang, dark: bool) -> El {
             },
         ));
     }
-    let content = tool_content(state, t, lang, dark);
+    let content = tool_content(state, t, lang);
     col()
         .key("rightpanel")
         .w(360.0)
@@ -2550,31 +2544,18 @@ fn right_panel(state: &State, t: &Theme, lang: Lang, dark: bool) -> El {
         )
 }
 
-fn tool_content(state: &State, t: &Theme, lang: Lang, dark: bool) -> El {
-    let snapshot = state.snapshot();
+fn tool_content(state: &State, t: &Theme, lang: Lang) -> El {
     match state.shell.active_tool {
-        ToolId::Files => {
-            let _ = snapshot;
-            workspace_ui::files_view(state, t, lang)
-        },
-        ToolId::Changes => {
-            let _ = snapshot;
-            workspace_ui::changes_view(state, t, lang)
-        },
+        ToolId::Files => workspace_ui::files_view(state, t, lang),
+        ToolId::Changes => workspace_ui::changes_view(state, t, lang),
         ToolId::Browser => browser_view(state, t, lang, "panel-"),
         ToolId::Terminal => terminal_ui::terminal_view(state, t, lang, "panel-"),
         ToolId::Plugins => periph_ui::plugins_view(state, t, lang),
-        ToolId::Settings => settings_view(state, snapshot, t, lang, dark),
+        ToolId::Settings => settings_view(state, state.snapshot(), t, lang),
     }
 }
 
-fn settings_view(
-    state: &State,
-    snapshot: Option<&Snapshot>,
-    t: &Theme,
-    lang: Lang,
-    _dark: bool,
-) -> El {
+fn settings_view(state: &State, snapshot: Option<&Snapshot>, t: &Theme, lang: Lang) -> El {
     let query = state.settings_search_input.text.trim().to_lowercase();
     let search_entries = if query.is_empty() {
         Vec::new()
@@ -2698,12 +2679,8 @@ fn settings_view(
     )
 }
 
-fn status_bar(state: &State, t: &Theme, lang: Lang) -> El {
-    let status_text = if let Status::Error(error) = &state.status {
-        crate::dynamic_text(i18n::tr_status(&format!("adl-server：连接失败 · {error}")))
-    } else {
-        crate::dynamic_text(i18n::tr_status(&status_line(state)))
-    };
+fn status_bar(state: &State, t: &Theme) -> El {
+    let status_text = crate::dynamic_text(i18n::tr_status(&status_line(state)));
     let busy_or_refresh = match &state.busy {
         Some(label) => raw_text(format!("进行中：{label}"))
             .key("server-busy")
@@ -2734,7 +2711,6 @@ fn status_bar(state: &State, t: &Theme, lang: Lang) -> El {
             crate::dynamic_text(message).key("last-error").font(type_::LABEL).color(t.danger),
         );
     }
-    let _ = lang;
     status_row
 }
 

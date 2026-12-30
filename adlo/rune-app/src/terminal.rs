@@ -153,8 +153,9 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Decode a `WIRE_RENDER_FRAME` binary frame into row text (cell grid text only;
-/// colors, underline, image placements are skipped by ignoring the frame tail).
+/// Decode a `WIRE_RENDER_FRAME` binary frame into the cell grid (text plus
+/// foreground/background/underline/selection flags), cursor state, and image
+/// placements.
 pub fn decode_render_frame(bytes: &[u8]) -> Result<DecodedFrame, String> {
     let mut r = Reader::new(bytes);
     let message_type = r.u8()?;

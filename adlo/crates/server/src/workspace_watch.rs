@@ -20,9 +20,8 @@ use std::sync::Arc;
 pub(crate) const MAX_WATCHED_ROOTS: usize = 32;
 
 /// 根路径归一化：仅用于**比较/去重**，不作为回传值使用
-/// （Windows 反斜杠与大小写差异会让前端匹配失败）。
-/// 带盘符的 Windows 路径按 Windows 语义整体忽略大小写；POSIX 路径保持原样
-/// （与前端 `workspacePathMatch.ts` 同口径）。
+/// （Windows 反斜杠与大小写差异会影响界面路径匹配）。
+/// 带盘符的 Windows 路径按 Windows 语义整体忽略大小写；POSIX 路径保持原样。
 fn root_key(root: &str) -> String {
     let trimmed = root.trim().trim_end_matches(['\\', '/']);
     let without_verbatim = trimmed.strip_prefix(r"\\?\").unwrap_or(trimmed);
@@ -282,8 +281,8 @@ mod tests {
         registry.entries.keys().cloned().collect()
     }
 
-    /// 目录名带进程号：并行测试进程（如 check:changed 与单测同时跑）不会互相
-    /// 删掉对方的监听根，否则 watcher 会盯着已删除目录导致事件永不到达。
+    /// 目录名带进程号：避免并行测试进程删除对方的监听根，
+    /// 否则 watcher 会盯着已删除目录导致事件迟迟不到。
     fn unique_dir(tag: &str) -> std::path::PathBuf {
         let id = SEQ.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir()

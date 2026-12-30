@@ -108,7 +108,7 @@ pub fn load_from(path: &Path) -> Result<EnvBaseline, AppError> {
 }
 
 /// Where to look for the bundled baseline at runtime, in order:
-/// packaged layout (`<exe_dir>/resources/…`, Tauri `bundle.resources`) first,
+/// packaged layout (`<exe_dir>/resources/…`, staged by the Rune package chain) first,
 /// then the dev-tree fallback (compile-time manifest path, only exists when
 /// running from the repo). Pure for testability.
 pub fn candidates(exe_dir: &Path) -> Vec<PathBuf> {

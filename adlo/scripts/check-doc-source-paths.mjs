@@ -9,7 +9,7 @@
  *
  * 范围：
  * - 无参数：全量扫描「描述当前实现」的 `docs/architecture/**`（排除 review 归档）与 `.agents/rules/codebase-map.md`。
- * - `--base <ref>`（check:changed / pre-commit 传变更基线）：除上述全量范围外，对
+ * - `--base <ref>`（pre-commit 传变更基线）：除上述全量范围外，对
  *   `docs/analysis/{adlo,workspace}/**` 与 `docs/operations/ui-manual/**` 只检查本次新增/修改的行，
  *   避免追讨既有历史路径债务，同时拦住新引入的已删路径/符号。
  * 历史轮次（`docs/root-cause-to-close/**`、`docs/superpowers/**`）、`docs/architecture/reviews/**`

@@ -1,9 +1,8 @@
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use super::TimestampMs;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WorkspaceType {
     Node,
@@ -14,7 +13,7 @@ pub enum WorkspaceType {
     Unknown,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WorkspaceStatus {
     Initializing,
@@ -25,7 +24,7 @@ pub enum WorkspaceStatus {
     Closed,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitSnapshot {
     pub is_repo: bool,
@@ -40,7 +39,7 @@ pub struct GitSnapshot {
     pub captured_at: TimestampMs,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GitDivergeStatus {
     Synced,
@@ -49,7 +48,7 @@ pub enum GitDivergeStatus {
     Diverged,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GitSwitchMode {
     #[default]
@@ -58,7 +57,7 @@ pub enum GitSwitchMode {
     Sync,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitBranchSummary {
     pub name: String,
@@ -81,7 +80,7 @@ pub struct GitBranchSummary {
     pub worktree_path: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeInfo {
     pub branch: Option<String>,
@@ -93,7 +92,7 @@ pub struct WorktreeInfo {
     pub head: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceGitBranchSwitchInput {
     pub branch_name: String,
@@ -102,7 +101,7 @@ pub struct WorkspaceGitBranchSwitchInput {
     pub mode: GitSwitchMode,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceWorktreeEnsureInput {
     pub branch_name: String,
@@ -111,14 +110,14 @@ pub struct WorkspaceWorktreeEnsureInput {
     pub mode: GitSwitchMode,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceWorktreeRemoveInput {
     pub branch_name: String,
     pub force: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceGitBranchCreateInput {
     pub branch_name: String,
@@ -126,7 +125,7 @@ pub struct WorkspaceGitBranchCreateInput {
     pub allow_stash: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceGitBranchChangeResult {
     pub workspace: WorkspaceMeta,
@@ -137,7 +136,7 @@ pub struct WorkspaceGitBranchChangeResult {
     pub has_restored: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceMeta {
     pub id: String,
@@ -152,7 +151,7 @@ pub struct WorkspaceMeta {
     pub last_opened_at: TimestampMs,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecentWorkspaceEntry {
     pub id: String,
@@ -167,7 +166,7 @@ pub struct RecentWorkspaceEntry {
     pub available: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RetrievalStatusV1 {
     Idle,
@@ -177,21 +176,21 @@ pub enum RetrievalStatusV1 {
     Failed,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RetrievalFileTypeCount {
     pub extension: String,
     pub count: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoMapEntry {
     pub path: String,
     pub r#type: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RetrievalSnapshot {
     pub workspace_id: String,
@@ -207,14 +206,14 @@ pub struct RetrievalSnapshot {
     pub repo_map: Vec<RepoMapEntry>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HealthSnapshot {
     pub timestamp: TimestampMs,
     pub components: Vec<HealthComponent>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HealthComponent {
     pub name: String,
@@ -223,7 +222,7 @@ pub struct HealthComponent {
     pub updated_at: TimestampMs,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HealthStatus {
     Healthy,
@@ -231,7 +230,7 @@ pub enum HealthStatus {
     Unavailable,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeDiagnosticsSnapshot {
     pub lifecycle: RuntimeLifecycleSnapshot,
@@ -240,7 +239,7 @@ pub struct RuntimeDiagnosticsSnapshot {
     pub recent_errors: Vec<RuntimeErrorSummary>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeLifecycleSnapshot {
     pub current_started_at: TimestampMs,
@@ -249,7 +248,7 @@ pub struct RuntimeLifecycleSnapshot {
     pub recovered_from_crash: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MigrationDiagnostics {
     pub change: String,
@@ -259,7 +258,7 @@ pub struct MigrationDiagnostics {
     pub executed_scripts: Vec<MigrationScriptStatus>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MigrationScriptStatus {
     pub script_id: String,
@@ -267,14 +266,14 @@ pub struct MigrationScriptStatus {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EventDiagnostics {
     pub emitted: usize,
     pub by_type: std::collections::BTreeMap<String, usize>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeErrorSummary {
     pub id: String,
@@ -283,7 +282,7 @@ pub struct RuntimeErrorSummary {
     pub message: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceSearchHit {
     pub path: String,
@@ -295,7 +294,7 @@ pub struct WorkspaceSearchHit {
 ///
 /// `has_more` 由后端多探一条命中得出（而非"恰好等于上限就视为被截断"），
 /// 故前端可以精确区分"已取尽"与"还有更多"，不必再保守误报。
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceSearchPage {
     pub hits: Vec<WorkspaceSearchHit>,
@@ -303,7 +302,7 @@ pub struct WorkspaceSearchPage {
 }
 
 /// 文件名检索命中项：仅包含文件相对路径与文件名（不读文件内容）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceFileNameHit {
     pub path: String,
@@ -311,14 +310,14 @@ pub struct WorkspaceFileNameHit {
 }
 
 /// 文件名检索结果页：`has_more` 表示窗口之后仍有匹配文件。
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceFileNameSearchPage {
     pub hits: Vec<WorkspaceFileNameHit>,
     pub has_more: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceFileDocument {
     pub path: String,
@@ -326,7 +325,7 @@ pub struct WorkspaceFileDocument {
     pub last_modified_at: TimestampMs,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WorkspaceChangeKind {
     Added,
@@ -334,7 +333,7 @@ pub enum WorkspaceChangeKind {
     Deleted,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WorkspaceChangeStatus {
     Staged,
@@ -343,7 +342,7 @@ pub enum WorkspaceChangeStatus {
     Conflicted,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceChangePreview {
     pub path: String,
@@ -355,14 +354,14 @@ pub struct WorkspaceChangePreview {
     pub current_content: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceFileChangedEvent {
     pub path: String,
     pub last_modified_at: TimestampMs,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceTreeNode {
     pub path: String,
@@ -371,15 +370,13 @@ pub struct WorkspaceTreeNode {
     pub children: Vec<WorkspaceTreeNode>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileOutlineItem {
     pub id: String,
     pub label: String,
     pub kind: String,
     pub line: usize,
-    #[ts(optional)]
     pub end_line: Option<usize>,
-    #[ts(optional)]
     pub depth: Option<usize>,
 }

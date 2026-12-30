@@ -7,8 +7,8 @@ import plugin, {
 } from "../../.opencode/plugins/shell-utf8/index.ts";
 
 test("wrapShellCommandForUtf8 prefixes Windows shell commands once", () => {
-  const wrapped = wrapShellCommandForUtf8("pnpm --dir adlo run check:changed", "win32");
-  assert.equal(wrapped, `${UTF8_PREFIX}pnpm --dir adlo run check:changed`);
+  const wrapped = wrapShellCommandForUtf8("pnpm --dir adlo run check:fast", "win32");
+  assert.equal(wrapped, `${UTF8_PREFIX}pnpm --dir adlo run check:fast`);
   assert.equal(
     wrapShellCommandForUtf8(wrapped, "win32"),
     wrapped,

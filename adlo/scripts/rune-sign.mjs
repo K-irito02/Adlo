@@ -16,7 +16,6 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { defaultPubkey, parsePublicKey } from "./rune-verify-signature.mjs";
 
-const SPKI_ED25519_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 const PKCS8_ED25519_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
 
 export function derivePublicKey(seed) {
@@ -146,5 +145,3 @@ const isMain =
 if (isMain) {
   main();
 }
-
-export { SPKI_ED25519_PREFIX };

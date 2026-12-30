@@ -1,11 +1,10 @@
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
-/// 剪贴板条目类型 —— 跨 Rust / TS / DB 的**单一事实源**。
+/// 剪贴板条目类型 —— 跨 Rust / DB 的**单一事实源**。
 ///
 /// JSON 取值（`text` / `image` / `html` / `rtf`）与历史字符串字面量完全一致，
 /// 故 DB 中已存行的反序列化不受影响；Rust 侧 `match` 由编译器强制穷尽。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ClipboardKind {
     Text,
@@ -26,7 +25,7 @@ impl ClipboardKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipboardItem {
     pub id: String,

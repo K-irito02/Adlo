@@ -132,15 +132,6 @@ pub enum Event {
         tab_id: u64,
         generation: u64,
     },
-    /// Reserved shared-texture frame event; no producer currently emits it and
-    /// hosts must not rely on it while frame authority is not advertised.
-    SharedFrame {
-        tab_id: u64,
-        generation: u64,
-        width: u32,
-        height: u32,
-        texture: u64,
-    },
     /// A page download started or changed state.
     Download {
         tab_id: u64,
@@ -691,9 +682,7 @@ pub fn osr_smoke(profile_root: &Path, url: &str, timeout_ms: u64) -> Result<Stri
         return Err("browser_host_create_browser_sync returned None".to_string());
     }
     let mut frames = 0u64;
-    let mut shared_frames = 0u64;
     let mut first_frame: Option<(u32, u32, usize)> = None;
-    let mut first_shared_texture: Option<u64> = None;
     let mut loading_events: Vec<bool> = Vec::new();
     let mut pump_events = 0u64;
     let mut downloads = 0u64;
@@ -723,15 +712,6 @@ pub fn osr_smoke(profile_root: &Path, url: &str, timeout_ms: u64) -> Result<Stri
                             Some((width.max(0) as u32, height.max(0) as u32, pixels.len()));
                     }
                 },
-                Event::SharedFrame { width, height, texture, .. } => {
-                    shared_frames += 1;
-                    if first_shared_texture.is_none() && texture != 0 {
-                        first_shared_texture = Some(texture);
-                    }
-                    if first_frame.is_none() {
-                        first_frame = Some((width, height, 0));
-                    }
-                },
                 Event::Loading { is_loading, .. } => {
                     let now_loading = is_loading != 0;
                     if loading_events.last() != Some(&now_loading) {
@@ -750,8 +730,7 @@ pub fn osr_smoke(profile_root: &Path, url: &str, timeout_ms: u64) -> Result<Stri
                 Event::CdpResult { .. } | Event::CdpNotification { .. } => {},
             }
         }
-        let have_frame = frames > 0 || shared_frames > 0;
-        if have_frame && (loaded || loading_events.len() >= 2) {
+        if frames > 0 && (loaded || loading_events.len() >= 2) {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -770,12 +749,10 @@ pub fn osr_smoke(profile_root: &Path, url: &str, timeout_ms: u64) -> Result<Stri
     drop(runtime);
     let elapsed_ms = started.elapsed().as_millis() as u64;
     Ok(serde_json::json!({
-        "ok": frames > 0 || shared_frames > 0,
+        "ok": frames > 0,
         "url": url,
         "elapsed_ms": elapsed_ms,
         "frames": frames,
-        "shared_frames": shared_frames,
-        "first_shared_texture": first_shared_texture,
         "first_frame": first_frame.map(|(width, height, bytes)| serde_json::json!({
             "width": width,
             "height": height,
@@ -1525,22 +1502,6 @@ impl CefSession {
                         width.max(0) as u32,
                         height.max(0) as u32,
                         &pixels,
-                    ) {
-                        out.push(line);
-                    }
-                },
-                Event::SharedFrame { tab_id, generation, width, height, texture } => {
-                    if !self.event_matches_generation(tab_id, generation) {
-                        continue;
-                    }
-                    self.next_frame_id = self.next_frame_id.saturating_add(1);
-                    if let Some(line) = crate::engine_state::shared_frame_line(
-                        tab_id,
-                        self.next_frame_id,
-                        width,
-                        height,
-                        &texture.to_string(),
-                        "",
                     ) {
                         out.push(line);
                     }

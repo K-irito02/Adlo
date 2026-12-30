@@ -21,9 +21,9 @@ async fn app_info_returns_config_for_the_settings_panel() {
     assert_eq!(body["data"]["config"]["logLevel"], "info");
     assert_eq!(body["data"]["config"]["terminalLogMode"], "overwrite");
     assert_eq!(body["data"]["config"]["debugLogMode"], "overwrite");
-    // 浏览器形态：ad-server 不自称桌面壳，也不编造 Tauri 版本。
+    // 运行形态与引擎版本随 User-Agent 上报；已移除的 Tauri 字段不再出现在响应里。
     assert_eq!(body["data"]["runtime"]["shell"], "browser");
-    assert!(body["data"]["runtime"]["tauriVersion"].is_null());
+    assert!(body["data"]["runtime"].get("tauriVersion").is_none());
     assert_eq!(body["data"]["runtime"]["os"], std::env::consts::OS);
     assert_eq!(body["data"]["runtime"]["arch"], std::env::consts::ARCH);
     assert!(

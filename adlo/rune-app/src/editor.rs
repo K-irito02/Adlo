@@ -586,8 +586,6 @@ fn decode_raster(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     Err("浏览器模式仅支持 PNG 内联解码".to_string())
 }
 
-/// Build a Rune media player for an in-memory audio/video preview. Desktop
-/// only (browser mode relies on the wasm media backend, not wired yet).
 /// Render one PDF page to RGBA pixels using the `adlo-pdf-render` helper
 /// (Windows `Windows.Data.Pdf`). Desktop only.
 #[cfg(not(target_arch = "wasm32"))]
@@ -645,6 +643,8 @@ pub fn find_pdf_render_helper() -> Option<std::path::PathBuf> {
     None
 }
 
+/// Build a Rune media player for an in-memory audio/video preview. Desktop
+/// only (browser mode relies on the wasm media backend, not wired yet).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn create_media_player(
     relative_path: &str,

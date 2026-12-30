@@ -1,5 +1,5 @@
 //! System-monitor domain HTTP handler — exposes a `sysinfo`-based snapshot to the
-//! browser-preview frontend, mirroring the Tauri `sysmon_snapshot` command (Task 6).
+//! Rune interface.
 //!
 //! `SystemMonitor::snapshot` takes `&mut self`, so the monitor lives behind an
 //! `Arc<StdMutex<SystemMonitor>>` in `ServerState`. The lock is taken and released

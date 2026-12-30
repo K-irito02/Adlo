@@ -577,10 +577,6 @@ impl ExtensionRegistry {
         self.extensions.get(ext_id)
     }
 
-    pub fn len(&self) -> usize {
-        self.extensions.len()
-    }
-
     pub fn is_empty(&self) -> bool {
         self.extensions.is_empty()
     }
@@ -793,7 +789,7 @@ mod tests {
         let mut manifest = self::tests::manifest(&derived);
         manifest.action.as_mut().unwrap().ext_id = derived.clone();
         assert_eq!(verify_and_register_extension(&mut registry, &crx, manifest).unwrap(), derived);
-        assert_eq!(registry.len(), 1);
+        assert!(registry.get(&derived).is_some());
         // wrong manifest id rejected
         let mut wrong = self::tests::manifest("abcdefghijklmnopabcdefghijklmnop");
         wrong.action.as_mut().unwrap().ext_id = wrong.id.clone();
@@ -952,7 +948,6 @@ mod tests {
         assert!(registry.register(manifest(ID_A)));
         assert!(!registry.register(manifest(ID_A)));
         assert!(!registry.register(manifest("")));
-        assert_eq!(registry.len(), 1);
         assert_eq!(registry.actions().len(), 1);
         assert_eq!(registry.get(ID_A).unwrap().name, "Demo");
         assert!(registry.unregister(ID_A));

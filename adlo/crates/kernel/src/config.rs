@@ -9,11 +9,8 @@ use adl_types::types::config::{
 use adl_types::types::reference::ReferenceConfig;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use ts_rs::TS;
 
-/// 与前端 `shared/defaultPreferences.ts::DEFAULT_LANGUAGE` 同一产品默认（`"system"` =
-/// 跟随系统语言，前端经 `i18n/resolveLanguage.ts` 解析 zh* → zh-CN，其余 → en-US）。
-/// 改动时两处必须同步（跨语言契约）。
+/// 产品默认语言（`"system"` = 跟随系统语言）。
 const DEFAULT_LANGUAGE: &str = "system";
 const DEFAULT_MAX_RECENT_WORKSPACES: usize = 10;
 
@@ -21,14 +18,12 @@ fn default_max_concurrent_workspaces() -> usize {
     6
 }
 
-/// 与前端 `DEFAULT_BROWSER_SUSPEND_MS` 是同一产品默认（15 分钟 = 900_000）。
-/// 改动时两处必须同步（跨语言契约：Rust 侧 `app.rs` 断言字面量，前端钉值测试）。
+/// 浏览器标签空闲挂起阈值默认值（15 分钟 = 900_000 毫秒）。
 fn default_browser_inactive_tab_suspend_ms() -> u64 {
     900_000
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub language: String,
     pub theme_mode: ThemeMode,
@@ -47,7 +42,6 @@ pub struct AppConfig {
     pub commands: Vec<CommandConfig>,
     /// Reference directories (extra accessible paths).
     #[serde(default)]
-    #[ts(skip)]
     pub references: Vec<ReferenceConfig>,
     /// User-defined keyboard shortcuts (command ID → keybinding string).
     #[serde(default)]
@@ -398,8 +392,8 @@ fn normalize_agent_site_overrides(overrides: &[AgentSiteOverride]) -> Vec<AgentS
 }
 
 /// 白名单条目落盘/加载前清洗（事项 5 审查 R-F14/复审 N2）：别名/origin 去空白，
-/// 空 origin 丢弃，origin 去重保序。与前端 `normalizeAgentSiteEntries` 同语义
-/// （URL 合法性校验只在前端保存路径做，此处只做空值/重复的最后一道清洗）。
+/// 空 origin 丢弃，origin 去重保序。URL 合法性由保存路径校验，
+/// 此处只做空值/重复的最后一道清洗。
 fn normalize_allowlist(entries: &[AgentSiteAllowEntry]) -> Vec<AgentSiteAllowEntry> {
     let mut out = Vec::with_capacity(entries.len());
     for entry in entries {

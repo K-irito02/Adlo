@@ -99,7 +99,7 @@ function safeDecode(value) {
 
 export function describeMissingTarget(rel, untrackedTargets) {
   return untrackedTargets.has(rel)
-    ? `untracked; not tracked by git — stage it with: git add -- "${rel}" before check:changed`
+    ? `untracked; not tracked by git — stage it with: git add -- "${rel}" before committing`
     : "not tracked by git; absent in clean checkout";
 }
 

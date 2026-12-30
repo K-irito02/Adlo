@@ -1,7 +1,7 @@
 //! Translation domain HTTP handlers.
 //!
-//! 浏览器模式与桌面模式共用同一套端点：桌面侧 `adl-server` 直接持有引擎，
-//! 浏览器模式（`preview-bridge`）读到 `NOT_SUPPORTED` 后回退到自己的实现。
+//! Rune 桌面/Web 共用同一套端点：引擎与模型由 `adl-server` 持有，
+//! 界面经 HTTP 端点发起安装、查询与翻译。
 //!
 //! 端点：
 //!

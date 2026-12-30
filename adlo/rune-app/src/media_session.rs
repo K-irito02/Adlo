@@ -92,20 +92,18 @@ mod native {
         Some(Worker { stdin, commands })
     }
 
-    fn ensure_worker() -> Option<&'static Mutex<Option<Worker>>> {
+    fn ensure_worker() -> &'static Mutex<Option<Worker>> {
         let slot = WORKER.get_or_init(|| Mutex::new(None));
         if let Ok(mut guard) = slot.lock()
             && guard.is_none()
         {
             *guard = spawn_worker();
         }
-        Some(slot)
+        slot
     }
 
     fn send_line(line: &str) -> bool {
-        let Some(slot) = ensure_worker() else {
-            return false;
-        };
+        let slot = ensure_worker();
         let Ok(mut guard) = slot.lock() else {
             return false;
         };
@@ -173,19 +171,13 @@ pub fn take_commands() -> Vec<String> {
 mod tests {
     use super::*;
 
-    fn ticks_from_ms(milliseconds: f64) -> i64 {
-        if !milliseconds.is_finite() || milliseconds <= 0.0 {
-            return 0;
-        }
-        (milliseconds * 10_000.0).round() as i64
-    }
-
     #[test]
     fn ticks_from_ms_converts_and_clamps() {
-        assert_eq!(ticks_from_ms(1000.0), 10_000_000);
-        assert_eq!(ticks_from_ms(90_000.0), 900_000_000);
-        assert_eq!(ticks_from_ms(-5.0), 0);
-        assert_eq!(ticks_from_ms(f64::NAN), 0);
+        let ticks = crate::media_ticks::ticks_from_ms;
+        assert_eq!(ticks(1000.0), 10_000_000);
+        assert_eq!(ticks(90_000.0), 900_000_000);
+        assert_eq!(ticks(-5.0), 0);
+        assert_eq!(ticks(f64::NAN), 0);
         assert_eq!(PlaybackStatus::Playing.id(), "playing");
         assert_eq!(PlaybackStatus::Stopped.id(), "stopped");
     }

@@ -24,7 +24,6 @@ pub use system_monitor::*;
 pub use workspace::*;
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 use uuid::Uuid;
 
 pub const APP_NAME: &str = "Adlo";
@@ -77,14 +76,14 @@ pub fn estimate_tokens(text: &str) -> usize {
     std::cmp::max(1, weighted.div_ceil(4))
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpcError {
     pub code: String,
     pub message: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum IpcResult<T> {
     Ok { ok: bool, data: T },
@@ -137,8 +136,7 @@ mod tests {
             current_workspace: None,
             recent_logs: vec![],
             runtime: RuntimeInfo {
-                shell: RuntimeShell::Tauri,
-                tauri_version: Some("2.11.5".into()),
+                shell: RuntimeShell::Browser,
                 webview_version: Some("141.0.0.0".into()),
                 os: "windows".into(),
                 arch: "x86_64".into(),
@@ -150,8 +148,8 @@ mod tests {
         assert!(json.contains("\"themeMode\":\"system\""));
         assert!(json.contains("\"appName\":\"Adlo\""));
         // 运行时字段是「关于」页的事实来源：形状一旦漂移，页面会静默显示错误信息。
-        assert!(json.contains("\"shell\":\"tauri\""));
-        assert!(json.contains("\"tauriVersion\":\"2.11.5\""));
+        assert!(json.contains("\"shell\":\"browser\""));
+        assert!(!json.contains("\"tauriVersion\""));
         assert!(json.contains("\"webviewVersion\":\"141.0.0.0\""));
         assert!(json.contains("\"os\":\"windows\""));
         assert!(json.contains("\"arch\":\"x86_64\""));

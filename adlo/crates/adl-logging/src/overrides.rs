@@ -40,7 +40,7 @@ impl LogOverrides {
         Self::from_lookup(|key| std::env::var(key).ok())
     }
 
-    /// 解析 CLI 参数（开发阶段入口：`pnpm dev:tauri -- --log-level trace`）。
+    /// 解析 CLI 参数（开发阶段入口：`adl-server --log-level trace`）。
     ///
     /// 支持 `--log-level <level>` / `--terminal-log-mode <mode>` /
     /// `--debug-log-mode <mode>`，以及兼容简写 `--log-mode <mode>`（同时设两模式）。
@@ -108,7 +108,7 @@ impl LogOverrides {
 /// 会话级 CLI/env 覆盖锁定的运行期字段：调用方不得把运行期值从 CLI 指定值
 /// 改回去（`config.json` 仍按用户选择持久化，下次无 CLI 覆盖时生效）。
 ///
-/// 单一真源（Phase 4 D5）：Tauri 壳与 ad-server 共用本函数，杜绝双份实现漂移。
+/// 单一真源（Phase 4 D5）：adl-server 的偏好补丁与日志设置路由共用本函数，避免双份实现漂移。
 pub fn lock_out_session_overrides(
     change: &LogSettingsChange,
     overrides: &LogOverrides,

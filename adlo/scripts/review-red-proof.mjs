@@ -440,7 +440,7 @@ export function resolveTestTarget(input) {
   ) {
     return {
       kind: "node-test",
-      file: absolute.startsWith(adloPrefix) ? absolute.slice(adloPrefix.length) : absolute,
+      file: absolute.slice(adloPrefix.length),
       repoFile: absolute,
     };
   }

@@ -55,7 +55,7 @@ fn parse_line(raw: &str) -> Option<ParsedPattern> {
     let mut dir_only = false;
     if body.ends_with('/') {
         dir_only = true;
-        // 只去一个尾斜杠，与前端 `stripTrailingSlash` 对齐（事项 F6）。
+        // 只去一个尾斜杠（事项 F6）。
         body = body.strip_suffix('/').unwrap_or(body);
     }
     let mut anchored = false;
@@ -235,7 +235,7 @@ fn evaluate_sets(sets: &[CompiledSet], path: &str, is_dir: bool) -> bool {
         };
         // 空 rel 表示"规则目录自身"：.gitignore 只作用于其所在目录之下，
         // 不作用于目录自身（否则子目录的 `*` 会把自身判为忽略，
-        // 祖先短路直接返回 true，同文件的 `!` 永无加回机会；与前端镜像一致）。
+        // 祖先短路直接返回 true，同文件的 `!` 无加回机会）。
         if rel.is_empty() {
             continue;
         }
@@ -512,8 +512,8 @@ mod gitignore_tests {
     }
 
     #[test]
-    fn bracket_negation_matches_frontend() {
-        // 事项 H1：`[!a]` 取反与前端重写后的 `[^...]` 对齐。
+    fn bracket_negation_inverts_character_class() {
+        // 事项 H1：`[!a]` 取反等价于 `[^a]` 字符类。
         let m = matcher(&[("", "[!a]bc\n")]);
         assert!(m.is_ignored("xbc", false));
         assert!(!m.is_ignored("abc", false));
@@ -522,7 +522,7 @@ mod gitignore_tests {
     #[test]
     fn nested_star_plus_negation_reincludes() {
         // 事项 F2：子目录 `.gitignore` 的 `*` 不得把目录自身判为忽略，
-        // 否则祖先短路直接 true，同文件的 `!` 永无加回机会（与前端镜像用例一致）。
+        // 否则祖先短路直接 true，同文件的 `!` 无加回机会。
         let m = matcher(&[("sub", "*\n!keep.log\n")]);
         assert!(m.is_ignored("sub/debug.log", false));
         assert!(!m.is_ignored("sub/keep.log", false));
@@ -530,7 +530,7 @@ mod gitignore_tests {
 
     #[test]
     fn star_before_slash_matches_single_level() {
-        // 事项 F1：单 `*` 先尝试后 break，`*/x` 可匹配单层（与前端 `[^/]*` 一致）。
+        // 事项 F1：单 `*` 先尝试后 break，`*/x` 只匹配单层目录。
         let m = matcher(&[("", "*/x\n")]);
         assert!(m.is_ignored("a/x", false));
         assert!(!m.is_ignored("a/b/x", false));

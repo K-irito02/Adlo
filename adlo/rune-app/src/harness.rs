@@ -376,11 +376,6 @@ pub fn parse_dsh_open_result(body: &str) -> Result<DshOpenResult, String> {
     Ok(DshOpenResult { note, url: None, conflict })
 }
 
-#[cfg(test)]
-pub fn parse_dsh_open(body: &str) -> Result<String, String> {
-    parse_dsh_open_result(body).map(|result| result.note)
-}
-
 pub fn parse_dsh_restart_result(body: &str) -> Result<DshOpenResult, String> {
     let data = ipc_data(body)?;
     let restarted = data.get("restarted").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -395,11 +390,6 @@ pub fn parse_dsh_restart_result(body: &str) -> Result<DshOpenResult, String> {
     Ok(DshOpenResult {
         note: "DSH 未运行或无可用来源".to_string(), url: None, conflict: None
     })
-}
-
-#[cfg(test)]
-pub fn parse_dsh_restart(body: &str) -> Result<String, String> {
-    parse_dsh_restart_result(body).map(|result| result.note)
 }
 
 pub fn parse_dsh_test(body: &str) -> Result<DshTestView, String> {
@@ -672,13 +662,16 @@ mod tests {
     fn dsh_open_and_restart_responses_parse() {
         let opened =
             r#"{"ok":true,"data":{"status":"opened","url":"http://127.0.0.1:3080/?token=abc"}}"#;
-        assert!(parse_dsh_open(opened).unwrap().contains("http://127.0.0.1:3080/?token=abc"));
         let open_result = parse_dsh_open_result(opened).unwrap();
+        assert!(open_result.note.contains("http://127.0.0.1:3080/?token=abc"));
         assert_eq!(open_result.url.as_deref(), Some("http://127.0.0.1:3080/?token=abc"));
         let occupied = r#"{"ok":true,"data":{"status":"port_occupied","url":null,"occupant":{"port":3080,"processes":[{"pid":42,"name":"node.exe","cmdline":"node dsh","isDsh":true}]}}}"#;
-        let note = parse_dsh_open(occupied).unwrap();
-        assert!(note.contains("3080") && note.contains("node.exe") && note.contains("42"));
         let occupied_result = parse_dsh_open_result(occupied).unwrap();
+        assert!(
+            occupied_result.note.contains("3080")
+                && occupied_result.note.contains("node.exe")
+                && occupied_result.note.contains("42")
+        );
         assert_eq!(occupied_result.url, None);
         let conflict = occupied_result.conflict.expect("port conflict");
         assert_eq!(conflict.port, 3080);
@@ -689,13 +682,11 @@ mod tests {
         let unidentified = r#"{"ok":true,"data":{"status":"port_occupied","url":null,"occupant":{"port":3080,"processes":[]}}}"#;
         assert_eq!(parse_dsh_open_result(unidentified).unwrap().conflict, None);
         let restarted = r#"{"ok":true,"data":{"restarted":true,"url":"http://127.0.0.1:3080/"}}"#;
-        assert!(parse_dsh_restart(restarted).unwrap().contains("已重启"));
-        assert_eq!(
-            parse_dsh_restart_result(restarted).unwrap().url.as_deref(),
-            Some("http://127.0.0.1:3080/")
-        );
+        let restart_result = parse_dsh_restart_result(restarted).unwrap();
+        assert!(restart_result.note.contains("已重启"));
+        assert_eq!(restart_result.url.as_deref(), Some("http://127.0.0.1:3080/"));
         let not_running = r#"{"ok":true,"data":{"restarted":false,"url":null}}"#;
-        assert!(parse_dsh_restart(not_running).unwrap().contains("无可用来源"));
+        assert!(parse_dsh_restart_result(not_running).unwrap().note.contains("无可用来源"));
     }
 
     #[test]

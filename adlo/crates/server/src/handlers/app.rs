@@ -1,12 +1,7 @@
-//! App / preferences domain HTTP handlers — the browser-mode mirror of the shell's
-//! `app_get_info` / `app_update_preferences` Tauri commands.
+//! App / preferences domain HTTP handlers.
 //!
-//! Why this domain exists on ad-server: the browser (preview) surface has no Tauri
-//! invoke, so `AppBridge.getInfo` / `AppBridge.updatePreferences` previously
-//! resolved to `httpBridge` `NOT_SUPPORTED` stubs — which left `appInfo` undefined
-//! and made the settings panel render nothing. `config.json` is the single source
-//! of truth for these preferences on both surfaces, so the server reads/writes the
-//! same file the shell does.
+//! `config.json` is the source of truth for these preferences; this domain
+//! reads/writes that file and reports runtime info for the Rune interface.
 //!
 //! Recipe (rust-server-handler-recipe-pattern): `State` extraction → body parse →
 //! blocking I/O in `spawn_blocking` → [`crate::ipc::to_response`].
@@ -23,12 +18,6 @@ use axum::response::IntoResponse;
 use std::sync::Mutex as StdMutex;
 
 /// 串行化 config.json 的 read-modify-write（同进程并发请求时避免丢更新）。
-///
-/// 已知限制（Phase 4 F11）：此锁仅进程内有效。桌面 `app_update_preferences`
-/// （壳落盘）与浏览器 `/app/preferences`（server 落盘）仍可跨进程并发写同一文件
-/// → read-modify-write 交叉 → last-writer-wins 丢字段。触发需双端同时操作，
-/// 概率低；`/app/log-settings` 不落盘已消除桌面 UI 路径的竞写。根治需文件锁
-/// 或落盘真源收敛到单一进程（架构决策，本次不做）。
 static CONFIG_WRITE_LOCK: StdMutex<()> = StdMutex::new(());
 
 /// 落盘失败后的运行期回滚（best-effort，忽略回滚错误，仅告警）。
@@ -73,8 +62,8 @@ pub async fn get_info(State(state): State<ServerState>, headers: HeaderMap) -> i
     ipc::to_response(result)
 }
 
-/// 浏览器形态的运行时信息：ad-server 不跑在 Tauri 里，只能从调用方
-/// User-Agent 取渲染引擎版本；取不到时留 `None`，由界面显示「未知」。
+/// 运行时信息：ad-server 从调用方 User-Agent 取渲染引擎版本；
+/// 取不到时留 `None`，由界面显示「未知」。
 fn browser_runtime_info(headers: &HeaderMap, log_dir: &std::path::Path) -> RuntimeInfo {
     let ua = headers
         .get(axum::http::header::USER_AGENT)
@@ -82,7 +71,6 @@ fn browser_runtime_info(headers: &HeaderMap, log_dir: &std::path::Path) -> Runti
         .unwrap_or_default();
     RuntimeInfo {
         shell: RuntimeShell::Browser,
-        tauri_version: None,
         webview_version: engine_version_from_user_agent(ua),
         os: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),

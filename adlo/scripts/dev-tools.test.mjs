@@ -142,7 +142,7 @@ test("check-rust identifies Rust paths only", () => {
     assert.equal(isRustPath(file), true, file);
   }
   for (const file of [
-    "adlo/scripts/dev-port.mjs",
+    "adlo/scripts/run-rune-surface.mjs",
     "adlo/resources/env-baseline.json",
     "docs/architecture/x.md",
     "GLOSSARY.md",
@@ -155,13 +155,13 @@ test("affectedCrateDirs extracts only crate directories", () => {
   assert.deepEqual(
     affectedCrateDirs([
       "adlo/crates/download-source/src/lib.rs",
-      "adlo/scripts/dev-port.mjs",
+      "adlo/scripts/run-rune-surface.mjs",
       "adlo/Cargo.lock",
     ]),
     ["crates/download-source"],
   );
   assert.deepEqual(
-    affectedCrateDirs(["adlo/scripts/dev-port.mjs", "adlo/resources/env-baseline.json"]),
+    affectedCrateDirs(["adlo/scripts/run-rune-surface.mjs", "adlo/resources/env-baseline.json"]),
     [],
   );
   assert.deepEqual(affectedCrateDirs(["adlo/Cargo.toml"]), []);
@@ -281,12 +281,12 @@ test("check-rust scopes affected-crate unit tests", () => {
     ["test", "--workspace", "--lib"],
     ["test", "-p", "adlo-browser-engine", "--bins"],
   ]);
-  assert.deepEqual(testCommands(["adlo/scripts/dev-port.mjs"]), [
+  assert.deepEqual(testCommands(["adlo/scripts/run-rune-surface.mjs"]), [
     ["test", "--workspace", "--lib"],
   ]);
   assert.deepEqual(
     testCommands([
-      "adlo/scripts/dev-port.mjs",
+      "adlo/scripts/run-rune-surface.mjs",
       "adlo/crates/download-source/src/lib.rs",
     ]),
     [["test", "-p", "adl-download-source", "--lib"]],

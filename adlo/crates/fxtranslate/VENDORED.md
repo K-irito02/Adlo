@@ -58,11 +58,11 @@ SIMD 内核以 `/arch:AVX2`（x86_64）/ `-march=armv8.4-a+i8mm`（aarch64）编
 「正在创建库 `fxtranslate.dll.lib` 和对象 `fxtranslate.dll.exp`」写到 stdout，
 rustc 的 `linker_messages` lint 默认 warn，于是在全量重编/重链接该 cdylib 的构建里
 会出现一条 `warning: linker stdout: …`。这是纯噪声，不影响产物。改动：`[lints.rust]` 增加
-`linker_messages = "allow"`（与仓库 `src-tauri` / `adl-server` 的同名 allow 一致），
+`linker_messages = "allow"`（仓库 `adl-server` 也使用同名 allow），
 只在 Cargo.toml 豁免、不动上游 `src/`。
 
 复核方法：`cargo build -p fxtranslate -v` 查看 rustc 命令行含 `--allow=linker_messages`；
-或跑一次 `dev:tauri` 确认构建日志不再出现该 warning。
+或跑一次 `cargo build -p adl-server` 确认构建日志不再出现该 warning。
 
 ### 补丁 5 — `Cargo.toml`：删除上游显式 `[[test]]` / `[[example]]` 目标
 

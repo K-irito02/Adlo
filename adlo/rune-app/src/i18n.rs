@@ -1,5 +1,4 @@
 //! Locale selection and zh-CN/en-US dictionary for the Rune shell.
-#![allow(dead_code)] // dead-code-allow: dictionary helpers shared by desktop/wasm and tests
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -331,11 +330,6 @@ pub fn t_lang(lang: Lang, key: &str) -> String {
         Lang::EnUs if !en.is_empty() => en.to_string(),
         Lang::EnUs => zh.to_string(),
     }
-}
-
-/// Translate a catalog key using the active locale.
-pub fn t(key: &str) -> String {
-    t_lang(current_lang(), key)
 }
 
 /// Translate one user-visible message using the active locale.
@@ -700,21 +694,6 @@ pub fn tr_live(text: &str) -> String {
     out
 }
 
-/// Translate known workspace note labels while preserving the dynamic suffix.
-pub fn tr_note(text: &str) -> String {
-    let lang = current_lang();
-    for prefix in ["工作区加载失败：", "文件树加载失败：", "Git 状态加载失败："]
-    {
-        if let Some(rest) = text.strip_prefix(prefix) {
-            return format!("{}{}", translate(lang, prefix), rest);
-        }
-    }
-    if text == "未打开工作区" {
-        return translate(lang, text);
-    }
-    text.to_string()
-}
-
 /// Translate browser/connection status labels while preserving dynamic error tails.
 pub fn translate_status(lang: Lang, text: &str) -> String {
     for prefix in [
@@ -1036,11 +1015,8 @@ mod tests {
     }
 
     #[test]
-    fn note_and_status_keep_raw_error_suffix() {
+    fn status_keeps_raw_error_suffix() {
         set_current_lang(Lang::EnUs);
-        let note = tr_note("工作区加载失败：/tmp/终端/系统");
-        assert!(note.ends_with("/tmp/终端/系统"), "{note}");
-        assert!(note.starts_with("Workspace load failed: "), "{note}");
         let status = tr_status("adl-server：连接失败 · boom");
         assert!(status.ends_with(" · boom"), "{status}");
         assert!(status.starts_with("adl-server: connection failed · "), "{status}");

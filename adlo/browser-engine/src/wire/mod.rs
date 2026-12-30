@@ -1,4 +1,4 @@
-//! Wire message definitions matching `crates/browser-pane/src/protocol.rs` without pulling `rune`.
+//! Wire message definitions for the Adlo Browser Engine sidecar socket protocol.
 #![allow(dead_code, unused_imports)] // dead-code-allow: ported wire protocol keeps full message surface
 
 use serde::{Deserialize, Serialize};
@@ -250,7 +250,8 @@ pub enum EngineMsg {
         /// Chromium's OS process sandbox (`no_sandbox: 0`) is active for this engine run.
         #[serde(default)]
         os_sandbox: bool,
-        /// The engine is actively producing CPU BGRA `CpuFrame`s (software OSR mode).
+        /// Echoes the host request from `HostMsg::Hello.software_frames` on CEF builds
+        /// (the engine then produces CPU BGRA `CpuFrame`s); `false` otherwise.
         #[serde(default)]
         software_frames: bool,
         /// Negotiated damage-aware shared-memory CPU OSR protocol version (`0` when disabled).

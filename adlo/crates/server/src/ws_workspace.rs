@@ -16,8 +16,8 @@ const WS_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 /// 单帧写出超时：前端完全卡死/停止读取时不无限挂住 sender 任务。
 const WS_SEND_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// 构造 `files-changed` WS 帧：全分支唯一出口，形状由单测锁定
-/// （`kind` 契约，前端 `workspace-events-ws.ts:handleFrame` 对接）。
+/// 构造 `files-changed` WS 帧：形状由单测锁定
+/// （`kind` 契约，Rune 客户端 `workspace_events.rs` 对接）。
 /// `root_path` 空串表示批次归属未知（重连/慢订阅者 overflow），前端按全部工作区处理。
 pub(crate) fn files_changed_frame(
     root_path: &str,

@@ -78,7 +78,7 @@ if (-not (Test-Path $debugDir)) {
 
 # 进程预检：运行中的调试镜像会锁住 target/debug，边跑边删只会留下半截目录。
 $locked = @()
-foreach ($name in @("adlo.exe", "adl-server.exe")) {
+foreach ($name in @("adlo-rune.exe", "adl-server.exe")) {
     $exe = Join-Path $debugDir $name
     if (Test-FileLocked $exe) { $locked += $exe }
 }

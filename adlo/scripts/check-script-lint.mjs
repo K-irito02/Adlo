@@ -197,8 +197,7 @@ function isPatternStart(tokens, openIndex, kind, patternStack, pendingDestructur
 }
 
 /** Run the syntax + duplicate-label checks on one source string. */
-export function lintSource(code, filename = "inline.mjs") {
-  void filename;
+export function lintSource(code) {
   const messages = [];
   const tokens = tokenize(code);
   const objectScopes = [];
@@ -358,7 +357,7 @@ export function lintSource(code, filename = "inline.mjs") {
       if (!scope) {
         continue;
       }
-      const key = token.kind === "string" ? token.value : token.value;
+      const key = token.value;
       if (scope.has(key)) {
         const position = lineInfo(code, token.index);
         messages.push({
@@ -405,7 +404,7 @@ function main() {
       failed += 1;
       continue;
     }
-    const messages = lintSource(code, file);
+    const messages = lintSource(code);
     for (const message of messages) {
       console.error(
         `[script-lint] ${path.relative(repoRoot, file)}:${message.line}:${message.column} ${message.message} (${message.ruleId})`,

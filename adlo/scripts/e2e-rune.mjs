@@ -4,7 +4,7 @@
  * `ADLO_RUNE_BIN`/`--skip-build` is provided), then run every headless scene
  * with `--tree` and verify the rendered accessibility tree is non-empty.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -17,7 +17,6 @@ const SCENES = ["shell", "ready", "wizard", "workspace", "terminal", "browser", 
 export function parseE2eArgs(argv) {
   return {
     skipBuild: argv.includes("--skip-build"),
-    scenes: SCENES,
   };
 }
 

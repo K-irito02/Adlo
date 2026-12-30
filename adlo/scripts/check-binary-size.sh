@@ -16,7 +16,7 @@ cargo bloat --release --crates 2>/dev/null | head -20 || echo "(run 'cargo build
 
 echo ""
 echo "--- Release binary size ---"
-ls -lh target/release/adlo.exe 2>/dev/null || ls -lh target/release/adlo 2>/dev/null || echo "Binary not found. Run 'cargo build --release' first."
+ls -lh target/release/adlo-rune.exe 2>/dev/null || ls -lh target/release/adlo-rune 2>/dev/null || echo "Binary not found. Run 'cargo build --release' first."
 
 echo ""
 echo "--- Workspace dependency count ---"

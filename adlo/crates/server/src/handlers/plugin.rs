@@ -19,7 +19,7 @@ use adl_plugin::{
     read_plugin_asset, wrap_for_eval,
 };
 
-/// 面板需要的插件摘要；字段与 `shared/ipc/plugin.ts` 的 `PluginSummary` 对齐。
+/// 面板需要的插件摘要；字段由 Rune 客户端插件面板解析。
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PluginSummary {

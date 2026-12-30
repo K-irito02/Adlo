@@ -1,8 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use ts_rs::TS;
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisCommitRow {
     pub hash: String,
@@ -13,14 +12,14 @@ pub struct GitVisCommitRow {
     pub message: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisDailyCommit {
     pub date: String,
     pub count: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisHourlyBin {
     pub day: i32,
@@ -28,7 +27,7 @@ pub struct GitVisHourlyBin {
     pub count: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisContributorPeriod {
     pub period: String,
@@ -36,7 +35,7 @@ pub struct GitVisContributorPeriod {
     pub count: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisContributorActivity {
     pub author: String,
@@ -45,7 +44,7 @@ pub struct GitVisContributorActivity {
     pub periods: Vec<GitVisContributorPeriod>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisTimelinePoint {
     pub date: String,
@@ -53,7 +52,7 @@ pub struct GitVisTimelinePoint {
     pub cumulative: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisCommitStats {
     pub daily_commits: Vec<GitVisDailyCommit>,
@@ -63,7 +62,7 @@ pub struct GitVisCommitStats {
     pub commits: Vec<GitVisCommitRow>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisCodeEvolutionDay {
     pub date: String,
@@ -71,20 +70,20 @@ pub struct GitVisCodeEvolutionDay {
     pub deletions: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisCodeEvolution {
     pub days: Vec<GitVisCodeEvolutionDay>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisModuleEntry {
     pub module: String,
     pub count: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisContributorModule {
     pub author: String,
@@ -92,7 +91,7 @@ pub struct GitVisContributorModule {
     pub modules: Vec<GitVisModuleEntry>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisContributorModules {
     pub matrix: Vec<GitVisContributorModule>,
@@ -100,7 +99,7 @@ pub struct GitVisContributorModules {
     pub all_paths: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisBranchNode {
     pub hash: String,
@@ -115,14 +114,14 @@ pub struct GitVisBranchNode {
     pub tag: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisBranchEdge {
     pub from: String,
     pub to: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BranchProgress {
     pub ahead: u32,
@@ -130,7 +129,7 @@ pub struct BranchProgress {
     pub merge_base: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisBranchGraph {
     pub nodes: Vec<GitVisBranchNode>,
@@ -139,7 +138,7 @@ pub struct GitVisBranchGraph {
     pub branch_progress: HashMap<String, BranchProgress>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisFileHotspotNode {
     pub name: String,
@@ -151,7 +150,7 @@ pub struct GitVisFileHotspotNode {
     pub children: Option<Vec<GitVisFileHotspotNode>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisFileHotspotFile {
     pub path: String,
@@ -161,7 +160,7 @@ pub struct GitVisFileHotspotFile {
     pub last_modified: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisFileHotspots {
     pub tree: GitVisFileHotspotNode,
@@ -169,7 +168,7 @@ pub struct GitVisFileHotspots {
 }
 
 /// 单个 Git 工作区的分支标签状态：颜色 slot 与拖拽顺序。
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisBranchLabelWorkspaceState {
     #[serde(default)]
@@ -179,7 +178,7 @@ pub struct GitVisBranchLabelWorkspaceState {
 }
 
 /// 按 workspaceId 分桶的分支标签状态。
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitVisBranchLabelState {
     #[serde(default)]

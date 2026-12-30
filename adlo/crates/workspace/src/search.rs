@@ -38,7 +38,7 @@ const SEARCH_READ_BUFFER_BYTES: usize = 64 * 1024;
 #[derive(Debug, Clone)]
 pub struct SearchFilter {
     pub excluded_paths: Vec<String>,
-    /// 缺省启用（与前端 `selectSearchFilter` 的缺省一致：不传即叠加 gitignore）。
+    /// 缺省启用：未显式传入时叠加 `.gitignore` 过滤。
     pub use_gitignore: bool,
 }
 
@@ -1492,9 +1492,7 @@ mod search_window_tests {
 
     #[test]
     fn window_is_clamped_to_the_safety_valve() {
-        // 跨语言契约：这三个数字与前端 `searchWindow.ts` 的 `SEARCH_PAGE_SIZE` /
-        // `SEARCH_MAX_RESULTS` / `SEARCH_HARD_MAX_RESULTS` 必须同值，
-        // 前端单测同样钉住它们 —— 任一侧单独改动都会失败。
+        // 这三个常量由本用例锁定；改动常量时同步 Rune 客户端的分页请求参数。
         assert_eq!(MAX_SEARCH_RESULTS, 200);
         assert_eq!(MAX_SEARCH_RESULTS_UNLIMITED, 5000);
         assert_eq!(MAX_SEARCH_RESULTS_HARD_CAP, 20000);

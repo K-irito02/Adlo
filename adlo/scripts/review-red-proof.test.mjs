@@ -141,11 +141,11 @@ test("records isolated red-proof evidence into unchecked ack lines only", () => 
 });
 
 test("resolves script and Rust tests with matching runner invocations", () => {
-  const script = resolveTestTarget("adlo/scripts/dev-probe.test.mjs");
+  const script = resolveTestTarget("adlo/scripts/worktree-disk.test.mjs");
   assert.deepEqual(script, {
     kind: "node-test",
-    file: "scripts/dev-probe.test.mjs",
-    repoFile: "adlo/scripts/dev-probe.test.mjs",
+    file: "scripts/worktree-disk.test.mjs",
+    repoFile: "adlo/scripts/worktree-disk.test.mjs",
   });
   const rustLib = resolveTestTarget("adlo/crates/pty/src/session_manager.rs");
   assert.deepEqual(rustLib, {
@@ -163,7 +163,10 @@ test("resolves script and Rust tests with matching runner invocations", () => {
     packageName: "adl-pty",
     targetArgs: ["--test", "conpty_passthrough"],
   });
-  assert.throws(() => resolveTestTarget("adlo/scripts/dev-probe.mjs"), /supports node test files/);
+  assert.throws(
+    () => resolveTestTarget("adlo/scripts/worktree-disk.mjs"),
+    /supports node test files/,
+  );
   assert.throws(
     () => resolveTestTarget("adlo/scripts/check-script-lint.mjs"),
     /supports node test files/,
@@ -181,12 +184,12 @@ test("resolves script and Rust tests with matching runner invocations", () => {
   assert.ok(integrationCall.args.includes("conpty_passthrough"));
   assert.equal(integrationCall.args.at(-1), "keeps_lock");
 
-  const scriptCall = buildTestInvocation(script, { name: "isPortOpen (connect)" });
+  const scriptCall = buildTestInvocation(script, { name: "formatBytes picks a readable unit" });
   assert.equal(scriptCall.cwdKey, "tempAdlo");
   assert.deepEqual(scriptCall.args.slice(0, 2), ["--test", "--test-reporter=dot"]);
   assert.equal(scriptCall.args.at(-3), "--test-name-pattern");
-  assert.equal(scriptCall.args.at(-2), "isPortOpen \\(connect\\)");
-  assert.equal(scriptCall.args.at(-1), "scripts/dev-probe.test.mjs");
+  assert.equal(scriptCall.args.at(-2), "formatBytes picks a readable unit");
+  assert.equal(scriptCall.args.at(-1), "scripts/worktree-disk.test.mjs");
 
   const packageTest = resolveTestTarget("adlo/packages/plugin-sdk/test/capability-parity.test.mjs");
   assert.equal(packageTest.kind, "node-test");

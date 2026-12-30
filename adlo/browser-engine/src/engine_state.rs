@@ -88,9 +88,9 @@ impl EngineState {
     pub fn handle(&mut self, msg: HostMsg, info: EngineInfo) -> Vec<String> {
         let mut out = Vec::new();
         match msg {
-            HostMsg::Hello { .. } => {
+            HostMsg::Hello { software_frames, .. } => {
                 self.hello_received = true;
-                push_msg(&mut out, &ready_message(info));
+                push_msg(&mut out, &ready_message(info, software_frames));
             },
             HostMsg::OpenTab {
                 tab_id,
@@ -516,30 +516,6 @@ impl EngineState {
         }
         out
     }
-}
-
-/// Build one `EngineMsg::SharedFrame` wire line for a D3D11 shared texture frame.
-/// Currently kept for wire-protocol/shape tests; no runtime producer emits it.
-pub fn shared_frame_line(
-    tab_id: u64,
-    frame_id: u64,
-    width: u32,
-    height: u32,
-    texture: &str,
-    release_fence: &str,
-) -> Option<String> {
-    if width == 0 || height == 0 || texture.is_empty() {
-        return None;
-    }
-    encode_line(&EngineMsg::SharedFrame {
-        tab_id,
-        frame_id,
-        width,
-        height,
-        texture: texture.to_string(),
-        release_fence: release_fence.to_string(),
-    })
-    .ok()
 }
 
 /// Build one `EngineMsg::CpuFrame` wire line from a BGRA paint buffer.
@@ -1071,20 +1047,6 @@ mod tests {
         assert!(state.extensions.is_empty());
         let lines = state.handle_line(&uninstall, info()).unwrap();
         assert_eq!(decode(&lines[0])["ok"], false);
-    }
-
-    #[test]
-    fn shared_frame_line_validates_and_serializes_texture_metadata() {
-        let line = shared_frame_line(3, 4, 800, 600, "tex-1", "fence-2").unwrap();
-        let value = decode(&line);
-        assert_eq!(value["type"], "shared_frame");
-        assert_eq!(value["tab_id"], 3);
-        assert_eq!(value["frame_id"], 4);
-        assert_eq!(value["width"], 800);
-        assert_eq!(value["texture"], "tex-1");
-        assert_eq!(value["release_fence"], "fence-2");
-        assert!(shared_frame_line(3, 4, 0, 600, "tex", "").is_none());
-        assert!(shared_frame_line(3, 4, 1, 1, "", "").is_none());
     }
 
     #[test]

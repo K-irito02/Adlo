@@ -24,6 +24,14 @@ test("renderNsisScript includes binaries, resources, shortcut and uninstall keys
   assert.match(script, /File "C:[\\/]pkg[\\/]adlo-pdf-render\.exe"/);
   assert.match(script, /File "C:[\\/]pkg[\\/]ghostty-vt\.dll"/);
   assert.match(script, /File \/r "C:[\\/]pkg[\\/]resources[\\/]\*\.\*"/);
+  assert.match(
+    script,
+    /CreateShortcut "\$DESKTOP\\Adlo\.lnk" "\$INSTDIR\\adlo-rune\.exe"/,
+  );
+  assert.match(
+    script,
+    /CreateShortcut "\$SMPROGRAMS\\Adlo\.lnk" "\$INSTDIR\\adlo-rune\.exe"/,
+  );
   assert.match(script, /WriteUninstaller/);
   assert.match(script, /Section "Uninstall"/);
   assert.match(script, /DisplayVersion" "0\.3\.0"/);

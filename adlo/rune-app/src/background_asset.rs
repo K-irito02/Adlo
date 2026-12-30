@@ -1,4 +1,4 @@
-//! Browser custom background asset import and readback (desktop local files).
+//! Browser custom background asset import (desktop local files).
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
 use std::path::Path;
@@ -77,32 +77,6 @@ pub fn import_background_file(data_dir: &Path, source: &Path) -> Result<Backgrou
 }
 
 #[cfg(test)]
-pub fn background_file_path(
-    data_dir: &Path,
-    file_name: &str,
-) -> Result<std::path::PathBuf, String> {
-    if file_name.is_empty()
-        || file_name.contains('/')
-        || file_name.contains('\\')
-        || file_name == "."
-        || file_name == ".."
-    {
-        return Err("非法背景素材文件名".to_string());
-    }
-    let path = data_dir.join(BACKGROUND_DIR).join(file_name);
-    if !is_allowed_background_file(&path) {
-        return Err("不支持的背景素材类型".to_string());
-    }
-    Ok(path)
-}
-
-#[cfg(test)]
-pub fn read_background_file(data_dir: &Path, file_name: &str) -> Result<Vec<u8>, String> {
-    let path = background_file_path(data_dir, file_name)?;
-    std::fs::read(&path).map_err(|error| format!("读取背景素材失败：{error}"))
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -120,9 +94,7 @@ mod tests {
         assert_eq!(asset.bytes, 9);
         assert!(Path::new(&asset.path).exists());
         assert_eq!(std::fs::read(&asset.path).unwrap(), b"png-bytes");
-        assert_eq!(read_background_file(&data, &asset.file_name).unwrap(), b"png-bytes");
         assert!(import_background_file(&data, &bad).is_err());
-        assert!(background_file_path(&data, "../escape.png").is_err());
         // Importing the same source again picks a distinct destination.
         let second = import_background_file(&data, &src).unwrap();
         assert_ne!(second.file_name, asset.file_name);

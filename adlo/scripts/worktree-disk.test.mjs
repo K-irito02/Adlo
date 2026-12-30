@@ -19,6 +19,7 @@ import {
   usageText,
 } from "./worktree-disk.mjs";
 import { INSTANCE_STATE_DIRNAME } from "./instance-id.mjs";
+import { devExecutables } from "./dev-instance.mjs";
 
 test("formatBytes picks a readable unit", () => {
   assert.equal(formatBytes(0), "0 B");
@@ -143,7 +144,7 @@ function makeFakeWorktree() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "adl-wt-"));
   const adlo = path.join(root, "adlo");
   fs.mkdirSync(path.join(adlo, "target", "debug"), { recursive: true });
-  fs.writeFileSync(path.join(adlo, "target", "debug", "adlo.exe"), "x");
+  fs.writeFileSync(devExecutables(adlo).app, "x");
   fs.mkdirSync(path.join(adlo, INSTANCE_STATE_DIRNAME), { recursive: true });
   fs.writeFileSync(path.join(adlo, INSTANCE_STATE_DIRNAME, "locator.json"), "{}");
   fs.mkdirSync(path.join(adlo, "node_modules", "pkg"), { recursive: true });
@@ -204,7 +205,7 @@ test("cleanWorktree skips fresh foreign claims but ignores stale claims", () => 
   const originalLog = console.log;
   try {
     fs.mkdirSync(path.join(adlo, "target", "debug"), { recursive: true });
-    fs.writeFileSync(path.join(adlo, "target", "debug", "adlo.exe"), "x");
+    fs.writeFileSync(devExecutables(adlo).app, "x");
     fs.mkdirSync(sessions, { recursive: true });
     const claim = path.join(sessions, "old.json");
     fs.writeFileSync(
@@ -235,6 +236,33 @@ test("cleanWorktree skips fresh foreign claims but ignores stale claims", () => 
       process.env.OPENCODE_SESSION_ID = previousOwner;
     }
     fs.rmSync(pool, { recursive: true, force: true });
+  }
+});
+
+test("cleanWorktree skips when the adlo-rune dev image is locked", () => {
+  const { root, adlo } = makeFakeWorktree();
+  const locked = devExecutables(adlo).app;
+  const originalOpenSync = fs.openSync;
+  const logs = [];
+  const originalLog = console.log;
+  try {
+    fs.openSync = (file, ...args) => {
+      if (path.resolve(String(file)) === path.resolve(locked)) {
+        const error = new Error("resource busy or locked");
+        error.code = "EBUSY";
+        throw error;
+      }
+      return originalOpenSync(file, ...args);
+    };
+    console.log = (...args) => logs.push(args.join(" "));
+    const result = cleanWorktree(root, parseArgs(["--clean"]));
+    assert.equal(result.skipped, true);
+    assert.equal(fs.existsSync(path.join(adlo, "target")), true);
+    assert.match(logs.join("\n"), /dev image locked/);
+  } finally {
+    fs.openSync = originalOpenSync;
+    console.log = originalLog;
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 

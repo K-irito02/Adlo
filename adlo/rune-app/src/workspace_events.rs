@@ -8,9 +8,7 @@
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkspaceEventsState {
-    pub connected: bool,
     pub generation: u64,
-    pub last_error: Option<String>,
 }
 
 /// Convert an `adl-server` base URL to the `/ws/workspace` WebSocket URL.
@@ -57,9 +55,8 @@ mod native {
             std::thread::spawn(move || {
                 let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
                     Ok(rt) => rt,
-                    Err(error) => {
+                    Err(_error) => {
                         if let Ok(mut guard) = shared.lock() {
-                            guard.last_error = Some(format!("tokio runtime: {error}"));
                             guard.generation = guard.generation.saturating_add(1);
                         }
                         waker();
@@ -71,8 +68,6 @@ mod native {
                         match tokio_tungstenite::connect_async(&url).await {
                             Ok((mut socket, _)) => {
                                 if let Ok(mut guard) = shared.lock() {
-                                    guard.connected = true;
-                                    guard.last_error = None;
                                     guard.generation = guard.generation.saturating_add(1);
                                 }
                                 waker();
@@ -91,12 +86,7 @@ mod native {
                                                 },
                                                 Some(Ok(Message::Close(_))) | None => break,
                                                 Some(Ok(_)) => {},
-                                                Some(Err(error)) => {
-                                                    if let Ok(mut guard) = shared.lock() {
-                                                        guard.last_error = Some(error.to_string());
-                                                    }
-                                                    break;
-                                                },
+                                                Some(Err(_error)) => break,
                                             }
                                         },
                                         _ = ping.tick() => {
@@ -107,16 +97,11 @@ mod native {
                                     }
                                 }
                                 if let Ok(mut guard) = shared.lock() {
-                                    guard.connected = false;
                                     guard.generation = guard.generation.saturating_add(1);
                                 }
                                 waker();
                             },
-                            Err(error) => {
-                                if let Ok(mut guard) = shared.lock() {
-                                    guard.connected = false;
-                                    guard.last_error = Some(error.to_string());
-                                }
+                            Err(_error) => {
                                 waker();
                             },
                         }

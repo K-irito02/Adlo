@@ -1,6 +1,5 @@
 /**
- * Review snapshot incremental state (used by review-snapshot and check:changed
- * --since-state). The state stores content hashes of every file changed at a
+ * Review snapshot incremental state (used by review-snapshot). The state stores content hashes of every file changed at a
  * snapshot rev, so the next rev can run static gates only on files whose
  * contents actually changed since that snapshot (including untracked files,
  * which a plain `--base <commit>` cannot represent before commit).
