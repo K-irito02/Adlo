@@ -1,5 +1,5 @@
 //! CI / GitHub domain HTTP handlers — migrated from
-//! `src-tauri/src/commands/ci.rs`. The frontend `GitHubBridge` contract is
+//! `src-tauri/src/commands/ci.rs`. The frontend `GitHubBridge` contract is removed-ref-allow
 //! served entirely by `ci_*` commands (there are no separate `github_*` tauri
 //! commands in the real code).
 //!

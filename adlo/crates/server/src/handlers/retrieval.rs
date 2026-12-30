@@ -1,5 +1,5 @@
 //! Retrieval domain HTTP handlers — migrated from
-//! `src-tauri/src/commands/retrieval.rs`. Follows the conversation-domain
+//! `src-tauri/src/commands/retrieval.rs`. Follows the conversation-domain removed-ref-allow
 //! recipe: `State(state): State<ServerState>` replaces `app: tauri::AppHandle`,
 //! blocking snapshot work runs in `spawn_blocking`, and responses are wrapped
 //! with [`crate::ipc::to_response`].

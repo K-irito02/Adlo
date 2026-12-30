@@ -9,8 +9,7 @@ import { STEPS } from "./check-all.mjs";
 /**
  * Release-boundary guards for the Rune-only shell. These replace the old
  * Tauri/React-specific checks (withGlobalTauri, e2e tauri config, frontend
- * perf telemetry hooks) and must not depend on `adlo/frontend` or
- * `adlo/src-tauri`.
+ * perf telemetry hooks) and must not reference removed legacy trees.
  */
 
 const appRoot = dirname(dirname(fileURLToPath(import.meta.url)));

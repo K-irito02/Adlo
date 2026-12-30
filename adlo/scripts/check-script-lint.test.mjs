@@ -86,13 +86,22 @@ test("lintSource still checks object literals in parameter defaults and nested c
     "obj.let[{ a: 1, a: 2 }];\n",
     "obj.var[{ a: 1, a: 2 }];\n",
     "obj?.const[{ a: 1, a: 2 }];\n",
-    "this.#const[{ a: 1, a: 2 }];\n",
+    "class C { #const = []; m() { this.#const[{ a: 1, a: 2 }]; } }\n",
     "const o = { const: 1, const: 2 };\n",
   ]) {
     const messages = lintSource(code);
     assert.equal(messages.length, 1, code);
     assert.equal(messages[0].ruleId, "no-dupe-keys", code);
   }
+});
+
+test("lintSource allows complementary getter/setter pairs but rejects duplicate accessors", () => {
+  assert.deepEqual(lintSource("const o = { get a() { return 1; }, set a(v) {} };\n"), []);
+  const duplicateGetter = lintSource(
+    "const o = { get a() { return 1; }, get a() { return 2; } };\n",
+  );
+  assert.equal(duplicateGetter.length, 1);
+  assert.equal(duplicateGetter[0].ruleId, "no-dupe-keys");
 });
 
 test("lintSource treats object patterns inside parameter and declaration array patterns as destructuring", () => {

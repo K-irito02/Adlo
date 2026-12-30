@@ -217,9 +217,8 @@ pub fn app_router(_state: ServerState) -> Router<ServerState> {
                 .post(handlers::workspace_git_vis::set_branch_label_state),
         )
         .route("/workspace/git-vis/file-hotspots", post(handlers::workspace_git_vis::file_hotspots))
-        // Storage domain (Plan C Task 2 — browser-mode mirror of the shell
-        // storage commands; B5: no `/storage/restart-backend`, adl-server never
-        // restarts itself).
+        // Storage domain HTTP endpoints (adl-server storage service; no
+        // `/storage/restart-backend`, adl-server does not restart itself).
         .route("/storage/status", post(handlers::storage::status))
         .route("/storage/scan-foreign", post(handlers::storage::scan_foreign))
         .route("/storage/preflight", post(handlers::storage::preflight))

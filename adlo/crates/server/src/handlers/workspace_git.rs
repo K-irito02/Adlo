@@ -1,5 +1,5 @@
 //! Workspace-git domain HTTP handlers — migrated from
-//! `src-tauri/src/commands/workspace_git.rs`. Git subprocess work runs in
+//! `src-tauri/src/commands/workspace_git.rs`. Git subprocess work runs in removed-ref-allow
 //! `spawn_blocking` (sync ops) or is already async (`capture_git_snapshot_async`).
 //! Branch changes persist the updated workspace meta (DB row + `current_workspace`
 //! state + in-memory slot) exactly as the Tauri original.

@@ -100,6 +100,8 @@ STEP="check-brand"
 ( cd "$ROOT/adlo" && node scripts/check-brand.mjs )
 STEP="check-stale-terms"
 ( cd "$ROOT/adlo" && node scripts/check-stale-terms.mjs )
+STEP="check-removed-refs"
+( cd "$ROOT/adlo" && node scripts/check-removed-refs.mjs )
 STEP="check-deleted-crates"
 ( cd "$ROOT/adlo" && node scripts/check-deleted-crates.mjs )
 STEP="check-tracked-ignored"

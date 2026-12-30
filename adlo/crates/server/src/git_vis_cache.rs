@@ -1,5 +1,5 @@
 //! Git-visualization chart cache — faithful port of
-//! `src-tauri/src/commands/git_vis_cache.rs`. Charts over fully-historical
+//! `src-tauri/src/commands/git_vis_cache.rs`. Charts over fully-historical removed-ref-allow
 //! date ranges are cached in the `git_vis_cache` table keyed by
 //! (root_path, since, until, chart_type); ranges touching the current year are
 //! always recomputed.

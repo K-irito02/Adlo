@@ -1,5 +1,5 @@
 //! Workspace-sidebar domain HTTP handlers — migrated from
-//! `src-tauri/src/commands/workspace_sidebar.rs`. The recent-list lives in the
+//! `src-tauri/src/commands/workspace_sidebar.rs`. The recent-list lives in the removed-ref-allow
 //! DB `state` row keyed `recent_workspaces_sidebar_v1`; every operation is a
 //! pure DB read/write in `spawn_blocking`.
 //!

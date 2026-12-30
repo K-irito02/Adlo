@@ -18,6 +18,7 @@ export const ROOT_DOC_FILES = [
   "CONTRIBUTING.md",
   "GLOSSARY.md",
   "README.md",
+  "README.en.md",
   "RELEASE-CHECKLIST.md",
   "RULES.md",
   "SECURITY.md",

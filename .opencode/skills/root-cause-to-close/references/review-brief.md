@@ -61,6 +61,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
   - **gitignored 读取**：`read`/`grep` 可能受 `.gitignore` 影响漏读快照/报告；定位用 `Get-ChildItem -LiteralPath <dir> -Force`，读取用 `pnpm --dir adlo run log:tail -- --file <abs> --tail <n>`（UTF-8 安全）。
 - 快照文件命名：仓库相对路径中的 `/` 和 `.` 换成 `_`，后缀 `-<phase>-rev<N>.diff`（R1 / R2 各自一套 rev，互不覆盖）。
 - **只看本轮 rev**，不要复用旧快照、不要看增量 diff。派发时读 `manifest-<phase>-rev<N>.md`；`check-review-gate` 只校验每个文件在本阶段的最新 rev，历史 rev 不参与新鲜度判断。**复审按 scope 增量派发**：快照会打印/写入手 `## Scope changes`——与上一 rev 逐字节相同的 scope 无需重派，沿用其最新零问题报告；有变化的 scope 才复审。rev1 没有可比基线，全部复审。
+- **跨 scope 修复确认：** finding 修复位于其它 scope 归属文件、本 scope 最新 diff 未变时，主代理仍须在最新 rev 为该 scope 生成定向确认报告（`review-snapshot` 会把这类 unchanged scope 标为 `targeted confirmation required` 并打印创建命令）；否则门控仍读取旧的非零报告而阻断。
 - 子代理禁止运行 `git diff/log/show`，禁止修改源码/配置；只允许写自己的报告文件。
 - **自行启动的 dev server / 浏览器 / headless Chrome 必须在返回前终止**，使用临时端口与临时数据目录；报告需列出用过的端口并确认已关闭，禁止留下后台进程。
 - 临时脚本、复算输出、重定向文件只能写到 `$env:TEMP` 或 `.review-diffs/tmp/`；禁止写进源码树（快照会拒绝纯数字等临时文件名）。

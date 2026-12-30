@@ -43,14 +43,15 @@
 ## P4 审查
 
 > 各事项不重复粘贴 R1/R2 报告；所有 scope 的轮次、需修复项与记录不修统一记录在本节，P6 归档到 `reviews/<progress-stem>/`。
-> scopes 起步：按目录级 glob 从 rev1 起归属，不要把共享目录（如 `adlo/frontend/src/styles/**`、`adlo/frontend/src/app/components/settings/**`、`adlo/frontend/src/app/stores/**`）按单文件收窄；快照报未归属时按脚本 suggested snippet 补进现有 scope 再重跑。
+> scopes 起步：按目录级 glob 从 rev1 起归属，按当前改动目录圈 scope（不要逐文件枚举）；快照报未归属时按脚本 suggested snippet 补进现有 scope 再重跑。
+> P4/P5 顺序：`check-review-gate --phase exit` 成功前不要启动 P5 文档同步或改任何文档/README；每 2 个 review rev 或阶段切换先运行 `review:handoff --write` 落盘 handoff。
 
-- 当前门禁状态：`<none | running | succeeded | failed>`；等待命令：`<wait:logged 命令 | —>`；已通过代码摘要：`<check-changed-tests.json digest 前 12 位 | —>`
+- 当前门禁状态：`<none | running | succeeded | failed>`；等待命令：`<wait:logged 命令 | —>`
 - rev 快照：`.review-diffs/manifest-<phase>-rev<N>.md`（files / commits / base；R1 / R2 各自一套 rev）
 - R1：`<scope>` rev<N>（需修复 N）→ 修复 → 复审 rev<N+1> …；全部 scope 零问题
 - R2：`<scope>` rev<N>（需修复 N）→ 修复 → 复审 rev<N+1> …；全部 scope 零问题
-- `check-review-gate --phase exit`：OK / 阻塞原因
-- 最终门禁：`check:changed`（files / tests）＋ Rust fmt/clippy/lib
+- `check-review-gate --phase exit`：OK / 阻塞原因（成功后先记进度，再启动 P5）
+- 最终门禁：`check:fast` / `check:repo` / `test:scripts` ＋ Rust fmt/clippy/lib（必要时 `e2e:rune`）
 
 ## P5 文档同步（10 类表态）
 

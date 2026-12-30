@@ -426,49 +426,93 @@ function git(args) {
  * @returns {{name: string, file: string, stale: boolean, reason: string}[]}
  */
 export function evaluateSnapshotFreshness(snapshots) {
-  const results = [];
-  for (const snapshot of snapshots) {
+  const results = new Array(snapshots.length).fill(null);
+  const toHash = [];
+  snapshots.forEach((snapshot, index) => {
+    const absolute = path.join(ROOT, snapshot.file);
     if (snapshot.deleted) {
       // 删除文件的快照：工作区里文件确实不存在才算一致；文件又出现则说明审查对象已变。
-      try {
-        git(["hash-object", "--", snapshot.file]);
-      } catch {
-        continue;
+      if (existsSync(absolute)) {
+        results[index] = {
+          name: snapshot.name,
+          file: snapshot.file,
+          stale: true,
+          reason: "deleted in snapshot but still exists in worktree",
+        };
       }
-      results.push({
-        name: snapshot.name,
-        file: snapshot.file,
-        stale: true,
-        reason: "deleted in snapshot but still exists in worktree",
-      });
-      continue;
+      return;
     }
     const expected = snapshot.base;
     if (!expected) {
       // 新增文件（`new file mode`）没有 index 右侧的 blob 可比重算，跳过。
-      continue;
+      return;
     }
-    let actual;
-    try {
-      actual = git(["hash-object", "--", snapshot.file]).trim();
-    } catch {
-      results.push({
+    if (!existsSync(absolute)) {
+      results[index] = {
         name: snapshot.name,
         file: snapshot.file,
         stale: true,
         reason: "file no longer exists (snapshot references a deleted path)",
-      });
-      continue;
+      };
+      return;
     }
-    const stale = !actual.startsWith(expected) && !expected.startsWith(actual);
-    results.push({
-      name: snapshot.name,
-      file: snapshot.file,
-      stale,
-      reason: stale ? `snapshot ${expected.slice(0, 9)} vs worktree ${actual.slice(0, 9)}` : "",
+    toHash.push({ snapshot, expected, index });
+  });
+  if (toHash.length > 0) {
+    let hashes = null;
+    try {
+      const batch = gitWithInput(
+        ["hash-object", "--stdin-paths"],
+        `${toHash.map((entry) => entry.snapshot.file).join("\n")}\n`,
+      );
+      const lines = batch
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      if (lines.length === toHash.length) hashes = lines;
+    } catch {
+      hashes = null;
+    }
+    toHash.forEach(({ snapshot, expected, index }, batchIndex) => {
+      let actual = hashes?.[batchIndex] ?? null;
+      if (!actual) {
+        try {
+          actual = git(["hash-object", "--", snapshot.file]).trim();
+        } catch {
+          results[index] = {
+            name: snapshot.name,
+            file: snapshot.file,
+            stale: true,
+            reason: "file no longer exists (snapshot references a deleted path)",
+          };
+          return;
+        }
+      }
+      const stale = !actual.startsWith(expected) && !expected.startsWith(actual);
+      results[index] = {
+        name: snapshot.name,
+        file: snapshot.file,
+        stale,
+        reason: stale ? `snapshot ${expected.slice(0, 9)} vs worktree ${actual.slice(0, 9)}` : "",
+      };
     });
   }
-  return results;
+  return results.filter(Boolean);
+}
+
+function gitWithInput(args, input) {
+  const env = { ...process.env };
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"]) {
+    delete env[key];
+  }
+  return execFileSync("git", ["-c", "core.quotepath=false", ...args], {
+    cwd: ROOT,
+    encoding: "utf8",
+    stdio: ["pipe", "pipe", "pipe"],
+    input,
+    maxBuffer: 16 * 1024 * 1024,
+    env,
+  });
 }
 
 /** 快照文件名里的阶段与 rev：`<file>-<phase>-rev<N>.diff`。 */
@@ -730,7 +774,15 @@ function main() {
         console.error(`  - ${item.scope}@rev${item.rev}: ${item.item}`);
       }
       console.error(
-        '  fill "## P5 待办台账（P4 发现、留待 P5）" with one row per item, or remove stale report lines before exit.',
+        [
+          '  fill "## P5 待办台账（P4 发现、留待 P5）" with one row per item, or remove stale report lines before exit.',
+          "  paste-ready template:",
+          "  ## P5 待办台账（P4 发现、留待 P5）",
+          "",
+          "  | 文件 / 事实 | 修法 | 来源 |",
+          "  | --- | --- | --- |",
+          "  | <file / fact> | <P5 fix> | <scope@rev> |",
+        ].join("\n"),
       );
       process.exit(1);
     }

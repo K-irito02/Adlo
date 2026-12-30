@@ -39,6 +39,7 @@
     "review:red-proof": "node ./scripts/review-red-proof.mjs",
     "review:report": "node ./scripts/review-report.mjs",
     "review:prompt": "node ./scripts/review-prompt.mjs",
+    "review:handoff": "node ./scripts/review-handoff.mjs",
     "review:archive": "node ./scripts/archive-review-reports.mjs",
     "review-tests:log": "node ./scripts/run-logged.mjs start --name review-tests --force -- pnpm run cargo:test",
     "cleanup:retro": "node ./scripts/cleanup-retro-artifacts.mjs",
@@ -68,7 +69,7 @@
     "browser-engine:assemble": "node ./scripts/assemble-browser-engine-stage.mjs",
     "browser-engine:fetch-cef": "node ./scripts/fetch-cef-build.mjs",
     "browser-engine:package": "node ./scripts/package-browser-engine.mjs",
-    "check:fast": "node ./scripts/check-comment-claims.mjs && node ./scripts/check-rune-i18n.mjs && node ./scripts/gen-rune-i18n.mjs --check && node ./scripts/check-rust-dead-code.mjs && node ./scripts/check-vendored-pristine.mjs && node ./scripts/check-rust-pub-docs.mjs && node ./scripts/check-script-lint.mjs",
+    "check:fast": "node ./scripts/check-comment-claims.mjs && node ./scripts/check-rune-i18n.mjs && node ./scripts/gen-rune-i18n.mjs --check && node ./scripts/check-rust-dead-code.mjs && node ./scripts/check-vendored-pristine.mjs && node ./scripts/check-rust-pub-docs.mjs && node ./scripts/check-removed-refs.mjs && node ./scripts/check-script-lint.mjs",
     "demo:heavy:start": "node ./scripts/heavy-diff-demo.mjs start",
     "demo:heavy:refresh": "node ./scripts/heavy-diff-demo.mjs refresh",
     "demo:heavy:stop": "node ./scripts/heavy-diff-demo.mjs stop",
@@ -81,6 +82,7 @@
     "check:plugin-kernel:build": "node ./scripts/check-plugin-kernel-standalone.mjs --build",
     "check:brand": "node ./scripts/check-brand.mjs",
     "check:stale-terms": "node ./scripts/check-stale-terms.mjs",
+    "check:removed-refs": "node ./scripts/check-removed-refs.mjs",
     "check:deleted-crates": "node ./scripts/check-deleted-crates.mjs",
     "check:vendored-pristine": "node ./scripts/check-vendored-pristine.mjs",
     "check:tracked-ignored": "node ./scripts/check-tracked-ignored.mjs",
@@ -98,7 +100,7 @@
     "docs:index": "node ./scripts/docs-index.mjs",
     "check:docs-index": "node ./scripts/docs-index.mjs --check",
     "check:readme-parity": "node ./scripts/check-readme-parity.mjs",
-    "check:repo": "pnpm run check:docs-links && pnpm run check:doc-source-paths && pnpm run check:docs-index && pnpm run check:readme-parity && pnpm run check:brand && pnpm run check:stale-terms && pnpm run check:deleted-crates && pnpm run check:vendored-pristine && pnpm run check:tracked-ignored && pnpm run check:context-budget && pnpm run check:rust-platform-cfg && pnpm run check:rust-pub-docs && node ./scripts/gen-rune-i18n.mjs --check && pnpm run check:kb-counts && pnpm run check:kb-index && pnpm run check:skills && pnpm run check:script-lint && pnpm run test:scripts && pnpm run test:plugin-sdk && pnpm run test:builtin-plugins && pnpm run check:plugin-kernel",
+    "check:repo": "pnpm run check:docs-links && pnpm run check:doc-source-paths && pnpm run check:docs-index && pnpm run check:readme-parity && pnpm run check:brand && pnpm run check:stale-terms && pnpm run check:removed-refs && pnpm run check:deleted-crates && pnpm run check:vendored-pristine && pnpm run check:tracked-ignored && pnpm run check:context-budget && pnpm run check:rust-platform-cfg && pnpm run check:rust-pub-docs && node ./scripts/gen-rune-i18n.mjs --check && pnpm run check:kb-counts && pnpm run check:kb-index && pnpm run check:skills && pnpm run check:script-lint && pnpm run test:scripts && pnpm run test:plugin-sdk && pnpm run test:builtin-plugins && pnpm run check:plugin-kernel",
     "setup:worktree": "node ./scripts/setup-worktree.mjs",
     "push:both": "node ./scripts/push-both.mjs",
     "ci:status": "node ./scripts/ci-status.mjs",
@@ -119,6 +121,7 @@
   },
   "packageManager": "pnpm@12.29.0+sha512.deae9ae2928a517c74b622f46829a861265c024d8a26f0900d551a894f026951b8c3a8bfa09cccda152d354adae29fdea33667f67ad6b19c079450a5239a2871",
   "devDependencies": {
+    "acorn": "^8.19.2",
     "adm-zip": "^0.5.16"
   }
 }

@@ -1,5 +1,5 @@
 //! Durable-session domain HTTP handlers — migrated from
-//! `src-tauri/src/commands/durable.rs` (`durable_*` tauri commands). The
+//! `src-tauri/src/commands/durable.rs` (`durable_*` tauri commands). The removed-ref-allow
 //! `DurableSessionManager` already lives on [`ServerState::durable_manager`]
 //! (no new field needed); every operation is already async, so the handlers
 //! call it directly. No events are emitted by the Tauri originals — faithful

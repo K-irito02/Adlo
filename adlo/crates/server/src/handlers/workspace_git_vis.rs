@@ -1,5 +1,5 @@
 //! Workspace-git-visualization domain HTTP handlers — migrated from
-//! `src-tauri/src/commands/workspace_git_vis.rs`. Chart computations run git
+//! `src-tauri/src/commands/workspace_git_vis.rs`. Chart computations run git removed-ref-allow
 //! subprocesses via `adl_workspace::capture_*`; the cache wrapper lives in
 //! [`crate::git_vis_cache`] (faithful port of the Tauri `git_vis_cache.rs`).
 //!

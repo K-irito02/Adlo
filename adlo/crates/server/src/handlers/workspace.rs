@@ -1,5 +1,5 @@
 //! Workspace domain HTTP handlers — migrated from
-//! `src-tauri/src/commands/workspace.rs`. Follows the conversation-domain
+//! `src-tauri/src/commands/workspace.rs`. Follows the conversation-domain removed-ref-allow
 //! recipe: `State(state): State<ServerState>` replaces `app: tauri::AppHandle`
 //! / `State<'_, AppState>`, blocking file I/O runs in `spawn_blocking`, and
 //! responses are wrapped with [`crate::ipc::to_response`] into `IpcResult`.

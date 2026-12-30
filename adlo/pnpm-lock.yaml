@@ -185,16 +185,26 @@ importers:
 
   .:
     devDependencies:
+      acorn:
+        specifier: ^8.19.2
+        version: 8.19.2
       adm-zip:
         specifier: ^0.5.16
         version: 0.5.17
 
 packages:
 
+  acorn@8.19.2:
+    resolution: {integrity: sha512-UlXz1bm+5jr58+6wbIbp2doUeFW8j+aQzLQjdP5o3jymYJ4GzQcYgqEKrMXG+4GSaQ3UB6pF6TmtxQwLmLq6gA==}
+    engines: {node: '>=0.4.0'}
+    hasBin: true
+
   adm-zip@0.5.17:
     resolution: {integrity: sha512-+Ut8d9LLqwEvHHJl1+PIHqoyDxFgVN847JTVM3Izi3xHDWPE4UtzzXysMZQs64DMcrJfBeS/uoEP4AD3HQHnQQ==}
     engines: {node: '>=12.0'}
 
 snapshots:
+
+  acorn@8.19.2: {}
 
   adm-zip@0.5.17: {}

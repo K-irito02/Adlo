@@ -71,6 +71,8 @@ pnpm --dir adlo run check:changed:log && pnpm --dir adlo run wait:logged -- --na
 1. 两轮都必须跑（有变更时；无变更按 4b 跳过并记理由），每轮至少一次完整子代理派发。「自判干净」「改动小」「上一轮已删日志」都不算跳过理由。**自判 ≠ 审查通过**，只有子代理返回「零问题」才算通过。
 2. **顺序门控：** R2 在 R1 零问题后启动；R1 与 R2 不并行。R1 循环达到「本轮零问题」并记入进度文件后，才允许进 R2；R2 达到「本轮零问题」才允许退出 P4。**派发 R2 前必须跑** `node adlo/scripts/check-review-gate.mjs --phase r2`；**进入 P5 前必须跑** `--phase exit`（R1 / R2 最新报告都须「需修复项：0」且 R2 至少一份）。门控非零时停下。
 3. **每轮都是循环：** `审查（本轮范围）→ 4d 验证 → 4e 修复 → rev 递增并重生成最新快照 → 同范围复审`，循环到本轮零问题才放行。
+4. **P4/P5 顺序硬约束：** `check-review-gate --phase exit` 通过并写入进度前，不得派发 P5 文档代理或修改任何文档 / README / 治理文件——这些文件也在快照覆盖内，提前修改会让 exit 报 `snapshots are stale`（必须先撤回文档改动、重跑 exit，再恢复文档）。R2 零问题候选轮通过 exit 后才启动 P5；exit 失败只修代码或门控，不先做文档。
+5. **跨 scope 修复定向确认：** finding 的修复落在其它 scope 文件、本 scope diff 与上一 rev 逐字节相同时，`review-snapshot` 会把它列为 `targeted confirmation required`（并打印 `review:report create` 命令）；必须为该 scope 建 `<scope>-<phase>-rev<N>-report.md` 定向确认关闭，直到报告为 0，否则门控仍读取旧非零报告。
 
 **本轮零问题：** 最新一次子代理审查经 4d 逐项验证后无「需修复」残留（误报 / 有据保留已记理由，且下一轮复审无异议）。「需修复」的完整判定见 `references/review-brief.md` §6。**进度文件 / 设计文档的事实漂移属 P5，写入 P5 台账即视为关闭，不阻塞零问题；代码注释 / i18n 的 low 仍按需修复计。** low 可一次批量修完，只复审一次。
 
@@ -97,7 +99,7 @@ pnpm --dir adlo run check:changed:log && pnpm --dir adlo run wait:logged -- --na
 
 - 需走 grilling 轮次的情形（满足任一）：动核心架构 / 大重构 / 破兼容、业务决策无法自判、多套可行方案、新依赖或安全策略变更、无法判定是否用户特殊设计。**正文先给完整方案分析（逐套优缺点风险 + 推荐项），卡片只放本轮 frontier 的 2–4 个短选项。** 若属于重大 / 庞大改动或方向不明，停止在审查循环里硬改，按 §1.1 走 Matt 流程（`improve-codebase-architecture` / `wayfinder` → `grill-with-docs` → `to-spec` → `to-tickets` → `implement` / `implement-spec`），完成后重跑 P3 适用验证；若已定方案推翻 / 改变 ADR 或术语，记入 P5 待办台账（P4 不改文档）。
 - 约束：只修验证通过的问题；守 `.agents/rules/` 与双端一致、i18n、无硬编码文本等治理；不带无关变更。按 阻断 / 安全 → 简单 → 复杂 顺序实施，一项一验证；low 可同轮批量修但每项仍须自测 / 删除性推演。
-- **会话切分**：同一分支跨 rev 也按阶段切会话——每 2 个 review rev 或 R1→R2 / P4→P5 切换时，先把当前 rev、报告、未关闭项、当前门禁状态与下一步写入进度文件，再 handoff / 开新会话继续；不要依赖 token 阈值或等 Auto-compaction。`review-snapshot` 在 rev ≥ 2 或进入 R2 时会打印 handoff 提醒。
+- **会话切分**：同一分支跨 rev 也按阶段切会话——每 2 个 review rev 或 R1→R2 / P4→P5 切换时，先运行 handoff 命令把当前 rev、报告、未关闭项、门禁状态与下一步追加到进度文件，再 handoff / 开新会话继续；不要依赖 token 阈值或等 Auto-compaction：`pnpm --dir adlo run review:handoff -- --progress <progress.md> --dir <out> --phase <phase> --rev <N> --write`。`review-snapshot` 在 rev ≥ 2 或进入 R2 时会打印 handoff 提醒。
 - **测试缺口类 finding 一次补齐全分支**：修复「测试没锁住该修复」时，按 helper 的全部分支补用例（值域两端 / 缺失 / 损坏 / 两包线 / 依赖存在与否），不要只补报告举例的那一支，否则下一轮复审会继续发现同源缺口。
 - 修复子代理提交前必须跑 `pnpm --dir adlo/frontend run check:review`（workdir = 仓库根；静态项 + Rust fmt/clippy，无测试），并把退出码写进修复报告。只跑定向测试就提交，会把绝对断言注释和未格式化 Rust 留到事后清理提交（2026-11-27 retro）。
 - 每轮修完必须 rev 递增并重生成最新快照，并重跑同范围审查；同一问题 3 轮未解 → 停并报告等指示。

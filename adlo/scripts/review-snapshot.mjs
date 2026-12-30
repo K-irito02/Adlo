@@ -275,12 +275,32 @@ export function isDocsArtifact(file) {
   );
 }
 
+/** 最新阶段报告是否仍带非零「需修复项」（用于 unchanged scope 的定向确认提示）。 */
+export function latestReportNeedsConfirmation(outDir, phase, scope) {
+  if (!fs.existsSync(outDir)) return false;
+  const escaped = scope.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`^${escaped}-${phase}-rev(\\d+)(?:-report)?\\.md$`);
+  let latest = null;
+  for (const name of fs.readdirSync(outDir)) {
+    const matched = pattern.exec(name);
+    if (!matched) continue;
+    const rev = Number(matched[1]);
+    if (!latest || rev > latest.rev) latest = { rev, name };
+  }
+  if (!latest) return false;
+  const text = fs.readFileSync(path.join(outDir, latest.name), "utf8");
+  const matches = [...text.matchAll(/^[ \t]*(?:[-*+][ \t]+)?需修复项[ \t]*[:：][ \t]*(.*)$/gmu)];
+  const value = matches.at(-1)?.[1]?.trim() ?? "";
+  return !/^0(?:[ \t]*[（(][^\r\n]*[）)])?$/u.test(value);
+}
+
 /** 阶段边界提醒：P4 每 2 个 review rev 或进入 R2 时先落盘再 handoff。 */
 export function phaseHandoffReminder(phase, rev) {
   if (phase !== "r2" && !(Number.isInteger(rev) && rev >= 2)) return null;
   return (
-    `[review-snapshot] handoff 提醒：已到 ${phase} rev${rev}（rev≥2 或进入 R2）；` +
-    "先把当前 rev、报告、未关闭项与下一步写入进度文件，再考虑 handoff / 新会话，不等 token 压缩（见 p4-workflow §4e）。"
+    `[review-snapshot] handoff 提醒（必做）：已到 ${phase} rev${rev}（rev≥2 或进入 R2）；` +
+    `先运行 \`pnpm --dir adlo run review:handoff -- --progress <progress.md> --dir <out> --phase ${phase} --rev ${rev} --write\` 把当前 rev、报告、未关闭项与下一步落盘，` +
+    "再 handoff / 开新会话继续，不等 token 压缩（见 p4-workflow §4e）。"
   );
 }
 
@@ -1313,6 +1333,7 @@ function main() {
       const previousScopes = readManifestScopeFiles(fs.readFileSync(previousManifest, "utf8"));
       const unchanged = [];
       const changed = [];
+      const needsConfirmation = [];
       for (const { scope, files: scopedFiles } of ownership.entries) {
         const previousFiles = previousScopes.get(scope);
         if (!previousFiles) {
@@ -1335,7 +1356,13 @@ function main() {
             );
             return fs.existsSync(previousPath) && fs.readFileSync(previousPath, "utf8") === current;
           });
-        (sameDiffs ? unchanged : changed).push(scope);
+        if (!sameDiffs) {
+          changed.push(scope);
+        } else if (latestReportNeedsConfirmation(outDir, phase, scope)) {
+          needsConfirmation.push(scope);
+        } else {
+          unchanged.push(scope);
+        }
       }
       if (unchanged.length > 0) {
         scopeChangeLines.push(
@@ -1344,6 +1371,19 @@ function main() {
         console.log(
           `[review-snapshot] unchanged scopes vs rev${rev - 1} (no re-dispatch needed): ${unchanged.join(", ")}`,
         );
+      }
+      if (needsConfirmation.length > 0) {
+        scopeChangeLines.push(
+          `- 未变化但上轮报告仍有需修复项（需定向确认报告）：${needsConfirmation.join(", ")}`,
+        );
+        console.log(
+          `[review-snapshot] unchanged but previous report has findings — targeted confirmation required: ${needsConfirmation.join(", ")}`,
+        );
+        for (const scope of needsConfirmation) {
+          console.log(
+            `  pnpm --dir adlo run review:report -- create "${path.join(outDir, `${scope}-${phase}-rev${rev}-report.md`)}" --scope ${scope} --phase ${phase} --rev ${rev}`,
+          );
+        }
       }
       if (changed.length > 0) {
         scopeChangeLines.push(`- 有变化（需要复审）：${changed.join(", ")}`);

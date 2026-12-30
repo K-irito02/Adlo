@@ -1,7 +1,7 @@
 //! Merged workspace + workspace-sidebar integration tests.
 //!
 //! Workspace domain HTTP endpoints (migrated from
-//! `src-tauri/src/commands/workspace.rs` and `workspace_sidebar.rs`).
+//! `src-tauri/src/commands/workspace.rs` and `workspace_sidebar.rs`). removed-ref-allow
 //! Each test drives `app_router` over a fresh `ServerState` via
 //! `tower::ServiceExt::oneshot` — no sockets, no subprocesses.
 

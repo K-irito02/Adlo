@@ -42,7 +42,7 @@ test("findDenyHint returns the matched rule and an actionable replacement", () =
   });
   assert.deepEqual(findDenyHint('node -e "console.log(1)"', permissions), {
     resource: "*node -e*",
-    hint: "write 临时脚本到 $env:TEMP 后 `node <file>`（write 工具创建，不使用内联 JS）",
+    hint: "write 临时脚本到 $env:TEMP\\opencode\\<session-id>-probe.mjs 后 `node <file>`（write 工具创建，不使用内联 JS）",
   });
   assert.equal(findDenyHint("Get-ChildItem adlo -Depth 1", permissions), null);
   assert.equal(findDenyHint("node scripts/check.mjs", permissions), null);

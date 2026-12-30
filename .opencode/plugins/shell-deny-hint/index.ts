@@ -35,7 +35,7 @@ const HINTS = [
   ],
   [
     "node -e",
-    "write 临时脚本到 $env:TEMP 后 `node <file>`（write 工具创建，不使用内联 JS）",
+    "write 临时脚本到 $env:TEMP\\opencode\\<session-id>-probe.mjs 后 `node <file>`（write 工具创建，不使用内联 JS）",
   ],
   ["git grep", 'grep tool（如 grep({ pattern: "foo", path: "adlo" })）'],
   ["rg -", 'grep tool（如 grep({ pattern: "foo", path: "adlo" })）'],
@@ -157,7 +157,12 @@ export function suggestReplacement(command) {
     return `glob({ pattern: ${JSON.stringify(filter ? `**/${filter}` : "**/*")}, path: ${JSON.stringify(target)} })`;
   }
   if (/\bnode\s+-e\b/i.test(text)) {
-    return "用 write 工具把脚本写到 $env:TEMP\\opencode\\<name>.mjs，再执行 `node <file>`";
+    const session = String(process.env.OPENCODE_SESSION_ID ?? "<session-id>").replace(
+      /[^A-Za-z0-9._-]/g,
+      "_",
+    );
+    const script = `$env:TEMP\\opencode\\${session}-probe.mjs`;
+    return `用 write 工具把临时脚本写到 ${script}，再执行 \`node ${script}\``;
   }
   return null;
 }

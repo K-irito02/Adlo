@@ -17,6 +17,7 @@ import {
   findSuspiciousUntracked,
   isGeneratedArtifact,
   isTitleOnlyRename,
+  latestReportNeedsConfirmation,
   matchesScopePattern,
   parseArgs,
   parseScopesInput,
@@ -60,7 +61,22 @@ test("selectSnapshotBase uses HEAD for uncommitted worktrees and describes the p
 test("phaseHandoffReminder fires from rev2 and on entering R2", () => {
   assert.equal(phaseHandoffReminder("r1", 1), null);
   assert.match(phaseHandoffReminder("r1", 2), /handoff 提醒/);
+  assert.match(phaseHandoffReminder("r1", 2), /review:handoff/);
   assert.match(phaseHandoffReminder("r2", 1), /handoff 提醒/);
+});
+
+test("latestReportNeedsConfirmation flags unchanged scopes whose latest report has findings", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-confirm-"));
+  try {
+    writeFileSync(join(dir, "legacy-removal-r1-rev2-report.md"), "- 需修复项：2\n");
+    writeFileSync(join(dir, "legacy-removal-r1-rev3-report.md"), "- 需修复项：0\n");
+    assert.equal(latestReportNeedsConfirmation(dir, "r1", "legacy-removal"), false);
+    writeFileSync(join(dir, "legacy-removal-r2-rev1-report.md"), "- 需修复项：1\n");
+    assert.equal(latestReportNeedsConfirmation(dir, "r2", "legacy-removal"), true);
+    assert.equal(latestReportNeedsConfirmation(dir, "r2", "missing-scope"), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("readManifestScopeFiles extracts per-scope file lists", () => {
