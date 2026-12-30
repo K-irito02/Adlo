@@ -75,9 +75,25 @@ test("lintSource still checks object literals in parameter defaults and nested c
     "const f = (x = { a: 1, a: 2 }) => x;\n",
     "function f(x = foo({ a: 1, a: 2 })) { return x; }\n",
     "function f({ opts = { a: 1, a: 2 } }) { return opts; }\n",
+    "function f(x = [1, { a: 1, a: 2 }]) { return x; }\n",
+    "const f = (x = [1, { a: 1, a: 2 }]) => x;\n",
+    "function f({ a = [ { k: 1, k: 2 } ] }) { return a; }\n",
   ]) {
     const messages = lintSource(code);
     assert.equal(messages.length, 1, code);
     assert.equal(messages[0].ruleId, "no-dupe-keys", code);
+  }
+});
+
+test("lintSource treats object patterns inside parameter and declaration array patterns as destructuring", () => {
+  for (const code of [
+    "function f([{ a: x, a: y }]) { return x + y; }\n",
+    "const f = ([{ a: x, a: y }]) => x + y;\n",
+    "function f([{ a: { b: x, b: y } }]) { return x + y; }\n",
+    "function f([x, { a: y, a: z }]) { return y + z; }\n",
+    "const [{ a: x, a: y }] = arr;\n",
+    "([{ a: x, a: y }] = arr);\n",
+  ]) {
+    assert.deepEqual(lintSource(code), [], code);
   }
 });

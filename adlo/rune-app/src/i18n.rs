@@ -895,7 +895,7 @@ mod tests {
             "判定插件内容脚本",
             "浏览器引擎未连接，无法注入内容脚本",
             "已发送 2 段内容脚本",
-            "环境任务 install · download · failed: boom",
+            "环境任务 install · download · 失败：boom",
             "环境任务 install · download · 50%",
             "网络探测与模型凭据不计入环境就绪",
             "首启准备仍有 2 项未就绪",
@@ -972,6 +972,10 @@ mod tests {
             let translated = tr_live(zh);
             assert!(!has_cjk(&translated), "untranslated CJK: {zh} -> {translated}");
         }
+        assert_eq!(
+            tr_live("环境任务 install · download · 失败：boom"),
+            "Environment task install · download · failed: boom"
+        );
         assert!(has_cjk("更新"));
         set_current_lang(Lang::ZhCn);
     }

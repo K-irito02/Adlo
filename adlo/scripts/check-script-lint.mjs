@@ -153,38 +153,35 @@ function isFunctionParamParen(tokens, openIndex) {
   return false;
 }
 
-function braceIsDestructuring(tokens, openIndex, objectScopes, parenStack, pendingDestructuring) {
+function assignmentLookahead(tokens, openIndex, open, close) {
+  const closeIndex = findMatchingPunct(tokens, openIndex, open, close);
+  if (closeIndex < 0) return false;
+  const next = tokens[closeIndex + 1];
+  const afterNext = tokens[closeIndex + 2];
+  return (
+    next?.kind === "punct" &&
+    next.value === "=" &&
+    !(afterNext?.kind === "punct" && afterNext.value === ">")
+  );
+}
+
+function isPatternStart(tokens, openIndex, kind, patternStack, pendingDestructuring) {
   if (pendingDestructuring) return true;
-  const closeIndex = findMatchingPunct(tokens, openIndex, "{", "}");
-  if (closeIndex >= 0) {
-    const next = tokens[closeIndex + 1];
-    const afterNext = tokens[closeIndex + 2];
-    if (
-      next?.kind === "punct" &&
-      next.value === "=" &&
-      !(afterNext?.kind === "punct" && afterNext.value === ">")
-    ) {
-      return true;
-    }
-  }
+  if (kind === "{" && assignmentLookahead(tokens, openIndex, "{", "}")) return true;
+  if (kind === "[" && assignmentLookahead(tokens, openIndex, "[", "]")) return true;
+  const parent = patternStack[patternStack.length - 1];
+  if (!parent || parent.inDefault || parent.mode === "expr") return false;
   const previous = tokens[openIndex - 1];
   const previousValue = previous?.kind === "punct" ? previous.value : null;
-  const innermostParen = parenStack[parenStack.length - 1];
-  if (innermostParen?.isFunctionParams) {
-    // A pattern starts as a top-level parameter (`(`, `,`) or nested inside an
-    // enclosing pattern (`:`, `,`, `[`); an object literal after `=` is a
-    // default value expression and is linted normally.
-    if (previousValue === "(" || previousValue === ",") return true;
-    const enclosingPattern =
-      objectScopes.length > 0 && objectScopes[objectScopes.length - 1] === null;
-    if (
-      enclosingPattern &&
-      (previousValue === ":" || previousValue === "," || previousValue === "[")
-    ) {
-      return true;
-    }
+  if (parent.mode === "params") {
+    return previousValue === "(" || previousValue === ",";
   }
-  return false;
+  return (
+    previousValue === "(" ||
+    previousValue === "[" ||
+    previousValue === "," ||
+    previousValue === ":"
+  );
 }
 
 /** Run the syntax + duplicate-label checks on one source string. */
@@ -195,7 +192,7 @@ export function lintSource(code, filename = "inline.mjs") {
   const objectScopes = [];
   const switchScopes = [];
   const pendingSwitches = [];
-  const parenStack = [];
+  const patternStack = [];
   let pendingDestructuring = false;
 
   for (let i = 0; i < tokens.length; i += 1) {
@@ -212,7 +209,8 @@ export function lintSource(code, filename = "inline.mjs") {
       continue;
     }
     if (token.kind === "punct" && token.value === "(") {
-      parenStack.push({ isFunctionParams: isFunctionParamParen(tokens, i) });
+      const params = isFunctionParamParen(tokens, i);
+      patternStack.push({ kind: "(", mode: params ? "params" : "expr", inDefault: false });
       const pending = pendingSwitches[pendingSwitches.length - 1];
       if (pending && !pending.readyForBody) {
         if (pending.seenParen) {
@@ -225,7 +223,7 @@ export function lintSource(code, filename = "inline.mjs") {
       continue;
     }
     if (token.kind === "punct" && token.value === ")") {
-      parenStack.pop();
+      if (patternStack[patternStack.length - 1]?.kind === "(") patternStack.pop();
       const pending = pendingSwitches[pendingSwitches.length - 1];
       if (pending && pending.seenParen && !pending.readyForBody) {
         pending.parenDepth -= 1;
@@ -258,15 +256,20 @@ export function lintSource(code, filename = "inline.mjs") {
       i = j;
       continue;
     }
+    if (token.kind === "punct" && token.value === "[") {
+      const pattern = isPatternStart(tokens, i, "[", patternStack, pendingDestructuring);
+      patternStack.push({ kind: "[", mode: pattern ? "pattern" : "expr", inDefault: false });
+      pendingDestructuring = false;
+      continue;
+    }
+    if (token.kind === "punct" && token.value === "]") {
+      if (patternStack[patternStack.length - 1]?.kind === "[") patternStack.pop();
+      continue;
+    }
     if (token.kind === "punct" && token.value === "{") {
-      const destructuring = braceIsDestructuring(
-        tokens,
-        i,
-        objectScopes,
-        parenStack,
-        pendingDestructuring,
-      );
-      objectScopes.push(destructuring ? null : new Map());
+      const pattern = isPatternStart(tokens, i, "{", patternStack, pendingDestructuring);
+      patternStack.push({ kind: "{", mode: pattern ? "pattern" : "expr", inDefault: false });
+      objectScopes.push(pattern ? null : new Map());
       pendingDestructuring = false;
       const pending = pendingSwitches[pendingSwitches.length - 1];
       if (pending && pending.readyForBody) {
@@ -276,12 +279,34 @@ export function lintSource(code, filename = "inline.mjs") {
       continue;
     }
     if (token.kind === "punct" && token.value === "}") {
+      if (patternStack[patternStack.length - 1]?.kind === "{") patternStack.pop();
       if (objectScopes.length > 0) objectScopes.pop();
       while (
         switchScopes.length > 0 &&
         switchScopes[switchScopes.length - 1].depth > objectScopes.length
       ) {
         switchScopes.pop();
+      }
+      continue;
+    }
+    if (token.kind === "punct" && token.value === ",") {
+      const frame = patternStack[patternStack.length - 1];
+      if (frame && (frame.mode === "pattern" || frame.mode === "params")) {
+        frame.inDefault = false;
+      }
+      continue;
+    }
+    if (token.kind === "punct" && token.value === "=") {
+      const previous = tokens[i - 1];
+      const next = tokens[i + 1];
+      const isDefaultMarker =
+        !(next?.kind === "punct" && (next.value === "=" || next.value === ">")) &&
+        !(previous?.kind === "punct" && ["=", "!", "<", ">"].includes(previous.value));
+      if (isDefaultMarker) {
+        const frame = patternStack[patternStack.length - 1];
+        if (frame && (frame.mode === "pattern" || frame.mode === "params")) {
+          frame.inDefault = true;
+        }
       }
       continue;
     }
