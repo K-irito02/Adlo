@@ -4,9 +4,9 @@
 
 ## 当前阶段
 
-- **阶段：旧实现已归档，规格与工单已按 Matt Pocock 技能格式落盘，尚未开始写新实现代码。**
-- 术语、ADR、架构、设计系统、对等账本与 M0/M1 规格/工单位于 `adlo/docs/`；实现前先阅读对应 `features/<slug>/spec.md` 与 `issues/` 下的逐票工单。
-- 旧 Rune/后端源码已移至备份目录并从实现目录移除；**M0 第一个工单核对归档完整性并从空 workspace 建立新骨架**（见 `adlo/docs/features/m0-foundation/spec.md`）。
+- **阶段：M0 foundation 01–05 与 M1 shell-settings-environment 01–07 已实现并通过收口验证（2026-12-31）。** 后续业务切片尚未开始，等待用户确认。
+- 术语、ADR、架构、设计系统、对等账本、M0/M1 规格与工单位于 `adlo/docs/`；实现前先阅读对应 `features/<slug>/spec.md` 与 `issues/` 下的逐票工单。
+- 旧 Rune/后端源码在备份目录（600 个文件，关键路径已核对）；新实现位于 `adlo/crates/` 与 `adlo/rune-app/`。逐票证据见各工单与对等账本，视觉证据见 `adlo/rune-app/tests/golden/` 与 `adlo/docs/parity/visual-parity/`。
 
 ## 关键路径
 
@@ -48,7 +48,10 @@ cd adlo
 cargo check -p adlo-rune
 cargo test -p adlo-rune --lib
 cargo clippy -p adlo-rune --all-targets -- -D warnings
-node scripts/visual-parity.mjs   # 旧版 oracle 与新版截图/差分报告（M0 建立）
+node scripts/scene-smoke.mjs     # 无头场景树与 accessibility smoke
+node scripts/golden.mjs          # 截图 golden 回归（--update 需在账本说明）
+node scripts/visual-parity.mjs   # 旧/新/差分报告；旧 Oracle 不可用时明确降级
+node scripts/check.mjs           # 格式/lint/测试/wasm/场景/golden 一条命令
 ```
 
 ## 旧遗留说明

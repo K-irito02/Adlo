@@ -29,6 +29,10 @@ npm-debug.log*
 # terminal-logs.txt
 .adl-logs/
 .adl-cache/
+# Rebuildable Adlo verification artifacts (screenshots, local run logs).
+# Tracked golden screenshots live under adlo/rune-app/tests/golden/.
+.screenshots/
+adlo/.run-logs/
 
 # Environment
 .env

@@ -1,0 +1,149 @@
+#!/usr/bin/env node
+// Headless scene accessibility/tree smoke checks. Uses fixtures (no server).
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const ADLO_ROOT = path.resolve(SCRIPT_DIR, '..');
+const DEFAULT_BIN = process.env.ADLO_BIN || path.join(ADLO_ROOT, 'target', 'debug', process.platform === 'win32' ? 'adlo.exe' : 'adlo');
+const KEYS = ['node', 'git', 'bash', 'cef', 'dsh', 'opencode'];
+
+const SCENES = {
+  base: [
+    'base-root', 'titlebar', 'leftbar', 'center-pane', 'rightpanel', 'base-connection-status',
+  ],
+  gallery: [
+    'gallery-root', 'gallery-button', 'gallery-icon-button', 'gallery-input', 'gallery-select',
+    'gallery-checkbox', 'gallery-radio', 'gallery-switch', 'gallery-badge', 'gallery-card',
+    'gallery-divider', 'gallery-dialog', 'gallery-menu', 'gallery-tooltip', 'gallery-toast',
+    'gallery-tree', 'gallery-table', 'gallery-state-default', 'gallery-state-hover',
+    'gallery-state-press', 'gallery-state-focus', 'gallery-state-disabled',
+  ],
+  shell: [
+    'shell-root', 'titlebar', 'leftbar', 'leftbar-clipboard-header', 'leftbar-clipboard-body',
+    'leftbar-sysmon', 'center-pane', 'rightpanel', 'rightpanel-nav', 'rightpanel-toolbar',
+    'rightpanel-sidebar-upper', 'rightpanel-sidebar-lower', 'rightpanel-main',
+  ],
+  'settings-general': [
+    'settings-general', 'theme-system', 'theme-light', 'theme-dark', 'language-zh-CN',
+    'language-en-US', 'settings-reset', ...['general', 'workspace', 'storage', 'shortcuts', 'terminal',
+      'browser', 'openMethod', 'dsh', 'opencode', 'network', 'environment', 'about'].map((g) => `settings-nav-${g}`),
+  ],
+  'settings-environment': [
+    'settings-environment', 'env-recheck-all', 'env-open-wizard',
+    ...KEYS.flatMap((dep) => ['env-row-', 'env-status-', 'env-source-', 'env-recheck-', 'env-install-', 'env-uninstall-'].map((p) => `${p}${dep}`)),
+  ],
+  wizard: [
+    'wizard-root', 'wizard-start', 'wizard-close', 'wizard-complete',
+    ...KEYS.flatMap((dep) => [`wizard-step-${dep}`, `wizard-status-${dep}`]),
+  ],
+};
+
+function findA11y(node, key) {
+  if (!node || typeof node !== 'object') return null;
+  if (node.key === key) return node;
+  for (const child of node.children || []) {
+    const found = findA11y(child, key);
+    if (found) return found;
+  }
+  return null;
+}
+
+export function validateScene(scene, tree) {
+  const errors = [];
+  const elements = tree.elements || [];
+  const byKey = new Map(elements.filter((e) => e.key).map((e) => [e.key, e]));
+  for (const key of SCENES[scene]) {
+    if (!byKey.has(key)) errors.push(`missing element key ${key}`);
+  }
+  if (scene === 'base') {
+    const node = findA11y(tree.accessibility, 'base-connection-status');
+    if (!node || node.name !== '已连接') errors.push('base connection status is not Connected');
+  }
+  if (scene === 'gallery') {
+    for (const action of ['gallery-button', 'gallery-icon-button', 'gallery-select']) {
+      if (byKey.get(action)?.focusable !== true) errors.push(`${action} is not focusable`);
+    }
+    if (byKey.get('gallery-button-disabled')?.focusable !== false) errors.push('disabled button is focusable');
+    for (const control of ['gallery-checkbox', 'gallery-radio', 'gallery-switch']) {
+      const entry = byKey.get(control);
+      if (!entry || entry.focusable !== true) errors.push(`${control} is not focusable`);
+      const node = findA11y(tree.accessibility, control);
+      if (!node || !(node.states || []).includes('checked')) errors.push(`${control} is not checked`);
+      if (!node || !node.name) errors.push(`${control} has no label`);
+    }
+    for (const role of ['button', 'textbox', 'combobox', 'checkbox', 'switch']) {
+      if (!elements.some((e) => e.role === role)) errors.push(`gallery lacks role ${role}`);
+    }
+  }
+  if (scene === 'shell') {
+    if (elements.some((e) => e.key === 'leftbar-clipboard-empty' && e.text !== '暂无剪贴板历史')) {
+      errors.push('clipboard empty placeholder text drifted');
+    }
+  }
+  if (scene === 'settings-general') {
+    const nav = elements.filter((e) => (e.key || '').startsWith('settings-nav-'));
+    if (nav.length !== 12) errors.push(`expected 12 settings nav groups, found ${nav.length}`);
+  }
+  if (scene === 'settings-environment') {
+    const rows = elements.filter((e) => /^env-row-/.test(e.key || '') && !/^env-row-(header|error)/.test(e.key));
+    if (rows.length !== 6) errors.push(`expected six environment rows, found ${rows.length}`);
+    if (JSON.stringify(tree).toLowerCase().includes(['web', 'view'].join(''))) errors.push('environment tree mentions a removed browser dependency');
+    for (const key of ['env-dep-error-cef', 'env-custom-input-cef', 'env-progress-dsh', 'env-cancel-dsh']) {
+      if (!byKey.has(key)) errors.push(`missing CEF/task evidence key ${key}`);
+    }
+  }
+  if (scene === 'wizard') {
+    const steps = elements.filter((e) => (e.key || '').startsWith('wizard-step-'));
+    if (steps.length !== 6) errors.push(`expected six wizard steps, found ${steps.length}`);
+    if (!byKey.has('wizard-summary')) errors.push('wizard failure summary missing');
+  }
+  return errors;
+}
+
+export function main(argv = process.argv.slice(2)) {
+  let bin = DEFAULT_BIN;
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--adlo') bin = path.resolve(argv[++i] || '');
+    else {
+      console.error(`scene-smoke: unknown argument ${argv[i]}`);
+      return 2;
+    }
+  }
+  if (!fs.existsSync(bin)) {
+    console.error(`scene-smoke: adlo binary not found: ${bin}`);
+    return 2;
+  }
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'adlo-smoke-'));
+  let failed = 0;
+  try {
+    for (const scene of Object.keys(SCENES)) {
+      const treePath = path.join(temp, `${scene}.json`);
+      const result = spawnSync(bin, ['--scene', scene, '--tree', treePath], { encoding: 'utf8', timeout: 120000 });
+      if (result.status !== 0 || !fs.existsSync(treePath)) {
+        failed += 1;
+        console.error(`FAIL ${scene}: process failed (${result.status}): ${(result.stderr || result.stdout || '').trim().slice(0, 300)}`);
+        continue;
+      }
+      const tree = JSON.parse(fs.readFileSync(treePath, 'utf8'));
+      const errors = validateScene(scene, tree);
+      if (errors.length) {
+        failed += 1;
+        console.error(`FAIL ${scene}: ${errors.join('; ')}`);
+      } else {
+        console.log(`ok ${scene}: ${tree.elements.length} elements`);
+      }
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+  return failed > 0 ? 1 : 0;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = main();
+}

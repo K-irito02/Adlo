@@ -1,0 +1,194 @@
+{
+  "scene": "shell",
+  "theme": "dark",
+  "requestedSize": "1280x800",
+  "new": {
+    "path": "new.png",
+    "width": 1280,
+    "height": 800
+  },
+  "tree": "tree.json",
+  "layout": {
+    "elementCount": 78,
+    "viewport": [
+      1280,
+      800
+    ],
+    "scale": 1,
+    "warnings": [],
+    "regions": [
+      {
+        "key": "titlebar",
+        "role": "region",
+        "label": "Titlebar",
+        "rect": [
+          0,
+          0,
+          1280,
+          36
+        ]
+      },
+      {
+        "key": "leftbar",
+        "role": "region",
+        "label": "剪贴板历史",
+        "rect": [
+          0,
+          36,
+          180,
+          764
+        ]
+      },
+      {
+        "key": "center-pane",
+        "role": "region",
+        "label": "入口页",
+        "rect": [
+          180,
+          36,
+          720,
+          764
+        ]
+      },
+      {
+        "key": "rightpanel",
+        "role": "region",
+        "label": "设置",
+        "rect": [
+          900,
+          36,
+          380,
+          764
+        ]
+      },
+      {
+        "key": "rightpanel-nav",
+        "role": "tablist",
+        "label": "设置",
+        "rect": [
+          900,
+          36,
+          380,
+          30
+        ]
+      },
+      {
+        "key": "rightpanel-toolbar",
+        "role": "toolbar",
+        "label": "文件",
+        "rect": [
+          900,
+          66,
+          380,
+          40
+        ]
+      },
+      {
+        "key": "rightpanel-main",
+        "role": "region",
+        "label": "文件",
+        "rect": [
+          1032,
+          106,
+          248,
+          694
+        ]
+      }
+    ],
+    "texts": [
+      "Adlo",
+      "L",
+      "已连接",
+      "事件流: 已连接",
+      "R",
+      "剪贴板历史",
+      "占位",
+      "暂无剪贴板历史",
+      "系统监控",
+      "占位",
+      "CPU  --%",
+      "内存  --%",
+      "入口页",
+      "打开工作区，或使用右侧面板开始。",
+      "服务健康",
+      "已连接",
+      "Protocol v1 · 127.0.0.1:0",
+      "数据目录: fixture-adlo-data",
+      "adlo-server v0.1.0",
+      "F",
+      "D",
+      "B",
+      ">",
+      "+",
+      "*",
+      ">",
+      "文件",
+      "占位",
+      "文件",
+      "Adlo 0.1.0",
+      "Protocol v1",
+      "占位",
+      "文件",
+      "打开工作区，或使用右侧面板开始。",
+      "占位"
+    ],
+    "textCount": 35,
+    "keys": [
+      "shell-root",
+      "titlebar",
+      "titlebar-title",
+      "titlebar-toggle-left",
+      "titlebar-connection",
+      "titlebar-events",
+      "titlebar-toggle-right",
+      "shell-body",
+      "leftbar",
+      "leftbar-clipboard-header",
+      "leftbar-clipboard-placeholder",
+      "leftbar-clipboard-body",
+      "leftbar-clipboard-empty",
+      "leftbar-sysmon-divider",
+      "leftbar-sysmon",
+      "leftbar-sysmon-placeholder",
+      "leftbar-cpu",
+      "leftbar-memory",
+      "center-pane",
+      "center-entry-page",
+      "center-connection",
+      "base-connection-status",
+      "base-protocol",
+      "base-data-dir",
+      "base-server-version",
+      "rightpanel",
+      "rightpanel-nav",
+      "nav-files",
+      "nav-changes",
+      "nav-browser",
+      "nav-terminal",
+      "nav-plugins",
+      "nav-settings",
+      "rightpanel-collapse",
+      "rightpanel-toolbar",
+      "rightpanel-toolbar-label",
+      "rightpanel-body",
+      "rightpanel-sidebar",
+      "rightpanel-sidebar-upper",
+      "rightpanel-sidebar-divider",
+      "rightpanel-sidebar-lower",
+      "rightpanel-sidebar-lower-badge",
+      "rightpanel-main",
+      "tool-placeholder-files",
+      "tool-placeholder-badge-files"
+    ],
+    "keyCount": 45
+  },
+  "oracle": {
+    "mode": "unavailable",
+    "status": "unavailable",
+    "old": null,
+    "source": null,
+    "message": "The old Tauri desktop Oracle has no automated headless screenshot endpoint in this workspace. Pass --manual-old DIR (files named <scene>-<theme>.png), --oracle-url BASE (GET BASE/<scene>-<theme>.png), or --oracle-cmd CMD (use {scene} {theme} {size} {width} {height} {out} placeholders)."
+  },
+  "diff": null,
+  "old": null
+}

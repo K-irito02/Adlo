@@ -1,0 +1,10 @@
+[package]
+name = "adlo-domain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+adlo-protocol.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,3438 @@
+{
+  "t": 0.0,
+  "anim_t": 0.0,
+  "viewport": [
+    1280.0,
+    800.0
+  ],
+  "scale": 1.0,
+  "dark_system": true,
+  "reduced_motion": false,
+  "time_scale": 1.0,
+  "animating": false,
+  "elements": [
+    {
+      "path": "shell-root",
+      "role": "group",
+      "rect": [
+        0.0,
+        0.0,
+        1280.0,
+        800.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "shell-root",
+      "baseline": 23.25
+    },
+    {
+      "path": "shell-root/titlebar",
+      "role": "region",
+      "rect": [
+        0.0,
+        0.0,
+        1280.0,
+        36.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#1c1c1cff",
+      "key": "titlebar",
+      "label": "Titlebar",
+      "borderColor": "#ffffff24",
+      "baseline": 23.25
+    },
+    {
+      "path": "shell-root/titlebar/#0",
+      "role": "group",
+      "rect": [
+        0.0,
+        0.0,
+        1280.0,
+        36.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "baseline": 23.25
+    },
+    {
+      "path": "shell-root/titlebar/#0/titlebar-title",
+      "role": "text",
+      "rect": [
+        6.0,
+        9.25,
+        30.91,
+        17.5
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "titlebar-title",
+      "text": "Adlo",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 14.0,
+        "weight": 700.0,
+        "lineHeight": 17.5,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        30.91,
+        17.5
+      ],
+      "baseline": 23.25,
+      "inkBounds": [
+        6.0,
+        9.25,
+        30.9,
+        17.5
+      ]
+    },
+    {
+      "path": "shell-root/titlebar/#0/titlebar-toggle-left",
+      "role": "button",
+      "rect": [
+        42.91,
+        6.0,
+        24.0,
+        24.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 4.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#60a5fa26",
+      "key": "titlebar-toggle-left",
+      "label": "折叠左栏",
+      "baseline": 22.88
+    },
+    {
+      "path": "shell-root/titlebar/#0/titlebar-toggle-left/#0",
+      "role": "text",
+      "rect": [
+        51.23,
+        9.88,
+        7.36,
+        16.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "L",
+      "color": "#60a5faff",
+      "textStyle": {
+        "size": 13.0,
+        "weight": 500.0,
+        "lineHeight": 16.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        7.36,
+        16.25
+      ],
+      "baseline": 22.88,
+      "inkBounds": [
+        51.23,
+        9.88,
+        7.35,
+        16.25
+      ]
+    },
+    {
+      "path": "shell-root/titlebar/#0/#2",
+      "role": "group",
+      "rect": [
+        72.91,
+        18.0,
+        1037.81,
+        0.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000"
+    },
+    {
+      "path": "shell-root/titlebar/#0/titlebar-connection",
+      "role": "status",
+      "rect": [
+        1116.72,
+        7.13,
+        41.0,
+        21.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 4.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#4ade8026",
+      "key": "titlebar-connection",
+      "label": "已连接",
+      "baseline": 21.13
+    },
+    {
+      "path": "shell-root/titlebar/#0/titlebar-connection/#0",
+      "role": "text",
+      "rect": [
+        1120.72,
+        11.13,
+        33.0,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "已连接",
+      "color": "#4ade80ff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 500.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        33.0,
+        13.75
+      ],
+      "baseline": 21.13,
+      "inkBounds": [
+        1120.72,
+        11.13,
+        33.0,
+        13.75
+      ]
+    },
+    {
+      "path": "shell-root/titlebar/#0/titlebar-events",
+      "role": "status",
+      "rect": [
+        1163.72,
+        7.13,
+        80.28,
+        21.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 4.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#4ade8026",
+      "key": "titlebar-events",
+      "label": "事件流: 已连接",
+      "baseline": 21.13
+    },
+    {
+      "path": "shell-root/titlebar/#0/titlebar-events/#0",
+      "role": "text",
+      "rect": [
+        1167.72,
+        11.13,
+        72.28,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "事件流: 已连接",
+      "color": "#4ade80ff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 500.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        72.28,
+        13.75
+      ],
+      "baseline": 21.13,
+      "inkBounds": [
+        1167.72,
+        11.13,
+        72.27,
+        13.75
+      ]
+    },
+    {
+      "path": "shell-root/titlebar/#0/titlebar-toggle-right",
+      "role": "button",
+      "rect": [
+        1250.0,
+        6.0,
+        24.0,
+        24.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 4.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#60a5fa26",
+      "key": "titlebar-toggle-right",
+      "label": "折叠右栏",
+      "baseline": 22.88
+    },
+    {
+      "path": "shell-root/titlebar/#0/titlebar-toggle-right/#0",
+      "role": "text",
+      "rect": [
+        1257.78,
+        9.88,
+        8.44,
+        16.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "R",
+      "color": "#60a5faff",
+      "textStyle": {
+        "size": 13.0,
+        "weight": 500.0,
+        "lineHeight": 16.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        8.44,
+        16.25
+      ],
+      "baseline": 22.88,
+      "inkBounds": [
+        1257.78,
+        9.88,
+        8.42,
+        16.25
+      ]
+    },
+    {
+      "path": "shell-root/shell-body",
+      "role": "group",
+      "rect": [
+        0.0,
+        36.0,
+        1280.0,
+        764.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "shell-body",
+      "baseline": 56.5
+    },
+    {
+      "path": "shell-root/shell-body/leftbar",
+      "role": "region",
+      "rect": [
+        0.0,
+        36.0,
+        180.0,
+        764.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "leftbar",
+      "label": "剪贴板历史",
+      "borderColor": "#ffffff24",
+      "baseline": 56.5
+    },
+    {
+      "path": "shell-root/shell-body/leftbar/leftbar-clipboard-header",
+      "role": "group",
+      "rect": [
+        0.0,
+        36.0,
+        180.0,
+        32.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-clipboard-header",
+      "label": "剪贴板历史",
+      "baseline": 56.5
+    },
+    {
+      "path": "shell-root/shell-body/leftbar/leftbar-clipboard-header/#0",
+      "role": "text",
+      "rect": [
+        8.0,
+        44.5,
+        60.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "剪贴板历史",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 600.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        60.0,
+        15.0
+      ],
+      "baseline": 56.5,
+      "inkBounds": [
+        8.0,
+        44.5,
+        60.0,
+        15.0
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/leftbar/leftbar-clipboard-header/leftbar-clipboard-placeholder",
+      "role": "status",
+      "rect": [
+        142.0,
+        41.13,
+        30.0,
+        21.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 4.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff14",
+      "key": "leftbar-clipboard-placeholder",
+      "label": "占位",
+      "baseline": 55.13
+    },
+    {
+      "path": "shell-root/shell-body/leftbar/leftbar-clipboard-header/leftbar-clipboard-placeholder/#0",
+      "role": "text",
+      "rect": [
+        146.0,
+        45.13,
+        22.0,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "占位",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 500.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        22.0,
+        13.75
+      ],
+      "baseline": 55.13,
+      "inkBounds": [
+        146.0,
+        45.13,
+        22.0,
+        13.75
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/leftbar/leftbar-clipboard-body",
+      "role": "group",
+      "rect": [
+        0.0,
+        68.0,
+        180.0,
+        591.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-clipboard-body",
+      "label": "暂无剪贴板历史",
+      "baseline": 353.5
+    },
+    {
+      "path": "shell-root/shell-body/leftbar/leftbar-clipboard-body/#0",
+      "role": "group",
+      "rect": [
+        78.0,
+        352.5,
+        24.0,
+        1.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff3d"
+    },
+    {
+      "path": "shell-root/shell-body/leftbar/leftbar-clipboard-body/leftbar-clipboard-empty",
+      "role": "text",
+      "rect": [
+        48.0,
+        359.5,
+        84.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-clipboard-empty",
+      "text": "暂无剪贴板历史",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 400.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        84.0,
+        15.0
+      ],
+      "baseline": 371.5,
+      "inkBounds": [
+        48.0,
+        359.5,
+        84.0,
+        15.0
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/leftbar/leftbar-sysmon-divider",
+      "role": "group",
+      "rect": [
+        0.0,
+        659.0,
+        180.0,
+        1.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff24",
+      "key": "leftbar-sysmon-divider"
+    },
+    {
+      "path": "shell-root/shell-body/leftbar/leftbar-sysmon",
+      "role": "group",
+      "rect": [
+        0.0,
+        660.0,
+        180.0,
+        140.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-sysmon",
+      "label": "系统监控",
+      "baseline": 683.38
+    },
+    {
+      "path": "shell-root/shell-body/leftbar/leftbar-sysmon/#0",
+      "role": "group",
+      "rect": [
+        8.0,
+        668.0,
+        164.0,
+        21.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "baseline": 683.38
+    },
+    {
+      "path": "shell-root/shell-body/leftbar/leftbar-sysmon/#0/#0",
+      "role": "text",
+      "rect": [
+        8.0,
+        671.38,
+        48.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "系统监控",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 600.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        48.0,
+        15.0
+      ],
+      "baseline": 683.38,
+      "inkBounds": [
+        8.0,
+        671.38,
+        48.0,
+        15.0
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/leftbar/leftbar-sysmon/#0/leftbar-sysmon-placeholder",
+      "role": "status",
+      "rect": [
+        142.0,
+        668.0,
+        30.0,
+        21.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 4.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff14",
+      "key": "leftbar-sysmon-placeholder",
+      "label": "占位",
+      "baseline": 682.0
+    },
+    {
+      "path": "shell-root/shell-body/leftbar/leftbar-sysmon/#0/leftbar-sysmon-placeholder/#0",
+      "role": "text",
+      "rect": [
+        146.0,
+        672.0,
+        22.0,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "占位",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 500.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        22.0,
+        13.75
+      ],
+      "baseline": 682.0,
+      "inkBounds": [
+        146.0,
+        672.0,
+        22.0,
+        13.75
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-cpu",
+      "role": "text",
+      "rect": [
+        8.0,
+        695.75,
+        164.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-cpu",
+      "text": "CPU  --%",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 400.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        54.94,
+        15.0
+      ],
+      "baseline": 707.75,
+      "inkBounds": [
+        8.0,
+        695.75,
+        54.93,
+        15.0
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-memory",
+      "role": "text",
+      "rect": [
+        8.0,
+        716.75,
+        164.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-memory",
+      "text": "内存  --%",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 400.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        53.58,
+        15.0
+      ],
+      "baseline": 728.75,
+      "inkBounds": [
+        8.0,
+        716.75,
+        53.57,
+        15.0
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/center-pane",
+      "role": "region",
+      "rect": [
+        180.0,
+        36.0,
+        720.0,
+        764.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "center-pane",
+      "label": "入口页",
+      "baseline": 65.0
+    },
+    {
+      "path": "shell-root/shell-body/center-pane/center-entry-page",
+      "role": "group",
+      "rect": [
+        196.0,
+        52.0,
+        688.0,
+        166.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "center-entry-page",
+      "baseline": 65.0
+    },
+    {
+      "path": "shell-root/shell-body/center-pane/center-entry-page/#0",
+      "role": "text",
+      "rect": [
+        196.0,
+        52.0,
+        688.0,
+        16.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "入口页",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 13.0,
+        "weight": 600.0,
+        "lineHeight": 16.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        39.0,
+        16.25
+      ],
+      "baseline": 65.0,
+      "inkBounds": [
+        196.0,
+        52.0,
+        39.0,
+        16.25
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/center-pane/center-entry-page/#1",
+      "role": "text",
+      "rect": [
+        196.0,
+        78.25,
+        688.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "打开工作区，或使用右侧面板开始。",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 400.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        192.0,
+        15.0
+      ],
+      "baseline": 90.25,
+      "inkBounds": [
+        196.0,
+        78.25,
+        192.0,
+        15.0
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/center-pane/center-entry-page/center-connection",
+      "role": "group",
+      "rect": [
+        196.0,
+        103.25,
+        688.0,
+        114.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 8.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#202020ff",
+      "key": "center-connection",
+      "label": "center-connection",
+      "borderColor": "#ffffff24",
+      "baseline": 131.0
+    },
+    {
+      "path": "shell-root/shell-body/center-pane/center-entry-page/center-connection/#0",
+      "role": "group",
+      "rect": [
+        208.0,
+        115.25,
+        664.0,
+        21.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "baseline": 131.0
+    },
+    {
+      "path": "shell-root/shell-body/center-pane/center-entry-page/center-connection/#0/#0",
+      "role": "text",
+      "rect": [
+        208.0,
+        118.0,
+        52.0,
+        16.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "服务健康",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 13.0,
+        "weight": 600.0,
+        "lineHeight": 16.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        52.0,
+        16.25
+      ],
+      "baseline": 131.0,
+      "inkBounds": [
+        208.0,
+        118.0,
+        52.0,
+        16.25
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/center-pane/center-entry-page/center-connection/#0/base-connection-status",
+      "role": "status",
+      "rect": [
+        831.0,
+        115.25,
+        41.0,
+        21.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 4.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#4ade8026",
+      "key": "base-connection-status",
+      "label": "已连接",
+      "baseline": 129.25
+    },
+    {
+      "path": "shell-root/shell-body/center-pane/center-entry-page/center-connection/#0/base-connection-status/#0",
+      "role": "text",
+      "rect": [
+        835.0,
+        119.25,
+        33.0,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "已连接",
+      "color": "#4ade80ff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 500.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        33.0,
+        13.75
+      ],
+      "baseline": 129.25,
+      "inkBounds": [
+        835.0,
+        119.25,
+        33.0,
+        13.75
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/center-pane/center-entry-page/center-connection/base-protocol",
+      "role": "text",
+      "rect": [
+        208.0,
+        145.0,
+        664.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "base-protocol",
+      "text": "Protocol v1 · 127.0.0.1:0",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 400.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        129.0,
+        15.0
+      ],
+      "baseline": 157.0,
+      "inkBounds": [
+        208.0,
+        145.0,
+        129.0,
+        15.0
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/center-pane/center-entry-page/center-connection/base-data-dir",
+      "role": "text",
+      "rect": [
+        208.0,
+        168.0,
+        664.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "base-data-dir",
+      "text": "数据目录: fixture-adlo-data",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 400.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        151.34,
+        15.0
+      ],
+      "baseline": 180.0,
+      "inkBounds": [
+        208.0,
+        168.0,
+        151.34,
+        15.0
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/center-pane/center-entry-page/center-connection/base-server-version",
+      "role": "text",
+      "rect": [
+        208.0,
+        191.0,
+        664.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "base-server-version",
+      "text": "adlo-server v0.1.0",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 400.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        101.19,
+        15.0
+      ],
+      "baseline": 203.0,
+      "inkBounds": [
+        208.0,
+        191.0,
+        101.17,
+        15.0
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel",
+      "role": "region",
+      "rect": [
+        900.0,
+        36.0,
+        380.0,
+        764.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "rightpanel",
+      "label": "设置",
+      "borderColor": "#ffffff24",
+      "baseline": 55.88
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav",
+      "role": "tablist",
+      "rect": [
+        900.0,
+        36.0,
+        380.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#1c1c1cff",
+      "key": "rightpanel-nav",
+      "label": "设置",
+      "borderColor": "#ffffff24",
+      "baseline": 55.88
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav/nav-files",
+      "role": "button",
+      "rect": [
+        900.0,
+        36.0,
+        30.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#60a5fa26",
+      "key": "nav-files",
+      "label": "文件",
+      "baseline": 55.88
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav/nav-files/#0",
+      "role": "text",
+      "rect": [
+        911.17,
+        42.88,
+        7.67,
+        16.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "F",
+      "color": "#60a5faff",
+      "textStyle": {
+        "size": 13.0,
+        "weight": 500.0,
+        "lineHeight": 16.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        7.67,
+        16.25
+      ],
+      "baseline": 55.88,
+      "inkBounds": [
+        911.17,
+        42.88,
+        7.66,
+        16.25
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav/nav-changes",
+      "role": "button",
+      "rect": [
+        930.0,
+        36.0,
+        30.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#1c1c1cff",
+      "key": "nav-changes",
+      "label": "变更",
+      "baseline": 55.88
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav/nav-changes/#0",
+      "role": "text",
+      "rect": [
+        940.31,
+        42.88,
+        9.39,
+        16.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "D",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 13.0,
+        "weight": 500.0,
+        "lineHeight": 16.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        9.39,
+        16.25
+      ],
+      "baseline": 55.88,
+      "inkBounds": [
+        940.31,
+        42.88,
+        9.38,
+        16.25
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav/nav-browser",
+      "role": "button",
+      "rect": [
+        960.0,
+        36.0,
+        30.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#1c1c1cff",
+      "key": "nav-browser",
+      "label": "浏览器",
+      "baseline": 55.88
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav/nav-browser/#0",
+      "role": "text",
+      "rect": [
+        970.73,
+        42.88,
+        8.55,
+        16.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "B",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 13.0,
+        "weight": 500.0,
+        "lineHeight": 16.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        8.55,
+        16.25
+      ],
+      "baseline": 55.88,
+      "inkBounds": [
+        970.73,
+        42.88,
+        8.54,
+        16.25
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav/nav-terminal",
+      "role": "button",
+      "rect": [
+        990.0,
+        36.0,
+        30.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#1c1c1cff",
+      "key": "nav-terminal",
+      "label": "终端",
+      "baseline": 55.88
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav/nav-terminal/#0",
+      "role": "text",
+      "rect": [
+        1000.66,
+        42.88,
+        8.69,
+        16.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": ">",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 13.0,
+        "weight": 500.0,
+        "lineHeight": 16.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        8.69,
+        16.25
+      ],
+      "baseline": 55.88,
+      "inkBounds": [
+        1000.66,
+        42.88,
+        8.68,
+        16.25
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav/nav-plugins",
+      "role": "button",
+      "rect": [
+        1020.0,
+        36.0,
+        30.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#1c1c1cff",
+      "key": "nav-plugins",
+      "label": "插件",
+      "baseline": 55.88
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav/nav-plugins/#0",
+      "role": "text",
+      "rect": [
+        1030.66,
+        42.88,
+        8.69,
+        16.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "+",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 13.0,
+        "weight": 500.0,
+        "lineHeight": 16.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        8.69,
+        16.25
+      ],
+      "baseline": 55.88,
+      "inkBounds": [
+        1030.66,
+        42.88,
+        8.68,
+        16.25
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav/nav-settings",
+      "role": "button",
+      "rect": [
+        1050.0,
+        36.0,
+        30.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#1c1c1cff",
+      "key": "nav-settings",
+      "label": "设置",
+      "baseline": 55.88
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav/nav-settings/#0",
+      "role": "text",
+      "rect": [
+        1061.63,
+        42.88,
+        6.77,
+        16.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "*",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 13.0,
+        "weight": 500.0,
+        "lineHeight": 16.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        6.77,
+        16.25
+      ],
+      "baseline": 55.88,
+      "inkBounds": [
+        1061.63,
+        42.88,
+        6.77,
+        16.25
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav/#6",
+      "role": "group",
+      "rect": [
+        1080.0,
+        51.0,
+        170.0,
+        0.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000"
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav/rightpanel-collapse",
+      "role": "button",
+      "rect": [
+        1250.0,
+        36.0,
+        30.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#1c1c1cff",
+      "key": "rightpanel-collapse",
+      "label": "折叠右栏",
+      "baseline": 55.88
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-nav/rightpanel-collapse/#0",
+      "role": "text",
+      "rect": [
+        1260.66,
+        42.88,
+        8.69,
+        16.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": ">",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 13.0,
+        "weight": 500.0,
+        "lineHeight": 16.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        8.69,
+        16.25
+      ],
+      "baseline": 55.88,
+      "inkBounds": [
+        1260.66,
+        42.88,
+        8.68,
+        16.25
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-toolbar",
+      "role": "toolbar",
+      "rect": [
+        900.0,
+        66.0,
+        380.0,
+        40.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "rightpanel-toolbar",
+      "label": "文件",
+      "borderColor": "#ffffff24",
+      "baseline": 90.5
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-toolbar/rightpanel-toolbar-label",
+      "role": "text",
+      "rect": [
+        908.0,
+        78.5,
+        24.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "rightpanel-toolbar-label",
+      "text": "文件",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 500.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        24.0,
+        15.0
+      ],
+      "baseline": 90.5,
+      "inkBounds": [
+        908.0,
+        78.5,
+        24.0,
+        15.0
+      ],
+      "truncate": true
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body",
+      "role": "group",
+      "rect": [
+        900.0,
+        106.0,
+        380.0,
+        694.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "rightpanel-body",
+      "baseline": 126.0
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-sidebar",
+      "role": "group",
+      "rect": [
+        900.0,
+        106.0,
+        132.0,
+        694.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "rightpanel-sidebar",
+      "borderColor": "#ffffff24",
+      "baseline": 126.0
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-sidebar/rightpanel-sidebar-upper",
+      "role": "group",
+      "rect": [
+        900.0,
+        106.0,
+        132.0,
+        597.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#1c1c1cff",
+      "key": "rightpanel-sidebar-upper",
+      "label": "占位",
+      "baseline": 126.0,
+      "clips": true
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-sidebar/rightpanel-sidebar-upper/#0",
+      "role": "text",
+      "rect": [
+        908.0,
+        114.0,
+        116.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "占位",
+      "color": "#707070ff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 500.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        24.0,
+        15.0
+      ],
+      "baseline": 126.0,
+      "inkBounds": [
+        908.0,
+        114.0,
+        24.0,
+        15.0
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-sidebar/rightpanel-sidebar-upper/#1",
+      "role": "text",
+      "rect": [
+        908.0,
+        135.0,
+        116.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "文件",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 400.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        24.0,
+        15.0
+      ],
+      "baseline": 147.0,
+      "inkBounds": [
+        908.0,
+        135.0,
+        24.0,
+        15.0
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-sidebar/rightpanel-sidebar-divider",
+      "role": "group",
+      "rect": [
+        900.0,
+        703.0,
+        132.0,
+        1.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff24",
+      "key": "rightpanel-sidebar-divider"
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-sidebar/rightpanel-sidebar-lower",
+      "role": "group",
+      "rect": [
+        900.0,
+        704.0,
+        132.0,
+        96.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#1c1c1cff",
+      "key": "rightpanel-sidebar-lower",
+      "label": "Adlo version",
+      "borderColor": "#ffffff24",
+      "baseline": 724.0
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-sidebar/rightpanel-sidebar-lower/#0",
+      "role": "text",
+      "rect": [
+        908.0,
+        712.0,
+        116.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "Adlo 0.1.0",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 600.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        56.34,
+        15.0
+      ],
+      "baseline": 724.0,
+      "inkBounds": [
+        908.0,
+        712.0,
+        56.33,
+        15.0
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-sidebar/rightpanel-sidebar-lower/#1",
+      "role": "text",
+      "rect": [
+        908.0,
+        731.0,
+        116.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "Protocol v1",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 400.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        62.14,
+        15.0
+      ],
+      "baseline": 743.0,
+      "inkBounds": [
+        908.0,
+        731.0,
+        62.14,
+        15.0
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-sidebar/rightpanel-sidebar-lower/rightpanel-sidebar-lower-badge",
+      "role": "status",
+      "rect": [
+        908.0,
+        750.0,
+        116.0,
+        21.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 4.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff14",
+      "key": "rightpanel-sidebar-lower-badge",
+      "label": "占位",
+      "baseline": 764.0
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-sidebar/rightpanel-sidebar-lower/rightpanel-sidebar-lower-badge/#0",
+      "role": "text",
+      "rect": [
+        912.0,
+        754.0,
+        22.0,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "占位",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 500.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        22.0,
+        13.75
+      ],
+      "baseline": 764.0,
+      "inkBounds": [
+        912.0,
+        754.0,
+        22.0,
+        13.75
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-main",
+      "role": "region",
+      "rect": [
+        1032.0,
+        106.0,
+        248.0,
+        694.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "rightpanel-main",
+      "label": "文件",
+      "baseline": 131.0,
+      "clips": true
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-main/tool-placeholder-files",
+      "role": "group",
+      "rect": [
+        1032.0,
+        106.0,
+        248.0,
+        93.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "tool-placeholder-files",
+      "baseline": 131.0
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-main/tool-placeholder-files/#0",
+      "role": "text",
+      "rect": [
+        1044.0,
+        118.0,
+        224.0,
+        16.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "文件",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 13.0,
+        "weight": 600.0,
+        "lineHeight": 16.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        26.0,
+        16.25
+      ],
+      "baseline": 131.0,
+      "inkBounds": [
+        1044.0,
+        118.0,
+        26.0,
+        16.25
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-main/tool-placeholder-files/#1",
+      "role": "text",
+      "rect": [
+        1044.0,
+        142.25,
+        224.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "打开工作区，或使用右侧面板开始。",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 400.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        192.0,
+        15.0
+      ],
+      "baseline": 154.25,
+      "inkBounds": [
+        1044.0,
+        142.25,
+        192.0,
+        15.0
+      ]
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-main/tool-placeholder-files/tool-placeholder-badge-files",
+      "role": "status",
+      "rect": [
+        1044.0,
+        165.25,
+        224.0,
+        21.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 4.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff14",
+      "key": "tool-placeholder-badge-files",
+      "label": "占位",
+      "baseline": 179.25
+    },
+    {
+      "path": "shell-root/shell-body/rightpanel/rightpanel-body/rightpanel-main/tool-placeholder-files/tool-placeholder-badge-files/#0",
+      "role": "text",
+      "rect": [
+        1048.0,
+        169.25,
+        22.0,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "占位",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 500.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        22.0,
+        13.75
+      ],
+      "baseline": 179.25,
+      "inkBounds": [
+        1048.0,
+        169.25,
+        22.0,
+        13.75
+      ]
+    }
+  ],
+  "warnings": [],
+  "title": "Adlo",
+  "accessibility": {
+    "bounds": [
+      0.0,
+      0.0,
+      1280.0,
+      800.0
+    ],
+    "children": [
+      {
+        "bounds": [
+          0.0,
+          0.0,
+          1280.0,
+          800.0
+        ],
+        "children": [
+          {
+            "bounds": [
+              0.0,
+              0.0,
+              1280.0,
+              36.0
+            ],
+            "children": [
+              {
+                "bounds": [
+                  6.0,
+                  9.3,
+                  30.9,
+                  17.5
+                ],
+                "key": "titlebar-title",
+                "name": "Adlo",
+                "role": "label"
+              },
+              {
+                "actions": [
+                  "click",
+                  "focus"
+                ],
+                "bounds": [
+                  42.9,
+                  6.0,
+                  24.0,
+                  24.0
+                ],
+                "key": "titlebar-toggle-left",
+                "name": "折叠左栏",
+                "role": "button"
+              },
+              {
+                "bounds": [
+                  1116.7,
+                  7.1,
+                  41.0,
+                  21.8
+                ],
+                "children": [
+                  {
+                    "bounds": [
+                      1120.7,
+                      11.1,
+                      33.0,
+                      13.8
+                    ],
+                    "name": "已连接",
+                    "role": "label"
+                  }
+                ],
+                "key": "titlebar-connection",
+                "name": "已连接",
+                "role": "status",
+                "states": [
+                  "live-polite"
+                ]
+              },
+              {
+                "bounds": [
+                  1163.7,
+                  7.1,
+                  80.3,
+                  21.8
+                ],
+                "children": [
+                  {
+                    "bounds": [
+                      1167.7,
+                      11.1,
+                      72.3,
+                      13.8
+                    ],
+                    "name": "事件流: 已连接",
+                    "role": "label"
+                  }
+                ],
+                "key": "titlebar-events",
+                "name": "事件流: 已连接",
+                "role": "status",
+                "states": [
+                  "live-polite"
+                ]
+              },
+              {
+                "actions": [
+                  "click",
+                  "focus"
+                ],
+                "bounds": [
+                  1250.0,
+                  6.0,
+                  24.0,
+                  24.0
+                ],
+                "key": "titlebar-toggle-right",
+                "name": "折叠右栏",
+                "role": "button"
+              }
+            ],
+            "key": "titlebar",
+            "name": "Titlebar",
+            "role": "region"
+          },
+          {
+            "bounds": [
+              0.0,
+              36.0,
+              1280.0,
+              764.0
+            ],
+            "children": [
+              {
+                "bounds": [
+                  0.0,
+                  36.0,
+                  180.0,
+                  764.0
+                ],
+                "children": [
+                  {
+                    "bounds": [
+                      0.0,
+                      36.0,
+                      180.0,
+                      32.0
+                    ],
+                    "children": [
+                      {
+                        "bounds": [
+                          8.0,
+                          44.5,
+                          60.0,
+                          15.0
+                        ],
+                        "name": "剪贴板历史",
+                        "role": "label"
+                      },
+                      {
+                        "bounds": [
+                          142.0,
+                          41.1,
+                          30.0,
+                          21.8
+                        ],
+                        "children": [
+                          {
+                            "bounds": [
+                              146.0,
+                              45.1,
+                              22.0,
+                              13.8
+                            ],
+                            "name": "占位",
+                            "role": "label"
+                          }
+                        ],
+                        "key": "leftbar-clipboard-placeholder",
+                        "name": "占位",
+                        "role": "status",
+                        "states": [
+                          "live-polite"
+                        ]
+                      }
+                    ],
+                    "key": "leftbar-clipboard-header",
+                    "name": "剪贴板历史",
+                    "role": "group"
+                  },
+                  {
+                    "bounds": [
+                      0.0,
+                      68.0,
+                      180.0,
+                      591.0
+                    ],
+                    "children": [
+                      {
+                        "bounds": [
+                          48.0,
+                          359.5,
+                          84.0,
+                          15.0
+                        ],
+                        "key": "leftbar-clipboard-empty",
+                        "name": "暂无剪贴板历史",
+                        "role": "label"
+                      }
+                    ],
+                    "key": "leftbar-clipboard-body",
+                    "name": "暂无剪贴板历史",
+                    "role": "group"
+                  },
+                  {
+                    "bounds": [
+                      0.0,
+                      659.0,
+                      180.0,
+                      1.0
+                    ],
+                    "key": "leftbar-sysmon-divider",
+                    "role": "group"
+                  },
+                  {
+                    "bounds": [
+                      0.0,
+                      660.0,
+                      180.0,
+                      140.0
+                    ],
+                    "children": [
+                      {
+                        "bounds": [
+                          8.0,
+                          671.4,
+                          48.0,
+                          15.0
+                        ],
+                        "name": "系统监控",
+                        "role": "label"
+                      },
+                      {
+                        "bounds": [
+                          142.0,
+                          668.0,
+                          30.0,
+                          21.8
+                        ],
+                        "children": [
+                          {
+                            "bounds": [
+                              146.0,
+                              672.0,
+                              22.0,
+                              13.8
+                            ],
+                            "name": "占位",
+                            "role": "label"
+                          }
+                        ],
+                        "key": "leftbar-sysmon-placeholder",
+                        "name": "占位",
+                        "role": "status",
+                        "states": [
+                          "live-polite"
+                        ]
+                      },
+                      {
+                        "bounds": [
+                          8.0,
+                          695.8,
+                          164.0,
+                          15.0
+                        ],
+                        "key": "leftbar-cpu",
+                        "name": "CPU  --%",
+                        "role": "label"
+                      },
+                      {
+                        "bounds": [
+                          8.0,
+                          716.8,
+                          164.0,
+                          15.0
+                        ],
+                        "key": "leftbar-memory",
+                        "name": "内存  --%",
+                        "role": "label"
+                      }
+                    ],
+                    "key": "leftbar-sysmon",
+                    "name": "系统监控",
+                    "role": "group"
+                  }
+                ],
+                "key": "leftbar",
+                "name": "剪贴板历史",
+                "role": "region"
+              },
+              {
+                "bounds": [
+                  180.0,
+                  36.0,
+                  720.0,
+                  764.0
+                ],
+                "children": [
+                  {
+                    "bounds": [
+                      196.0,
+                      52.0,
+                      688.0,
+                      166.0
+                    ],
+                    "children": [
+                      {
+                        "bounds": [
+                          196.0,
+                          52.0,
+                          688.0,
+                          16.3
+                        ],
+                        "name": "入口页",
+                        "role": "label"
+                      },
+                      {
+                        "bounds": [
+                          196.0,
+                          78.3,
+                          688.0,
+                          15.0
+                        ],
+                        "name": "打开工作区，或使用右侧面板开始。",
+                        "role": "label"
+                      },
+                      {
+                        "bounds": [
+                          196.0,
+                          103.3,
+                          688.0,
+                          114.8
+                        ],
+                        "children": [
+                          {
+                            "bounds": [
+                              208.0,
+                              118.0,
+                              52.0,
+                              16.3
+                            ],
+                            "name": "服务健康",
+                            "role": "label"
+                          },
+                          {
+                            "bounds": [
+                              831.0,
+                              115.3,
+                              41.0,
+                              21.8
+                            ],
+                            "children": [
+                              {
+                                "bounds": [
+                                  835.0,
+                                  119.3,
+                                  33.0,
+                                  13.8
+                                ],
+                                "name": "已连接",
+                                "role": "label"
+                              }
+                            ],
+                            "key": "base-connection-status",
+                            "name": "已连接",
+                            "role": "status",
+                            "states": [
+                              "live-polite"
+                            ]
+                          },
+                          {
+                            "bounds": [
+                              208.0,
+                              145.0,
+                              664.0,
+                              15.0
+                            ],
+                            "key": "base-protocol",
+                            "name": "Protocol v1 · 127.0.0.1:0",
+                            "role": "label"
+                          },
+                          {
+                            "bounds": [
+                              208.0,
+                              168.0,
+                              664.0,
+                              15.0
+                            ],
+                            "key": "base-data-dir",
+                            "name": "数据目录: fixture-adlo-data",
+                            "role": "label"
+                          },
+                          {
+                            "bounds": [
+                              208.0,
+                              191.0,
+                              664.0,
+                              15.0
+                            ],
+                            "key": "base-server-version",
+                            "name": "adlo-server v0.1.0",
+                            "role": "label"
+                          }
+                        ],
+                        "key": "center-connection",
+                        "name": "center-connection",
+                        "role": "group"
+                      }
+                    ],
+                    "key": "center-entry-page",
+                    "role": "group"
+                  }
+                ],
+                "key": "center-pane",
+                "name": "入口页",
+                "role": "region"
+              },
+              {
+                "bounds": [
+                  900.0,
+                  36.0,
+                  380.0,
+                  764.0
+                ],
+                "children": [
+                  {
+                    "bounds": [
+                      900.0,
+                      36.0,
+                      380.0,
+                      30.0
+                    ],
+                    "children": [
+                      {
+                        "actions": [
+                          "click",
+                          "focus"
+                        ],
+                        "bounds": [
+                          900.0,
+                          36.0,
+                          30.0,
+                          30.0
+                        ],
+                        "key": "nav-files",
+                        "name": "文件",
+                        "role": "button"
+                      },
+                      {
+                        "actions": [
+                          "click",
+                          "focus"
+                        ],
+                        "bounds": [
+                          930.0,
+                          36.0,
+                          30.0,
+                          30.0
+                        ],
+                        "key": "nav-changes",
+                        "name": "变更",
+                        "role": "button"
+                      },
+                      {
+                        "actions": [
+                          "click",
+                          "focus"
+                        ],
+                        "bounds": [
+                          960.0,
+                          36.0,
+                          30.0,
+                          30.0
+                        ],
+                        "key": "nav-browser",
+                        "name": "浏览器",
+                        "role": "button"
+                      },
+                      {
+                        "actions": [
+                          "click",
+                          "focus"
+                        ],
+                        "bounds": [
+                          990.0,
+                          36.0,
+                          30.0,
+                          30.0
+                        ],
+                        "key": "nav-terminal",
+                        "name": "终端",
+                        "role": "button"
+                      },
+                      {
+                        "actions": [
+                          "click",
+                          "focus"
+                        ],
+                        "bounds": [
+                          1020.0,
+                          36.0,
+                          30.0,
+                          30.0
+                        ],
+                        "key": "nav-plugins",
+                        "name": "插件",
+                        "role": "button"
+                      },
+                      {
+                        "actions": [
+                          "click",
+                          "focus"
+                        ],
+                        "bounds": [
+                          1050.0,
+                          36.0,
+                          30.0,
+                          30.0
+                        ],
+                        "key": "nav-settings",
+                        "name": "设置",
+                        "role": "button"
+                      },
+                      {
+                        "actions": [
+                          "click",
+                          "focus"
+                        ],
+                        "bounds": [
+                          1250.0,
+                          36.0,
+                          30.0,
+                          30.0
+                        ],
+                        "key": "rightpanel-collapse",
+                        "name": "折叠右栏",
+                        "role": "button"
+                      }
+                    ],
+                    "key": "rightpanel-nav",
+                    "name": "设置",
+                    "role": "tab-list"
+                  },
+                  {
+                    "bounds": [
+                      900.0,
+                      66.0,
+                      380.0,
+                      40.0
+                    ],
+                    "children": [
+                      {
+                        "bounds": [
+                          908.0,
+                          78.5,
+                          24.0,
+                          15.0
+                        ],
+                        "key": "rightpanel-toolbar-label",
+                        "name": "文件",
+                        "role": "label"
+                      }
+                    ],
+                    "key": "rightpanel-toolbar",
+                    "name": "文件",
+                    "role": "toolbar"
+                  },
+                  {
+                    "bounds": [
+                      900.0,
+                      106.0,
+                      380.0,
+                      694.0
+                    ],
+                    "children": [
+                      {
+                        "bounds": [
+                          900.0,
+                          106.0,
+                          132.0,
+                          694.0
+                        ],
+                        "children": [
+                          {
+                            "actions": [
+                              "scroll-up",
+                              "scroll-down",
+                              "set-scroll-offset"
+                            ],
+                            "bounds": [
+                              900.0,
+                              106.0,
+                              132.0,
+                              597.0
+                            ],
+                            "children": [
+                              {
+                                "actions": [
+                                  "scroll-into-view"
+                                ],
+                                "bounds": [
+                                  908.0,
+                                  114.0,
+                                  116.0,
+                                  15.0
+                                ],
+                                "name": "占位",
+                                "role": "label"
+                              },
+                              {
+                                "actions": [
+                                  "scroll-into-view"
+                                ],
+                                "bounds": [
+                                  908.0,
+                                  135.0,
+                                  116.0,
+                                  15.0
+                                ],
+                                "name": "文件",
+                                "role": "label"
+                              }
+                            ],
+                            "key": "rightpanel-sidebar-upper",
+                            "name": "占位",
+                            "role": "scroll-view",
+                            "scroll": [
+                              0.0,
+                              0.0,
+                              0.0
+                            ],
+                            "states": [
+                              "clips"
+                            ]
+                          },
+                          {
+                            "bounds": [
+                              900.0,
+                              703.0,
+                              132.0,
+                              1.0
+                            ],
+                            "key": "rightpanel-sidebar-divider",
+                            "role": "group"
+                          },
+                          {
+                            "bounds": [
+                              900.0,
+                              704.0,
+                              132.0,
+                              96.0
+                            ],
+                            "children": [
+                              {
+                                "bounds": [
+                                  908.0,
+                                  712.0,
+                                  116.0,
+                                  15.0
+                                ],
+                                "name": "Adlo 0.1.0",
+                                "role": "label"
+                              },
+                              {
+                                "bounds": [
+                                  908.0,
+                                  731.0,
+                                  116.0,
+                                  15.0
+                                ],
+                                "name": "Protocol v1",
+                                "role": "label"
+                              },
+                              {
+                                "bounds": [
+                                  908.0,
+                                  750.0,
+                                  116.0,
+                                  21.8
+                                ],
+                                "children": [
+                                  {
+                                    "bounds": [
+                                      912.0,
+                                      754.0,
+                                      22.0,
+                                      13.8
+                                    ],
+                                    "name": "占位",
+                                    "role": "label"
+                                  }
+                                ],
+                                "key": "rightpanel-sidebar-lower-badge",
+                                "name": "占位",
+                                "role": "status",
+                                "states": [
+                                  "live-polite"
+                                ]
+                              }
+                            ],
+                            "key": "rightpanel-sidebar-lower",
+                            "name": "Adlo version",
+                            "role": "group"
+                          }
+                        ],
+                        "key": "rightpanel-sidebar",
+                        "role": "group"
+                      },
+                      {
+                        "actions": [
+                          "scroll-up",
+                          "scroll-down",
+                          "set-scroll-offset"
+                        ],
+                        "bounds": [
+                          1032.0,
+                          106.0,
+                          248.0,
+                          694.0
+                        ],
+                        "children": [
+                          {
+                            "actions": [
+                              "scroll-into-view"
+                            ],
+                            "bounds": [
+                              1032.0,
+                              106.0,
+                              248.0,
+                              93.0
+                            ],
+                            "children": [
+                              {
+                                "actions": [
+                                  "scroll-into-view"
+                                ],
+                                "bounds": [
+                                  1044.0,
+                                  118.0,
+                                  224.0,
+                                  16.3
+                                ],
+                                "name": "文件",
+                                "role": "label"
+                              },
+                              {
+                                "actions": [
+                                  "scroll-into-view"
+                                ],
+                                "bounds": [
+                                  1044.0,
+                                  142.3,
+                                  224.0,
+                                  15.0
+                                ],
+                                "name": "打开工作区，或使用右侧面板开始。",
+                                "role": "label"
+                              },
+                              {
+                                "actions": [
+                                  "scroll-into-view"
+                                ],
+                                "bounds": [
+                                  1044.0,
+                                  165.3,
+                                  224.0,
+                                  21.8
+                                ],
+                                "children": [
+                                  {
+                                    "actions": [
+                                      "scroll-into-view"
+                                    ],
+                                    "bounds": [
+                                      1048.0,
+                                      169.3,
+                                      22.0,
+                                      13.8
+                                    ],
+                                    "name": "占位",
+                                    "role": "label"
+                                  }
+                                ],
+                                "key": "tool-placeholder-badge-files",
+                                "name": "占位",
+                                "role": "status",
+                                "states": [
+                                  "live-polite"
+                                ]
+                              }
+                            ],
+                            "key": "tool-placeholder-files",
+                            "role": "group"
+                          }
+                        ],
+                        "key": "rightpanel-main",
+                        "name": "文件",
+                        "role": "region",
+                        "scroll": [
+                          0.0,
+                          0.0,
+                          0.0
+                        ],
+                        "states": [
+                          "clips"
+                        ]
+                      }
+                    ],
+                    "key": "rightpanel-body",
+                    "role": "group"
+                  }
+                ],
+                "key": "rightpanel",
+                "name": "设置",
+                "role": "region"
+              }
+            ],
+            "key": "shell-body",
+            "role": "group"
+          }
+        ],
+        "key": "shell-root",
+        "role": "group"
+      },
+      {
+        "bounds": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "role": "status",
+        "states": [
+          "live-polite"
+        ]
+      }
+    ],
+    "name": "Adlo",
+    "role": "window"
+  }
+}
