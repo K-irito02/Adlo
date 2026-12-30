@@ -7,7 +7,7 @@ use rune::tok::type_;
 use rune::{Color, El, Icon, Tx, col, el, icon};
 
 fn raw_text(value: impl Into<String>) -> El {
-    rune::text(value.into())
+    rune::text(crate::i18n::tr_live(&value.into()))
 }
 
 use crate::i18n::{Lang, t_lang};

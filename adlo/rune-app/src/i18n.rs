@@ -1,10 +1,26 @@
 //! Locale selection and zh-CN/en-US dictionary for the Rune shell.
 #![allow(dead_code)] // dead-code-allow: dictionary helpers shared by desktop/wasm and tests
 
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lang {
     ZhCn,
     EnUs,
+}
+
+thread_local! {
+    static CURRENT_LANG: Cell<Option<Lang>> = const { Cell::new(None) };
+}
+
+pub fn set_current_lang(lang: Lang) {
+    CURRENT_LANG.with(|slot| slot.set(Some(lang)));
+}
+
+pub fn current_lang() -> Lang {
+    CURRENT_LANG.with(|slot| slot.get()).unwrap_or_else(detect_lang)
 }
 
 pub fn detect_lang() -> Lang {
@@ -42,9 +58,25 @@ impl Lang {
     }
 }
 
+fn catalog_zh_to_en() -> &'static HashMap<&'static str, &'static str> {
+    static MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        let mut map = HashMap::new();
+        for (_, zh, en) in keys() {
+            if !zh.is_empty() && !en.is_empty() {
+                map.entry(*zh).or_insert(*en);
+            }
+        }
+        map
+    })
+}
+
 pub fn translate(lang: Lang, text: &str) -> String {
     if lang == Lang::ZhCn || text.is_empty() {
         return text.to_string();
+    }
+    if let Some(en) = catalog_zh_to_en().get(text) {
+        return (*en).to_string();
     }
     let mut out = text.to_string();
     for (zh, en) in EN_PREFIX {
@@ -299,7 +331,12 @@ pub fn t(key: &str) -> String {
 
 /// Translate one user-visible message using the active locale.
 pub fn tr(text: &str) -> String {
-    translate(detect_lang(), text)
+    translate(current_lang(), text)
+}
+
+/// Translate text using the language set by the current UI frame.
+pub fn tr_live(text: &str) -> String {
+    translate(current_lang(), text)
 }
 
 /// Translate known workspace note labels while preserving the dynamic suffix.

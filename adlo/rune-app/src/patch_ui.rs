@@ -10,7 +10,7 @@ use crate::patch::{PatchOp, PatchSetView, PatchUpdate};
 use crate::theme::Theme;
 
 fn raw_text(value: impl Into<String>) -> El {
-    rune::text(value.into())
+    rune::text(crate::i18n::tr_live(&value.into()))
 }
 
 #[derive(Default)]

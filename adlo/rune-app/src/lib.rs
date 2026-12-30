@@ -76,12 +76,12 @@ use workspace::{
 const DEFAULT_TITLE: &str = "Adlo";
 
 fn text(value: impl Into<String>) -> El {
-    rune::text(i18n::tr(&value.into()))
+    rune::text(i18n::tr_live(&value.into()))
 }
 
 fn raw_text(value: impl Into<String>) -> El {
     let rendered: String = value.into();
-    rune::text(rendered)
+    rune::text(i18n::tr_live(&rendered))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -2105,6 +2105,7 @@ fn dropped_workspace_path(paths: &[std::path::PathBuf]) -> Option<String> {
 }
 
 fn view(state: &State, cx: &mut Cx<State>) -> El {
+    i18n::set_current_lang(state.lang);
     let t = Theme::for_mode(state.theme_mode, cx.system_dark());
     let dark = t.dark;
     let lang = state.lang;

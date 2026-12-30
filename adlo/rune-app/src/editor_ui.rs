@@ -16,7 +16,7 @@ use crate::theme::Theme;
 use crate::transport::WorkspaceOp;
 
 fn raw_text(value: impl Into<String>) -> El {
-    rune::text(value.into())
+    rune::text(crate::i18n::tr_live(&value.into()))
 }
 
 fn label(lang: Lang, key: &str) -> String {

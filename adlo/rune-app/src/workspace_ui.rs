@@ -16,7 +16,7 @@ use crate::transport::{SearchPageResult, WorkspaceOp};
 use crate::workspace::{SearchMode, SelectedFile, TreeNode, WorkspaceDialog, dir_key};
 
 fn raw_text(value: impl Into<String>) -> El {
-    rune::text(value.into())
+    rune::text(crate::i18n::tr_live(&value.into()))
 }
 
 fn label(lang: Lang, key: &str) -> String {
