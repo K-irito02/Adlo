@@ -1,7 +1,0 @@
-{
-  "scopes": [
-    "rust-wsl-ipc",
-    "terminal-settings-ux",
-    "terminal-store-menus"
-  ]
-}

@@ -1,7 +1,0 @@
-{
-  "scopes": [
-    "changes-panel",
-    "diff-viewer",
-    "release-telemetry"
-  ]
-}

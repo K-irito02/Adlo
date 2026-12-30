@@ -1,8 +1,0 @@
-{
-  "scopes": [
-    "browser",
-    "right-panel",
-    "stores-editor",
-    "terminal"
-  ]
-}
