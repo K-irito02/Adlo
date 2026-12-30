@@ -740,8 +740,9 @@ function removeLinkedDirectory(linkPath) {
 /**
  * Copy only the minimal working tree needed to run the test into a fresh temp
  * directory; link `node_modules` rather than copying it. Node tests copy
- * `adlo/scripts` (and `adlo/packages` for package tests); Rust tests also copy
- * workspace manifests and the workspace crate directories.
+ * `adlo/scripts` plus the workspace package/crate trees referenced by tooling
+ * tests (`adlo/packages`, `adlo/crates`, `adlo/rune-app`, `adlo/browser-engine`);
+ * Rust tests also copy workspace manifests and the workspace crate directories.
  */
 export function createIsolatedCopy(target, { tempRoot } = {}) {
   const root = tempRoot ?? mkdtempSync(path.join(tmpdir(), "adl-red-proof-"));
@@ -762,8 +763,10 @@ export function createIsolatedCopy(target, { tempRoot } = {}) {
       },
     });
   };
-  if (target.kind === "node-test" && target.repoFile.startsWith("adlo/packages/")) {
-    copyDir("packages");
+  if (target.kind === "node-test") {
+    for (const name of ["packages", "crates", "rune-app", "browser-engine"]) {
+      copyDir(name);
+    }
   }
   const realAdloNodeModules = path.join(ADLO_DIR, "node_modules");
   if (existsSync(realAdloNodeModules)) {

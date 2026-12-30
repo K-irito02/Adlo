@@ -65,7 +65,7 @@ fn text_button(
     t: &Theme,
     on_press: fn(&mut State, &mut Tx),
 ) -> El {
-    raw_text(text)
+    crate::dynamic_text(text)
         .key(key)
         .role("button")
         .focusable(true)
@@ -97,12 +97,9 @@ pub fn editor_view(state: &State, t: &Theme, lang: Lang) -> El {
         } else {
             "editor-empty"
         };
-        return col()
-            .key("editor-panel")
-            .w_full()
-            .h_full()
-            .center()
-            .child(raw_text(message).key(key).font(type_::LABEL).color(t.text_secondary));
+        return col().key("editor-panel").w_full().h_full().center().child(
+            crate::dynamic_text(message).key(key).font(type_::LABEL).color(t.text_secondary),
+        );
     };
     let active_id = tab.id;
     let workspace_path = tab.workspace_path.clone();
@@ -150,7 +147,7 @@ pub fn editor_view(state: &State, t: &Theme, lang: Lang) -> El {
                         );
                     }
                 })
-                .child(raw_text(tab_label).font(type_::LABEL).color(if active {
+                .child(crate::dynamic_text(tab_label).font(type_::LABEL).color(if active {
                     t.text
                 } else {
                     t.text_secondary
@@ -174,14 +171,14 @@ pub fn editor_view(state: &State, t: &Theme, lang: Lang) -> El {
         .gap(6.0)
         .child(icon(&ICON_FILE, 14.0).color(t.text_secondary))
         .child(
-            raw_text(relative_path.clone())
+            crate::dynamic_text(relative_path.clone())
                 .key("editor-path")
                 .font(type_::LABEL)
                 .color(t.text)
                 .truncate(),
         )
         .child(
-            raw_text(language.clone())
+            crate::dynamic_text(language.clone())
                 .key("editor-language")
                 .font(type_::LABEL)
                 .color(t.text_muted),
@@ -333,7 +330,7 @@ pub fn editor_view(state: &State, t: &Theme, lang: Lang) -> El {
     );
     for (idx, item) in outline.iter().enumerate() {
         outline_col = outline_col.child(
-            raw_text(format!("{} : {}", item.label, item.line))
+            crate::dynamic_text(format!("{} : {}", item.label, item.line))
                 .key(format!("outline-item-{idx}"))
                 .font(type_::LABEL)
                 .color(t.text),
@@ -348,7 +345,7 @@ pub fn editor_view(state: &State, t: &Theme, lang: Lang) -> El {
         .center_y()
         .justify_between()
         .child(
-            raw_text(workspace_path)
+            crate::dynamic_text(workspace_path)
                 .key("editor-workspace")
                 .font(type_::LABEL)
                 .color(t.text_muted)
@@ -435,7 +432,7 @@ fn highlighted_view(state: &State, t: &Theme, language: &str) -> El {
         );
         let tokens = highlight_line(line, language);
         let line_el = if tokens.is_empty() {
-            raw_text(line.to_string()).font(type_::BODY.mono()).color(t.text)
+            crate::dynamic_text(line.to_string()).font(type_::BODY.mono()).color(t.text)
         } else {
             let spans: Vec<rune::Span> = tokens
                 .into_iter()
@@ -470,12 +467,12 @@ fn media_view(state: &State, t: &Theme, workspace_path: &str, relative_path: &st
         );
     }
     if let Some(error) = &media.error {
-        return col()
-            .key("media-preview")
-            .w_full()
-            .h_full()
-            .center()
-            .child(raw_text(error.clone()).key("media-error").font(type_::LABEL).color(t.danger));
+        return col().key("media-preview").w_full().h_full().center().child(
+            crate::dynamic_text(error.clone())
+                .key("media-error")
+                .font(type_::LABEL)
+                .color(t.danger),
+        );
     }
     let meta = if media.width > 0 && media.height > 0 {
         format!(
@@ -485,14 +482,10 @@ fn media_view(state: &State, t: &Theme, workspace_path: &str, relative_path: &st
     } else {
         format!("{} · {} · {} 字节", media.kind, media.content_type, media.bytes_len)
     };
-    let mut view = col()
-        .key("media-preview")
-        .w_full()
-        .h_full()
-        .min_h(0.0)
-        .gap(8.0)
-        .padding(8.0)
-        .child(raw_text(meta).key("media-meta").font(type_::LABEL).color(t.text_secondary));
+    let mut view =
+        col().key("media-preview").w_full().h_full().min_h(0.0).gap(8.0).padding(8.0).child(
+            crate::dynamic_text(meta).key("media-meta").font(type_::LABEL).color(t.text_secondary),
+        );
     if media.kind == "pdf" && media.pdf_page_count > 0 {
         let page = media.pdf_page;
         let count = media.pdf_page_count;
@@ -558,7 +551,7 @@ fn media_view(state: &State, t: &Theme, workspace_path: &str, relative_path: &st
     }
     if let Some(error) = &media.pdf_error {
         view = view.child(
-            raw_text(error.clone())
+            crate::dynamic_text(error.clone())
                 .key("media-pdf-error")
                 .font(type_::LABEL)
                 .color(t.danger)
@@ -611,7 +604,7 @@ fn media_view(state: &State, t: &Theme, workspace_path: &str, relative_path: &st
                         }),
                 )
                 .child(
-                    raw_text(crate::editor::media_time_label(player))
+                    crate::dynamic_text(crate::editor::media_time_label(player))
                         .key("media-time")
                         .font(type_::LABEL)
                         .color(t.text_secondary),
@@ -620,7 +613,10 @@ fn media_view(state: &State, t: &Theme, workspace_path: &str, relative_path: &st
     }
     if let Some(note) = &media.note {
         view = view.child(
-            raw_text(note.clone()).key("media-note").font(type_::LABEL).color(t.text_secondary),
+            crate::dynamic_text(note.clone())
+                .key("media-note")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
         );
     }
     view
@@ -631,16 +627,18 @@ fn markdown_view(content: &str, t: &Theme) -> El {
         col().key("markdown-preview").w_full().h_full().min_h(0.0).gap(4.0).padding(8.0);
     for (idx, line) in markdown_lines(content).into_iter().enumerate() {
         let el = match line.kind {
-            MarkdownKind::Heading => raw_text(line.text)
+            MarkdownKind::Heading => crate::dynamic_text(line.text)
                 .font(if line.level <= 1 { type_::TITLE } else { type_::BODY })
                 .color(t.text),
-            MarkdownKind::Code => raw_text(format!("  {}", line.text))
+            MarkdownKind::Code => crate::dynamic_text(format!("  {}", line.text))
                 .font(type_::BODY.mono())
                 .color(t.text_secondary),
             MarkdownKind::List => {
-                raw_text(format!("• {}", line.text)).font(type_::BODY).color(t.text)
+                crate::dynamic_text(format!("• {}", line.text)).font(type_::BODY).color(t.text)
             },
-            MarkdownKind::Paragraph => raw_text(line.text).font(type_::BODY).color(t.text),
+            MarkdownKind::Paragraph => {
+                crate::dynamic_text(line.text).font(type_::BODY).color(t.text)
+            },
             MarkdownKind::Blank => el().h(6.0),
         };
         col_el = col_el.child(el.key(format!("markdown-line-{idx}")));
@@ -656,7 +654,7 @@ pub fn diff_view(state: &State, t: &Theme, lang: Lang) -> El {
         .center_y()
         .gap(6.0)
         .child(
-            raw_text(if diff.relative_path.is_empty() {
+            crate::dynamic_text(if diff.relative_path.is_empty() {
                 label(lang, "diffLayoutLabel")
             } else {
                 diff.relative_path.clone()
@@ -692,7 +690,7 @@ pub fn diff_view(state: &State, t: &Theme, lang: Lang) -> El {
             .font(type_::LABEL)
             .color(t.text_secondary)
     } else if let Some(error) = &diff.error {
-        raw_text(error.clone()).key("diff-error").font(type_::LABEL).color(t.danger)
+        crate::dynamic_text(error.clone()).key("diff-error").font(type_::LABEL).color(t.danger)
     } else if let Some(preview) = &diff.preview {
         let base = preview.base_content.clone();
         let current = preview.current_content.clone();
@@ -703,7 +701,7 @@ pub fn diff_view(state: &State, t: &Theme, lang: Lang) -> El {
             .min_h(0.0)
             .gap(6.0)
             .child(
-                raw_text(format!("{} · {}", preview.change_kind, preview.status))
+                crate::dynamic_text(format!("{} · {}", preview.change_kind, preview.status))
                     .key("diff-status")
                     .font(type_::LABEL)
                     .color(t.text_secondary),
@@ -717,7 +715,7 @@ pub fn diff_view(state: &State, t: &Theme, lang: Lang) -> El {
                 );
                 for (idx, line) in base.lines().enumerate() {
                     left = left.child(
-                        raw_text(format!("{:>4}  {}", idx + 1, line))
+                        crate::dynamic_text(format!("{:>4}  {}", idx + 1, line))
                             .key(format!("diff-base-line-{idx}"))
                             .font(type_::BODY.mono())
                             .color(t.text),
@@ -731,7 +729,7 @@ pub fn diff_view(state: &State, t: &Theme, lang: Lang) -> El {
                 );
                 for (idx, line) in current.lines().enumerate() {
                     right = right.child(
-                        raw_text(format!("{:>4}  {}", idx + 1, line))
+                        crate::dynamic_text(format!("{:>4}  {}", idx + 1, line))
                             .key(format!("diff-current-line-{idx}"))
                             .font(type_::BODY.mono())
                             .color(t.text),
@@ -754,7 +752,7 @@ pub fn diff_view(state: &State, t: &Theme, lang: Lang) -> El {
                         DiffTag::Added => ("+ ", t.success),
                     };
                     lines_col = lines_col.child(
-                        raw_text(format!("{prefix}{}", line.text))
+                        crate::dynamic_text(format!("{prefix}{}", line.text))
                             .key(format!("diff-line-{idx}"))
                             .font(type_::BODY.mono())
                             .color(color),

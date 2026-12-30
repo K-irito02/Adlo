@@ -317,7 +317,16 @@ impl DownloadManager {
             );
             return Ok(());
         }
+        self.spawn_non_resumable_restart_claimed(record, total_bytes)
+    }
 
+    /// Spawn the restart worker for a record whose in-flight claim is already
+    /// held by the caller. On spawn failure the claim is released.
+    fn spawn_non_resumable_restart_claimed(
+        &self,
+        record: &DownloadRecord,
+        total_bytes: Option<u64>,
+    ) -> Result<(), String> {
         tracing::info!(
             record_id = %record.id,
             url = %record.url,
@@ -1000,15 +1009,54 @@ impl DownloadManager {
                 url = %url,
                 "[ADL-DL] resume_download: non-resumable server — starting fresh download from offset 0"
             );
-            let conn = self.db.conn().map_err(|e| e.to_string())?;
-            conn.execute(
+            // Claim the restart slot BEFORE flipping the DB to InProgress: if a
+            // paused thread is still winding down (e.g. a fast pause→resume
+            // while the old request is between chunks), the claim is still held
+            // and this call must fail instead of committing InProgress for a
+            // restart that would not spawn. Once the old thread exits it releases
+            // the claim and its Paused-state cleanup removes the temp file, so a
+            // retry of resume_download can start cleanly.
+            if !self.try_claim_non_resumable_restart(id) {
+                tracing::warn!(
+                    id = %id,
+                    url = %url,
+                    "[ADL-DL] resume_download: non-resumable restart still in flight — rejecting until the paused worker exits"
+                );
+                return Err(
+                    "Download is still finishing its previous pause; retry resume".to_string()
+                );
+            }
+            let conn = match self.db.conn() {
+                Ok(conn) => conn,
+                Err(e) => {
+                    self.release_non_resumable_restart(id);
+                    return Err(e.to_string());
+                },
+            };
+            if let Err(e) = conn.execute(
                 "UPDATE download_history SET status = ?1, interrupt_reason = NULL, bytes_received = 0 WHERE id = ?2",
                 rusqlite::params![DownloadStatus::InProgress.as_str(), id],
-            )
-            .map_err(|e| format!("Failed to resume download: {}", e))?;
+            ) {
+                drop(conn);
+                self.release_non_resumable_restart(id);
+                return Err(format!("Failed to resume download: {e}"));
+            }
+            drop(conn);
             // total_bytes from the record (may be None if not yet resolved).
             let total = record.total_bytes;
-            self.spawn_non_resumable_restart(&record, total)?;
+            if let Err(e) = self.spawn_non_resumable_restart_claimed(&record, total) {
+                if let Ok(conn) = self.db.conn() {
+                    let _ = conn.execute(
+                        "UPDATE download_history SET status = ?1, interrupt_reason = ?2 WHERE id = ?3",
+                        rusqlite::params![
+                            DownloadStatus::Paused.as_str(),
+                            "NonResumablePaused",
+                            id
+                        ],
+                    );
+                }
+                return Err(e);
+            }
             return Ok(());
         }
 
@@ -3116,6 +3164,172 @@ mod tests {
             false, // user_action_required
         );
         assert_eq!(mode, ResumeMode::ImmediateRestart);
+    }
+
+    fn spawn_test_http_server(
+        connections: usize,
+        handler: impl Fn(usize, &str) -> (u16, Vec<(String, String)>, Vec<u8>, std::time::Duration)
+        + Send
+        + 'static,
+    ) -> (String, std::sync::mpsc::Receiver<usize>) {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        let addr = listener.local_addr().unwrap();
+        let url = format!("http://{addr}/file.bin");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for index in 0..connections {
+                let Ok((mut stream, _)) = listener.accept() else { break };
+                let mut buf = [0u8; 8192];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).to_string();
+                let (status, headers, body, delay) = handler(index, &request);
+                let mut resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n",
+                    body.len()
+                );
+                for (k, v) in headers {
+                    resp.push_str(&format!("{k}: {v}\r\n"));
+                }
+                resp.push_str("\r\n");
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+                let _ = tx.send(index);
+                if !delay.is_zero() {
+                    std::thread::sleep(delay);
+                }
+                let _ = stream.write_all(&body);
+                let _ = stream.flush();
+                drop(stream);
+            }
+        });
+        (url, rx)
+    }
+
+    fn wait_for(predicate: impl Fn() -> bool, timeout: std::time::Duration, what: &str) {
+        let deadline = std::time::Instant::now() + timeout;
+        while std::time::Instant::now() < deadline {
+            if predicate() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("timed out waiting for {what}");
+    }
+
+    fn seed_non_resumable_paused(db: &Database, id: &str) {
+        let conn = db.conn().expect("db conn");
+        conn.execute(
+            "UPDATE download_history SET status = ?1, interrupt_reason = ?2, bytes_received = 0 WHERE id = ?3",
+            rusqlite::params![DownloadStatus::Paused.as_str(), "NonResumablePaused", id],
+        )
+        .expect("seed paused state");
+    }
+
+    #[test]
+    fn should_remove_temp_after_cancel_matches_canceled_and_non_resumable_paused() {
+        let db = temp_db("remove-temp-predicate");
+        let mgr = DownloadManager::new(db.clone());
+        let record = mgr.create_download("https://example.com/a.bin", "/tmp/a.bin", None).unwrap();
+        assert!(!mgr.should_remove_temp_after_cancel(&record.id));
+        seed_non_resumable_paused(&db, &record.id);
+        assert!(mgr.should_remove_temp_after_cancel(&record.id));
+        mgr.cancel_download(&record.id).unwrap();
+        assert!(mgr.should_remove_temp_after_cancel(&record.id));
+        let _ = std::fs::remove_file(
+            std::env::temp_dir().join("adl-download-mgr-remove-temp-predicate.db"),
+        );
+    }
+
+    #[test]
+    fn non_resumable_restart_fast_resume_is_rejected_until_paused_worker_exits() {
+        let workspace = test_workspace("nonresumable-race");
+        let _ = fs::remove_dir_all(&workspace);
+        fs::create_dir_all(&workspace).unwrap();
+        let file_path = workspace.join("payload.bin");
+        let db = temp_db("nonresumable-race");
+        let mgr = DownloadManager::new(db.clone());
+        let (url, started) = spawn_test_http_server(2, |index, _| {
+            if index == 0 {
+                (200, vec![], b"0123456789".to_vec(), std::time::Duration::from_millis(1200))
+            } else {
+                (200, vec![], b"0123456789".to_vec(), std::time::Duration::ZERO)
+            }
+        });
+        let record = mgr
+            .create_download(&url, file_path.to_string_lossy().as_ref(), None)
+            .expect("create record");
+        mgr.set_resumability(&url, false);
+        seed_non_resumable_paused(&db, &record.id);
+        mgr.resume_download(&record.id).expect("initial restart should spawn");
+        started.recv_timeout(std::time::Duration::from_secs(5)).expect("server saw first request");
+        let temp = format!("{}.crdownload", file_path.display());
+        // Wait until the worker has opened the temp file and is blocked reading
+        // the delayed body; the cancel check before opening the file has passed.
+        wait_for(|| Path::new(&temp).exists(), std::time::Duration::from_secs(3), "temp file");
+        mgr.pause_download(&record.id).expect("pause while restart in flight");
+        let fast = mgr.resume_download(&record.id);
+        assert!(fast.is_err(), "fast resume must be rejected while paused worker holds the claim");
+        let paused = mgr.get_record(&record.id).expect("record");
+        assert_eq!(paused.status, DownloadStatus::Paused);
+        assert_eq!(paused.interrupt_reason.as_deref(), Some("NonResumablePaused"));
+        wait_for(
+            || {
+                !mgr.non_resumable_restarting.lock().unwrap().contains(&record.id)
+                    && !Path::new(&temp).exists()
+            },
+            std::time::Duration::from_secs(5),
+            "paused worker to release claim and clean temp",
+        );
+        mgr.resume_download(&record.id).expect("retry resume should start a fresh thread");
+        wait_for(
+            || {
+                mgr.get_record(&record.id)
+                    .map(|rec| rec.status == DownloadStatus::Completed)
+                    .unwrap_or(false)
+            },
+            std::time::Duration::from_secs(10),
+            "retry restart to complete",
+        );
+        assert_eq!(fs::read(&file_path).expect("final file"), b"0123456789");
+        let _ = fs::remove_file(std::env::temp_dir().join("adl-download-mgr-nonresumable-race.db"));
+        let _ = fs::remove_file(&temp);
+    }
+
+    #[test]
+    fn manager_cancel_removes_temp_and_keeps_record_canceled() {
+        let workspace = test_workspace("cancel-inflight");
+        let _ = fs::remove_dir_all(&workspace);
+        fs::create_dir_all(&workspace).unwrap();
+        let file_path = workspace.join("payload.bin");
+        let db = temp_db("cancel-inflight");
+        let mgr = DownloadManager::new(db.clone());
+        let (url, started) = spawn_test_http_server(1, |_, _| {
+            (200, vec![], b"0123456789".to_vec(), std::time::Duration::from_millis(500))
+        });
+        let record = mgr
+            .create_download(&url, file_path.to_string_lossy().as_ref(), None)
+            .expect("create record");
+        mgr.set_resumability(&url, false);
+        seed_non_resumable_paused(&db, &record.id);
+        mgr.resume_download(&record.id).expect("initial restart should spawn");
+        started.recv_timeout(std::time::Duration::from_secs(5)).expect("server saw request");
+        let temp = format!("{}.crdownload", file_path.display());
+        wait_for(|| Path::new(&temp).exists(), std::time::Duration::from_secs(3), "temp file");
+        mgr.cancel_download(&record.id).expect("cancel");
+        wait_for(
+            || !mgr.non_resumable_restarting.lock().unwrap().contains(&record.id),
+            std::time::Duration::from_secs(5),
+            "canceled worker to exit",
+        );
+        let rec = mgr.get_record(&record.id).expect("record");
+        assert_eq!(rec.status, DownloadStatus::Canceled);
+        assert!(!Path::new(&temp).exists(), "cancel must not leave .crdownload behind");
+        assert!(!file_path.exists(), "canceled download must not be finalized");
+        let _ =
+            std::fs::remove_file(std::env::temp_dir().join("adl-download-mgr-cancel-inflight.db"));
+        let _ = std::fs::remove_file(temp);
     }
 
     #[test]

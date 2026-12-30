@@ -1860,6 +1860,71 @@ mod tests {
     }
 
     #[test]
+    fn poll_events_drops_stale_generation_for_non_address_events() {
+        use crate::wire::DownloadState;
+
+        let mut session = CefSession::new();
+        let info = EngineInfo { chromium_major: 158, pid: 1 };
+        let _ = session
+            .state
+            .handle_line(
+                r#"{"type":"open_tab","tab_id":1,"url":"https://a.test/","width_pt":800,"height_pt":600,"scale":1.0,"focused":true}"#,
+                info,
+            )
+            .unwrap();
+        session.tab_generations.insert(1, 7);
+
+        let stale_download = DownloadFile {
+            id: "file_1".into(),
+            name: "stale.bin".into(),
+            mime: "application/octet-stream".into(),
+            bytes: 1,
+            state: DownloadState::Completed,
+            path: "/tmp/stale.bin".into(),
+            error: None,
+            source_url: None,
+        };
+        for event in [
+            Event::Loading { tab_id: 1, generation: 6, is_loading: 1 },
+            Event::Title { tab_id: 1, generation: 6, title: "stale".into() },
+            Event::Frame {
+                tab_id: 1,
+                generation: 6,
+                width: 1,
+                height: 1,
+                pixels: Arc::new(vec![0; 4]),
+            },
+            Event::Download { tab_id: 1, generation: 6, file: stale_download },
+            Event::CdpResult {
+                tab_id: 1,
+                generation: 6,
+                request_id: 1,
+                ok: true,
+                result: serde_json::json!({}),
+            },
+            Event::CdpNotification {
+                tab_id: 1,
+                generation: 6,
+                method: "Page.loadEventFired".into(),
+                params: serde_json::json!({}),
+            },
+        ] {
+            session.pump_tx.send(event).unwrap();
+        }
+        assert!(session.poll_events().is_empty());
+        let tab = session.state.tabs.get(&1).expect("tab should remain");
+        assert_eq!(tab.title, "", "stale Title must not update tab state");
+        assert!(!tab.loading, "stale Loading must not update tab state");
+
+        session
+            .pump_tx
+            .send(Event::Title { tab_id: 1, generation: 7, title: "fresh".into() })
+            .unwrap();
+        assert!(!session.poll_events().is_empty());
+        assert_eq!(session.state.tabs.get(&1).expect("tab should remain").title, "fresh");
+    }
+
+    #[test]
     fn cef_api_hash_and_args_are_available() {
         assert_ne!(api_hash(), 0);
         assert!(args_constructible());

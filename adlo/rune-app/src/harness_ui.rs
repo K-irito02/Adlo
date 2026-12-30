@@ -120,7 +120,7 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
     }
     if let Some(error) = &panel.error {
         view = view.child(
-            raw_text(error.clone())
+            crate::dynamic_text(error.clone())
                 .key(k("action-error"))
                 .font(type_::LABEL)
                 .color(t.danger)
@@ -129,7 +129,11 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
     }
     if let Some(note) = &bundle.action_note {
         view = view.child(
-            raw_text(note.clone()).key(k("action-note")).font(type_::LABEL).color(t.success).wrap(),
+            crate::dynamic_text(note.clone())
+                .key(k("action-note"))
+                .font(type_::LABEL)
+                .color(t.success)
+                .wrap(),
         );
     }
     if let Some(status) = &bundle.status {
@@ -140,7 +144,7 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
                 selected,
                 status.installed.len(),
                 status.latest_available.clone().unwrap_or_else(|| "—".to_string()),
-                if status.has_update { "有更新" } else { "已最新" }
+                crate::i18n::tr_live(if status.has_update { "有更新" } else { "已最新" })
             ))
             .key(k("version-status"))
             .font(type_::LABEL)
@@ -151,7 +155,11 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
             view = view.child(
                 raw_text(format!(
                     "预发布 {pre} · {}",
-                    if status.has_prerelease_update { "可尝鲜" } else { "已最新" }
+                    crate::i18n::tr_live(if status.has_prerelease_update {
+                        "可尝鲜"
+                    } else {
+                        "已最新"
+                    })
                 ))
                 .key(k("version-prerelease"))
                 .font(type_::LABEL)
@@ -311,7 +319,7 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
         if id == HarnessId::Dsh {
             if let Some(registry) = &source.npm_registry {
                 source_col = source_col.child(
-                    raw_text(format!(
+                    crate::dynamic_text(format!(
                         "registry {registry}{}",
                         if let Some(mirror) = &source.dsh_mirror {
                             format!(" · mirror {mirror}")
@@ -352,7 +360,10 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
                         text_input(&state.harness.mirror_input, type_::LABEL.mono())
                             .key(k("mirror-input"))
                             .label(crate::i18n::tr_live("镜像地址"))
-                            .placeholder("dsh mirror（留空清空）", t.text_secondary)
+                            .placeholder(
+                                crate::i18n::tr_live("dsh mirror（留空清空）"),
+                                t.text_secondary,
+                            )
                             .color(t.text)
                             .grow(1.0)
                             .h(30.0)
@@ -387,7 +398,10 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
                         text_input(&state.harness.test_url_input, type_::LABEL.mono())
                             .key(k("test-input"))
                             .label(crate::i18n::tr_live("测试 URL"))
-                            .placeholder("输入要测试的下载源 URL", t.text_secondary)
+                            .placeholder(
+                                crate::i18n::tr_live("输入要测试的下载源 URL"),
+                                t.text_secondary,
+                            )
                             .color(t.text)
                             .grow(1.0)
                             .h(30.0)
@@ -434,7 +448,7 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
             }
             if let Some(error) = &bundle.test_error {
                 source_col = source_col.child(
-                    raw_text(error.clone())
+                    crate::dynamic_text(error.clone())
                         .key(k("test-error"))
                         .font(type_::LABEL)
                         .color(t.danger)
@@ -446,27 +460,30 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
             && let Some(isolated) = source.isolated_session_db
         {
             source_col = source_col.child(
-                raw_text(format!("独立会话库：{}", if isolated { "开" } else { "关" }))
-                    .key(k("isolated-session-db-toggle"))
-                    .role("button")
-                    .label(crate::i18n::tr_live("独立会话库"))
-                    .checked(isolated)
-                    .focusable(true)
-                    .font(type_::LABEL)
-                    .color(t.accent)
-                    .on_press(move |state: &mut State, _tx: &mut rune::Tx| {
-                        crate::request_harness(
-                            state,
-                            HarnessOp::SetIsolatedSessionDb { enabled: !isolated },
-                        );
-                    }),
+                raw_text(format!(
+                    "独立会话库：{}",
+                    crate::i18n::tr_live(if isolated { "开" } else { "关" })
+                ))
+                .key(k("isolated-session-db-toggle"))
+                .role("button")
+                .label(crate::i18n::tr_live("独立会话库"))
+                .checked(isolated)
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.accent)
+                .on_press(move |state: &mut State, _tx: &mut rune::Tx| {
+                    crate::request_harness(
+                        state,
+                        HarnessOp::SetIsolatedSessionDb { enabled: !isolated },
+                    );
+                }),
             );
         }
         view = view.child(source_col);
     }
     for (idx, error) in bundle.source_errors.iter().enumerate() {
         view = view.child(
-            raw_text(error.clone())
+            crate::dynamic_text(error.clone())
                 .key(k(&format!("source-error-{idx}")))
                 .font(type_::LABEL)
                 .color(t.danger)
@@ -475,7 +492,7 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
     }
     for (idx, error) in bundle.errors.iter().enumerate() {
         view = view.child(
-            raw_text(error.clone())
+            crate::dynamic_text(error.clone())
                 .key(k(&format!("bundle-error-{idx}")))
                 .font(type_::LABEL)
                 .color(t.danger)
@@ -517,7 +534,7 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
                 text_input(&state.harness.version_input, type_::LABEL.mono())
                     .key(k("install-input"))
                     .label(crate::i18n::tr_live("版本号"))
-                    .placeholder("输入版本号安装", t.text_secondary)
+                    .placeholder(crate::i18n::tr_live("输入版本号安装"), t.text_secondary)
                     .color(t.text)
                     .grow(1.0)
                     .h(32.0)

@@ -92,7 +92,7 @@ pub fn patch_review_view(state: &State, t: &Theme, _lang: Lang) -> El {
                     text_input(&state.patch_ui.input, type_::LABEL.mono())
                         .key("patch-id-input")
                         .label(crate::i18n::tr_live("补丁集 ID"))
-                        .placeholder("输入补丁集 ID", t.text_secondary)
+                        .placeholder(crate::i18n::tr_live("输入补丁集 ID"), t.text_secondary)
                         .color(t.text)
                         .grow(1.0)
                         .h(30.0)
@@ -124,19 +124,24 @@ pub fn patch_review_view(state: &State, t: &Theme, _lang: Lang) -> El {
     }
     if let Some(error) = &state.patch_ui.error {
         view = view.child(
-            raw_text(error.clone()).key("patch-error").font(type_::LABEL).color(t.danger).wrap(),
+            crate::dynamic_text(error.clone())
+                .key("patch-error")
+                .font(type_::LABEL)
+                .color(t.danger)
+                .wrap(),
         );
     }
     if let Some(note) = &state.patch_ui.note {
-        view = view
-            .child(raw_text(note.clone()).key("patch-note").font(type_::LABEL).color(t.success));
+        view = view.child(
+            crate::dynamic_text(note.clone()).key("patch-note").font(type_::LABEL).color(t.success),
+        );
     }
     let Some(set) = &state.patch_ui.view else {
         return view;
     };
     let set_id = set.id.clone();
     view = view.child(
-        raw_text(format!("{} · {} · {}", set.title, set.id, set.status))
+        crate::dynamic_text(format!("{} · {} · {}", set.title, set.id, set.status))
             .key("patch-title")
             .font(type_::LABEL)
             .color(t.text)
@@ -144,7 +149,7 @@ pub fn patch_review_view(state: &State, t: &Theme, _lang: Lang) -> El {
     );
     if !set.summary.is_empty() {
         view = view.child(
-            raw_text(set.summary.clone())
+            crate::dynamic_text(set.summary.clone())
                 .key("patch-summary")
                 .font(type_::LABEL)
                 .color(t.text_secondary)
@@ -174,7 +179,7 @@ pub fn patch_review_view(state: &State, t: &Theme, _lang: Lang) -> El {
     );
     for (fi, file) in set.files.iter().enumerate() {
         let mut file_col = col().key(format!("patch-file-{fi}")).w_full().gap(2.0).child(
-            raw_text(file.relative_path.clone())
+            crate::dynamic_text(file.relative_path.clone())
                 .key(format!("patch-file-path-{fi}"))
                 .font(type_::LABEL)
                 .color(t.text)
@@ -203,7 +208,7 @@ pub fn patch_review_view(state: &State, t: &Theme, _lang: Lang) -> El {
                     .w_full()
                     .gap(2.0)
                     .child(
-                        raw_text(detail)
+                        crate::dynamic_text(detail)
                             .key(format!("patch-hunk-detail-{fi}-{hi}"))
                             .font(type_::LABEL)
                             .color(t.text_secondary)

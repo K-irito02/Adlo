@@ -84,6 +84,10 @@ fn raw_text(value: impl Into<String>) -> El {
     rune::text(i18n::tr_live(&rendered))
 }
 
+pub(crate) fn dynamic_text(value: impl Into<String>) -> El {
+    rune::text(value.into())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 enum Status {
     #[default]
@@ -1159,7 +1163,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
                         client.select_tab(id);
                     }
                 })
-                .child(raw_text(title).font(type_::LABEL).color(if active {
+                .child(crate::dynamic_text(title).font(type_::LABEL).color(if active {
                     t.text
                 } else {
                     t.text_secondary
@@ -1530,7 +1534,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
         .child(url_row)
         .child(frame)
         .child(
-            raw_text(if bs.tab_title.is_empty() {
+            crate::dynamic_text(if bs.tab_title.is_empty() {
                 format!("{}{}", i18n::tr("当前标签："), bs.tab_url)
             } else {
                 format!("{}{} — {}", i18n::tr("当前标签："), bs.tab_title, bs.tab_url)
@@ -1541,7 +1545,7 @@ fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
         );
     if let Some(error) = &bs.error {
         content = content.child(
-            raw_text(format!("{}{}", i18n::tr("错误："), error))
+            crate::dynamic_text(format!("{}{}", i18n::tr("错误："), error))
                 .key(k("browser-error"))
                 .font(type_::LABEL)
                 .color(t.text_secondary),
@@ -3360,6 +3364,24 @@ mod tests {
         find_node(tree, &|n| n.get("key").and_then(Value::as_str) == Some(key))
     }
 
+    fn node_text<'a>(tree: &'a Value, key: &str) -> Option<&'a str> {
+        let node = by_key(tree, key)?;
+        node.get("name")
+            .and_then(Value::as_str)
+            .or_else(|| node.get("value").and_then(Value::as_str))
+            .or_else(|| {
+                find_node(node, &|n| {
+                    n.get("value").and_then(Value::as_str).is_some()
+                        || n.get("name").and_then(Value::as_str).is_some()
+                })
+                .and_then(|n| {
+                    n.get("value")
+                        .and_then(Value::as_str)
+                        .or_else(|| n.get("name").and_then(Value::as_str))
+                })
+            })
+    }
+
     #[test]
     fn browser_scene_exposes_profile_tabs_and_download_actions() {
         let mut state = State::new(None);
@@ -3556,6 +3578,29 @@ mod tests {
         assert!(by_key(&tree, "hamburger-menu").is_some());
         assert!(by_key(&tree, "menu-item-view.files").is_some());
         assert!(by_key(&tree, "menu-item-settings").is_some());
+    }
+
+    #[test]
+    fn en_us_keeps_dynamic_workspace_and_file_names_verbatim() {
+        i18n::set_current_lang(i18n::Lang::EnUs);
+        let mut state = State::new(None);
+        scene_workspace(&mut state);
+        state.workspace.current.as_mut().unwrap().name = "更新".into();
+        if let Some(nodes) = state.workspace.trees.get_mut("/repo/adlo") {
+            nodes[1].name = "安装 任务：x.txt".into();
+        }
+        let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        assert_eq!(node_text(&tree, "workspace-name"), Some("更新"));
+        assert_eq!(node_text(&tree, "file-node-/repo/adlo-README.md"), Some("安装 任务：x.txt"));
+        let json = format!("{tree:?}");
+        assert!(json.contains("Rename") || json.contains("rename"), "en-US labels missing");
+        assert!(
+            !json.contains("Update \"") && !json.contains("Install 任务"),
+            "dynamic text rewritten"
+        );
+        i18n::set_current_lang(i18n::Lang::ZhCn);
     }
 
     #[test]

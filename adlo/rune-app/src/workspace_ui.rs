@@ -232,7 +232,11 @@ pub fn files_view(state: &State, t: &Theme, lang: Lang) -> El {
         .or_else(|| ws.selected_workspace.clone())
         .unwrap_or_else(|| label(lang, "workspaces"));
     let mut toolbar = row().key("files-toolbar").w_full().center_y().gap(4.0).child(
-        raw_text(current_label).key("workspace-name").font(type_::LABEL).color(t.text).truncate(),
+        crate::dynamic_text(current_label)
+            .key("workspace-name")
+            .font(type_::LABEL)
+            .color(t.text)
+            .truncate(),
     );
     toolbar = toolbar
         .child(el().grow(1.0))
@@ -294,7 +298,7 @@ pub fn files_view(state: &State, t: &Theme, lang: Lang) -> El {
         .child(search_bar(state, t, lang));
     if let Some(error) = &ws.banner_error {
         root = root.child(
-            raw_text(error.clone())
+            crate::dynamic_text(error.clone())
                 .key("workspace-banner-error")
                 .font(type_::LABEL)
                 .color(t.danger),
@@ -426,7 +430,7 @@ fn search_results(state: &State, t: &Theme, lang: Lang) -> El {
     }
     if let Some(error) = &ws.search_error {
         col_el = col_el.child(
-            raw_text(error.clone())
+            crate::dynamic_text(error.clone())
                 .key("workspace-search-error")
                 .font(type_::LABEL)
                 .color(t.danger),
@@ -448,7 +452,7 @@ fn search_results(state: &State, t: &Theme, lang: Lang) -> El {
                 let rel = hit.path.clone();
                 let detail = format!("{}:{} — {}", hit.path, hit.line, hit.preview);
                 col_el = col_el.child(
-                    raw_text(detail)
+                    crate::dynamic_text(detail)
                         .key(format!("search-hit-{idx}"))
                         .font(type_::LABEL)
                         .color(t.text)
@@ -475,7 +479,7 @@ fn search_results(state: &State, t: &Theme, lang: Lang) -> El {
                 let ws_path = workspace_path.clone();
                 let rel = hit.path.clone();
                 col_el = col_el.child(
-                    raw_text(hit.path.clone())
+                    crate::dynamic_text(hit.path.clone())
                         .key(format!("file-search-hit-{idx}"))
                         .font(type_::LABEL)
                         .color(t.text)
@@ -562,7 +566,12 @@ fn tree_view(state: &State, t: &Theme, lang: Lang) -> El {
             } else {
                 t.text_secondary
             }))
-            .child(raw_text(workspace.name.clone()).font(type_::LABEL).color(t.text).truncate())
+            .child(
+                crate::dynamic_text(workspace.name.clone())
+                    .font(type_::LABEL)
+                    .color(t.text)
+                    .truncate(),
+            )
             .child(el().grow(1.0))
             .child(icon_button(
                 up_key,
@@ -600,7 +609,7 @@ fn tree_view(state: &State, t: &Theme, lang: Lang) -> El {
         list = list.child(root_row);
         if let Some(error) = state.workspace.dir_errors.get(&dir_key(&ws_path, "")) {
             list = list.child(
-                raw_text(error.clone())
+                crate::dynamic_text(error.clone())
                     .key(format!("workspace-error-{}", workspace.id))
                     .font(type_::LABEL)
                     .color(t.danger),
@@ -666,13 +675,15 @@ fn tree_nodes(
             } else {
                 t.text_secondary
             }))
-            .child(raw_text(node.name.clone()).font(type_::LABEL).color(t.text).truncate());
+            .child(
+                crate::dynamic_text(node.name.clone()).font(type_::LABEL).color(t.text).truncate(),
+            );
         col_el = col_el.child(node_row);
         if expanded {
             let key = dir_key(workspace_path, &node.path);
             if let Some(error) = state.workspace.dir_errors.get(&key) {
                 col_el = col_el.child(
-                    raw_text(error.clone())
+                    crate::dynamic_text(error.clone())
                         .key(format!("file-node-error-{}", node.path))
                         .pl(18.0 + depth as f32 * 12.0)
                         .font(type_::LABEL)
@@ -710,7 +721,7 @@ fn selected_file_bar(state: &State, selected: &SelectedFile, t: &Theme, lang: La
         .padding(8.0)
         .gap(4.0)
         .child(
-            raw_text(rel.clone())
+            crate::dynamic_text(rel.clone())
                 .key("file-selected-path")
                 .font(type_::LABEL)
                 .color(t.text)
@@ -804,7 +815,10 @@ pub fn changes_view(state: &State, t: &Theme, lang: Lang) -> El {
     );
     if let Some(error) = &ws.banner_error {
         root = root.child(
-            raw_text(error.clone()).key("changes-banner-error").font(type_::LABEL).color(t.danger),
+            crate::dynamic_text(error.clone())
+                .key("changes-banner-error")
+                .font(type_::LABEL)
+                .color(t.danger),
         );
     }
     let visible = ws.visible_workspaces();
@@ -823,7 +837,7 @@ pub fn changes_view(state: &State, t: &Theme, lang: Lang) -> El {
         let git_error = ws.git_errors.get(&workspace.path).cloned();
         let mut block =
             col().key(format!("changes-root-{}", workspace.id)).w_full().gap(3.0).child(
-                raw_text(workspace.name.clone())
+                crate::dynamic_text(workspace.name.clone())
                     .key(format!("changes-workspace-{}", workspace.id))
                     .font(type_::BODY)
                     .color(t.text)
@@ -831,7 +845,7 @@ pub fn changes_view(state: &State, t: &Theme, lang: Lang) -> El {
             );
         if let Some(error) = git_error {
             block = block.child(
-                raw_text(error)
+                crate::dynamic_text(error)
                     .key(format!("changes-git-error-{}", workspace.id))
                     .font(type_::LABEL)
                     .color(t.danger),
@@ -875,7 +889,7 @@ pub fn changes_view(state: &State, t: &Theme, lang: Lang) -> El {
                     let on_ws = ws_path.clone();
                     let on_path = path.clone();
                     block = block.child(
-                        raw_text(path.clone())
+                        crate::dynamic_text(path.clone())
                             .key(format!("change-node-{}-{code}-{idx}", workspace.id))
                             .role("button")
                             .focusable(true)
@@ -986,7 +1000,7 @@ pub fn dialog_overlay(state: &State, t: &Theme, lang: Lang) -> El {
             _ => String::new(),
         };
         card = card.child(
-            raw_text(message)
+            crate::dynamic_text(message)
                 .key("workspace-dialog-message")
                 .font(type_::LABEL)
                 .color(t.text_secondary)

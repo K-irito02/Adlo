@@ -56,8 +56,8 @@ export function affectedCrateDirs(files) {
 }
 
 /** 读取 `<dir>/Cargo.toml` 的包名（供 `cargo clippy -p` 使用）。 */
-export function packageNameOf(dir) {
-  const manifest = path.join(implRoot, dir, "Cargo.toml");
+export function packageNameOf(dir, root = implRoot) {
+  const manifest = path.join(root, dir, "Cargo.toml");
   const text = fs.readFileSync(manifest, "utf8");
   const match = /^\s*name\s*=\s*"([^"]+)"/m.exec(text);
   if (!match) {
@@ -211,7 +211,7 @@ export function clippyArgs(files) {
       args.push("--exclude", pkg);
     }
   } else {
-    for (const pkg of dirs.map(packageNameOf)) {
+    for (const pkg of dirs.map((dir) => packageNameOf(dir))) {
       // vendored crate 自身变更时也跳过：我们不改它的 target，改了就无法同步上游。
       if (vendoredPackages().includes(pkg)) {
         continue;
@@ -275,7 +275,7 @@ export function cefClippyEnv(
  *
  * 变更的集成测试目前仍由开发者按需 `cargo test -p <crate> --tests` 覆盖。
  */
-export function testCommands(files) {
+export function testCommands(files, { root = implRoot, exists = fs.existsSync } = {}) {
   const workspaceLevel = files.some((file) => WORKSPACE_LEVEL_FILES.has(file));
   const dirs = affectedCrateDirs(files);
   if (workspaceLevel) {
@@ -287,14 +287,18 @@ export function testCommands(files) {
     return [["test", "--workspace", "--lib"]];
   }
   const commands = [];
-  const hasLib = (dir) => fs.existsSync(path.join(implRoot, dir, "src", "lib.rs"));
+  const hasLib = (dir) => exists(path.join(root, dir, "src", "lib.rs"));
   const libDirs = dirs.filter(hasLib);
   const binOnlyDirs = dirs.filter((dir) => !hasLib(dir));
   if (libDirs.length > 0) {
-    commands.push(["test", ...libDirs.flatMap((dir) => ["-p", packageNameOf(dir)]), "--lib"]);
+    commands.push([
+      "test",
+      ...libDirs.flatMap((dir) => ["-p", packageNameOf(dir, root)]),
+      "--lib",
+    ]);
   }
   for (const dir of binOnlyDirs) {
-    commands.push(["test", "-p", packageNameOf(dir), "--bins"]);
+    commands.push(["test", "-p", packageNameOf(dir, root), "--bins"]);
   }
   return commands;
 }

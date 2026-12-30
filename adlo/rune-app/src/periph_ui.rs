@@ -254,7 +254,7 @@ pub fn plugins_view(state: &State, t: &Theme, lang: Lang) -> El {
     let mut body = col().key("plugins-panel").w_full().gap(6.0).child(header);
     if let Some(error) = &state.periph.plugin_doc_error {
         body = body.child(
-            raw_text(error.clone())
+            crate::dynamic_text(error.clone())
                 .key("plugins-dev-doc-error")
                 .font(type_::LABEL)
                 .color(t.danger)
@@ -263,7 +263,11 @@ pub fn plugins_view(state: &State, t: &Theme, lang: Lang) -> El {
     }
     if let Some(error) = &state.periph.error {
         body = body.child(
-            raw_text(error.clone()).key("plugins-error").font(type_::LABEL).color(t.danger).wrap(),
+            crate::dynamic_text(error.clone())
+                .key("plugins-error")
+                .font(type_::LABEL)
+                .color(t.danger)
+                .wrap(),
         );
     }
     if state.periph.plugins.is_empty() {
@@ -278,7 +282,7 @@ pub fn plugins_view(state: &State, t: &Theme, lang: Lang) -> El {
             plugin.name,
             plugin.version,
             plugin.status,
-            if plugin.builtin { " · 内置" } else { "" }
+            if plugin.builtin { crate::i18n::tr_live(" · 内置") } else { String::new() }
         );
         let plugin_id = plugin.id.clone();
         let toggle_id = plugin.id.clone();
@@ -292,13 +296,13 @@ pub fn plugins_view(state: &State, t: &Theme, lang: Lang) -> El {
                 .w_full()
                 .gap(2.0)
                 .child(
-                    raw_text(detail)
+                    crate::dynamic_text(detail)
                         .key(format!("plugin-{}-{}", plugin_id, idx))
                         .font(type_::LABEL)
                         .color(t.text),
                 )
                 .child(
-                    raw_text(plugin.id.clone())
+                    crate::dynamic_text(plugin.id.clone())
                         .key(format!("plugin-id-{idx}"))
                         .font(type_::LABEL)
                         .color(t.text_secondary),
@@ -410,12 +414,19 @@ pub fn plugins_view(state: &State, t: &Theme, lang: Lang) -> El {
         );
     for (idx, decision) in state.periph.content_scripts.iter().enumerate() {
         let detail = if decision.injected {
-            format!("{} · 可注入 {} 段脚本", decision.plugin_id, decision.evals.len())
+            format!(
+                "{} · {}",
+                decision.plugin_id,
+                crate::i18n::tr_live(&format!("可注入 {} 段脚本", decision.evals.len()))
+            )
         } else {
             format!(
-                "{} · 跳过（{}）",
+                "{} · {}",
                 decision.plugin_id,
-                decision.reason.clone().unwrap_or_else(|| "unknown".to_string())
+                crate::i18n::tr_live(&format!(
+                    "跳过（{}）",
+                    decision.reason.clone().unwrap_or_else(|| "unknown".to_string())
+                ))
             )
         };
         let evals = decision.evals.clone();
@@ -427,7 +438,7 @@ pub fn plugins_view(state: &State, t: &Theme, lang: Lang) -> El {
                 .center_y()
                 .gap(6.0)
                 .child(
-                    raw_text(detail)
+                    crate::dynamic_text(detail)
                         .key(format!("plugin-content-script-{idx}"))
                         .font(type_::LABEL)
                         .color(if decision.injected { t.text } else { t.text_secondary })
@@ -562,7 +573,7 @@ pub fn clipboard_overlay(state: &State, t: &Theme, _lang: Lang) -> El {
                 .center_y()
                 .gap(6.0)
                 .child(
-                    raw_text(detail)
+                    crate::dynamic_text(detail)
                         .key(format!("clipboard-item-{idx}"))
                         .font(type_::LABEL)
                         .color(t.text)

@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { isRustPath, testCommands } from "./check-rust-changed.mjs";
 
 test("isRustPath recognizes workspace Rust sources and configs only", () => {
@@ -23,14 +26,29 @@ test("isRustPath recognizes workspace Rust sources and configs only", () => {
 });
 
 test("testCommands scopes lib crates and bin-only crates", () => {
-  assert.deepEqual(testCommands(["adlo/crates/pty/src/lib.rs"]), [
-    ["test", "-p", "adl-pty", "--lib"],
-  ]);
-  assert.deepEqual(testCommands(["adlo/browser-engine/src/main.rs"]), [
-    ["test", "-p", "adlo-browser-engine", "--bins"],
-  ]);
-  assert.deepEqual(testCommands(["adlo/Cargo.lock"]), [
-    ["test", "--workspace", "--lib"],
-    ["test", "-p", "adlo-browser-engine", "--bins"],
-  ]);
+  const root = mkdtempSync(join(tmpdir(), "check-rust-changed-fixture-"));
+  try {
+    mkdirSync(join(root, "crates", "pty", "src"), { recursive: true });
+    writeFileSync(join(root, "crates", "pty", "Cargo.toml"), '[package]\nname = "adl-pty"\n');
+    writeFileSync(join(root, "crates", "pty", "src", "lib.rs"), "");
+    mkdirSync(join(root, "browser-engine", "src"), { recursive: true });
+    writeFileSync(
+      join(root, "browser-engine", "Cargo.toml"),
+      '[package]\nname = "adlo-browser-engine"\n',
+    );
+    writeFileSync(join(root, "browser-engine", "src", "main.rs"), "");
+    const options = { root };
+    assert.deepEqual(testCommands(["adlo/crates/pty/src/lib.rs"], options), [
+      ["test", "-p", "adl-pty", "--lib"],
+    ]);
+    assert.deepEqual(testCommands(["adlo/browser-engine/src/main.rs"], options), [
+      ["test", "-p", "adlo-browser-engine", "--bins"],
+    ]);
+    assert.deepEqual(testCommands(["adlo/Cargo.lock"], options), [
+      ["test", "--workspace", "--lib"],
+      ["test", "-p", "adlo-browser-engine", "--bins"],
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

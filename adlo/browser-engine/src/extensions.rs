@@ -184,9 +184,11 @@ fn crx3_id_from_crx_id(crx_id: &[u8]) -> String {
     id
 }
 
-/// Extract the first CRX3 proof, verify its signature over
-/// `"CRX3 SignedData\0" || le32(len) || signed_header_data || archive`, and
-/// require `signed_header_data.crx_id` (16 bytes) to match the public key id.
+/// Iterate the CRX3 RSA/ECDSA proofs in header order, verify each proof's
+/// signature over `"CRX3 SignedData\0" || le32(len) || signed_header_data ||
+/// archive` with the algorithm bound to its proof field (2 = RSA, 3 = ECDSA),
+/// and return the first public key that verifies. Requires
+/// `signed_header_data.crx_id` (16 bytes) to match that public key's id.
 pub fn verify_crx3_with(
     bytes: &[u8],
     verifier: &impl Crx3SignatureVerifier,
@@ -814,6 +816,68 @@ mod tests {
         let mut bad_header = pb_bytes(3, &pb_bytes(1, &public_key_der));
         bad_header.extend(pb_bytes(10000, &signed_header_data));
         assert!(verify_crx3_production(&crx3_with_header(&bad_header)).is_err());
+    }
+
+    #[test]
+    fn crx3_field_binding_rsa_positive_and_multi_proof() {
+        use p256::ecdsa::signature::Signer as _;
+        use p256::ecdsa::{SigningKey as EcdsaSigningKey, VerifyingKey as EcdsaVerifyingKey};
+        use p256::pkcs8::EncodePublicKey as _;
+        use rsa::pkcs1v15::{Signature as RsaSignature, SigningKey as RsaSigningKey};
+        use rsa::rand_core::OsRng;
+        use rsa::signature::SignatureEncoding as _;
+        use rsa::{RsaPrivateKey, RsaPublicKey};
+        use sha2::{Digest, Sha256};
+
+        let rsa_private = RsaPrivateKey::new(&mut OsRng, 2048).expect("rsa keygen");
+        let rsa_public = RsaPublicKey::from(&rsa_private);
+        let rsa_der = rsa_public.to_public_key_der().unwrap().as_bytes().to_vec();
+        let rsa_signing = RsaSigningKey::<Sha256>::new(rsa_private);
+        let ecdsa_private = EcdsaSigningKey::from_slice(&[11u8; 32]).unwrap();
+        let ecdsa_verifying = EcdsaVerifyingKey::from(&ecdsa_private);
+        let ecdsa_der = ecdsa_verifying.to_public_key_der().unwrap().as_bytes().to_vec();
+
+        let archive = b"PK\x03\x04archive";
+        let rsa_signed_header = pb_bytes(1, &Sha256::digest(&rsa_der)[..16]);
+        let rsa_message = crx3_signed_message(&rsa_signed_header, archive);
+        let rsa_sig: RsaSignature = rsa_signing.sign(&rsa_message);
+        let mut rsa_proof = pb_bytes(1, &rsa_der);
+        rsa_proof.extend(pb_bytes(2, &rsa_sig.to_bytes()));
+        let mut rsa_header = pb_bytes(2, &rsa_proof);
+        rsa_header.extend(pb_bytes(10000, &rsa_signed_header));
+        let rsa_crx = crx3_with_header_and_payload(&rsa_header, archive);
+        assert_eq!(
+            verify_crx3_production(&rsa_crx).unwrap(),
+            extension_id_from_public_key(&rsa_der)
+        );
+
+        // Real ECDSA proof under the RSA field (2) must be rejected: the proof
+        // field binds the signature algorithm.
+        let ecdsa_signed_header = pb_bytes(1, &Sha256::digest(&ecdsa_der)[..16]);
+        let ecdsa_message = crx3_signed_message(&ecdsa_signed_header, archive);
+        let ecdsa_sig: p256::ecdsa::DerSignature = ecdsa_private.sign(&ecdsa_message);
+        let mut ecdsa_proof = pb_bytes(1, &ecdsa_der);
+        ecdsa_proof.extend(pb_bytes(2, ecdsa_sig.as_bytes()));
+        let mut wrong_field_header = pb_bytes(2, &ecdsa_proof);
+        wrong_field_header.extend(pb_bytes(10000, &ecdsa_signed_header));
+        assert!(verify_crx3_production(&crx3_with_header(&wrong_field_header)).is_err());
+        // RSA proof under the ECDSA field (3) is rejected as well.
+        let mut rsa_wrong_field = pb_bytes(3, &rsa_proof);
+        rsa_wrong_field.extend(pb_bytes(10000, &rsa_signed_header));
+        assert!(verify_crx3_production(&crx3_with_header(&rsa_wrong_field)).is_err());
+
+        // First proof carries a real key but an invalid signature; the second
+        // ECDSA proof is valid, so verification must continue and accept it.
+        let mut invalid_first = pb_bytes(1, &rsa_der);
+        invalid_first.extend(pb_bytes(2, b"not-a-valid-signature"));
+        let mut multi_header = pb_bytes(2, &invalid_first);
+        multi_header.extend(pb_bytes(3, &ecdsa_proof));
+        multi_header.extend(pb_bytes(10000, &ecdsa_signed_header));
+        let multi_crx = crx3_with_header_and_payload(&multi_header, archive);
+        assert_eq!(
+            verify_crx3_production(&multi_crx).unwrap(),
+            extension_id_from_public_key(&ecdsa_der)
+        );
     }
 
     #[test]

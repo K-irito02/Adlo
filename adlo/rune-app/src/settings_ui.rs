@@ -1304,47 +1304,47 @@ fn network_view(state: &State, t: &Theme, lang: Lang) -> El {
     let opencode_source = &state.harness.opencode.bundle.source;
     let describe = |source: &Option<crate::harness::DshSourceStatusView>| -> String {
         let Some(source) = source else {
-            return "来源状态尚未加载".to_string();
+            return crate::i18n::tr_live("来源状态尚未加载");
         };
         let mut parts = Vec::new();
         if let Some(mode) = &source.version_source_mode {
-            parts.push(format!(
+            parts.push(crate::i18n::tr_live(&format!(
                 "偏好 {mode} · 实际 {} · 宿主 {}",
                 source.effective.clone().unwrap_or_else(|| "—".to_string()),
                 source.host_version.clone().unwrap_or_else(|| "—".to_string())
-            ));
+            )));
         }
         if let Some(system) = &source.system_path {
-            parts.push(format!(
+            parts.push(crate::i18n::tr_live(&format!(
                 "系统 {} {}",
                 system,
                 source.system_version.clone().unwrap_or_default()
-            ));
+            )));
         }
         if let Some(running) = &source.running {
-            parts.push(format!(
+            parts.push(crate::i18n::tr_live(&format!(
                 "运行中 {} ({})",
                 running.url,
-                if running.managed { "宿主托管" } else { "外部进程" }
-            ));
+                crate::i18n::tr_live(if running.managed { "宿主托管" } else { "外部进程" })
+            )));
         }
         if let Some(registry) = &source.npm_registry {
-            parts.push(format!("registry {registry}"));
+            parts.push(crate::i18n::tr_live(&format!("registry {registry}")));
         }
         if let Some(mirror) = &source.dsh_mirror {
-            parts.push(format!("mirror {mirror}"));
+            parts.push(crate::i18n::tr_live(&format!("mirror {mirror}")));
         }
         if let Some(proxy_mode) = &source.proxy_mode {
-            parts.push(format!(
+            parts.push(crate::i18n::tr_live(&format!(
                 "代理 {proxy_mode}{}",
                 source
                     .proxy_endpoint
                     .as_ref()
                     .map(|endpoint| format!(" · {endpoint}"))
                     .unwrap_or_default()
-            ));
+            )));
         }
-        if parts.is_empty() { "无来源信息".to_string() } else { parts.join(" · ") }
+        if parts.is_empty() { crate::i18n::tr_live("无来源信息") } else { parts.join(" · ") }
     };
     let mut view = col()
         .key("settings-network")
@@ -1388,11 +1388,15 @@ fn network_view(state: &State, t: &Theme, lang: Lang) -> El {
                 ),
         )
         .child(
-            raw_text(format!("{} 来源：{}", label(lang, "settingsDsh"), describe(dsh_source)))
-                .key("settings-network-dsh-source")
-                .font(type_::LABEL)
-                .color(t.text_secondary)
-                .wrap(),
+            raw_text(crate::i18n::tr_live(&format!(
+                "{} 来源：{}",
+                label(lang, "settingsDsh"),
+                describe(dsh_source)
+            )))
+            .key("settings-network-dsh-source")
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+            .wrap(),
         )
         .child(
             raw_text(format!(
@@ -1406,11 +1410,11 @@ fn network_view(state: &State, t: &Theme, lang: Lang) -> El {
             .color(t.text_secondary),
         )
         .child(
-            raw_text(format!(
+            raw_text(crate::i18n::tr_live(&format!(
                 "{} 来源：{}",
                 label(lang, "settingsOpencode"),
                 describe(opencode_source)
-            ))
+            )))
             .key("settings-network-opencode-source")
             .font(type_::LABEL)
             .color(t.text_secondary)
@@ -1427,7 +1431,7 @@ fn network_view(state: &State, t: &Theme, lang: Lang) -> El {
         .chain(state.harness.opencode.bundle.errors.iter())
     {
         view = view.child(
-            raw_text(error.clone())
+            crate::dynamic_text(error.clone())
                 .key("settings-network-error")
                 .font(type_::LABEL)
                 .color(t.danger)
@@ -1567,7 +1571,7 @@ fn workspace_group_view(state: &State, t: &Theme, lang: Lang) -> El {
     }
     for (idx, workspace) in visible.iter().enumerate() {
         list = list.child(
-            raw_text(format!("{} — {}", workspace.name, workspace.path))
+            crate::dynamic_text(format!("{} — {}", workspace.name, workspace.path))
                 .key(format!("settings-workspace-{idx}"))
                 .font(type_::LABEL)
                 .color(t.text),
@@ -1609,11 +1613,11 @@ fn harness_view(state: &State, group: SettingsGroup, t: &Theme, lang: Lang) -> E
         ),
     };
     let status = if ready {
-        format!("{} · {}", label(lang, "statusReady"), note_text)
+        format!("{} · {}", label(lang, "statusReady"), crate::i18n::tr_live(&note_text))
     } else if note_text.trim().is_empty() {
-        "未就绪".to_string()
+        crate::i18n::tr_live("未就绪")
     } else {
-        format!("未就绪 · {note_text}")
+        format!("未就绪 · {}", crate::i18n::tr_live(&note_text))
     };
     col()
         .key(key)

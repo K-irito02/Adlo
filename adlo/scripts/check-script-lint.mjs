@@ -115,6 +115,62 @@ function tokenize(code) {
   return tokens;
 }
 
+function findMatchingPunct(tokens, openIndex, open, close) {
+  let depth = 0;
+  for (let j = openIndex; j < tokens.length; j += 1) {
+    const token = tokens[j];
+    if (token.kind !== "punct") continue;
+    if (token.value === open) depth += 1;
+    else if (token.value === close) {
+      depth -= 1;
+      if (depth === 0) return j;
+    }
+  }
+  return -1;
+}
+
+const CONTROL_PAREN_KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "with"]);
+
+function isFunctionParamParen(tokens, openIndex) {
+  const previous = tokens[openIndex - 1];
+  if (
+    previous?.kind === "ident" &&
+    (previous.value === "function" || CONTROL_PAREN_KEYWORDS.has(previous.value))
+  ) {
+    return previous.value === "function";
+  }
+  const closeIndex = findMatchingPunct(tokens, openIndex, "(", ")");
+  if (closeIndex < 0) return false;
+  const after = tokens[closeIndex + 1];
+  if (after?.kind === "punct" && after.value === "=>") return true;
+  if (after?.kind === "punct" && after.value === "=" && tokens[closeIndex + 2]?.value === ">") {
+    return true;
+  }
+  // Named function/method body: `(` ... `)` immediately followed by `{`.
+  if (after?.kind === "punct" && after.value === "{") {
+    return previous?.kind === "ident" || previous?.kind === "punct" && previous.value === ")";
+  }
+  return false;
+}
+
+function braceIsDestructuring(tokens, openIndex, parenStack, pendingDestructuring) {
+  if (pendingDestructuring) return true;
+  if (parenStack.some((entry) => entry.isFunctionParams)) return true;
+  const closeIndex = findMatchingPunct(tokens, openIndex, "{", "}");
+  if (closeIndex >= 0) {
+    const next = tokens[closeIndex + 1];
+    const afterNext = tokens[closeIndex + 2];
+    if (
+      next?.kind === "punct" &&
+      next.value === "=" &&
+      !(afterNext?.kind === "punct" && afterNext.value === ">")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Run the syntax + duplicate-label checks on one source string. */
 export function lintSource(code, filename = "inline.mjs") {
   void filename;
@@ -122,7 +178,8 @@ export function lintSource(code, filename = "inline.mjs") {
   const tokens = tokenize(code);
   const objectScopes = [];
   const switchScopes = [];
-  let pendingSwitch = false;
+  const pendingSwitches = [];
+  const parenStack = [];
   let pendingDestructuring = false;
 
   for (let i = 0; i < tokens.length; i += 1) {
@@ -135,7 +192,29 @@ export function lintSource(code, filename = "inline.mjs") {
       continue;
     }
     if (token.kind === "ident" && token.value === "switch") {
-      pendingSwitch = true;
+      pendingSwitches.push({ seenParen: false, parenDepth: 0, readyForBody: false });
+      continue;
+    }
+    if (token.kind === "punct" && token.value === "(") {
+      parenStack.push({ isFunctionParams: isFunctionParamParen(tokens, i) });
+      const pending = pendingSwitches[pendingSwitches.length - 1];
+      if (pending && !pending.readyForBody) {
+        if (pending.seenParen) {
+          pending.parenDepth += 1;
+        } else {
+          pending.seenParen = true;
+          pending.parenDepth = 1;
+        }
+      }
+      continue;
+    }
+    if (token.kind === "punct" && token.value === ")") {
+      parenStack.pop();
+      const pending = pendingSwitches[pendingSwitches.length - 1];
+      if (pending && pending.seenParen && !pending.readyForBody) {
+        pending.parenDepth -= 1;
+        if (pending.parenDepth <= 0) pending.readyForBody = true;
+      }
       continue;
     }
     if (token.kind === "ident" && token.value === "case") {
@@ -164,11 +243,13 @@ export function lintSource(code, filename = "inline.mjs") {
       continue;
     }
     if (token.kind === "punct" && token.value === "{") {
-      objectScopes.push(pendingDestructuring ? null : new Map());
+      const destructuring = braceIsDestructuring(tokens, i, parenStack, pendingDestructuring);
+      objectScopes.push(destructuring ? null : new Map());
       pendingDestructuring = false;
-      if (pendingSwitch) {
+      const pending = pendingSwitches[pendingSwitches.length - 1];
+      if (pending && pending.readyForBody) {
+        pendingSwitches.pop();
         switchScopes.push({ depth: objectScopes.length, seen: new Map() });
-        pendingSwitch = false;
       }
       continue;
     }

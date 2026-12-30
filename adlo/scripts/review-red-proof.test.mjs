@@ -208,19 +208,35 @@ test("resolves script and Rust tests with matching runner invocations", () => {
   );
 });
 
-test("isolated copy includes package node tests", () => {
+test("isolated copy includes package node tests and referenced workspace trees", () => {
   const tempRoot = mkdtempSync(join(tmpdir(), "adl-red-proof-packages-"));
   const target = resolveTestTarget("adlo/packages/plugin-sdk/test/capability-parity.test.mjs");
   const copy = createIsolatedCopy(target, { tempRoot });
   try {
-    assert.equal(
-      existsSync(
-        join(copy.root, "adlo", "packages", "plugin-sdk", "test", "capability-parity.test.mjs"),
-      ),
-      true,
-    );
+    for (const rel of [
+      "adlo/packages/plugin-sdk/test/capability-parity.test.mjs",
+      "adlo/crates/pty/Cargo.toml",
+      "adlo/rune-app/Cargo.toml",
+      "adlo/browser-engine/Cargo.toml",
+    ]) {
+      assert.equal(existsSync(join(copy.root, rel)), true, rel);
+    }
   } finally {
     removeIsolatedCopy(copy);
+  }
+  const scriptTemp = mkdtempSync(join(tmpdir(), "adl-red-proof-script-"));
+  const scriptTarget = resolveTestTarget("adlo/scripts/check-rust-changed.test.mjs");
+  const scriptCopy = createIsolatedCopy(scriptTarget, { tempRoot: scriptTemp });
+  try {
+    for (const rel of [
+      "adlo/crates/pty/Cargo.toml",
+      "adlo/rune-app/Cargo.toml",
+      "adlo/browser-engine/Cargo.toml",
+    ]) {
+      assert.equal(existsSync(join(scriptCopy.root, rel)), true, rel);
+    }
+  } finally {
+    removeIsolatedCopy(scriptCopy);
   }
 });
 

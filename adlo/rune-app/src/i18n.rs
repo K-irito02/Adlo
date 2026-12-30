@@ -75,8 +75,8 @@ pub fn translate(lang: Lang, text: &str) -> String {
     if lang == Lang::ZhCn || text.is_empty() {
         return text.to_string();
     }
-    if let Some(en) = catalog_zh_to_en().get(text) {
-        return (*en).to_string();
+    if let Some(en) = translate_exact(text) {
+        return en;
     }
     let mut out = text.to_string();
     for (zh, en) in EN_PREFIX {
@@ -392,7 +392,169 @@ const UI_LABELS: &[(&str, &str)] = &[
     ("外部进程", "External process"),
     ("宿主托管", "Host-managed"),
     ("剪贴板", "Clipboard"),
+    ("CDP 账本", "CDP ledger"),
+    ("有更新", "Update available"),
+    ("已最新", "Up to date"),
+    ("可尝鲜", "Try it"),
+    ("当前", "Current"),
+    ("未选中", "Not selected"),
+    ("暂无版本状态", "No version status"),
+    ("下载源与运行态", "Download sources & runtime"),
+    ("版本来源", "Version source"),
+    ("保存镜像", "Save mirror"),
+    ("测试", "Test"),
+    ("输入版本号安装", "Enter version to install"),
+    ("输入要测试的下载源 URL", "Enter download source URL to test"),
+    ("dsh mirror（留空清空）", "dsh mirror (leave empty to clear)"),
+    ("请先打开一个工作区", "Open a workspace first"),
+    ("正在加载 Git 可视化数据…", "Loading Git visualization…"),
+    ("暂无数据", "No data"),
+    ("贡献者模块", "Contributor modules"),
+    ("加载", "Load"),
+    ("加载中…", "Loading…"),
+    ("收起", "Collapse"),
+    ("应用", "Apply"),
+    ("回滚", "Rollback"),
+    ("输入补丁集 ID", "Enter patch set ID"),
+    ("暂无剪贴板记录", "No clipboard history"),
+    ("当前没有活动浏览器标签页", "No active browser tab"),
+    ("暂无插件", "No plugins"),
+    ("内容脚本判定", "Content script check"),
+    ("判定当前页", "Check current page"),
+    ("停止", "Stop"),
+    ("禁用", "Disable"),
+    ("启用", "Enable"),
+    (" · 内置", " · built-in"),
+    ("关闭", "Close"),
+    ("清空", "Clear"),
+    ("移除", "Remove"),
+    ("暂停", "Pause"),
+    ("播放", "Play"),
+    ("系统媒体卡片", "System media card"),
+    ("回调", "Callback"),
+    ("暂无监控数据", "No monitor data"),
+    ("来源状态尚未加载", "Source status not loaded yet"),
+    ("无来源信息", "No source info"),
+    ("开", "On"),
+    ("关", "Off"),
+    ("取消", "Cancel"),
+    ("已注入", "Injected"),
+    ("检测", "Detect"),
+    ("扫描", "Scan"),
 ];
+
+/// Static formatted UI messages with `{}` placeholders; the matching captures
+/// are re-inserted verbatim so dynamic values stay unchanged.
+const UI_TEMPLATES: &[(&str, &str)] = &[
+    ("{} 版本管理", "{} version management"),
+    ("{} 来源：{}", "{} source: {}"),
+    ("当前：{}", "Current: {}"),
+    ("日志目录：{}", "Log directory: {}"),
+    ("当前 {} · 已装 {} · 最新 {} · {}", "Current {} · Installed {} · Latest {} · {}"),
+    ("预发布 {} · {}", "Prerelease {} · {}"),
+    ("{} · 当前", "{} · current"),
+    ("来源偏好 {} · 实际 {} · 宿主 {}", "Source preference {} · Effective {} · Hosted {}"),
+    ("系统安装：{} {}", "System install: {} {}"),
+    ("偏好 {} · 实际 {} · 宿主 {}", "Preference {} · Effective {} · Hosted {}"),
+    ("运行中：{} · 宿主托管{}", "Running: {} · Host-managed{}"),
+    ("运行中：{} · 外部进程{}", "Running: {} · external process{}"),
+    ("运行中：{}", "Running: {}"),
+    ("代理 {} · {} · 已自动改为直连", "Proxy {} · {} · switched to direct automatically"),
+    ("代理 {} · {}", "Proxy {} · {}"),
+    ("代理 {}", "Proxy {}"),
+    ("运行中 {} (宿主托管)", "Running {} (Host-managed)"),
+    ("运行中 {} (外部进程)", "Running {} (external process)"),
+    ("运行中 {} ({})", "Running {} ({})"),
+    ("独立会话库：{}", "Isolated session DB: {}"),
+    ("任务 {} {} · {} · {}", "Task {} {} · {} · {}"),
+    ("官方目录 · 正式 {} · 预发布 {}", "Official catalog · Stable {} · Prerelease {}"),
+    ("可达 · {} ms", "Reachable · {} ms"),
+    ("不可达{}", "Unreachable{}"),
+    ("系统 {}", "System {}"),
+    ("宿主 {}", "Hosted {}"),
+    ("未就绪 · 宿主 {}", "Not ready · Hosted {}"),
+    ("未就绪 · 系统 {}", "Not ready · System {}"),
+    ("未就绪 · {}", "Not ready · {}"),
+    ("目标页面：{}", "Target page: {}"),
+    ("可注入 {} 段脚本", "injectable, {} scripts"),
+    ("跳过（{}）", "skipped ({})"),
+    (
+        "CPU {}% · 内存 {} / {} · Swap {} / {} · 运行 {}s",
+        "CPU {}% · Memory {} / {} · Swap {} / {} · Uptime {}s",
+    ),
+    ("磁盘 {} · 可用 {} / {}", "Disk {} · Free {} / {}"),
+    ("网络 {} · ↓ {}/s · ↑ {}/s", "Network {} · ↓ {}/s · ↑ {}/s"),
+    ("{} ({}) · CPU {}% · {}", "{} ({}) · CPU {}% · {}"),
+    ("Agent 链接拦截：开", "Agent link interception: On"),
+    ("Agent 链接拦截：关", "Agent link interception: Off"),
+    ("当前背景素材：{}", "Current background asset: {}"),
+    (
+        "提交 {} · 贡献者 {} · 分支 {} · 边 {} · 首次提交 {} · +{} / -{}",
+        "Commits {} · Contributors {} · Branches {} · Edges {} · First commit {} · +{} / -{}",
+    ),
+    ("分支图谱（{} 节点）", "Branch graph ({} nodes)"),
+    ("最近提交（{}）", "Recent commits ({})"),
+    ("代码演进（{} 天）", "Code evolution ({} days)"),
+    ("文件热点（{}）", "File hotspots ({})"),
+    ("{} · {} 次 · +{} / -{}", "{} · {} changes · +{} / -{}"),
+];
+
+fn translate_exact(text: &str) -> Option<String> {
+    if let Some(en) = catalog_zh_to_en().get(text) {
+        return Some((*en).to_string());
+    }
+    if let Some((_, en)) = UI_LABELS.iter().find(|(zh, _)| *zh == text) {
+        return Some((*en).to_string());
+    }
+    for (zh, en) in UI_TEMPLATES {
+        if let Some(captures) = match_template(zh, text) {
+            return Some(render_template(en, &captures));
+        }
+    }
+    None
+}
+
+fn match_template(template: &str, text: &str) -> Option<Vec<String>> {
+    let parts: Vec<&str> = template.split("{}").collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let mut rest = text;
+    let mut captures = Vec::new();
+    if !parts[0].is_empty() {
+        rest = rest.strip_prefix(parts[0])?;
+    }
+    for (index, part) in parts.iter().enumerate().skip(1) {
+        let last = index + 1 == parts.len();
+        if last {
+            if part.is_empty() {
+                captures.push(rest.to_string());
+            } else {
+                captures.push(rest.strip_suffix(part)?.to_string());
+            }
+        } else {
+            let pos = rest.find(part)?;
+            captures.push(rest[..pos].to_string());
+            rest = &rest[pos + part.len()..];
+        }
+    }
+    Some(captures)
+}
+
+fn render_template(template: &str, captures: &[String]) -> String {
+    let mut out = String::new();
+    let mut parts = template.split("{}");
+    if let Some(first) = parts.next() {
+        out.push_str(first);
+    }
+    for (index, part) in parts.enumerate() {
+        if let Some(capture) = captures.get(index) {
+            out.push_str(capture);
+        }
+        out.push_str(part);
+    }
+    out
+}
 
 /// Translate text using the language set by the current UI frame without
 /// substring-replacing short words inside dynamic paths/titles.
@@ -401,11 +563,8 @@ pub fn tr_live(text: &str) -> String {
     if lang == Lang::ZhCn || text.is_empty() {
         return text.to_string();
     }
-    if let Some(en) = catalog_zh_to_en().get(text) {
-        return (*en).to_string();
-    }
-    if let Some((_, en)) = UI_LABELS.iter().find(|(zh, _)| *zh == text) {
-        return (*en).to_string();
+    if let Some(en) = translate_exact(text) {
+        return en;
     }
     let mut out = text.to_string();
     for (zh, en) in EN_PREFIX {
@@ -529,6 +688,93 @@ mod tests {
         assert_eq!(tr_live("C:/系统/app"), "C:/系统/app");
         assert_eq!(tr_live("系统配置"), "系统配置");
         assert_eq!(tr_live("完成.txt"), "完成.txt");
+        assert_eq!(tr_live("请先打开一个工作区"), "Open a workspace first");
+        assert_eq!(tr_live("暂无剪贴板记录"), "No clipboard history");
+        assert_eq!(tr_live("来源状态尚未加载"), "Source status not loaded yet");
+        assert_eq!(tr_live("无来源信息"), "No source info");
+        assert_eq!(tr_live("加载"), "Load");
+        assert_eq!(tr_live("回滚"), "Rollback");
+        set_current_lang(Lang::ZhCn);
+    }
+
+    #[test]
+    fn static_formatted_messages_translate_without_rewriting_dynamic_values() {
+        set_current_lang(Lang::EnUs);
+        assert_eq!(tr_live("DSH 版本管理"), "DSH version management");
+        assert_eq!(
+            tr_live("当前 1.2.3 · 已装 2 · 最新 1.3.0 · Update available"),
+            "Current 1.2.3 · Installed 2 · Latest 1.3.0 · Update available"
+        );
+        assert_eq!(
+            tr_live("来源偏好 auto · 实际 1.2.3 · 宿主 1.2.0"),
+            "Source preference auto · Effective 1.2.3 · Hosted 1.2.0"
+        );
+        assert_eq!(tr_live("系统安装：C:/dsh 1.2.3"), "System install: C:/dsh 1.2.3");
+        assert_eq!(
+            tr_live("运行中：http://127.0.0.1:3080 · 宿主托管 · 1.2.3"),
+            "Running: http://127.0.0.1:3080 · Host-managed · 1.2.3"
+        );
+        assert_eq!(
+            tr_live("官方目录 · 正式 3 · 预发布 1"),
+            "Official catalog · Stable 3 · Prerelease 1"
+        );
+        assert_eq!(tr_live("分支图谱（4 节点）"), "Branch graph (4 nodes)");
+        assert_eq!(tr_live("最近提交（5）"), "Recent commits (5)");
+        assert_eq!(tr_live("代码演进（7 天）"), "Code evolution (7 days)");
+        assert_eq!(tr_live("文件热点（2）"), "File hotspots (2)");
+        assert_eq!(tr_live("未就绪 · Hosted 0.2.1"), "Not ready · Hosted 0.2.1");
+        assert_eq!(tr_live("未就绪 · 系统 1.2.3"), "Not ready · System 1.2.3");
+        assert_eq!(
+            tr_live("运行中 http://127.0.0.1:3080 (Host-managed)"),
+            "Running http://127.0.0.1:3080 (Host-managed)"
+        );
+        assert_eq!(translate(Lang::EnUs, "清理站点"), "Clear site");
+        assert_eq!(translate(Lang::EnUs, "CDP 账本"), "CDP ledger");
+        assert_eq!(translate(Lang::EnUs, "清理全部站点数据"), "Clear all site data");
+        assert_eq!(translate(Lang::EnUs, "引擎未连接，无法"), "Engine not connected; cannot ");
+        set_current_lang(Lang::ZhCn);
+    }
+
+    #[test]
+    fn en_us_screen_labels_have_no_cjk() {
+        let has_cjk = |text: &str| text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+        set_current_lang(Lang::EnUs);
+        for zh in [
+            "DSH 版本管理",
+            "当前 1.2 · 已装 2 · 最新 1.3 · Update available",
+            "预发布 1.4 · Up to date",
+            "来源偏好 auto · 实际 1.2 · 宿主 1.0",
+            "系统安装：C:/dsh 1.2",
+            "运行中：http://127.0.0.1:3080 · 外部进程 · 1.2",
+            "任务 install 1.2 · download · 50%",
+            "官方目录 · 正式 3 · 预发布 1",
+            "提交 5 · 贡献者 2 · 分支 3 · 边 4 · 首次提交 2020 · +10 / -5",
+            "分支图谱（4 节点）",
+            "最近提交（5）",
+            "代码演进（7 天）",
+            "文件热点（2）",
+            "可注入 2 段脚本",
+            "跳过（no permission）",
+            "未就绪 · Hosted 0.2.1",
+            "未就绪 · System 1.2.3",
+            "日志目录：C:/logs",
+            "{} 来源：DSH source: Source preference auto · Effective 1.2 · Hosted 1.0",
+            "补丁审查",
+            "加载",
+            "回滚",
+            "请先打开一个工作区",
+            "正在加载 Git 可视化数据…",
+            "暂无剪贴板记录",
+            "来源状态尚未加载",
+            "无来源信息",
+            "清理站点",
+            "CDP 账本",
+            "清理全部站点数据",
+        ] {
+            let translated = tr_live(zh);
+            assert!(!has_cjk(&translated), "untranslated CJK: {zh} -> {translated}");
+        }
+        assert!(has_cjk("更新"));
         set_current_lang(Lang::ZhCn);
     }
 

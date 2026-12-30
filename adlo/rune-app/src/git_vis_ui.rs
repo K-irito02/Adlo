@@ -88,7 +88,11 @@ pub fn git_vis_view(state: &State, t: &Theme, _lang: Lang) -> El {
         return root_el;
     }
     root_el = root_el.child(
-        raw_text(root).key("git-vis-root").font(type_::LABEL).color(t.text_secondary).truncate(),
+        crate::dynamic_text(root)
+            .key("git-vis-root")
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+            .truncate(),
     );
     if state.git_vis.loading {
         root_el = root_el.child(
@@ -100,7 +104,11 @@ pub fn git_vis_view(state: &State, t: &Theme, _lang: Lang) -> El {
     }
     if let Some(error) = &state.git_vis.error {
         root_el = root_el.child(
-            raw_text(error.clone()).key("git-vis-error").font(type_::LABEL).color(t.danger).wrap(),
+            crate::dynamic_text(error.clone())
+                .key("git-vis-error")
+                .font(type_::LABEL)
+                .color(t.danger)
+                .wrap(),
         );
     }
     let Some(bundle) = &state.git_vis.bundle else {
@@ -111,7 +119,7 @@ pub fn git_vis_view(state: &State, t: &Theme, _lang: Lang) -> El {
     let mut content = col().key("git-vis-content").w_full().gap(8.0);
     for (idx, error) in bundle.errors.iter().enumerate() {
         content = content.child(
-            raw_text(error.clone())
+            crate::dynamic_text(error.clone())
                 .key(format!("git-vis-section-error-{idx}"))
                 .font(type_::LABEL)
                 .color(t.danger)
@@ -146,7 +154,7 @@ pub fn git_vis_view(state: &State, t: &Theme, _lang: Lang) -> El {
             format!(" [{}]", node.refs.join(", "))
         };
         graph = graph.child(
-            raw_text(format!(
+            crate::dynamic_text(format!(
                 "{} {}{} · {} · {}",
                 node.short_hash, node.branch, refs, node.author, node.message
             ))
@@ -166,7 +174,7 @@ pub fn git_vis_view(state: &State, t: &Theme, _lang: Lang) -> El {
     );
     for (idx, commit) in bundle.commits.iter().take(15).enumerate() {
         commits = commits.child(
-            raw_text(format!(
+            crate::dynamic_text(format!(
                 "{} · {} · {} · {}",
                 commit.short_hash, commit.author, commit.date, commit.message
             ))
@@ -186,7 +194,7 @@ pub fn git_vis_view(state: &State, t: &Theme, _lang: Lang) -> El {
     );
     for (idx, day) in bundle.evolution_days.iter().rev().take(10).enumerate() {
         evolution = evolution.child(
-            raw_text(format!("{} · +{} / -{}", day.date, day.additions, day.deletions))
+            crate::dynamic_text(format!("{} · +{} / -{}", day.date, day.additions, day.deletions))
                 .key(format!("git-vis-day-{idx}"))
                 .font(type_::LABEL)
                 .color(t.text_secondary),
@@ -209,7 +217,7 @@ pub fn git_vis_view(state: &State, t: &Theme, _lang: Lang) -> El {
                 .map(|module| format!("{}×{}", module.module, module.count))
                 .collect();
             modules = modules.child(
-                raw_text(format!("{} · {}", row_item.author, top.join(", ")))
+                crate::dynamic_text(format!("{} · {}", row_item.author, top.join(", ")))
                     .key(format!("git-vis-contributor-{idx}"))
                     .font(type_::LABEL)
                     .color(t.text_secondary)

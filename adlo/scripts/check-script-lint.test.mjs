@@ -50,3 +50,21 @@ test("lintSource keeps switch scope across nested blocks and allows destructurin
   const destructured = lintSource("const { a: x, a: y } = obj;\n");
   assert.deepEqual(destructured, []);
 });
+
+test("lintSource ignores object literals in switch discriminants", () => {
+  const messages = lintSource(
+    'switch (foo({ a: 1 })) { case "x": break; case "x": break; }\n',
+  );
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].ruleId, "no-duplicate-case");
+});
+
+test("lintSource treats function parameter and assignment destructuring as patterns", () => {
+  assert.deepEqual(lintSource("function f({ a: x, a: y }) { return x + y; }\n"), []);
+  assert.deepEqual(lintSource("const f = ({ a: x, a: y }) => x + y;\n"), []);
+  assert.deepEqual(lintSource("const f = function ({ a: x, a: y }) { return x + y; };\n"), []);
+  assert.deepEqual(lintSource("({ a: x, a: y } = obj);\n"), []);
+  const literal = lintSource("const obj = { a: 1, a: 2 };\n");
+  assert.equal(literal.length, 1);
+  assert.equal(literal[0].ruleId, "no-dupe-keys");
+});
