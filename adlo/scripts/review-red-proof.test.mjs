@@ -12,7 +12,6 @@ import {
   formatRevertSummary,
   hasExecutedTestFailure,
   isTestLikePath,
-  normalizeTestNamePattern,
   parseAckBatchCases,
   parseAckManualCases,
   parseArgs,
@@ -253,11 +252,6 @@ test("skips manual-red-proof ack lines in batch mode while keeping them ackable"
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test("normalizes printf placeholders for parameterized test name filters", () => {
-  assert.equal(normalizeTestNamePattern("plain (case)"), "plain (case)");
-  assert.equal(normalizeTestNamePattern("keeps %s tile (a)"), "keeps .* tile \\(a\\)");
 });
 
 test("builds a batch plan from tests-ack, manifest scope and state base", () => {

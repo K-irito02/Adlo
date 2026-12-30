@@ -34,7 +34,7 @@ import { CDP_PORT_BASE } from "./cdp-owner.mjs";
 /**
  * Explicit `ADL_WEBVIEW_DEBUG_PORT` override (trimmed), or null when unset/blank.
  * The launcher must forward this to the child process and keep it instead of
- * replacing it with a worktree-derived port; dev:status reads the marker's
+ * replacing it with a worktree-derived port; tooling reads the marker's
  * recorded port instead.
  */
 export function explicitCdpPort(env = process.env) {
@@ -90,7 +90,7 @@ export function preferredDevPort(suffix) {
  * 本工作树的首选原型静态服务端口：主工作树 5200，`<pool>/slot-N` → 5200+N。
  *
  * 与 dev/CDP 端口同一派生规则；并行工作树各自起原型服务时不再抢同一个 5200。
- * 端口被占仍按「绝不静默漂移」原则硬失败，由 `prototype:stop` / `dev:status` 定位。
+ * 端口被占仍按「绝不静默漂移」原则硬失败，由端口归属工具定位。
  */
 export function preferredPrototypePort(suffix) {
   if (!suffix) {

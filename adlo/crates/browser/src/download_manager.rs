@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
@@ -144,6 +145,8 @@ pub struct DownloadManager {
     /// currently in flight, so a duplicate manual resume cannot spawn a second
     /// concurrent append thread.
     range_resume_inflight: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Per-record cancellation tokens for manager-spawned HTTP Range/restart threads.
+    cancel_tokens: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     /// 覆盖默认下载目录（来自 StoragePaths.downloads_default_dir）。`Some`
     /// 时替代 [`get_default_download_path`] 启发式；用户在设置中显式配置的
     /// `default_path` 仍优先。
@@ -175,6 +178,7 @@ impl DownloadManager {
             resumability: Arc::new(Mutex::new(HashMap::new())),
             non_resumable_restarting: Arc::new(Mutex::new(std::collections::HashSet::new())),
             range_resume_inflight: Arc::new(Mutex::new(std::collections::HashSet::new())),
+            cancel_tokens: Arc::new(Mutex::new(HashMap::new())),
             default_dir_override: Arc::new(Mutex::new(None)),
             migration_lock: Arc::new(Mutex::new(())),
         }
@@ -251,6 +255,30 @@ impl DownloadManager {
         }
     }
 
+    fn cancel_token_for(&self, id: &str) -> Arc<AtomicBool> {
+        let token = Arc::new(AtomicBool::new(false));
+        if let Ok(mut tokens) = self.cancel_tokens.lock() {
+            tokens.insert(id.to_string(), Arc::clone(&token));
+        }
+        token
+    }
+
+    fn signal_cancel(&self, id: &str) {
+        if let Ok(tokens) = self.cancel_tokens.lock()
+            && let Some(token) = tokens.get(id)
+        {
+            token.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn clear_cancel_token(&self, id: &str, token: &Arc<AtomicBool>) {
+        if let Ok(mut tokens) = self.cancel_tokens.lock()
+            && tokens.get(id).is_some_and(|current| Arc::ptr_eq(current, token))
+        {
+            tokens.remove(id);
+        }
+    }
+
     /// Cache whether the download URL's server supports HTTP Range requests.
     pub fn set_resumability(&self, url: &str, resumable: bool) {
         if let Ok(mut m) = self.resumability.lock() {
@@ -295,6 +323,8 @@ impl DownloadManager {
         let path_clone = std::path::PathBuf::from(format!("{}.crdownload", record.file_path));
         let final_path_clone = record.file_path.clone();
         let total_for_thread = total_bytes;
+        let cancel_token = self.cancel_token_for(&record_id);
+        let thread_cancel = Arc::clone(&cancel_token);
 
         std::thread::Builder::new()
             .name(format!("adl-restart-{record_id}"))
@@ -309,12 +339,20 @@ impl DownloadManager {
                         total_for_thread,
                         None,
                         None,
-                    );
+                    )
+                    .with_cancel(Arc::clone(&thread_cancel));
 
                     let result = downloader.start().await;
                     // Release the in-flight claim once the transfer is done so a
                     // later resume can restart again.
                     manager_clone.release_non_resumable_restart(&record_id);
+                    manager_clone.clear_cancel_token(&record_id, &thread_cancel);
+                    if thread_cancel.load(Ordering::SeqCst) {
+                        if manager_clone.is_record_canceled(&record_id) {
+                            let _ = std::fs::remove_file(&path_clone);
+                        }
+                        return;
+                    }
 
                     match result {
                         Ok(download_result) => {
@@ -832,6 +870,7 @@ impl DownloadManager {
                 record.status.as_str()
             ));
         }
+        self.signal_cancel(id);
 
         let url = record.url.clone();
 
@@ -1041,6 +1080,8 @@ impl DownloadManager {
         let total = record.total_bytes;
         let etag = record.etag.clone();
         let lm = record.last_modified.clone();
+        let cancel_token = self.cancel_token_for(&record_id);
+        let thread_cancel = Arc::clone(&cancel_token);
 
         std::thread::Builder::new()
             .name(format!("adl-range-resume-{id}"))
@@ -1055,12 +1096,20 @@ impl DownloadManager {
                         total,
                         etag,
                         lm,
-                    );
+                    )
+                    .with_cancel(Arc::clone(&thread_cancel));
 
                     let result = downloader.start().await;
                     // Release the in-flight guard now that this Range thread is
                     // done (covers all terminal paths).
                     manager_clone.release_range_resume_inflight(&record_id);
+                    manager_clone.clear_cancel_token(&record_id, &thread_cancel);
+                    if thread_cancel.load(Ordering::SeqCst) {
+                        if manager_clone.is_record_canceled(&record_id) {
+                            let _ = std::fs::remove_file(format!("{}.crdownload", file_path));
+                        }
+                        return;
+                    }
 
                     match result {
                     Ok(result) => {
@@ -1171,6 +1220,7 @@ impl DownloadManager {
 
     pub fn cancel_download(&self, id: &str) -> Result<(), String> {
         let record = self.get_record(id).ok();
+        self.signal_cancel(id);
 
         let conn = self.db.conn().map_err(|e| e.to_string())?;
         conn.execute(

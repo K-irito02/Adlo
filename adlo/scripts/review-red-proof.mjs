@@ -257,9 +257,13 @@ export function revertTargetsForScope(scopeFiles, { testFile = null } = {}) {
   return scopeFiles.map(normalizeRepoPath).filter((file) => {
     if (file === normalizedTest || isTestLikePath(file)) return false;
     if (rustTest) {
-      return file.startsWith("adlo/crates/");
+      return (
+        file.startsWith("adlo/crates/") ||
+        file.startsWith("adlo/rune-app/") ||
+        file.startsWith("adlo/browser-engine/")
+      );
     }
-    return file.startsWith("adlo/scripts/");
+    return file.startsWith("adlo/scripts/") || file.startsWith("adlo/packages/");
   });
 }
 
@@ -429,41 +433,28 @@ function resolveRustTarget(repoFile) {
 export function resolveTestTarget(input) {
   const absolute = toRepoRelative(input);
   const adloPrefix = `${path.relative(REPO_ROOT, ADLO_DIR).replace(/\\/g, "/")}/`;
-  const scriptsPrefix = `${path.relative(REPO_ROOT, path.join(ADLO_DIR, "scripts")).replace(/\\/g, "/")}/`;
-  if (absolute.startsWith(scriptsPrefix) && /\.test\.(?:mjs|js)$/.test(absolute)) {
+  const nodeTestRoots = ["adlo/scripts/", "adlo/packages/"];
+  if (
+    nodeTestRoots.some((prefix) => absolute.startsWith(prefix)) &&
+    /\.test\.(?:mjs|js)$/.test(absolute)
+  ) {
     return {
       kind: "node-test",
-      file: absolute.slice(adloPrefix.length),
+      file: absolute.startsWith(adloPrefix) ? absolute.slice(adloPrefix.length) : absolute,
       repoFile: absolute,
     };
   }
-  if (/\.rs$/i.test(absolute) && absolute.startsWith("adlo/crates/")) {
+  const rustRoots = ["adlo/crates/", "adlo/rune-app/", "adlo/browser-engine/"];
+  if (/\.rs$/i.test(absolute) && rustRoots.some((prefix) => absolute.startsWith(prefix))) {
     return resolveRustTarget(absolute);
   }
   throw new Error(
-    `review:red-proof supports node test files under adlo/scripts/ and Rust tests under adlo/crates/: ${input}`,
+    `review:red-proof supports node test files under adlo/scripts/ or adlo/packages/ and Rust tests under adlo/crates/, adlo/rune-app/ or adlo/browser-engine/: ${input}`,
   );
 }
 
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * Vitest `-t` is a regex against runtime test names. Parameterized titles keep
- * printf placeholders (`%s` / `%d` / …) in source but expand at runtime, so turn
- * each placeholder into `.*` and escape literal regex characters.
- */
-export function normalizeTestNamePattern(name) {
-  const raw = String(name);
-  const placeholder = /%(?:[sdifjo#])|\$\w+/;
-  if (!placeholder.test(raw)) {
-    return raw;
-  }
-  return raw
-    .split(/(%(?:[sdifjo#])|\$\w+)/g)
-    .map((part) => (placeholder.test(part) ? ".*" : escapeRegExp(part)))
-    .join("");
 }
 
 /** Build the isolated-copy runner command for a resolved test target. */
@@ -763,7 +754,7 @@ export function createIsolatedCopy(target, { tempRoot } = {}) {
     linkDirectory(realAdloNodeModules, path.join(tempAdlo, "node_modules"));
   }
   if (target.kind === "rust") {
-    for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml"]) {
+    for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml", "package.json"]) {
       const source = path.join(ADLO_DIR, name);
       if (existsSync(source)) cpSync(source, path.join(tempAdlo, name));
     }
@@ -771,14 +762,25 @@ export function createIsolatedCopy(target, { tempRoot } = {}) {
     if (existsSync(cargoConfig)) {
       cpSync(cargoConfig, path.join(tempAdlo, ".cargo"), { recursive: true });
     }
-    cpSync(path.join(ADLO_DIR, "crates"), path.join(tempAdlo, "crates"), {
-      recursive: true,
-      filter: (source) => {
-        const rel = path.relative(path.join(ADLO_DIR, "crates"), source).replace(/\\/g, "/");
-        if (!rel) return true;
-        return !["node_modules", "target", ".git"].includes(rel.split("/")[0]);
-      },
-    });
+    const copyDir = (name) => {
+      const source = path.join(ADLO_DIR, name);
+      if (!existsSync(source)) return;
+      cpSync(source, path.join(tempAdlo, name), {
+        recursive: true,
+        filter: (entry) => {
+          const rel = path.relative(source, entry).replace(/\\/g, "/");
+          if (!rel) return true;
+          return !["node_modules", "target", ".git"].includes(rel.split("/")[0]);
+        },
+      });
+    };
+    for (const name of ["crates", "rune-app", "browser-engine", "resources", "packages"]) {
+      copyDir(name);
+    }
+    const pluginSpec = path.join(REPO_ROOT, "docs", "plugin-spec");
+    if (existsSync(pluginSpec)) {
+      cpSync(pluginSpec, path.join(root, "docs", "plugin-spec"), { recursive: true });
+    }
     return { root, tempAdlo };
   }
   return { root, tempAdlo };

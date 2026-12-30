@@ -40,7 +40,7 @@ if (Test-Path -LiteralPath $DebugServer) {
         }
     }
     if ($locked) {
-        Write-Error "target\debug\adl-server.exe is locked by a running dev instance. Run 'pnpm run dev:stop' from adlo/ and retry."
+        Write-Error "target\debug\adl-server.exe is locked by a running dev instance. Stop the dev instance and retry."
         exit 1
     }
 }

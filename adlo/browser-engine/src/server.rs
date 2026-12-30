@@ -66,7 +66,7 @@ pub fn ready_message(info: EngineInfo) -> EngineMsg {
         x11_clipboard: false,
         retain_hidden_frame: false,
         os_sandbox: false,
-        software_frames: cef,
+        software_frames: false,
         cpu_shm_version: 0,
     }
 }
@@ -223,7 +223,7 @@ mod tests {
         let cef = cfg!(feature = "cef");
         assert_eq!(downloads, cef);
         assert_eq!(extensions, cef);
-        assert_eq!(software_frames, cef);
+        assert!(!software_frames);
         assert!(!tab_lifecycle);
         assert!(!permission_sync);
         assert!(!agent_tools);

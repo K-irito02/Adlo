@@ -2,12 +2,12 @@
  * 推送前的 Rust 门禁（affected scope）。
  *
  * `quality-gates.md` 要求 fmt/clippy，但此前只有需要人工批准的 `check:all` 才会跑，
- * 默认 pre-push 只跑前端 `check:changed` —— 未格式化的 Rust 可以一路推上去
- * （2026-10-30 实测：两个提交带着 `cargo fmt` 差异）。本脚本补上这一腿：
+ * 默认 pre-push 运行 `check:fast` / `check:all`；本脚本提供受影响范围的
+ * Rust fmt/clippy/test 快捷入口：
  *
- * - `cargo fmt --all -- --check`：永远执行（秒级）；
- * - 仅当本次推送涉及 Rust 源码/构建配置时执行 clippy（受影响 crate 口径；
- *   工作区级变更走 `--workspace --exclude adlo` 以跳过过渡壳 crate）。
+ * - `cargo fmt --all -- --check`：默认执行（秒级）；
+ * - 仅当本次变更涉及 Rust 源码/构建配置时执行 clippy（受影响 crate 口径；
+ *   工作区级变更按 workspace 执行）。
  *
  * 用法：node scripts/check-rust-changed.mjs [--base <ref>] [--all] [--skip-fmt] [--skip-test]
  * 相同 Rust 变更摘要的重复调用会复用 `.adl-instance/check-rust-clippy-cache.json` 跳过 clippy（`--all` 强制重跑）。
@@ -20,7 +20,6 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { changedFiles, createGit, resolveBase, resolveRepoRoot } from "./lib/git-scope.mjs";
-import { activeLoggedJobs, worktreeLogRoot } from "./run-logged.mjs";
 import { vendoredPackages } from "./vendored-crates.mjs";
 
 const implRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -300,17 +299,6 @@ export function testCommands(files) {
   return commands;
 }
 
-/**
- * 同一个工作树里 `check:changed:log` 正在跑时，直接单跑 `check:rust:changed`
- * 会重复其 fmt/clippy/单测（2026-12-24 实测白耗约 3 分钟）；check:changed 调用的
- * 子进程带 `ADL_CHECK_CHANGED_CHILD=1`，不受此守卫阻断。
- */
-export function activeCheckChangedJob(repoRoot, env = process.env) {
-  if (env.ADL_CHECK_CHANGED_CHILD === "1") return null;
-  const root = env.ADL_LOG_ROOT || worktreeLogRoot(repoRoot);
-  return activeLoggedJobs(root).find((job) => job.name === "check-changed") ?? null;
-}
-
 function main() {
   let options;
   try {
@@ -331,17 +319,6 @@ function main() {
   if (!repoRoot) {
     console.error("[check-rust] not inside a git repo");
     process.exit(1);
-  }
-  const runningCheck = activeCheckChangedJob(repoRoot);
-  if (runningCheck) {
-    console.error(
-      `[check-rust] check:changed is already running for this worktree (pid=${runningCheck.pid} started=${runningCheck.startedAt}); ` +
-        "it runs affected Rust fmt/clippy/tests itself.",
-    );
-    console.error(
-      "[check-rust] wait for it instead: pnpm --dir adlo run wait:logged -- --name check-changed --tail 120",
-    );
-    process.exit(2);
   }
   const git = createGit(repoRoot);
   const { base } = resolveBase(git, options.base);

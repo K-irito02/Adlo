@@ -339,7 +339,7 @@ export function cleanWorktree(worktreePath, options) {
   const locked = findLockedDevExecutables(adlo);
   if (locked.length > 0 && !options.force) {
     console.log(`[worktree:disk] SKIP ${info.label}: dev image locked (${locked.join(", ")})`);
-    console.log("[worktree:disk]   run `pnpm --dir adlo run dev:stop` first, or pass --force");
+    console.log("[worktree:disk]   stop the dev instance first, or pass --force");
     return { skipped: true };
   }
 

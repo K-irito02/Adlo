@@ -4,7 +4,7 @@
  * 为什么不用 Playwright：仓库没有 Playwright 依赖；桌面环境使用系统浏览器/WebView 调试端口。
  * 本脚本只用 Node 内置 `fetch` + `WebSocket`（Node 22+），不引入任何新依赖。
  *
- * 前置：待探测页面已可访问（例如先跑 `pnpm --dir adlo run dev:preview`）。
+ * 前置：待探测页面已可访问（例如先跑 `pnpm --dir adlo run dev`）。
  *
  * 用法：
  *   node scripts/ui-probe.mjs --url http://127.0.0.1:5174 \

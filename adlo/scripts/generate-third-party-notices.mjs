@@ -740,7 +740,7 @@ function formatOutput(data) {
 }
 
 /**
- * Lightweight name index consumed by the Rune About notices view so it can
+ * Lightweight name index generated alongside the notices data for consumers
  * list third-party names without loading the multi-megabyte license texts.
  */
 function formatNamesOutput(data) {

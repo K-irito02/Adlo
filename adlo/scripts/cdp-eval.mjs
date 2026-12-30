@@ -14,7 +14,7 @@
  *
  * **端口必须显式给**（或用 `--port` 指定）：CDP 端口按工作树派生（主工作树 9333、
  * slot-N → 9333+N），写死默认值会连到别的工作树的窗口，表现为「插件清单为空」
- * 这类假象。未给端口时先跑 `pnpm run dev:status` 看当前工作树的端口与 owner。
+ * 这类假象。可通过 `--port` 显式指定当前工作树的 CDP 端口。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -94,7 +94,7 @@ export function parseArgs(argv) {
   }
   if (!options.port) {
     throw new Error(
-      "--port is required (run `pnpm run dev:status` to find this worktree's CDP port)",
+      "--port is required (pass this worktree's CDP port explicitly)",
     );
   }
   return options;

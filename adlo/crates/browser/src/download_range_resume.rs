@@ -1,4 +1,6 @@
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures::StreamExt;
 use tokio::io::AsyncWriteExt;
@@ -10,6 +12,7 @@ pub struct RangeResumeDownload {
     pub total_bytes: Option<u64>,
     pub etag: Option<String>,
     pub last_modified: Option<String>,
+    cancel: Option<Arc<AtomicBool>>,
     client: reqwest::Client,
 }
 
@@ -33,6 +36,8 @@ pub enum RangeResumeError {
     FileError(String),
     #[error("Invalid response: {0}")]
     InvalidResponse(String),
+    #[error("Download canceled")]
+    Canceled,
 }
 
 impl RangeResumeDownload {
@@ -56,10 +61,23 @@ impl RangeResumeDownload {
             .read_timeout(std::time::Duration::from_secs(30))
             .build()
             .expect("reqwest client should build");
-        Self { url, file_path, offset, total_bytes, etag, last_modified, client }
+        Self { url, file_path, offset, total_bytes, etag, last_modified, cancel: None, client }
+    }
+
+    /// Attach a cancellation token checked between network chunks by `start`.
+    pub fn with_cancel(mut self, token: Arc<AtomicBool>) -> Self {
+        self.cancel = Some(token);
+        self
+    }
+
+    fn is_canceled(&self) -> bool {
+        self.cancel.as_ref().is_some_and(|token| token.load(Ordering::SeqCst))
     }
 
     pub async fn start(&self) -> Result<RangeResumeResult, RangeResumeError> {
+        if self.is_canceled() {
+            return Err(RangeResumeError::Canceled);
+        }
         let mut request = self.client.get(&self.url);
 
         if self.offset > 0 {
@@ -102,6 +120,9 @@ impl RangeResumeDownload {
             .and_then(|v| v.to_str().ok())
             .map(|s| s.to_string());
 
+        if self.is_canceled() {
+            return Err(RangeResumeError::Canceled);
+        }
         let mut file = tokio::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -113,9 +134,17 @@ impl RangeResumeDownload {
         let mut bytes_received = 0u64;
 
         while let Some(chunk) = stream.next().await {
+            if self.is_canceled() {
+                let _ = file.flush().await;
+                return Err(RangeResumeError::Canceled);
+            }
             let chunk = chunk.map_err(|e| RangeResumeError::NetworkError(e.to_string()))?;
             file.write_all(&chunk).await.map_err(|e| RangeResumeError::FileError(e.to_string()))?;
             bytes_received += chunk.len() as u64;
+        }
+        if self.is_canceled() {
+            let _ = file.flush().await;
+            return Err(RangeResumeError::Canceled);
         }
 
         file.flush().await.map_err(|e| RangeResumeError::FileError(e.to_string()))?;

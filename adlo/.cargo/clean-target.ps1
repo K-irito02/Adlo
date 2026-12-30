@@ -85,7 +85,7 @@ foreach ($name in @("adlo.exe", "adl-server.exe")) {
 if ($locked.Count -gt 0 -and -not $Force) {
     Write-Host "检测到本工作树调试镜像仍被占用："
     $locked | ForEach-Object { Write-Host "  $_" }
-    Write-Host "先执行 pnpm --dir adlo run dev:stop 后再清理（确需强删加 -Force）。"
+    Write-Host "请先关闭占用 target 的开发实例后再清理（确需强删加 -Force）。"
     exit 2
 }
 

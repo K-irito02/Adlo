@@ -21,7 +21,7 @@ export function devExecutables(repoRoot) {
   };
 }
 
-/** Path of the launcher marker consumed by `dev:status` / `dev:stop`. */
+/** Path of the launcher marker consumed by dev tooling. */
 export function instanceMarkerPath(repoRoot, stateDir = null) {
   return path.join(
     stateDir ?? path.join(path.resolve(repoRoot), INSTANCE_STATE_DIRNAME),
@@ -71,7 +71,7 @@ export function clearInstanceMarker(markerPath) {
   }
 }
 
-/** `dev:status` 的 managed/server 判定；抽成纯函数便于测试。 */
+/** managed/server 判定；抽成纯函数便于测试。 */
 export function describeDevServer(marker, port) {
   const owns = marker !== null && Number(marker.port) === port;
   if (!owns) {
@@ -217,5 +217,5 @@ export function waitForPortClosed(port, timeoutMs = 3000) {
 
 /** A one-line hint for fail-fast messages. */
 export function devStopHint() {
-  return "先运行 `pnpm run dev:stop`（在 adlo/ 下）后再重试";
+  return "请先关闭占用 target 的开发实例后再重试";
 }

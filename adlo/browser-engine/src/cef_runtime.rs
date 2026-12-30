@@ -116,6 +116,7 @@ pub enum Event {
     /// OSR paint callback arrived with a copied BGRA buffer.
     Frame {
         tab_id: u64,
+        generation: u64,
         width: i32,
         height: i32,
         pixels: Arc<Vec<u8>>,
@@ -123,6 +124,7 @@ pub enum Event {
     /// Main-frame loading state changed (`is_loading`).
     Loading {
         tab_id: u64,
+        generation: u64,
         is_loading: i32,
     },
     /// The CEF browser is about to close.
@@ -133,6 +135,7 @@ pub enum Event {
     /// Windows accelerated OSR paint arrived (D3D11 shared texture handle).
     SharedFrame {
         tab_id: u64,
+        generation: u64,
         width: u32,
         height: u32,
         texture: u64,
@@ -140,21 +143,25 @@ pub enum Event {
     /// A page download started or changed state.
     Download {
         tab_id: u64,
+        generation: u64,
         file: DownloadFile,
     },
     /// Main-frame URL changed.
     Address {
         tab_id: u64,
+        generation: u64,
         url: String,
     },
     /// Page title changed.
     Title {
         tab_id: u64,
+        generation: u64,
         title: String,
     },
     /// A CDP method call result arrived from CEF.
     CdpResult {
         tab_id: u64,
+        generation: u64,
         request_id: u64,
         ok: bool,
         result: serde_json::Value,
@@ -162,6 +169,7 @@ pub enum Event {
     /// A CDP event arrived from CEF.
     CdpNotification {
         tab_id: u64,
+        generation: u64,
         method: String,
         params: serde_json::Value,
     },
@@ -227,6 +235,7 @@ wrap_render_handler! {
     struct AdloRender {
         pump: Sender<Event>,
         tab_id: u64,
+        generation: u64,
         viewports: ViewportMap,
     }
 
@@ -289,18 +298,15 @@ wrap_render_handler! {
                 Ok(pixels) => {
                     let _ = self.pump.send(Event::Frame {
                         tab_id: self.tab_id,
+                        generation: self.generation,
                         width: width as i32,
                         height: height as i32,
                         pixels: Arc::new(pixels),
                     });
                 },
                 Err(_) => {
-                    let _ = self.pump.send(Event::SharedFrame {
-                        tab_id: self.tab_id,
-                        width,
-                        height,
-                        texture: info.shared_texture_handle as usize as u64,
-                    });
+                    // Readback failure must not leak a process-local HANDLE as a shared texture.
+                    // The CEF software path delivers a CPU frame through on_paint instead.
                 },
             }
         }
@@ -329,6 +335,7 @@ wrap_render_handler! {
             let pixels = unsafe { std::slice::from_raw_parts(buffer, len) }.to_vec();
             let _ = self.pump.send(Event::Frame {
                 tab_id: self.tab_id,
+                generation: self.generation,
                 width,
                 height,
                 pixels: Arc::new(pixels),
@@ -341,6 +348,7 @@ wrap_load_handler! {
     struct AdloLoad {
         pump: Sender<Event>,
         tab_id: u64,
+        generation: u64,
     }
 
     impl LoadHandler {
@@ -351,7 +359,11 @@ wrap_load_handler! {
             _can_go_back: ::std::os::raw::c_int,
             _can_go_forward: ::std::os::raw::c_int,
         ) {
-            let _ = self.pump.send(Event::Loading { tab_id: self.tab_id, is_loading });
+            let _ = self.pump.send(Event::Loading {
+                tab_id: self.tab_id,
+                generation: self.generation,
+                is_loading,
+            });
         }
     }
 }
@@ -360,6 +372,7 @@ wrap_display_handler! {
     struct AdloDisplay {
         pump: Sender<Event>,
         tab_id: u64,
+        generation: u64,
     }
 
     impl DisplayHandler {
@@ -372,6 +385,7 @@ wrap_display_handler! {
             if let Some(url) = url {
                 let _ = self.pump.send(Event::Address {
                     tab_id: self.tab_id,
+                    generation: self.generation,
                     url: url.to_string(),
                 });
             }
@@ -379,9 +393,11 @@ wrap_display_handler! {
 
         fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
             if let Some(title) = title {
-                let _ = self
-                    .pump
-                    .send(Event::Title { tab_id: self.tab_id, title: title.to_string() });
+                let _ = self.pump.send(Event::Title {
+                    tab_id: self.tab_id,
+                    generation: self.generation,
+                    title: title.to_string(),
+                });
             }
         }
     }
@@ -428,6 +444,7 @@ wrap_download_handler! {
     struct AdloDownload {
         pump: Sender<Event>,
         tab_id: u64,
+        generation: u64,
         download_dir: std::path::PathBuf,
         ledger: Arc<std::sync::Mutex<DownloadLedger>>,
     }
@@ -464,7 +481,11 @@ wrap_download_handler! {
             };
             let Some(callback) = callback else { return 0 };
             callback.cont(Some(&CefString::from(file.path.as_str())), 0);
-            let _ = self.pump.send(Event::Download { tab_id: self.tab_id, file });
+            let _ = self.pump.send(Event::Download {
+                tab_id: self.tab_id,
+                generation: self.generation,
+                file,
+            });
             1
         }
 
@@ -496,7 +517,11 @@ wrap_download_handler! {
                 if cancel && let Some(callback) = callback {
                     callback.cancel();
                 }
-                let _ = self.pump.send(Event::Download { tab_id: self.tab_id, file });
+                let _ = self.pump.send(Event::Download {
+                    tab_id: self.tab_id,
+                    generation: self.generation,
+                    file,
+                });
             }
         }
     }
@@ -506,6 +531,7 @@ wrap_dev_tools_message_observer! {
     struct AdloDevTools {
         pump: Sender<Event>,
         tab_id: u64,
+        generation: u64,
     }
 
     impl DevToolsMessageObserver {
@@ -530,6 +556,7 @@ wrap_dev_tools_message_observer! {
                 .unwrap_or(serde_json::Value::Null);
             let _ = self.pump.send(Event::CdpResult {
                 tab_id: self.tab_id,
+                generation: self.generation,
                 request_id: message_id.max(0) as u64,
                 ok: success != 0,
                 result: value,
@@ -550,6 +577,7 @@ wrap_dev_tools_message_observer! {
                 .unwrap_or(serde_json::Value::Null);
             let _ = self.pump.send(Event::CdpNotification {
                 tab_id: self.tab_id,
+                generation: self.generation,
                 method,
                 params,
             });
@@ -608,11 +636,11 @@ fn create_offscreen_browser_with_downloads(
     };
     let pump = pump.unwrap_or_else(discard_pump);
     let mut client = AdloClient::new(
-        AdloRender::new(pump.clone(), tab_id, viewports),
-        AdloLoad::new(pump.clone(), tab_id),
+        AdloRender::new(pump.clone(), tab_id, generation, viewports),
+        AdloLoad::new(pump.clone(), tab_id, generation),
         AdloLife::new(pump.clone(), tab_id, generation),
-        AdloDisplay::new(pump.clone(), tab_id),
-        AdloDownload::new(pump, tab_id, download_dir.to_path_buf(), downloads),
+        AdloDisplay::new(pump.clone(), tab_id, generation),
+        AdloDownload::new(pump, tab_id, generation, download_dir.to_path_buf(), downloads),
     );
     cef::browser_host_create_browser_sync(
         Some(&window),
@@ -825,7 +853,7 @@ impl CefTabManager {
         )?;
         self.tab_generations.insert(tab_id, generation);
         if let Some(host) = browser.host() {
-            let mut observer = AdloDevTools::new(observer_pump, tab_id);
+            let mut observer = AdloDevTools::new(observer_pump, tab_id, generation);
             if let Some(registration) = host.add_dev_tools_message_observer(Some(&mut observer)) {
                 self.devtools_observers.insert(tab_id, observer);
                 self.devtools_registrations.insert(tab_id, registration);
@@ -845,10 +873,17 @@ impl CefTabManager {
         request_id: i32,
         method: &str,
         params: serde_json::Value,
+        session_id: Option<&str>,
     ) -> bool {
         let Some(host) = self.host(tab_id) else { return false };
         let params = if params.is_null() { serde_json::json!({}) } else { params };
-        let message = serde_json::json!({"id": request_id, "method": method, "params": params});
+        let mut message = serde_json::json!({"id": request_id, "method": method, "params": params});
+        if let Some(session_id) = session_id.filter(|value| !value.trim().is_empty())
+            && let Some(object) = message.as_object_mut()
+        {
+            object
+                .insert("sessionId".to_string(), serde_json::Value::String(session_id.to_string()));
+        }
         let Ok(bytes) = serde_json::to_vec(&message) else { return false };
         host.send_dev_tools_message(Some(&bytes)) != 0
     }
@@ -1247,7 +1282,22 @@ impl CefSession {
                 serde_json::json!({"error": "CDP request id out of range"}),
             );
         };
-        if !self.tabs.send_dev_tools_message(tab_id, message_id, &entry.method, params) {
+        if entry.frame_id.as_deref().is_some_and(|frame| !frame.trim().is_empty()) {
+            self.state.cdp.complete(tab_id, request_id);
+            return self.cdp_response_line(
+                tab_id,
+                request_id,
+                false,
+                serde_json::json!({"error": "frame_id ownership is not supported"}),
+            );
+        }
+        if !self.tabs.send_dev_tools_message(
+            tab_id,
+            message_id,
+            &entry.method,
+            params,
+            entry.session_id.as_deref(),
+        ) {
             self.state.cdp.complete(tab_id, request_id);
             return self.cdp_response_line(
                 tab_id,
@@ -1397,6 +1447,10 @@ impl CefSession {
         self.state.apply_tab_event(tab_id, TabEvent::Closed)
     }
 
+    fn event_matches_generation(&self, tab_id: u64, generation: u64) -> bool {
+        closed_matches_generation(self.tab_generations.get(&tab_id), generation)
+    }
+
     fn sync_history(&mut self) -> Vec<String> {
         let mut out = Vec::new();
         for tab_id in self.tabs.tab_ids() {
@@ -1435,7 +1489,10 @@ impl CefSession {
         let mut out = Vec::new();
         while let Ok(event) = self.pump_rx.try_recv() {
             match event {
-                Event::Loading { tab_id, is_loading } => {
+                Event::Loading { tab_id, generation, is_loading } => {
+                    if !self.event_matches_generation(tab_id, generation) {
+                        continue;
+                    }
                     out.extend(
                         self.state.apply_tab_event(tab_id, TabEvent::Loading(is_loading != 0)),
                     );
@@ -1443,7 +1500,10 @@ impl CefSession {
                 Event::Closed { tab_id, generation } => {
                     out.extend(self.apply_closed_event(tab_id, generation));
                 },
-                Event::Frame { tab_id, width, height, pixels } => {
+                Event::Frame { tab_id, generation, width, height, pixels } => {
+                    if !self.event_matches_generation(tab_id, generation) {
+                        continue;
+                    }
                     self.next_frame_id = self.next_frame_id.saturating_add(1);
                     if let Some(line) = crate::engine_state::cpu_frame_line(
                         tab_id,
@@ -1455,7 +1515,10 @@ impl CefSession {
                         out.push(line);
                     }
                 },
-                Event::SharedFrame { tab_id, width, height, texture } => {
+                Event::SharedFrame { tab_id, generation, width, height, texture } => {
+                    if !self.event_matches_generation(tab_id, generation) {
+                        continue;
+                    }
                     self.next_frame_id = self.next_frame_id.saturating_add(1);
                     if let Some(line) = crate::engine_state::shared_frame_line(
                         tab_id,
@@ -1468,7 +1531,10 @@ impl CefSession {
                         out.push(line);
                     }
                 },
-                Event::Download { tab_id, file } => {
+                Event::Download { tab_id, generation, file } => {
+                    if !self.event_matches_generation(tab_id, generation) {
+                        continue;
+                    }
                     if let Ok(line) =
                         crate::protocol::encode_line(&crate::wire::EngineMsg::Download {
                             tab_id,
@@ -1478,16 +1544,28 @@ impl CefSession {
                         out.push(line);
                     }
                 },
-                Event::Address { tab_id, url } => {
+                Event::Address { tab_id, generation, url } => {
+                    if !self.event_matches_generation(tab_id, generation) {
+                        continue;
+                    }
                     out.extend(self.state.apply_tab_event(tab_id, TabEvent::Address(url)));
                 },
-                Event::Title { tab_id, title } => {
+                Event::Title { tab_id, generation, title } => {
+                    if !self.event_matches_generation(tab_id, generation) {
+                        continue;
+                    }
                     out.extend(self.state.apply_tab_event(tab_id, TabEvent::Title(title)));
                 },
-                Event::CdpResult { tab_id, request_id, ok, result } => {
+                Event::CdpResult { tab_id, generation, request_id, ok, result } => {
+                    if !self.event_matches_generation(tab_id, generation) {
+                        continue;
+                    }
                     out.extend(self.state.apply_cdp_result(tab_id, request_id, ok, result));
                 },
-                Event::CdpNotification { tab_id, method, params } => {
+                Event::CdpNotification { tab_id, generation, method, params } => {
+                    if !self.event_matches_generation(tab_id, generation) {
+                        continue;
+                    }
                     out.extend(self.state.apply_cdp_event(tab_id, method, params, None));
                 },
                 Event::Pump(_) => {},

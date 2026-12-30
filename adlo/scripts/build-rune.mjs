@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Rune-only build/stage entrypoint (Slice 8):
- *   cargo build -p adlo-rune --bin adlo-rune --bin adlo-media-session
+ *   cargo build -p adlo-rune --bin adlo-rune --bin adlo-media-session --bin adlo-pdf-render
  * and copy the built binaries into `<out>/` (default `rune-app/dist`).
  *
  * Usage:
