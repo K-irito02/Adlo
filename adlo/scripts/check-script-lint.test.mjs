@@ -78,6 +78,10 @@ test("lintSource still checks object literals in parameter defaults and nested c
     "function f(x = [1, { a: 1, a: 2 }]) { return x; }\n",
     "const f = (x = [1, { a: 1, a: 2 }]) => x;\n",
     "function f({ a = [ { k: 1, k: 2 } ] }) { return a; }\n",
+    "function f(x = [{ const: 1 }, { a: 1, a: 2 }]) {}\n",
+    "const f = (x = [{ let: 1 }, { a: 1, a: 2 }]) => x;\n",
+    "function f(x = [{ var: 1 }, { a: 1, a: 2 }]) {}\n",
+    "foo(obj.const, { a: 1, a: 2 });\n",
   ]) {
     const messages = lintSource(code);
     assert.equal(messages.length, 1, code);
@@ -93,6 +97,10 @@ test("lintSource treats object patterns inside parameter and declaration array p
     "function f([x, { a: y, a: z }]) { return y + z; }\n",
     "const [{ a: x, a: y }] = arr;\n",
     "([{ a: x, a: y }] = arr);\n",
+    "function f(...[{ a: x, a: y }]) { return x + y; }\n",
+    "const [...[{ a: x, a: y }]] = [];\n",
+    "([...[{ a: x, a: y }]] = []);\n",
+    "function f([...[{ a: { b: x, b: y } }]]) { return x + y; }\n",
   ]) {
     assert.deepEqual(lintSource(code), [], code);
   }

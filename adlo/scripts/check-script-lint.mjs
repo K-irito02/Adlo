@@ -165,12 +165,24 @@ function assignmentLookahead(tokens, openIndex, open, close) {
   );
 }
 
+function isRestPrefix(tokens, openIndex) {
+  return (
+    tokens[openIndex - 1]?.kind === "punct" &&
+    tokens[openIndex - 1].value === "." &&
+    tokens[openIndex - 2]?.kind === "punct" &&
+    tokens[openIndex - 2].value === "." &&
+    tokens[openIndex - 3]?.kind === "punct" &&
+    tokens[openIndex - 3].value === "."
+  );
+}
+
 function isPatternStart(tokens, openIndex, kind, patternStack, pendingDestructuring) {
   if (pendingDestructuring) return true;
   if (kind === "{" && assignmentLookahead(tokens, openIndex, "{", "}")) return true;
   if (kind === "[" && assignmentLookahead(tokens, openIndex, "[", "]")) return true;
   const parent = patternStack[patternStack.length - 1];
   if (!parent || parent.inDefault || parent.mode === "expr") return false;
+  if (isRestPrefix(tokens, openIndex)) return true;
   const previous = tokens[openIndex - 1];
   const previousValue = previous?.kind === "punct" ? previous.value : null;
   if (parent.mode === "params") {
@@ -204,6 +216,11 @@ export function lintSource(code, filename = "inline.mjs") {
       pendingDestructuring = true;
       continue;
     }
+    // Declaration-keyword pending state applies only to the immediately next
+    // token; clear it before processing any other token so property names like
+    // `{ const: 1 }` cannot leak the flag into a later object literal.
+    const pendingPattern = pendingDestructuring;
+    pendingDestructuring = false;
     if (token.kind === "ident" && token.value === "switch") {
       pendingSwitches.push({ seenParen: false, parenDepth: 0, readyForBody: false });
       continue;
@@ -257,9 +274,8 @@ export function lintSource(code, filename = "inline.mjs") {
       continue;
     }
     if (token.kind === "punct" && token.value === "[") {
-      const pattern = isPatternStart(tokens, i, "[", patternStack, pendingDestructuring);
+      const pattern = isPatternStart(tokens, i, "[", patternStack, pendingPattern);
       patternStack.push({ kind: "[", mode: pattern ? "pattern" : "expr", inDefault: false });
-      pendingDestructuring = false;
       continue;
     }
     if (token.kind === "punct" && token.value === "]") {
@@ -267,10 +283,9 @@ export function lintSource(code, filename = "inline.mjs") {
       continue;
     }
     if (token.kind === "punct" && token.value === "{") {
-      const pattern = isPatternStart(tokens, i, "{", patternStack, pendingDestructuring);
+      const pattern = isPatternStart(tokens, i, "{", patternStack, pendingPattern);
       patternStack.push({ kind: "{", mode: pattern ? "pattern" : "expr", inDefault: false });
       objectScopes.push(pattern ? null : new Map());
-      pendingDestructuring = false;
       const pending = pendingSwitches[pendingSwitches.length - 1];
       if (pending && pending.readyForBody) {
         pendingSwitches.pop();
@@ -309,9 +324,6 @@ export function lintSource(code, filename = "inline.mjs") {
         }
       }
       continue;
-    }
-    if (token.kind === "ident") {
-      pendingDestructuring = false;
     }
     if (token.kind === "punct" && token.value === ":") {
       continue;
