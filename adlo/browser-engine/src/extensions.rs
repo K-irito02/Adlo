@@ -100,7 +100,7 @@ fn read_varint(data: &[u8], pos: &mut usize) -> Result<u64, String> {
 }
 
 /// Validate CRX3 header structure: `Cr24` v3 + protobuf header carrying at
-/// least one RSA/ECDSA proof (`sha256_with_rsa`=1 / `sha256_with_ecdsa`=2)
+/// least one RSA/ECDSA proof (`sha256_with_rsa`=2 / `sha256_with_ecdsa`=3)
 /// and `signed_header_data` (10000).
 pub fn parse_crx3_header(bytes: &[u8]) -> Result<Crx3Header, String> {
     let version = validate_crx_header(bytes)?;
@@ -123,8 +123,8 @@ pub fn parse_crx3_header(bytes: &[u8]) -> Result<Crx3Header, String> {
             return Err("truncated CRX3 header field".into());
         }
         match field {
-            1 => parsed.rsa_proofs += 1,
-            2 => parsed.ecdsa_proofs += 1,
+            2 => parsed.rsa_proofs += 1,
+            3 => parsed.ecdsa_proofs += 1,
             10000 => parsed.has_signed_header_data = true,
             _ => {},
         }
@@ -186,7 +186,7 @@ pub fn verify_crx3_with(
     let fields = protobuf_fields(&bytes[12..12 + header_size])?;
     let proof = fields
         .iter()
-        .find(|(field, _)| *field == 1 || *field == 2)
+        .find(|(field, _)| *field == 2 || *field == 3)
         .map(|(_, payload)| *payload)
         .ok_or_else(|| "CRX3 header has no RSA/ECDSA proof".to_string())?;
     let proof_fields = protobuf_fields(proof)?;
@@ -319,7 +319,7 @@ pub fn crx3_public_key(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let fields = protobuf_fields(&bytes[12..12 + header_size])?;
     let proof = fields
         .iter()
-        .find(|(field, _)| *field == 1 || *field == 2)
+        .find(|(field, _)| *field == 2 || *field == 3)
         .map(|(_, payload)| *payload)
         .ok_or_else(|| "CRX3 header has no RSA/ECDSA proof".to_string())?;
     let proof_fields = protobuf_fields(proof)?;
@@ -671,7 +671,7 @@ mod tests {
         let message = crx3_signed_message(&signed, archive);
         let mut proof = pb_bytes(1, pubkey);
         proof.extend(pb_bytes(2, b"signature-bytes"));
-        let mut header = pb_bytes(1, &proof);
+        let mut header = pb_bytes(2, &proof);
         header.extend(pb_bytes(10000, &signed));
         let crx = crx3_with_header_and_payload(&header, archive);
         struct Deny;
@@ -690,7 +690,7 @@ mod tests {
         assert_eq!(verify_crx3_with(&crx, &Allow).unwrap(), derived);
         assert!(message.starts_with(b"CRX3 SignedData\0"));
         // mismatched crx_id is rejected
-        let mut bad_header = pb_bytes(1, &proof);
+        let mut bad_header = pb_bytes(2, &proof);
         bad_header.extend(pb_bytes(10000, &pb_bytes(1, &[0u8; 16])));
         assert!(
             verify_crx3_with(&crx3_with_header(&bad_header), &Allow)
@@ -698,7 +698,7 @@ mod tests {
                 .contains("crx_id does not match")
         );
         // missing/short crx_id is rejected
-        let mut short_header = pb_bytes(1, &proof);
+        let mut short_header = pb_bytes(2, &proof);
         short_header.extend(pb_bytes(10000, &pb_bytes(1, b"x")));
         assert!(
             verify_crx3_with(&crx3_with_header(&short_header), &Allow)
@@ -707,7 +707,7 @@ mod tests {
         );
         // missing signature is rejected
         let no_sig = pb_bytes(1, &pb_bytes(1, pubkey));
-        let mut header2 = pb_bytes(1, &no_sig);
+        let mut header2 = pb_bytes(2, &no_sig);
         header2.extend(pb_bytes(10000, &signed));
         assert!(verify_crx3_with(&crx3_with_header(&header2), &Allow).is_err());
 
@@ -747,7 +747,7 @@ mod tests {
         let sig: p256::ecdsa::DerSignature = signing.sign(&message);
         let mut proof = pb_bytes(1, &public_key_der);
         proof.extend(pb_bytes(2, sig.as_bytes()));
-        let mut header = pb_bytes(2, &proof);
+        let mut header = pb_bytes(3, &proof);
         header.extend(pb_bytes(10000, &signed_header_data));
         let crx = crx3_with_header_and_payload(&header, archive);
         let derived = verify_crx3_production(&crx).unwrap();
@@ -768,7 +768,7 @@ mod tests {
         let bad_sig: p256::ecdsa::DerSignature = signing.sign(&bad_message);
         let mut bad_id_proof = pb_bytes(1, &public_key_der);
         bad_id_proof.extend(pb_bytes(2, bad_sig.as_bytes()));
-        let mut bad_id_header = pb_bytes(2, &bad_id_proof);
+        let mut bad_id_header = pb_bytes(3, &bad_id_proof);
         bad_id_header.extend(pb_bytes(10000, &bad_id_data));
         let bad_id_crx = crx3_with_header_and_payload(&bad_id_header, archive);
         assert!(verify_crx3_production(&bad_id_crx).unwrap_err().contains("crx_id does not match"));
@@ -776,27 +776,32 @@ mod tests {
         let tampered = crx3_with_header_and_payload(&header, b"PK\x03\x04tampered");
         assert!(verify_crx3_production(&tampered).is_err());
         // tampered proof signature rejected
-        let mut bad_header = pb_bytes(2, &pb_bytes(1, &public_key_der));
+        let mut bad_header = pb_bytes(3, &pb_bytes(1, &public_key_der));
         bad_header.extend(pb_bytes(10000, &signed_header_data));
         assert!(verify_crx3_production(&crx3_with_header(&bad_header)).is_err());
     }
 
     #[test]
     fn crx3_header_requires_rsa_or_ecdsa_proof_and_signed_header_data() {
-        // field 1 proof and field 10000 signed_header_data
-        let header = [0x0a, 0x03, 1, 2, 3, 0x82, 0xf1, 0x04, 0x02, 4, 5];
+        // field 2 RSA proof and field 10000 signed_header_data
+        let header = [0x12, 0x03, 1, 2, 3, 0x82, 0xf1, 0x04, 0x02, 4, 5];
         let parsed = parse_crx3_header(&crx3_with_header(&header)).unwrap();
         assert_eq!(parsed.rsa_proofs, 1);
         assert_eq!(parsed.ecdsa_proofs, 0);
         assert!(parsed.has_signed_header_data);
+        // field 3 ECDSA proof and field 10000 signed_header_data
+        let ecdsa = [0x1a, 0x03, 1, 2, 3, 0x82, 0xf1, 0x04, 0x02, 4, 5];
+        let parsed = parse_crx3_header(&crx3_with_header(&ecdsa)).unwrap();
+        assert_eq!(parsed.rsa_proofs, 0);
+        assert_eq!(parsed.ecdsa_proofs, 1);
         // only signed_header_data -> rejected
         let no_proof = [0x82, 0xf1, 0x04, 0x02, 4, 5];
         assert!(parse_crx3_header(&crx3_with_header(&no_proof)).is_err());
         // only proof -> rejected
-        let no_signed = [0x0a, 0x03, 1, 2, 3];
+        let no_signed = [0x12, 0x03, 1, 2, 3];
         assert!(parse_crx3_header(&crx3_with_header(&no_signed)).is_err());
         // truncated field length -> rejected
-        let truncated = [0x0a, 0x09, 1];
+        let truncated = [0x12, 0x09, 1];
         assert!(parse_crx3_header(&crx3_with_header(&truncated)).is_err());
     }
 

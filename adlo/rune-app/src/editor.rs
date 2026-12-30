@@ -303,7 +303,7 @@ pub fn describe_pdf(bytes: &[u8]) -> String {
     let pages = count_pdf_pages(bytes);
     match (version, pages) {
         (Some(version), pages) => {
-            format!("PDF {version} · {pages} 页（内联光栅化待原生 PDF 后端）")
+            format!("PDF {version} · {pages} 页")
         },
         (None, _) => "PDF（缺少 %PDF- 头）".to_string(),
     }
@@ -380,9 +380,9 @@ pub fn describe_audio(ext: &str, bytes: &[u8]) -> String {
     if ext == "mp3"
         && let Some(tag) = id3v1_tag(bytes)
     {
-        return format!("MP3 音频 · {tag} · {} 字节（内联播放待后续切片）", bytes.len());
+        return format!("MP3 音频 · {tag} · {} 字节", bytes.len());
     }
-    format!("{} 音频 · {} 字节（内联播放待后续切片）", ext.to_ascii_uppercase(), bytes.len())
+    format!("{} 音频 · {} 字节", ext.to_ascii_uppercase(), bytes.len())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -940,8 +940,7 @@ impl EditorState {
     pub fn mark_saved(&mut self, id: u64, doc: &FileDocument) {
         if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
             tab.saved_content = doc.content.clone();
-            tab.edit = TextEdit::new(doc.content.clone());
-            tab.dirty = false;
+            tab.dirty = tab.edit.text != doc.content;
             tab.last_modified_at = doc.last_modified_at;
         }
     }
@@ -1124,8 +1123,12 @@ mod tests {
         editor.recompute_dirty(id);
         assert!(editor.active_tab().unwrap().dirty);
         assert!(editor.save_payload().is_some());
-        editor.mark_saved(id, &doc("fn main() { }"));
+        editor.mark_saved(id, &doc("fn main() {} // edited"));
         assert!(!editor.active_tab().unwrap().dirty);
+        editor.edit_for(id).text.push_str(" // more");
+        editor.mark_saved(id, &doc("fn main() {} // edited"));
+        assert!(editor.active_tab().unwrap().dirty);
+        assert_eq!(editor.active_tab().unwrap().edit.text, "fn main() {} // edited // more");
         let reopened = editor.open_document("/repo", "src/main.rs", doc("fn main() { }"), vec![]);
         assert_eq!(id, reopened);
         assert_eq!(editor.tabs.len(), 1);

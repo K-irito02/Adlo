@@ -5,8 +5,8 @@ name: CI
 # 受影响门禁对它按设计跳过，全量门禁又没人跑。这里把全量门禁搬上 CI，
 # 失败时开/更新 issue，保证「看得见、能查、能修」，不是黑盒。
 #
-# 频率取舍：每次 push / PR 只跑便宜的 check:repo；check:all 需要编译 Rust 全量 +
-# 6000+ 前端用例，放在 nightly、tag 与手动触发上。
+# 频率取舍：每次 push / PR 只跑便宜的 check:repo；check:all 需要编译 Rust 全量并运行
+# 完整 Rune / 后端测试，放在 nightly、tag 与手动触发上。
 # push 只在 main 上触发：slot-1 / slot-2 是对齐镜像，同一次推送里若三树都跑，
 # 会得到三份同提交的报告与 issue。
 
@@ -127,12 +127,6 @@ jobs:
       - name: install dependencies
         working-directory: adlo
         run: pnpm install --frozen-lockfile
-
-      # `tauri::generate_context!` 在编译期嵌入 frontendDist；干净检出里没有
-      # frontend/dist，不先构建会让 `cargo clippy -p adlo` 直接失败。
-      - name: build frontend bundle
-        working-directory: adlo
-        run: pnpm --dir frontend run build
 
       # notices:check 用 `cargo metadata --offline` 解析整张依赖图，而 Cargo.lock
       # 含所有平台的依赖（gtk / webkit2gtk / objc2 / android_system_properties…）。

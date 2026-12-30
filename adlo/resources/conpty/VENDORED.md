@@ -32,8 +32,8 @@ in-box conhost 重排子进程 VT 输出（OpenCode TUI 残影的根因）。应
 当前只收 **x64**（发布流水线只构建 `x86_64-pc-windows-msvc`）。在 arm64/x86 上找不到
 匹配目录时自动回退 in-box conhost（终端可用，TUI 残影问题会复现）。需要支持时从同一
 NuGet 包的 `runtimes/win-arm64` / `win-x86` 与 `build/native/runtimes/{arm64,x86}` 取文件，
-新增对应目录，并把 `tauri.conf.json` 的 `bundle.resources` 与
-`adl-pty::conpty_candidates` 的架构目录登记补齐。
+新增对应目录，并把 Rune 打包脚本的资源清单与 `adl-pty::conpty_candidates`
+的架构目录登记补齐。
 
 ## 升级步骤
 
@@ -43,5 +43,5 @@ NuGet 包的 `runtimes/win-arm64` / `win-x86` 与 `build/native/runtimes/{arm64,
    若新版默认不再透传，需在补丁的 `conpty.rs` 里按该版 `conpty.h` 重新确认 flag 语义；
 4. 确认 `crates/pty/tests/conpty_passthrough.rs` 仍绿（打包清单与文件存在性）。
 
-许可正文与版权行登记在 `adlo/frontend/src/app/features/about/thirdPartyNotices.ts`
+许可正文与版权行登记在 `adlo/rune-app/notices/third-party-notices.json`
 （`ConPTY (OpenConsole)` 条目）。

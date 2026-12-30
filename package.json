@@ -7,8 +7,6 @@
     "prepare": "husky && git config core.hooksPath .husky"
   },
   "devDependencies": {
-    "husky": "^9.1.7",
-    "lint-staged": "^17.6.1",
-    "prettier": "3.8.3"
+    "husky": "^9.1.7"
   }
 }

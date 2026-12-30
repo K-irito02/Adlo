@@ -485,14 +485,18 @@ impl EngineState {
                 }
             },
             TabEvent::Address(url) => {
-                let title = self.tabs.get(&tab_id).map(|tab| tab.title.clone()).unwrap_or_default();
+                let mut navigated = false;
                 if let Some(tab) = self.tabs.get_mut(&tab_id) {
                     if tab.url != url {
                         tab.url = url.clone();
+                        tab.title.clear();
+                        navigated = true;
                         push_msg(&mut out, &EngineMsg::TabUpdate { tab: tab.snapshot() });
                     }
                 }
-                self.data.record_visit(&url, &title);
+                if navigated {
+                    self.data.record_visit(&url, "");
+                }
             },
             TabEvent::History { can_go_back, can_go_forward } => {
                 if let Some(tab) = self.tabs.get_mut(&tab_id) {

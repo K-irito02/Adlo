@@ -567,6 +567,7 @@ pub struct EngineLaunch {
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use std::io::{BufRead, BufReader, Write};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
@@ -582,10 +583,12 @@ mod native {
         writer: Arc<Mutex<Option<UnixStream>>>,
         waker: Waker,
         child: Arc<Mutex<Option<std::process::Child>>>,
+        stop: Arc<AtomicBool>,
     }
 
     impl Drop for BrowserClient {
         fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
             if let Ok(mut guard) = self.child.lock() {
                 if let Some(mut child) = guard.take() {
                     let _ = child.kill();
@@ -638,15 +641,21 @@ mod native {
                 }
             }
             let writer_slot: Arc<Mutex<Option<UnixStream>>> = Arc::new(Mutex::new(None));
+            let stop = Arc::new(AtomicBool::new(false));
+            let thread_stop = Arc::clone(&stop);
             let shared = Arc::clone(&state);
             let shared_writer = Arc::clone(&writer_slot);
             let thread_waker = waker.clone();
             std::thread::spawn(move || {
                 loop {
+                    if thread_stop.load(Ordering::SeqCst) {
+                        break;
+                    }
                     match UnixStream::connect(&socket_path) {
                         Ok(mut writer) => {
                             let reader_stream = writer.try_clone();
                             if let Ok(reader_stream) = reader_stream {
+                                let _ = writer.set_read_timeout(Some(Duration::from_millis(200)));
                                 if let Ok(mut state) = shared.lock() {
                                     state.connected = true;
                                     state.status = "已连接，发送 Hello/OpenTab".to_string();
@@ -690,9 +699,22 @@ mod native {
                                 let mut reader = BufReader::new(reader_stream);
                                 let mut line = String::new();
                                 loop {
+                                    if thread_stop.load(Ordering::SeqCst) {
+                                        break;
+                                    }
                                     line.clear();
                                     match reader.read_line(&mut line) {
-                                        Ok(0) | Err(_) => break,
+                                        Ok(0) => break,
+                                        Err(error)
+                                            if matches!(
+                                                error.kind(),
+                                                std::io::ErrorKind::WouldBlock
+                                                    | std::io::ErrorKind::TimedOut
+                                            ) =>
+                                        {
+                                            continue;
+                                        },
+                                        Err(_) => break,
                                         Ok(_) => {
                                             if line.trim().is_empty() {
                                                 continue;
@@ -719,6 +741,9 @@ mod native {
                     if let Ok(mut slot) = shared_writer.lock() {
                         *slot = None;
                     }
+                    if thread_stop.load(Ordering::SeqCst) {
+                        break;
+                    }
                     if let Ok(mut state) = shared.lock() {
                         state.connected = false;
                         state.status = "连接断开，1s 后重连…".to_string();
@@ -728,7 +753,7 @@ mod native {
                     std::thread::sleep(Duration::from_secs(1));
                 }
             });
-            Self { state, writer: writer_slot, waker, child: child_slot }
+            Self { state, writer: writer_slot, waker, child: child_slot, stop }
         }
 
         pub fn state(&self) -> Arc<Mutex<BrowserState>> {

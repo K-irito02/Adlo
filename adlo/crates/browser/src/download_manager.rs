@@ -2030,18 +2030,6 @@ fn find_non_c_downloads_folder() -> Option<PathBuf> {
     None
 }
 
-/// Build the shell's download manager and reconcile orphaned in-progress rows.
-pub fn create_download_manager(db: Database) -> Arc<DownloadManager> {
-    let manager = Arc::new(DownloadManager::new(db));
-    if let Err(e) = manager.reconcile_orphaned_in_progress() {
-        tracing::warn!(
-            error = %e,
-            "[ADL-DL] create_download_manager: failed to reconcile orphaned in-progress records"
-        );
-    }
-    manager
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2068,14 +2056,6 @@ mod tests {
         )
         .expect("seed completed status");
         record.id
-    }
-
-    #[test]
-    fn create_download_manager_returns_arc() {
-        let db = temp_db("manager-arc");
-        let manager = create_download_manager(db);
-        assert_eq!(manager.get_settings().mode, DownloadMode::Auto);
-        let _ = std::fs::remove_file(std::env::temp_dir().join("adl-download-mgr-manager-arc.db"));
     }
 
     #[test]

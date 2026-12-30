@@ -8,23 +8,19 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// 未指定窗口时的单次返回上限（前端首屏即按此值请求）。
+/// 未指定窗口时的单次返回上限（Rune 首屏按此值请求）。
 ///
-/// **跨语言契约**：必须与前端单一来源 `frontend/src/shared/ipc/searchWindow.ts`
-/// 的 `SEARCH_PAGE_SIZE` 保持同值；两侧单测均把该值钉到 200，
-/// 任一侧单独改动都会在各自测试中失败。
+/// 单元测试把该值钉到 200；修改时需同步 Rune 客户端。
 pub const MAX_SEARCH_RESULTS: usize = 200;
 /// "显示全部"的默认目标：用户未自定义上限时，一次性加载即提到该值。
 /// 注意它不是钳制上限（钳制由 [`MAX_SEARCH_RESULTS_HARD_CAP`] 负责）：
 /// 后端缺省窗口是 `MAX_SEARCH_RESULTS`（200），5000 由前端"显示全部"显式传入。
 ///
-/// **跨语言契约**：必须与前端 `searchWindow.ts` 的 `SEARCH_MAX_RESULTS` 保持同值；
-/// 两侧单测均把该值钉到 5000（前端钳制、后端 `clamped` 各有一处断言）。
+/// 单元测试把该值钉到 5000（后端 `clamped` 断言）；修改时需同步 Rune 客户端。
 pub const MAX_SEARCH_RESULTS_UNLIMITED: usize = 5000;
 /// 硬上限：用户自定义也不得超过的值（前端 >5000 时出卡顿警告）。
 ///
-/// **跨语言契约**：必须与前端 `searchWindow.ts` 的 `SEARCH_HARD_MAX_RESULTS` 同值；
-/// 两侧单测均把该值钉到 20000。
+/// 单元测试把该值钉到 20000；修改时需同步 Rune 客户端。
 pub const MAX_SEARCH_RESULTS_HARD_CAP: usize = 20000;
 
 /// ripgrep-style C：单行匹配上限（病态行护栏）。

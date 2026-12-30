@@ -1,8 +1,8 @@
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 //! App update check / download / staging / installer launch (Slice 7).
 //!
-//! Contract mirrors `src-tauri/src/update_stage.rs` + `commands/update.rs`:
-//! `latest.json` is fetched from Gitee first and GitHub second; the Windows
+//! Update contract: `latest.json` is fetched from Gitee first and GitHub second;
+//! the Windows
 //! installer is verified against the embedded minisign public key and staged
 //! under `<data_root>/updates/{installer.exe,meta.json}` before launch.
 
@@ -388,21 +388,17 @@ mod native {
             },
         };
         let (candidate, errors) = find_update(&client, current_version);
-        match candidate {
-            Some((manifest, source)) => {
-                view.available = true;
-                view.version = Some(manifest.version);
-                view.notes = manifest.notes;
-                view.published_at = manifest.published_at;
-                view.source = Some(source);
-                view.install_url = manifest.url;
-                view.downloaded = false;
-            },
-            None => {
-                if !errors.is_empty() && errors.len() == UPDATE_SOURCES.len() {
-                    view.error = Some(errors.join("；"));
-                }
-            },
+        if let Some((manifest, source)) = candidate {
+            view.available = true;
+            view.version = Some(manifest.version);
+            view.notes = manifest.notes;
+            view.published_at = manifest.published_at;
+            view.source = Some(source);
+            view.install_url = manifest.url;
+            view.downloaded = false;
+        }
+        if !errors.is_empty() {
+            view.error = Some(errors.join("；"));
         }
         view
     }
@@ -472,8 +468,11 @@ mod native {
         let client = check_client()?;
         let (candidate, errors) = find_update(&client, current_version);
         let Some((manifest, source)) = candidate else {
-            let mut view = check(current_version);
-            if errors.len() == UPDATE_SOURCES.len() {
+            let mut view = UpdateCheckView {
+                current_version: current_version.to_string(),
+                ..Default::default()
+            };
+            if !errors.is_empty() {
                 view.error = Some(errors.join("；"));
             }
             return Ok(view);

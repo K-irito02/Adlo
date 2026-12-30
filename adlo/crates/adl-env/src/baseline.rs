@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use adl_errors::AppError;
 use serde::{Deserialize, Serialize};
 
-/// Bundled resource file name (also registered in `tauri.conf.json`).
+/// Bundled resource file name.
 pub const ENV_BASELINE_FILE: &str = "env-baseline.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

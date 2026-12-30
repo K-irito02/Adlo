@@ -1,7 +1,6 @@
 //! Default command registry and keymap for the Rune shell.
 //!
-//! Mirrors `adlo/frontend/src/app/commands/defaultCommands.ts` so shortcuts stay
-//! 1:1 with the React shell during the migration.
+//! Shortcut bindings are defined here and covered by the module unit tests.
 
 use rune::{Key, KeyEvent};
 

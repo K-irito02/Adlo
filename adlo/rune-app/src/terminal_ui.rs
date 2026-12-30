@@ -236,10 +236,10 @@ pub fn restore_terminal_session(state: &mut State) -> bool {
 
 fn shell_for_profile(profile: &str) -> Option<String> {
     match profile {
-        "powershell" => Some("powershell.exe".to_string()),
-        "cmd" => Some("cmd.exe".to_string()),
-        "bash" => Some("bash.exe".to_string()),
-        "wsl" => Some("wsl.exe".to_string()),
+        "powershell" => Some("powershell".to_string()),
+        "cmd" => Some("cmd".to_string()),
+        "bash" => Some("bash".to_string()),
+        "wsl" => Some("wsl".to_string()),
         value if value.starts_with("wsl:") && value.len() > 4 => Some(value.to_string()),
         _ => None,
     }
@@ -1138,7 +1138,10 @@ mod tests {
     #[test]
     fn terminal_wsl_profiles_toggle_reconcile_and_persist() {
         let mut manager = TerminalManager::new();
-        assert_eq!(manager.shell_for_new_pane().as_deref(), Some("powershell.exe"));
+        assert_eq!(manager.shell_for_new_pane().as_deref(), Some("powershell"));
+        manager.shell = "wsl".into();
+        assert_eq!(manager.shell_for_new_pane().as_deref(), Some("wsl"));
+        manager.shell = "default".into();
         manager.set_wsl_profile_injected("Ubuntu 24.04", Some(2), true);
         manager.default_profile = "wsl:Ubuntu 24.04".into();
         assert_eq!(manager.shell_for_new_pane().as_deref(), Some("wsl:Ubuntu 24.04"));

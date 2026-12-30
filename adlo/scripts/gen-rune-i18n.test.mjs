@@ -25,3 +25,14 @@ test("renderCatalog sorts keys and escapes Rust string literals", () => {
 test("renderCatalog rejects key mismatch between locales", () => {
   assert.throws(() => renderCatalog({ a: "甲" }, { b: "乙" }), /i18n key mismatch/);
 });
+
+test("renderCatalog ignores inherited Object.prototype keys", () => {
+  assert.throws(
+    () => renderCatalog({ a: "甲", constructor: "构造" }, { a: "A" }),
+    /missing in en-US=1/,
+  );
+  assert.throws(
+    () => renderCatalog({ a: "甲" }, { a: "A", toString: "字符串" }),
+    /extra in en-US=1/,
+  );
+});

@@ -199,6 +199,15 @@ fn choice_button(
         .color(if active { t.text } else { t.text_secondary })
 }
 
+pub(crate) const ENVIRONMENT_RUNBOOKS: &[(&str, &str)] = &[
+    ("env-node", include_str!("../../resources/runbooks/env-node.md")),
+    ("env-git-bash", include_str!("../../resources/runbooks/env-git-bash.md")),
+    ("env-webview2", include_str!("../../resources/runbooks/env-webview2.md")),
+    ("env-adlserver", include_str!("../../resources/runbooks/env-adlserver.md")),
+    ("env-net-download", include_str!("../../resources/runbooks/env-net-download.md")),
+    ("env-model-credential", include_str!("../../resources/runbooks/env-model-credential.md")),
+];
+
 pub(crate) fn environment_diagnostic_report(snapshot: &Snapshot) -> String {
     let mut lines = vec!["Adlo 环境诊断报告".to_string()];
     lines.push(format!("dataDir: {}", snapshot.data_dir));
@@ -240,6 +249,9 @@ pub(crate) fn environment_diagnostic_report(snapshot: &Snapshot) -> String {
         snapshot.opencode_ready,
         if snapshot.opencode_note.is_empty() { "—" } else { snapshot.opencode_note.as_str() }
     ));
+    for (name, body) in ENVIRONMENT_RUNBOOKS {
+        lines.push(format!("## 排障手册：{name}\n{}", body.trim()));
+    }
     lines.join("\n")
 }
 
@@ -1599,8 +1611,10 @@ fn harness_view(state: &State, group: SettingsGroup, t: &Theme, lang: Lang) -> E
     };
     let status = if ready {
         format!("{} · {}", label(lang, "statusReady"), note_text)
+    } else if note_text.trim().is_empty() {
+        "未就绪".to_string()
     } else {
-        label(lang, "approvalPendingCount")
+        format!("未就绪 · {note_text}")
     };
     col()
         .key(key)

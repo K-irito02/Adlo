@@ -20,10 +20,7 @@ doc-valid-idents = [
     "PhantomData",
     "GitHub", "Git", "CI",
 ]
-disallowed-methods = [
-    # "std::process::exit" — disabled: Tauri's generate_context!() macro internally references it,
-    # causing false positives in src-tauri/src/main.rs
-]
+disallowed-methods = []
 disallowed-macros = [
     # "unreachable" — disabled: not a valid macro path in stable clippy
 ]

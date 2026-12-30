@@ -230,11 +230,16 @@ pub struct ShellResolver;
 impl ShellResolver {
     pub fn resolve(shell: &str) -> Result<ShellResolution, ShellNotFound> {
         let wsl_init = crate::managed_bins::wsl_launch_script();
-        // WSL profile: `wsl:<distro>` launches that specific distribution.
-        // `wsl.exe` translates the inherited Windows cwd to the distro path.
-        if shell.starts_with("wsl:") {
-            let Some(distro) = wsl_distro_name(shell) else {
-                return Err(ShellNotFound::unknown(shell));
+        // WSL profile: `wsl:<distro>` launches that specific distribution, `wsl` uses
+        // the default distribution. `wsl.exe` translates the inherited Windows cwd.
+        if shell == "wsl" || shell.starts_with("wsl:") {
+            let args = if shell == "wsl" {
+                Vec::new()
+            } else {
+                let Some(distro) = wsl_distro_name(shell) else {
+                    return Err(ShellNotFound::unknown(shell));
+                };
+                wsl_profile_args(distro, wsl_init.as_deref())
             };
             let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
             let sys32 = Path::new(&sys_root).join("System32");
@@ -245,7 +250,6 @@ impl ShellResolver {
                 .find(|candidate| candidate.exists())
                 .map(|candidate| candidate.to_string_lossy().to_string())
                 .unwrap_or_else(|| "wsl.exe".to_string());
-            let args = wsl_profile_args(distro, wsl_init.as_deref());
             tracing::debug!(
                 shell = %shell,
                 program = %program,
@@ -552,6 +556,7 @@ mod tests {
 
     #[test]
     fn empty_wsl_profile_is_rejected() {
+        assert!(ShellResolver::resolve("wsl").is_ok());
         assert!(ShellResolver::resolve("wsl:").is_err());
         assert!(ShellResolver::resolve("wsl:   ").is_err());
         assert_eq!(wsl_distro_name("wsl:Ubuntu"), Some("Ubuntu"));

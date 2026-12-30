@@ -1,7 +1,7 @@
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 //! Windows default-browser takeover (Slice 6/8 native migration): status probe
 //! and candidate registration via `reg.exe`, opening Windows default-apps
-//! settings. Mirrors `src-tauri/src/default_browser.rs` contract.
+//! settings.
 
 const APP_NAME: &str = "Adlo";
 const PROGID_HTTP: &str = "Adlo.Url.Http";

@@ -27,6 +27,14 @@ pub const REQUIRED_REL: &[&str] = &[
     "Adlo Browser Engine/adlo-browser-engine.dll",
     "Adlo Browser Engine/chrome_elf.dll",
     "Adlo Browser Engine/libcef.dll",
+    "Adlo Browser Engine/dxcompiler.dll",
+    "Adlo Browser Engine/resources.pak",
+    "Adlo Browser Engine/icudtl.dat",
+    "Adlo Browser Engine/chrome_200_percent.pak",
+    "Adlo Browser Engine/v8_context_snapshot.bin",
+    "Adlo Browser Engine/chrome_100_percent.pak",
+    "Adlo Browser Engine/CREDITS.html",
+    "Adlo Browser Engine/LICENSE.txt",
 ];
 /// Release index target key for the first supported platform.
 pub const TARGET_WINDOWS_X64: &str = "windows-x64";
@@ -630,6 +638,24 @@ mod tests {
         assert!(!meets_baseline(Some("158.0.7.76"), &base));
         assert!(!meets_baseline(Some("158.0.6.77"), &base));
         assert!(!meets_baseline(None, &base));
+    }
+
+    #[test]
+    fn incomplete_engine_without_resource_pak_is_rejected() {
+        let tmp = std::env::temp_dir().join(format!("adl_cef_incomplete_{}", nanos()));
+        let dir = tmp.join("Adlo Browser Engine");
+        std::fs::create_dir_all(&dir).unwrap();
+        for rel in REQUIRED_REL {
+            let path = tmp.join(rel);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(&path, b"x").unwrap();
+        }
+        assert!(is_complete(&tmp));
+        std::fs::remove_file(tmp.join("Adlo Browser Engine/resources.pak")).unwrap();
+        assert!(!is_complete(&tmp));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

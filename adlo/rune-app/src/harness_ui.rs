@@ -279,9 +279,8 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
         if let Some(running) = &source.running {
             source_col = source_col.child(
                 raw_text(format!(
-                    "运行中：{}:{}{}{}",
+                    "运行中：{}{}{}",
                     running.url,
-                    running.port,
                     if running.managed { " · 宿主托管" } else { " · 外部进程" },
                     running
                         .version
@@ -443,7 +442,9 @@ pub fn harness_view(state: &State, id: HarnessId, t: &Theme, _lang: Lang) -> El 
                 );
             }
         }
-        if let Some(isolated) = source.isolated_session_db {
+        if id == HarnessId::Opencode
+            && let Some(isolated) = source.isolated_session_db
+        {
             source_col = source_col.child(
                 raw_text(format!("独立会话库：{}", if isolated { "开" } else { "关" }))
                     .key(k("isolated-session-db-toggle"))

@@ -1,7 +1,7 @@
 //! Adlo design tokens for the Rune shell.
 //!
-//! Values mirror `adlo/frontend/src/styles/tokens.css` and `themes.css`
-//! (light and dark) so the Rune shell keeps the existing React UI's 1:1 look.
+//! Light and dark values follow the Adlo design tokens so the Rune shell keeps
+//! the existing UI's 1:1 look.
 
 use rune::Color;
 

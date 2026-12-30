@@ -33,8 +33,9 @@ impl Default for EngineInfo {
     }
 }
 
-/// Current engine capabilities: CEF builds advertise the implemented frame,
-/// download, extension, tab lifecycle, permission sync and CDP features.
+/// Current engine capabilities: CEF builds advertise the implemented download,
+/// extension, frame and CDP features; unimplemented lifecycle/permission/agent
+/// capabilities stay off.
 pub fn ready_message(info: EngineInfo) -> EngineMsg {
     let cef = cfg!(feature = "cef");
     EngineMsg::Ready {
@@ -48,18 +49,18 @@ pub fn ready_message(info: EngineInfo) -> EngineMsg {
         context_menu: false,
         partitions: false,
         remote_proxy: false,
-        agent_tools: cef,
+        agent_tools: false,
         preview: false,
-        permission_sync: true,
+        permission_sync: false,
         preview_credit: false,
-        frame_authority: cef,
+        frame_authority: false,
         extensions: cef,
         cookies: false,
         agent_files: false,
         passkeys: false,
         trace_isolation: false,
         menu_extras: false,
-        tab_lifecycle: true,
+        tab_lifecycle: false,
         tab_hibernation: false,
         host_clipboard: false,
         x11_clipboard: false,
@@ -119,8 +120,8 @@ pub fn serve_blocking_stream<R: BufRead, W: Write>(
     }
 }
 
-/// Bind a local socket path (Windows uses AF_UNIX via `uds_windows`). A stale
-/// socket file at `path` is removed first when it is a socket file.
+/// Bind a local socket path (Windows uses AF_UNIX via `uds_windows`). Any
+/// existing entry at `path` is removed before binding the listener.
 pub fn bind_listener(path: &Path) -> io::Result<SocketListener> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -212,6 +213,8 @@ mod tests {
             software_frames,
             tab_lifecycle,
             permission_sync,
+            agent_tools,
+            frame_authority,
             ..
         } = ready_message(EngineInfo { chromium_major: 158, pid: 1 })
         else {
@@ -221,8 +224,10 @@ mod tests {
         assert_eq!(downloads, cef);
         assert_eq!(extensions, cef);
         assert_eq!(software_frames, cef);
-        assert!(tab_lifecycle);
-        assert!(permission_sync);
+        assert!(!tab_lifecycle);
+        assert!(!permission_sync);
+        assert!(!agent_tools);
+        assert!(!frame_authority);
     }
 
     #[test]

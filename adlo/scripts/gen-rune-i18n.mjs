@@ -35,8 +35,8 @@ export function rustString(value) {
 export function renderCatalog(zh, en) {
   const zhKeys = Object.keys(zh).sort();
   const enKeys = Object.keys(en).sort();
-  const missingEn = zhKeys.filter((key) => !(key in en));
-  const extraEn = enKeys.filter((key) => !(key in zh));
+  const missingEn = zhKeys.filter((key) => !Object.hasOwn(en, key));
+  const extraEn = enKeys.filter((key) => !Object.hasOwn(zh, key));
   if (missingEn.length > 0 || extraEn.length > 0) {
     throw new Error(
       `i18n key mismatch: missing in en-US=${missingEn.length}, extra in en-US=${extraEn.length}`,

@@ -15,6 +15,26 @@ import { fileURLToPath } from "node:url";
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "../..");
 
+const KEYWORDS = new Set([
+  "case",
+  "default",
+  "break",
+  "continue",
+  "return",
+  "else",
+  "do",
+  "try",
+  "catch",
+  "finally",
+  "in",
+  "of",
+  "function",
+  "if",
+  "for",
+  "while",
+  "switch",
+]);
+
 function lineInfo(code, index) {
   const before = code.slice(0, index);
   const line = before.split("\n").length;
@@ -22,123 +42,167 @@ function lineInfo(code, index) {
   return { line, column };
 }
 
-function stripCommentsAndStrings(code) {
-  let out = "";
+function readString(code, start) {
+  const quote = code[start];
+  let index = start + 1;
+  let value = "";
+  while (index < code.length) {
+    const ch = code[index];
+    if (ch === "\\") {
+      const next = code[index + 1] ?? "";
+      if (next === "n") value += "\n";
+      else if (next === "r") value += "\r";
+      else if (next === "t") value += "\t";
+      else value += next;
+      index += 2;
+      continue;
+    }
+    if (ch === quote) {
+      index += 1;
+      break;
+    }
+    value += ch;
+    index += 1;
+  }
+  return { value, end: index };
+}
+
+function tokenize(code) {
+  const tokens = [];
   let index = 0;
   while (index < code.length) {
     const ch = code[index];
     const next = code[index + 1];
+    if (/\s/.test(ch)) {
+      index += 1;
+      continue;
+    }
     if (ch === "/" && next === "/") {
-      while (index < code.length && code[index] !== "\n") {
-        out += " ";
-        index += 1;
-      }
+      while (index < code.length && code[index] !== "\n") index += 1;
       continue;
     }
     if (ch === "/" && next === "*") {
-      out += "  ";
       index += 2;
       while (index < code.length && !(code[index] === "*" && code[index + 1] === "/")) {
-        out += code[index] === "\n" ? "\n" : " ";
         index += 1;
       }
-      out += "  ";
       index += 2;
       continue;
     }
     if (ch === '"' || ch === "'" || ch === "`") {
-      const quote = ch;
-      out += " ";
-      index += 1;
-      while (index < code.length) {
-        const current = code[index];
-        if (current === "\\") {
-          out += "  ";
-          index += 2;
-          continue;
-        }
-        out += current === "\n" ? "\n" : " ";
-        index += 1;
-        if (current === quote) break;
-      }
+      const { value, end } = readString(code, index);
+      tokens.push({ kind: "string", value, raw: code.slice(index, end), index });
+      index = end;
       continue;
     }
-    out += ch;
+    if (/[A-Za-z_$]/.test(ch)) {
+      let end = index + 1;
+      while (end < code.length && /[A-Za-z0-9_$]/.test(code[end])) end += 1;
+      tokens.push({ kind: "ident", value: code.slice(index, end), raw: code.slice(index, end), index });
+      index = end;
+      continue;
+    }
+    if (/[0-9]/.test(ch)) {
+      let end = index + 1;
+      while (end < code.length && /[0-9A-Za-z._]/.test(code[end])) end += 1;
+      tokens.push({ kind: "number", value: code.slice(index, end), raw: code.slice(index, end), index });
+      index = end;
+      continue;
+    }
+    tokens.push({ kind: "punct", value: ch, raw: ch, index });
     index += 1;
   }
-  return out;
-}
-
-function stripComments(code) {
-  return code
-    .replace(/\/\*[\s\S]*?\*\//g, (text) => text.replace(/[^\n]/g, " "))
-    .replace(/\/\/[^\n]*/g, "");
+  return tokens;
 }
 
 /** Run the syntax + duplicate-label checks on one source string. */
 export function lintSource(code, filename = "inline.mjs") {
+  void filename;
   const messages = [];
-  const masked = stripCommentsAndStrings(code);
-  const seenCases = new Map();
-  for (const match of masked.matchAll(/(?:^|[\s;{}])case\s+([^:\n]+):/g)) {
-    const caseStart = match.index + match[0].indexOf("case") + 4;
-    const colon = code.indexOf(":", caseStart);
-    const label = code.slice(caseStart, colon).trim().replace(/\s+/g, " ");
-    if (!label) continue;
-    const position = lineInfo(code, match.index + match[0].indexOf("case"));
-    if (seenCases.has(label)) {
-      messages.push({
-        line: position.line,
-        column: position.column,
-        message: `Duplicate case label '${label}'.`,
-        ruleId: "no-duplicate-case",
-      });
-    } else {
-      seenCases.set(label, position);
+  const tokens = tokenize(code);
+  const objectScopes = [];
+  const switchScopes = [];
+  let pendingSwitch = false;
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (token.kind === "ident" && token.value === "switch") {
+      pendingSwitch = true;
+      continue;
     }
-  }
-  const lines = code.split(/\r?\n/);
-  const keywords = new Set([
-    "case",
-    "default",
-    "break",
-    "continue",
-    "return",
-    "else",
-    "do",
-    "try",
-    "catch",
-    "finally",
-    "in",
-    "of",
-  ]);
-  lines.forEach((line, index) => {
-    const cleaned = stripCommentsAndStrings(line);
-    const stack = [new Map()];
-    const tokens = [];
-    for (const match of cleaned.matchAll(/[{}]|(?<=[{,])\s*([A-Za-z_$][\w$]*)\s*:/g)) {
-      tokens.push({ index: match.index, text: match[0], key: match[1] });
-    }
-    for (const token of tokens) {
-      if (token.text === "{") {
-        stack.push(new Map());
-      } else if (token.text === "}") {
-        if (stack.length > 1) stack.pop();
-      } else if (token.key && !keywords.has(token.key)) {
-        const scope = stack[stack.length - 1];
-        if (scope.has(token.key)) {
+    if (token.kind === "ident" && token.value === "case") {
+      const labelTokens = [];
+      let j = i + 1;
+      while (j < tokens.length && !(tokens[j].kind === "punct" && tokens[j].value === ":")) {
+        labelTokens.push(tokens[j]);
+        j += 1;
+      }
+      const label = labelTokens.map((item) => item.raw).join(" ").replace(/\s+/g, " ").trim();
+      const scope = switchScopes[switchScopes.length - 1];
+      if (scope && label) {
+        if (scope.seen.has(label)) {
+          const position = lineInfo(code, token.index);
           messages.push({
-            line: index + 1,
-            column: token.index + 1,
-            message: `Duplicate key '${token.key}'.`,
-            ruleId: "no-dupe-keys",
+            line: position.line,
+            column: position.column,
+            message: `Duplicate case label '${label}'.`,
+            ruleId: "no-duplicate-case",
           });
         } else {
-          scope.set(token.key, token.index);
+          scope.seen.set(label, token.index);
         }
       }
+      i = j;
+      continue;
     }
-  });
+    if (token.kind === "punct" && token.value === "{") {
+      objectScopes.push(new Map());
+      if (pendingSwitch) {
+        switchScopes.push({ depth: objectScopes.length, seen: new Map() });
+        pendingSwitch = false;
+      }
+      continue;
+    }
+    if (token.kind === "punct" && token.value === "}") {
+      if (objectScopes.length > 0) objectScopes.pop();
+      while (switchScopes.length > 0 && switchScopes[switchScopes.length - 1].depth >= objectScopes.length) {
+        switchScopes.pop();
+      }
+      continue;
+    }
+    if (token.kind === "punct" && token.value === ":") {
+      continue;
+    }
+    // Object key: identifier or quoted string directly followed by `:` and preceded by `{` or `,`.
+    const previous = tokens[i - 1];
+    const following = tokens[i + 1];
+    const keyLike =
+      (token.kind === "ident" && !KEYWORDS.has(token.value)) ||
+      (token.kind === "string" && token.value.length > 0);
+    if (
+      keyLike &&
+      following?.kind === "punct" &&
+      following.value === ":" &&
+      previous?.kind === "punct" &&
+      (previous.value === "{" || previous.value === ",") &&
+      objectScopes.length > 0
+    ) {
+      const scope = objectScopes[objectScopes.length - 1];
+      const key = token.kind === "string" ? token.value : token.value;
+      if (scope.has(key)) {
+        const position = lineInfo(code, token.index);
+        messages.push({
+          line: position.line,
+          column: position.column,
+          message: `Duplicate key '${key}'.`,
+          ruleId: "no-dupe-keys",
+        });
+      } else {
+        scope.set(key, token.index);
+      }
+      i += 1;
+    }
+  }
   messages.sort((a, b) => a.line - b.line || a.column - b.column);
   return messages;
 }
@@ -178,14 +242,18 @@ function main() {
       );
       failed += 1;
     }
+    if (messages.length === 0) {
+      console.log(`[script-lint] ${path.relative(repoRoot, file)} OK`);
+    }
   }
 
-  if (failed === 0) {
-    console.log(`[script-lint] OK (${files.length} file(s))`);
-    return;
+  if (failed > 0) {
+    console.error(`[script-lint] ${failed} file(s) failed`);
+    process.exit(1);
   }
-  console.error(`[script-lint] FAILED: ${failed} problem(s)`);
-  process.exit(1);
+  if (args.length > 0) {
+    console.log(`[script-lint] OK (${files.length} file(s))`);
+  }
 }
 
 const isMain =

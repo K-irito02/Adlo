@@ -8,27 +8,8 @@ dist
 adlo/target
 adlo/**/target
 
-# Frontend (has its own prettier config)
-adlo/frontend/dist
-adlo/frontend/node_modules
-adlo/frontend/coverage
-
 # Auto-generated files
 adlo/rune-app/notices/
-adlo/frontend/src/shared/ipc-types.generated.ts
-adlo/frontend/src/shared/ipc/generated/
-adlo/frontend/src/vite-env.d.ts
-adlo/frontend/src/app/features/about/*.generated.ts
-
-# Test fixtures & mocks
-adlo/frontend/src/test-fixtures/
-adlo/frontend/src/mock/
-adlo/frontend/src/types/
-
-# Config files (handled separately)
-adlo/frontend/*.config.ts
-adlo/frontend/*.config.js
-adlo/frontend/*.d.ts
 
 # Prose in docs/ is hand-formatted (tables, CJK alignment). No format:check covers it,
 # and prettier --write would rewrite hundreds of lines there; keep it out of the tool's scope.

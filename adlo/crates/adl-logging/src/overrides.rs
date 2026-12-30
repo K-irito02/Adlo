@@ -6,9 +6,9 @@ use adl_types::types::config::{AppPreferencePatch, LogLevel};
 /// 会话级日志覆盖（CLI flag / 环境变量）。**不写回 config.json** ——
 /// 一次性调试不应污染用户持久化设置。
 ///
-/// 传输通道：两个 Rust 入口（`src-tauri` shell / `adl-server`）都把 CLI flag 写进
-/// 环境变量，本结构体再从环境读取，因此同一条 env 会同时覆盖两个后端进程
-/// （adl-server 由 shell 派生，自动继承环境）。
+/// 传输通道：Rune shell 与 `adl-server` 都把 CLI flag 写进环境变量，本结构体
+/// 再从环境读取，因此同一条 env 可同时覆盖两个后端进程（adl-server 由 shell
+/// 派生，自动继承环境）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LogOverrides {
     pub log_level: Option<LogLevel>,

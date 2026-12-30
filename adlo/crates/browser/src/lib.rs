@@ -1,6 +1,5 @@
 #![allow(unreachable_pub)]
 
-mod browser_manager;
 mod browser_meta;
 pub mod download_manager;
 pub mod download_range_resume;
@@ -9,7 +8,6 @@ mod meta_merge;
 mod page_meta_service;
 mod site_meta_cache;
 
-pub use browser_manager::BrowserManager;
 pub use browser_meta::PageMeta;
 pub use meta_merge::{
     META_SOURCE_COM, META_SOURCE_GOOGLE, META_SOURCE_HTTP, META_SOURCE_IFRAME,

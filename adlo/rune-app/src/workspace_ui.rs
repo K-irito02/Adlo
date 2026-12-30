@@ -381,29 +381,36 @@ fn search_bar(state: &State, t: &Theme, lang: Lang) -> El {
                 .color(if active { t.text } else { t.text_secondary }),
         );
     }
-    search_row.child(
-        raw_text(label(lang, "searchPanelMatchCase"))
-            .key("search-match-case")
-            .role("checkbox")
-            .label(label(lang, "searchPanelMatchCase"))
-            .checked(state.workspace.search_match_case)
-            .focusable(true)
-            .h(28.0)
-            .px(6.0)
-            .center_y()
-            .radius(6.0)
-            .fill(if state.workspace.search_match_case { t.bg_active } else { Color::TRANSPARENT })
-            .hover(t.bg_hover)
-            .press(t.bg_active)
-            .on_press(|state: &mut State| {
-                state.workspace.search_match_case = !state.workspace.search_match_case;
-                if !state.workspace.search_query.is_empty() {
-                    submit_search(state);
-                }
-            })
-            .font(type_::LABEL)
-            .color(if state.workspace.search_match_case { t.text } else { t.text_secondary }),
-    )
+    if state.workspace.search_mode == SearchMode::FileName {
+        search_row = search_row.child(
+            raw_text(label(lang, "searchPanelMatchCase"))
+                .key("search-match-case")
+                .role("checkbox")
+                .label(label(lang, "searchPanelMatchCase"))
+                .checked(state.workspace.search_match_case)
+                .focusable(true)
+                .h(28.0)
+                .px(6.0)
+                .center_y()
+                .radius(6.0)
+                .fill(if state.workspace.search_match_case {
+                    t.bg_active
+                } else {
+                    Color::TRANSPARENT
+                })
+                .hover(t.bg_hover)
+                .press(t.bg_active)
+                .on_press(|state: &mut State| {
+                    state.workspace.search_match_case = !state.workspace.search_match_case;
+                    if !state.workspace.search_query.is_empty() {
+                        submit_search(state);
+                    }
+                })
+                .font(type_::LABEL)
+                .color(if state.workspace.search_match_case { t.text } else { t.text_secondary }),
+        );
+    }
+    search_row
 }
 
 fn search_results(state: &State, t: &Theme, lang: Lang) -> El {
@@ -1024,6 +1031,7 @@ pub(crate) fn apply_bundle(state: &mut State, bundle: crate::transport::Workspac
     state.workspace.trees = bundle.trees;
     state.workspace.git = bundle.git;
     state.workspace.git_errors = bundle.git_errors;
+    state.workspace.children.clear();
     state.workspace.dir_loading.clear();
     state.workspace.dir_errors.clear();
     for (workspace_path, error) in bundle.tree_errors {

@@ -4108,7 +4108,6 @@ mod tests {
                 host_version: Some("1.0.0".into()),
                 npm_registry: Some("https://registry.npmjs.org".into()),
                 proxy_mode: Some("auto".into()),
-                isolated_session_db: Some(false),
                 ..Default::default()
             }),
             source_errors: Vec::new(),
@@ -4157,7 +4156,6 @@ mod tests {
             "dsh-test-input",
             "dsh-test-button",
             "dsh-test-result",
-            "dsh-isolated-session-db-toggle",
             "dsh-runtime-row",
             "dsh-open",
             "dsh-restart",
@@ -4286,6 +4284,8 @@ mod tests {
         rt.frame(0.0);
         let tree = rt.accessibility_json();
         assert!(by_key(&tree, "env-diagnostic-preview").is_some());
+        rt.click("env-diagnostic-preview-toggle");
+        rt.frame(0.0);
         rt.click("env-diagnostic-copy");
         rt.frame(0.0);
         assert!(rt.state.env_report_note.is_some());
@@ -4337,6 +4337,8 @@ mod tests {
         }
         assert!(report.contains("dsh: ready=true note=system"));
         assert!(report.contains("opencode: ready=false note=missing"));
+        assert!(report.contains("排障手册：env-node"));
+        assert!(report.contains("排障手册：env-model-credential"));
     }
 
     #[test]

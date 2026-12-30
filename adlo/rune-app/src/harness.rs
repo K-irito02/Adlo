@@ -320,7 +320,7 @@ fn parse_source_common(data: &Value) -> DshSourceStatusView {
             .get("autoFallback")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
-        isolated_session_db: config.get("opencode_isolated_session_db").and_then(|v| v.as_bool()),
+        isolated_session_db: None,
     }
 }
 

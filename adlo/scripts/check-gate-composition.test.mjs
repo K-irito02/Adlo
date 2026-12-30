@@ -47,6 +47,7 @@ test("pre-commit hook wires the Rune fast gates", () => {
   for (const script of [
     "check-comment-claims.mjs",
     "check-rune-i18n.mjs",
+    "gen-rune-i18n.mjs --check",
     "check-rust-dead-code.mjs",
     "check-rust-pub-docs.mjs",
     "check-vendored-pristine.mjs",
@@ -68,9 +69,11 @@ test("rune i18n and rust dead-code allows are wired into fast and pre-commit gat
   assert.equal(pkg.scripts["check:rune-i18n"], "node ./scripts/check-rune-i18n.mjs");
   assert.equal(pkg.scripts["check:rust-dead-code"], "node ./scripts/check-rust-dead-code.mjs");
   assert.match(pkg.scripts["check:fast"], /check-rune-i18n\.mjs/);
+  assert.match(pkg.scripts["check:fast"], /gen-rune-i18n\.mjs --check/);
   assert.match(pkg.scripts["check:fast"], /check-rust-dead-code\.mjs/);
   const hook = readFileSync(new URL("../../.husky/pre-commit", import.meta.url), "utf8");
   assert.match(hook, /STEP="check:rune-i18n"/);
+  assert.match(hook, /STEP="gen-rune-i18n --check"/);
   assert.match(hook, /STEP="check:rust-dead-code"/);
 });
 

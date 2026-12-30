@@ -68,7 +68,7 @@
     "browser-engine:assemble": "node ./scripts/assemble-browser-engine-stage.mjs",
     "browser-engine:fetch-cef": "node ./scripts/fetch-cef-build.mjs",
     "browser-engine:package": "node ./scripts/package-browser-engine.mjs",
-    "check:fast": "node ./scripts/check-comment-claims.mjs && node ./scripts/check-rune-i18n.mjs && node ./scripts/check-rust-dead-code.mjs && node ./scripts/check-vendored-pristine.mjs && node ./scripts/check-rust-pub-docs.mjs && node ./scripts/check-script-lint.mjs",
+    "check:fast": "node ./scripts/check-comment-claims.mjs && node ./scripts/check-rune-i18n.mjs && node ./scripts/gen-rune-i18n.mjs --check && node ./scripts/check-rust-dead-code.mjs && node ./scripts/check-vendored-pristine.mjs && node ./scripts/check-rust-pub-docs.mjs && node ./scripts/check-script-lint.mjs",
     "demo:heavy:start": "node ./scripts/heavy-diff-demo.mjs start",
     "demo:heavy:refresh": "node ./scripts/heavy-diff-demo.mjs refresh",
     "demo:heavy:stop": "node ./scripts/heavy-diff-demo.mjs stop",

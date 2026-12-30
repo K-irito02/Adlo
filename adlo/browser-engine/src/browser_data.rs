@@ -225,9 +225,6 @@ impl BrowserData {
     /// Update the title of the latest history entry once the page reports it.
     pub fn update_latest_title(&mut self, url: &str, title: &str) {
         let title = title.trim();
-        if title.is_empty() {
-            return;
-        }
         if let Some(last) = self.history.last_mut()
             && last.url == url
             && last.title != title

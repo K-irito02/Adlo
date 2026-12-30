@@ -120,6 +120,8 @@ pub fn editor_view(state: &State, t: &Theme, lang: Lang) -> El {
         let active = id == active_id;
         let name = item.relative_path.rsplit('/').next().unwrap_or(&item.relative_path).to_string();
         let tab_label = if item.dirty { format!("{name} *") } else { name };
+        let tab_workspace = item.workspace_path.clone();
+        let tab_path = item.relative_path.clone();
         tabs_bar = tabs_bar.child(
             row()
                 .key(format!("editor-tab-{id}"))
@@ -135,7 +137,19 @@ pub fn editor_view(state: &State, t: &Theme, lang: Lang) -> El {
                 .fill(if active { t.bg_active } else { Color::TRANSPARENT })
                 .hover(t.bg_hover)
                 .press(t.bg_active)
-                .on_press(move |state: &mut State| state.editor.active = Some(id))
+                .on_press(move |state: &mut State| {
+                    state.editor.active = Some(id);
+                    if crate::editor::is_media_path(&tab_path) {
+                        state.editor.begin_media(&tab_workspace, &tab_path);
+                        crate::request_workspace_op(
+                            state,
+                            crate::transport::WorkspaceOp::LoadMedia {
+                                workspace_path: tab_workspace.clone(),
+                                relative_path: tab_path.clone(),
+                            },
+                        );
+                    }
+                })
                 .child(raw_text(tab_label).font(type_::LABEL).color(if active {
                     t.text
                 } else {
