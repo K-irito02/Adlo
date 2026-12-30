@@ -236,7 +236,6 @@ async function main() {
     pageUrl: page.url,
     cdpPort: options.port,
     ownOwner: own.owner,
-    ownDevPort: own.devPort,
     ownCdpPort: own.cdpPort,
     allowForeign: options.allowForeign,
   });

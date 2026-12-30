@@ -69,15 +69,6 @@ test("evaluateCdpOwnership accepts own pages, explicit ports and unknown non-dev
     evaluateCdpOwnership({ pageUrl: "http://127.0.0.1:5173/", ownOwner: "(main)" }).ok,
     true,
   );
-  // 自定义端口的工作树由同工作树显式 dev 端口兜底匹配。
-  assert.equal(
-    evaluateCdpOwnership({
-      pageUrl: "http://127.0.0.1:5199/",
-      ownOwner: "(unknown)",
-      ownDevPort: 5199,
-    }).ok,
-    true,
-  );
   // 非 dev 页面（owner unknown）不按工作树归属拦截，保持通用探针可用。
   assert.equal(
     evaluateCdpOwnership({ pageUrl: "https://example.com/", ownOwner: "slot-1" }).ok,
@@ -89,7 +80,6 @@ test("evaluateCdpOwnership accepts own pages, explicit ports and unknown non-dev
     pageUrl: "http://127.0.0.1:5173/",
     cdpPort: 9334,
     ownOwner: "(unknown)",
-    ownDevPort: 5173,
     ownCdpPort: 9334,
   });
   assert.equal(custom.matchesCdpPort, true);
@@ -99,7 +89,6 @@ test("evaluateCdpOwnership accepts own pages, explicit ports and unknown non-dev
     pageUrl: "http://127.0.0.1:5173/",
     cdpPort: 9334,
     ownOwner: "slot-1",
-    ownDevPort: 5175,
     ownCdpPort: 9335,
   });
   assert.equal(customWrongPort.foreign, true);
@@ -109,9 +98,6 @@ test("ownCdpContext derives instance suffix and honors explicit env cdp port", (
   const root = "E:/tmp/adl-cdp-own-example";
   const own = ownCdpContext(root, { env: { ADL_INSTANCE_ID: "terminal-wsl-demo" } });
   assert.equal(own.owner, "(unknown)");
-  assert.equal(own.label, "terminal-wsl-demo");
-  assert.equal(own.suffix, "terminal-wsl-demo");
-  assert.equal(own.devPort, null);
   assert.equal(own.cdpPort, null);
   const fromEnv = ownCdpContext(root, {
     env: { ADL_INSTANCE_ID: "slot-1", ADL_WEBVIEW_DEBUG_PORT: "9340" },

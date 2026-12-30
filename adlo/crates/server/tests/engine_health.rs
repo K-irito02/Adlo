@@ -51,11 +51,10 @@ async fn health_returns_ok_with_port() {
     assert!(body["startedAt"].as_i64().is_some(), "startedAt should be present, body: {body}");
 }
 
-/// The browser preview loads from the Vite dev server on a different port, so
-/// the adl-server must answer cross-origin requests with
+/// The Rune shell's local HTTP transport may be served from a different origin,
+/// so the adl-server must answer cross-origin requests with
 /// `Access-Control-Allow-Origin: *` (no credentials). Both a plain response and
-/// an OPTIONS preflight (triggered by the httpBridge's `content-type: json`)
-/// must carry the header.
+/// an OPTIONS preflight (triggered by `content-type: json`) must carry the header.
 #[tokio::test]
 async fn cors_headers_on_every_response_and_preflight() {
     let state = common::state("cors").await;

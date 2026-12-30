@@ -652,7 +652,6 @@ async function main() {
         pageUrl: probedUrl,
         cdpPort: options.attachPort,
         ownOwner: own.owner,
-        ownDevPort: own.devPort,
         ownCdpPort: own.cdpPort,
         allowForeign: options.allowForeign,
       });

@@ -1,4 +1,4 @@
-//! 标题合并与图标质量门控的纯函数（从前端 useBrowserPageMeta.ts / faviconQuality.ts 迁移）。
+//! 标题合并与图标质量门控的纯函数。
 
 pub const META_SOURCE_COM: &str = "com";
 pub const META_SOURCE_HTTP: &str = "http";

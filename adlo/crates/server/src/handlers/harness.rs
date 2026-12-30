@@ -90,7 +90,7 @@ async fn spec_for_new_install(
     }
 }
 
-/// live exe 相关路径：统一由存储路径解析提供，避免服务端与 Tauri 壳各写一份布局。
+/// live exe 相关路径：由存储路径解析提供，服务端与 Rune 壳层共用同一布局。
 struct LivePaths {
     live: PathBuf,
     record: PathBuf,

@@ -1,7 +1,7 @@
 //! Canonical environment dependency descriptors.
 //!
 //! The descriptor table is `resources/env-deps.json`, included at
-//! compile time and shared with the frontend via a direct JSON import. Each
+//! compile time by the Rust providers. Each
 //! descriptor declares capabilities (source modes, hosted install location,
 //! baseline field, installability, versionless signal, wire shape, copy keys,
 //! runbook); providers keep their own detection/install implementations.

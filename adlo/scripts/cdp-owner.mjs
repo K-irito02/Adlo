@@ -40,16 +40,10 @@ function positivePort(value) {
  */
 export function ownCdpContext(adloRoot, { env = process.env } = {}) {
   const instance = resolveInstance({ repoRoot: adloRoot, env });
-  const suffix = instance.suffix;
-  const owner = worktreeOwnerForSuffix(suffix);
-  const label = owner === "(unknown)" && suffix ? suffix : owner;
-  const envCdpPort = positivePort(env?.ADL_WEBVIEW_DEBUG_PORT);
+  const owner = worktreeOwnerForSuffix(instance.suffix);
   return {
     owner,
-    label,
-    suffix,
-    devPort: null,
-    cdpPort: envCdpPort,
+    cdpPort: positivePort(env?.ADL_WEBVIEW_DEBUG_PORT),
   };
 }
 
@@ -63,24 +57,18 @@ export function evaluateCdpOwnership({
   pageUrl,
   cdpPort = null,
   ownOwner,
-  ownDevPort = null,
   ownCdpPort = null,
   allowForeign = false,
 }) {
   const devPort = portFromUrl(pageUrl);
   const owner = devPort === null ? "(unknown)" : (worktreeFromDevPort(devPort) ?? "(unknown)");
-  const matchesMarker = ownDevPort !== null && devPort === ownDevPort;
   const matchesCdpPort =
     ownCdpPort !== null &&
     cdpPort !== null &&
     positivePort(ownCdpPort) !== null &&
     positivePort(cdpPort) === positivePort(ownCdpPort);
   const foreign =
-    !matchesCdpPort &&
-    owner !== "(unknown)" &&
-    owner !== ownOwner &&
-    !matchesMarker &&
-    ownOwner !== "(unknown)";
+    !matchesCdpPort && owner !== "(unknown)" && owner !== ownOwner && ownOwner !== "(unknown)";
   return {
     ok: !foreign || allowForeign,
     foreign,
@@ -88,7 +76,6 @@ export function evaluateCdpOwnership({
     ownOwner,
     devPort,
     matchesCdpPort,
-    matchesMarker,
     allowForeign,
   };
 }

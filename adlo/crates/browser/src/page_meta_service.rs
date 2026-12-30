@@ -132,7 +132,7 @@ impl PageMetaService {
         memory.get(&normalize_cache_key(url)).cloned()
     }
 
-    /// 清空全部缓存条目（内存 + 磁盘）。命令层 `browser_site_meta_clear` 使用：
+    /// 清空全部缓存条目（内存 + 磁盘）。仅供服务自身清理路径使用：
     /// 仅清 store 会留下会话内 `peek`/get 仍命中陈旧内存条目的窗口。
     /// 全程持有 memory 锁：先写 store（写失败则不动内存，错误上抛），再清内存，
     /// 避免并发 `report()` 在 store 与内存提交之间插入后被清掉（内存/磁盘分叉）。
@@ -143,7 +143,7 @@ impl PageMetaService {
         Ok(())
     }
 
-    /// 批量写入缓存条目（前端写路径，与预览端 PUT /site-meta-cache 对齐）。
+    /// 批量写入缓存条目（服务写路径）。
     /// 键经 `normalize_cache_key` 规范化；内存 + 磁盘同步写入，并按
     /// `SiteMetaCacheLimits` 在单个 store 事务内淘汰同批键。
     pub fn upsert(&self, entries: &HashMap<String, SiteMetaCacheEntry>) -> Result<(), AppError> {
@@ -158,7 +158,7 @@ impl PageMetaService {
         Ok(())
     }
 
-    /// 批量删除缓存条目（前端写路径，与预览端 DELETE /site-meta-cache 对齐）。
+    /// 批量删除缓存条目（服务写路径）。
     /// 全程持有 memory 锁：先写 store（写失败则不动内存，错误上抛），再删内存，
     /// 避免并发 `report()` 在窗口内写回的条目被内存侧漏删（store 残留）。
     pub fn remove(&self, urls: &[String]) -> Result<(), AppError> {

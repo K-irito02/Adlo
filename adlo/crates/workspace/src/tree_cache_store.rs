@@ -14,8 +14,8 @@ const DB_FILE_NAME: &str = "tree-cache.db";
 
 const DEFAULT_TTL_MINUTES: u64 = 15;
 
-/// 树缓存 TTL 合法范围（分钟）：与前端 TTL 下拉选项（5/15/60 分钟/1 天）一致，越界拒绝写入。
-/// 双端（服务端 handler + Tauri 命令）共用此常量与校验，不得各写一份。
+/// 树缓存 TTL 合法范围（分钟）：覆盖界面的 TTL 选项（5/15/60 分钟/1 天），越界拒绝写入。
+/// 服务端 handler 与校验共用此常量与校验逻辑。
 pub const TREE_CACHE_TTL_RANGE: std::ops::RangeInclusive<u64> = 1..=1440;
 
 /// 校验 TTL（分钟）合法性；越界报 `InvalidInput`（调用方直接透传，保持 handler 映射）。

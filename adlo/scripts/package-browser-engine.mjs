@@ -23,20 +23,9 @@ const manifestPath = path.join(repoRoot, "resources", "env-baseline.json");
 
 export const ENGINE_BUNDLE_DIR = "Adlo Browser Engine";
 export const ENGINE_BIN_REL = `${ENGINE_BUNDLE_DIR}/adlo-browser-engine.exe`;
-const REQUIRED_REL = [
-  ENGINE_BIN_REL,
-  `${ENGINE_BUNDLE_DIR}/adlo-browser-engine.dll`,
-  `${ENGINE_BUNDLE_DIR}/chrome_elf.dll`,
-  `${ENGINE_BUNDLE_DIR}/libcef.dll`,
-  `${ENGINE_BUNDLE_DIR}/dxcompiler.dll`,
-  `${ENGINE_BUNDLE_DIR}/resources.pak`,
-  `${ENGINE_BUNDLE_DIR}/icudtl.dat`,
-  `${ENGINE_BUNDLE_DIR}/chrome_200_percent.pak`,
-  `${ENGINE_BUNDLE_DIR}/v8_context_snapshot.bin`,
-  `${ENGINE_BUNDLE_DIR}/chrome_100_percent.pak`,
-  `${ENGINE_BUNDLE_DIR}/CREDITS.html`,
-  `${ENGINE_BUNDLE_DIR}/LICENSE.txt`,
-];
+const REQUIRED_REL = JSON.parse(
+  readFileSync(path.join(repoRoot, "resources", "cef-required-files.json"), "utf8"),
+);
 export const TARGET_WINDOWS_X64 = "windows-x64";
 export const ARTIFACT_NAME = "adlo-browser-engine-windows-x64.zip";
 
