@@ -20,7 +20,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "5696bba4", default-features = false, features = [
+rune = { git = "https://github.com/anomalyco/rune", rev = "2327e704", default-features = false, features = [
     "full-runtime",
     "native-file-dialog",
     "text-full",
@@ -65,7 +65,7 @@ windows = { version = "0.61", features = [
 windows-future = "0.2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "5696bba4", default-features = false, features = [
+rune = { git = "https://github.com/anomalyco/rune", rev = "2327e704", default-features = false, features = [
     "full-runtime",
     "text-full",
     "embedded-fonts",
