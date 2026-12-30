@@ -209,8 +209,12 @@ export function lintSource(code, filename = "inline.mjs") {
 
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i];
+    const previousToken = tokens[i - 1];
+    const isMemberProperty =
+      previousToken?.kind === "punct" && previousToken.value === ".";
     if (
       token.kind === "ident" &&
+      !isMemberProperty &&
       (token.value === "const" || token.value === "let" || token.value === "var")
     ) {
       pendingDestructuring = true;
