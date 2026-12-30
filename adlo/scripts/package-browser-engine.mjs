@@ -21,8 +21,6 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
 const manifestPath = path.join(repoRoot, "resources", "env-baseline.json");
 
-export const ENGINE_BUNDLE_DIR = "Adlo Browser Engine";
-export const ENGINE_BIN_REL = `${ENGINE_BUNDLE_DIR}/adlo-browser-engine.exe`;
 const REQUIRED_REL = JSON.parse(
   readFileSync(path.join(repoRoot, "resources", "cef-required-files.json"), "utf8"),
 );

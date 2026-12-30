@@ -4,11 +4,11 @@ use super::category::StorageCategory;
 use super::locator::{StorageLocator, StorageMode, StorageSelection};
 use std::path::{Path, PathBuf};
 
-/// 平台相关的默认位置（由调用方提供，因为 Rune 壳层与 adl-server 各自解析数据根，
-/// 两者无法在 kernel 内自行取得同一个值）。
+/// 平台相关的默认位置（由调用方提供：Rune 壳层从 adl-server 的 `/env/status` 获取
+/// 数据根，adl-server 等后端进程在启动时解析并传入）。
 #[derive(Debug, Clone)]
 pub struct StorageDefaults {
-    /// 默认数据根（由调用方传入的已解析数据根）。
+    /// 默认数据根（由调用方解析后传入）。
     pub root: PathBuf,
     /// 凭据回退文件目录的默认位置（`dirs::config_dir()/adlo/credentials`）。
     pub credentials_dir: PathBuf,
@@ -101,7 +101,7 @@ impl StoragePaths {
     /// 宿主托管 CLI 的 live 可执行文件（官方安装脚本写入位置）。
     ///
     /// 目前仅 OpenCode 2.x 使用：`<managed>/update-home/.opencode/bin/opencode[.exe]`。
-    /// adl-server 对账与 Rune 壳层共用本方法，避免两处硬编码布局漂移。
+    /// adl-server 的版本对账与 HTTP 处理共用本方法，避免多处硬编码布局漂移。
     pub fn harness_live_exe(&self, harness: &str) -> PathBuf {
         self.harness_managed_dir(harness)
             .join("update-home")

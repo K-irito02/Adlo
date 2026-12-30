@@ -221,8 +221,8 @@ pub async fn tree_cache_stats(State(state): State<ServerState>) -> impl IntoResp
     ipc::to_response(result)
 }
 
-/// POST `/storage/tree-cache/options` — body 为裸 opts `{ enabled, ttlMinutes }`
-///（T6 httpBridge `POST(opts)` 实证）；`ttl_minutes` 越界报 `InvalidInput` → `{ ok:true }`。
+/// POST `/storage/tree-cache/options` — body 为裸 opts `{ enabled, ttlMinutes }`；
+/// `ttl_minutes` 越界报 `InvalidInput` → `{ ok:true }`。
 pub async fn tree_cache_options(
     State(state): State<ServerState>,
     body: axum::body::Bytes,

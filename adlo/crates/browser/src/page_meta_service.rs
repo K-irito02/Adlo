@@ -197,15 +197,15 @@ impl PageMetaService {
         Ok(true)
     }
 
-    /// 失败退避基数（与预览端 `RETRY_BASE_MS` 同构）：5 分钟。
+    /// 失败退避基数：5 分钟。
     const RETRY_BASE_MS: i64 = 5 * 60 * 1000;
-    /// 失败退避上限（与预览端 `RETRY_MAX_MS` 同构）：2 小时。
+    /// 失败退避上限：2 小时。
     const RETRY_MAX_MS: i64 = 2 * 3600 * 1000;
 
     /// 抓取失败落「墓碑」：fail_count+1、`next_retry_at` 指数退避
-    /// （`min(BASE * 2^min(fail_count,5), MAX)`，与预览端 `markFailure` 同构）。
-    /// 双端墓碑均持久化（预览端 markFailure 经 schedulePersist 写 JSON 持久层），
-    /// 跨重启仍生效。既有条目（含已有标题/图标）保留字段不清空；无成功记录
+    /// （`min(BASE * 2^min(fail_count,5), MAX)`）。
+    /// 墓碑通过本服务的 store 持久化，跨重启仍生效。
+    /// 既有条目（含已有标题/图标）保留字段不清空；无成功记录
     /// （last_ok_at==0）的条目才受退避约束（backoff 判定侧负责）。全程持有
     /// memory 锁，与 report/upsert/clear/update_favicon_data_uri 串行化；
     /// store 写失败仅 warn（尽力持久化，尽力项失败不阻塞调用方）。

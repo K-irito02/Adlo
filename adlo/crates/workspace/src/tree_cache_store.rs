@@ -14,7 +14,7 @@ const DB_FILE_NAME: &str = "tree-cache.db";
 
 const DEFAULT_TTL_MINUTES: u64 = 15;
 
-/// 树缓存 TTL 合法范围（分钟）：覆盖界面的 TTL 选项（5/15/60 分钟/1 天），越界拒绝写入。
+/// 树缓存 TTL 合法范围（分钟）：1 分钟到 1 天（1440），越界拒绝写入。
 /// 服务端 handler 与校验共用此常量与校验逻辑。
 pub const TREE_CACHE_TTL_RANGE: std::ops::RangeInclusive<u64> = 1..=1440;
 

@@ -90,7 +90,8 @@ async fn spec_for_new_install(
     }
 }
 
-/// live exe 相关路径：由存储路径解析提供，服务端与 Rune 壳层共用同一布局。
+/// live exe 相关路径：由存储路径解析提供，服务端内部各调用点共用同一布局
+/// （Rune 壳层经 harness HTTP 端点消费）。
 struct LivePaths {
     live: PathBuf,
     record: PathBuf,
