@@ -1,65 +1,35 @@
 ---
-description: i18n 字典必须按语言包/领域文件拆分组织，每个领域独立文件，通过 barrel 合并
-globs: adlo/frontend/src/app/i18n/**
+description: Rune i18n 词表组织：catalog.json 中英成对、key 语义稳定、生成物与运行时翻译约束
+globs: adlo/rune-app/**
 alwaysApply: false
 ---
 
-## i18n 字典按语言包/领域拆分
+# i18n 词表与运行时翻译
 
-### 规则描述
+## 词表真源
 
-i18n 字典必须按 `locale/domain-name.ts` 结构组织，每个语言目录下的每一个领域拆分为一个独立文件。文件统一导出 `{domain}{Locale}` 命名惯例的对象字面量，通过 locale 级别的 `index.ts` barrel 用对象展开（spread）合并为单一导出对象。
+- `adlo/rune-app/i18n/catalog.json` 是 zh-CN / en-US 的唯一词表：结构为 `{ "zh": { key: text }, "en": { key: text } }`，两侧 key 必须完全一致。
+- `adlo/scripts/gen-rune-i18n.mjs` 从该 JSON 生成 `adlo/rune-app/src/i18n_catalog.rs`（`--check` 校验漂移；`check:fast` / `check:repo` / pre-commit 自动执行）。**不要手改生成物**。
+- 新增/修改词条后先跑 `node scripts/gen-rune-i18n.mjs`，再跑 `pnpm run check:fast`。
 
-### 目录结构
+## key 与文案规则
 
-```
-i18n/
-├── en-US/
-│   ├── index.ts         # export const enUS = { ...conversationEn, ...browserEn, ... }
-│   ├── conversation.ts  # export const conversationEn = { ... }
-│   ├── browser.ts       # export const browserEn = { ... }
-│   ├── terminal.ts      # export const terminalEn = { ... }
-│   ├── workspace.ts     # export const workspaceEn = { ... }
-│   └── ...              # 每个 IPC 领域一个文件
-└── zh-CN/
-    ├── index.ts         # export const zhCN = { ... }
-    ├── conversation.ts  # export const conversationZh = { ... }
-    ├── browser.ts       # export const browserZh = { ... }
-    └── ...              # 与 en-US 完全镜像
-```
+- key 使用语义稳定的 camelCase 或 `域.动作` 形式，不把 key 绑定到具体控件位置/计数；新增 UI 域时按前缀或分组集中登记并在两侧同时补齐。
+- 中英文必须同时修改且语义对等；占位符（`{}` / `{name}`）两侧保持同集合同顺序。
+- 技术标识、用户数据（路径、文件名、标题、补丁、剪贴板、编辑器行等）不作翻译 key；动态内容走 `dynamic_text`，不翻译。
+- 文案遵循大小写、句首与 `…` 的统一约定；空状态提示不以句号结尾。
 
-### 正确示例
+## 运行时翻译
 
-```ts
-// en-US/conversation.ts
-export const conversationEn = {
-  conversation: 'Conversation',
-  noMessages: 'Send the first message...',
-  welcomeOpenWorkspace: 'Open workspace',
-};
+- `rune-app/src/i18n.rs` 的 `tr_live` / `translate` 按当前语言查词表（`set_current_lang` 每帧由 `State.lang` 同步）；未命中时可走受控前缀/替换表，但不得改写动态用户数据。
+- 静态界面文案用 `text` / `raw_text`（会经 `translate`）；只有确定要保留原样的动态数据才用 `dynamic_text`。
+- `rune-app/src/lib.rs` 的 `text(...)` 参数必须是静态可翻译字符串；动态字符串需要 `raw_text` 或 `dynamic_text` 并在必要时加 `i18n-allow: <理由>`。
 
-// en-US/index.ts
-export const enUS = {
-  ...conversationEn,
-  ...browserEn,
-  ...workspaceEn,
-  ...terminalEn,
-};
-```
+## 检查与例外
 
-### 错误示例
+- `check-rune-i18n.mjs` 检查新增的动态 `text(...)`；`gen-rune-i18n.mjs --check` 检查词表漂移；测试覆盖 en-US 无 CJK 与动态名称原样。
+- 历史 UI 文案/用户明确指定文案在出现行加 `glossary-allow` / `i18n-allow:` 并说明理由，不为个别文案放宽检查器。
 
-```ts
-// 所有 key 挤在一个文件里
-export const enUS = {
-  conversation: 'Conversation',
-  browserAddress: 'Search URL',
-};
+## 适用场景
 
-// 不遵循 {domain}{Locale} 命名
-export const conv = { ... };
-```
-
-### 适用场景
-
-所有面向用户的 UI 文本字典定义（en-US / zh-CN / 其他语言）。新增领域时：在 `en-US/` 和 `zh-CN/` 同时添加同名文件，并在两个 `index.ts` 中注册。
+所有面向用户的 Rune 壳 UI 文本（按钮、标签、tooltip、aria、placeholder、空/加载/错误态、设置组与搜索索引）。

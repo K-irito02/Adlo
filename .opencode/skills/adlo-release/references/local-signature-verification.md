@@ -1,45 +1,31 @@
-# 本地 verify 更新签名（不发布也能做）
+# 本地签名与离线验签
 
-## 本地构建预检
-
-本地测试包构建前运行 `pnpm --dir adlo run release:preflight:local`（即 `release:preflight -- --local`）：
-只校验版本、签名、分支/干净树、磁盘、旧产物与本地 `release/latest.json`，跳过只对正式发布有意义的
-gh/Gitee 凭据、远端 tag、发布端点探测与 Gitee 清单拉取，离线或代理未起时也能通过。
-正式发布仍用 `release:preflight`（不带 `--local`），保留全部发布态检查。
-
-`release:verify` 只读线上双源清单，**不校验签名**。本地构建完成后，用仓库脚本验证
-「安装包字节 + 应用内置公钥 + `.sig`」三方一致——与 `tauri-plugin-updater` 下载后做的校验同一套算法。
-
-前提：Node ≥ 20（自带 `blake2b512` 与 Ed25519），在**仓库根**执行。
+Rune 安装包的签名使用 minisign 兼容 Ed25519：`rune-sign.mjs` 用 32 字节种子（或 64 字节 minisign secret key 的前 32 字节）签名，生成 `<installer>.sig`（base64 包裹 minisign 文本）；公钥来自
 
 ```powershell
-node adlo/scripts/verify-local-signature.mjs 0.1.0
-# 省略版本参数时取 tauri.conf.json 的 version
+$pubKey = (Get-Content adlo/rune-app/rune.conf.json | ConvertFrom-Json).updater.pubkey
 ```
 
-输出包含 `file / bytes / sha256 / alg / keyId / trusted / SIGNATURE_OK`。
-
-判定：
-
-- `alg` 为 `ED`（Tauri 默认的预哈希签名）；
-- `keyId` 与内置公钥一致（脚本已先做相等断言）；
-- `trusted` 里出现 `file:Adlo_<ver>_x64-setup.exe`，时间戳是本次构建；
-- 最后一行 `SIGNATURE_OK= true`。
-
-若本机装有 `minisign`，等价做法是先把 `.sig` 从 base64 解开，再用内置公钥验证：
+## 签名
 
 ```powershell
-$ver = "0.1.0"
-$exe = "adlo/target/release/bundle/nsis/Adlo_${ver}_x64-setup.exe"
-$tmp = "$env:TEMP\adlo-sig-check"; New-Item -ItemType Directory -Force $tmp | Out-Null
-[IO.File]::WriteAllText("$tmp\app.sig", [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((Get-Content "$exe.sig" -Raw).Trim())))
-$pubKey = (Get-Content adlo/src-tauri/tauri.conf.json | ConvertFrom-Json).plugins.updater.pubkey
-$pubText = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($pubKey))
-$pubLine = ($pubText -split "`r?`n")[1]
-minisign -Vm $exe -P $pubLine -x "$tmp\app.sig"
+# adlo/ 下；--seed 可以是 b64 字符串或 @文件路径
+pnpm run rune:sign -- --installer rune-app/package/Adlo-<ver>-setup.exe --seed @%USERPROFILE%\.adlo\release.seed --version <ver>
 ```
 
-期望 `Signature and comment signature verified`。
+签名会校验派生公钥与 `rune.conf.json` 的 `updater.pubkey` 匹配；不匹配直接失败（不要临时改公钥）。
 
-**这不是**签名检查的替代品：`release:verify` 的两行 `OK` 只证明清单可达、版本一致、安装包 HEAD 200。
-首次发布仍必须在干净机器上完成一次真实安装与旧版本→新版本升级。
+## 离线验签
+
+```powershell
+pnpm run rune:verify-signature -- --installer rune-app/package/Adlo-<ver>-setup.exe --signature rune-app/package/Adlo-<ver>-setup.exe.sig
+```
+
+期望返回 `OK` / `verified: true`。`rune:release` 在写出清单前会自动执行同样的公钥回验；`--skip-verify` 只用于排查，不得用于正式发布。
+
+核对 `.sig` 的 `trusted comment` 包含 `timestamp:`、`file:<安装包名>` 与 `version:<ver>`；时间/文件名/版本不符说明用了旧包或错误种子。`.sha256` 是 `sha256sum` 兼容的一行校验和。
+
+## 边界
+
+- 此验签只验证安装包与 `rune.conf.json` 公钥匹配，不证明 Release 上传完整或清单 URL 可达；发布后仍需核对两个更新源的清单与附件。
+- 客户端更新器（`rune-app/src/update.rs`）在下载完成后用同一公钥校验签名；清单中的 `signature` 字段应为 base64 的 minisign 文本。

@@ -1,5 +1,7 @@
 # Accessibility
 
+> 实现说明：文中 `.skip-link`/`utilities.css`/DOM 示例来自已删除的 React 前端；可访问性契约仍适用，当前实现以 Rune 壳组件的 label/role/焦点与键盘处理为准。
+
 The renderer targets **WCAG 2.1 AA** out of the box. This document captures the contract every contributor must respect.
 
 ## Keyboard Navigation

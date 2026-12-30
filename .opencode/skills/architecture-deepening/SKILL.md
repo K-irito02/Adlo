@@ -10,7 +10,7 @@ agent_created: true
 >
 > **真相优先级：** 当前代码 / 命令输出 / 实测 > 进度文件 > 本技能 > 记忆。
 >
-> **文档基准：** 所有 `docs/...` 以仓库根（`adlo/` 的父目录）为基准；命令基准：`git` 与 `node adlo/scripts/...` 在仓库根执行；`pnpm --dir adlo/frontend run ...` / `pnpm --dir adlo run ...` 在仓库根执行（在 `adlo/` 下可省略 `--dir adlo` 前缀）。
+> **文档基准：** 所有 `docs/...` 以仓库根（`adlo/` 的父目录）为基准；命令基准：`git` 与 `node adlo/scripts/...` 在仓库根执行；`pnpm --dir adlo run ...` 在仓库根执行（在 `adlo/` 下可省略 `--dir adlo` 前缀）。
 
 ## 0. 入口与通用协议
 
@@ -60,7 +60,7 @@ agent_created: true
    - 对可疑项做 **deletion test**：删掉后复杂度被集中 = 候选，被转移 = pass-through。
    - 标依赖类别（`in-process` / `local-substitutable` / `ports & adapters` / `true external mock`）、接缝纪律（1 adapter = 假设，2 adapter = 真实；内部 / 外部接缝分开）、测试策略（replace, don't layer）。
 3. **性能 / 资源候选（先测量后结论，详见 `scan-and-html.md` §4）：**
-   - CPU / 主线程 / 事件循环：同步 I/O 或重计算阻塞（如 Tauri 同步命令）、不必要重渲染 / 大列表、过频定时器 / rAF / 轮询、重复解析 / 序列化、启动期工作。
+   - CPU / 主线程 / 事件循环：同步 I/O 或重计算阻塞（如 Rune 壳或服务端主线程内的阻塞调用）、不必要重绘 / 大列表、过频定时器 / 轮询、重复解析 / 序列化、启动期工作。
    - 内存 / 资源生命周期：无界缓存 / 缓冲 / Map / Set、事件与 IPC 订阅 / 观察者 / 定时器未清理、object URL / DOM 残留、重复大 payload / base64、隐藏面板仍挂载、WebView / PTY / 子进程等原生资源未释放。
    - 磁盘 / 存储 / 启动 / 能耗：重复读写、SQLite N+1 / 缺索引 / 全表扫描、watcher / spawn 过频、冷启动 / bundle、隐藏或最小化仍运行、后台空闲耗电、渲染 / GPU 重绘。
    - **权衡：** 每个候选必须写性能 ↔ 资源取舍（延迟 / 吞吐 vs CPU / 内存 / 磁盘 / 能耗 / 复杂度），写明可能变差的方面与约束。
@@ -94,7 +94,7 @@ agent_created: true
 - **固定点与范围：** 默认分支分叉点（常用 `origin/slot-1`，用户指定优先）；`git rev-parse` 非空、空 diff 直接失败。记录 `git diff --shortstat <base>...HEAD` 与 `git log --oneline <base>..HEAD`；首轮全量 diff；复审只看上一轮修复以来 delta（`git diff <last-review-sha>...HEAD` + 受影响候选，提示词写明「本轮只看这些文件」）；收口前全量确认。候选→提交→关键文件映射直接给子代理，不让其重建。
 - **两轴并行独立：** 每次派发**两个全新上下文子代理并行**（Standards / Spec），主代理只汇总、不合并/不重排。**Standards** 覆盖仓库规约、判断项、气味基线、副作用与安全、预存问题、优化机会、死代码、冗余守卫、多余的防御（细则见 review-brief §2–§5；保留正当错误处理/边界校验/生产 warn-error）；只报工具拦不住的问题；判断项标 `optional`。**Spec** 以 HTML 卡片 + `plan.md` + Matt spec/issue/进度文件 + ADR 为真源（README 状态表只是待验证声明）；只报规格缺失/部分落地、实现错误、用户可感知行为缺口、性能/资源目标与权衡未兑现或未如实标假设；不要求规格未写的重构。
 - **提示词与退出：** 给固定点/diff/提交数/文件数/增删行数、候选映射、规范来源与 Spec 路径；只报值得再提交的可执行缺陷，可选/审美/纯风格标 `optional`；无缺陷固定短语 Standards=`no actionable defects`、Spec=`all <N> candidates meet their cards`；每条发现含 `file:line` + 失败方式 + 一行修法；告知已过门禁避免重复跑全量。修复后**重新并行派发两轴**（不能自判通过），复审核上轮发现关闭 + 回归（生命周期/清理/调度/错误路径）。**退出：两轴同时达标**；只有 optional 也收口但须在轮次 README 记「optional，未修」+ 理由。
-- **修复规则：** 全部可执行缺陷都修；保留判断项在 README 写理由；修复带**会变红的锁**（删修复行/用例必红；空转测试不算）；不许放宽门禁/全局豁免/删断言过审；修复与文档分开提交（`type(scope): summary`）。每轮 `pnpm --dir adlo/frontend run check:round`（= check:review，静态+Rust fmt/clippy）+ 定向 `test:one`；完整 `check:changed` 只在两轴零问题、准备最终确认时跑一次；未提交小改动用 `check:slice`。
+- **修复规则：** 全部可执行缺陷都修；保留判断项在 README 写理由；修复带**会变红的锁**（删修复行/用例必红；空转测试不算）；不许放宽门禁/全局豁免/删断言过审；修复与文档分开提交（`type(scope): summary`）。每轮 `pnpm --dir adlo run check:fast` + 定向 `cargo test -p <crate>` / `test:scripts`；完整 `check:repo` / `check:all`（获批）只在两轴零问题、准备最终确认时跑一次；Rune 壳回归用 `e2e:rune`。
 - **收口落地：** 更新轮次 README 候选状态、审查轮次与处置（HTML 快照不回改）；工作树干净与是否推送写入进度/README；文档漂移留 P5；重大架构缺口/需大改回 Phase 3 / `matt-flow.md`。
 - **Exit criteria：** 双轴退出条件同时满足并写入轮次 README；上轮发现关闭复核；最终全量确认通过；最终验证（含性能/资源复测）重跑并记录。
 
@@ -120,7 +120,7 @@ agent_created: true
 | 性能 / 资源无改前 / 改后测量；用「应该更快」代替证据；忽略资源 / 复杂度代价 | Phase 3 |
 | 只叠新接口测试不删旧浅模块测试 / 包装；跳过 tdd 红绿；mock 漂移 / 同义反复 | Phase 3 |
 | 双轴未用两个全新上下文并行子代理 / 合并重排结论；子代理自行重建候选映射；提示词缺固定点 / diff / 规范 / 收口短语；判断项未标 `optional` | Phase 4 |
-| 自判通过 / 不复核上轮关闭与回归 / 只看 delta 未全量确认 / 空转测试 / 削弱门禁 / 每轮跑完整 `check:changed` / 修复与文档混提交 / 决策冲突不请示 / 文档问题混进需修复项 | Phase 4 |
+| 自判通过 / 不复核上轮关闭与回归 / 只看 delta 未全量确认 / 空转测试 / 削弱门禁 / 每轮跑完整 `check:all` / 修复与文档混提交 / 决策冲突不请示 / 文档问题混进需修复项 | Phase 4 |
 | 跳过 P5 十类表态 / 领域模型 / 三目录同步 / `docs:index`（deepening 月索引）/ 轮次 README 同步；把进度写进 `docs/root-cause-to-close/` 或共用其模板 | Phase 5 |
 | 延后项只写散文不进台账；`landed` / `rejected` 未回写；`open` 超 90 天未标 `stale`；域 `open=0` 未做封存评审 | Phase 5 |
 | 先清理后门禁；已执行双轴审查却不归档 / 伪造报告；删除轮次 HTML / README / plan；未确认工作树与推送状态；总结凭记忆 | Phase 6 |
@@ -131,4 +131,4 @@ agent_created: true
 - `improve-codebase-architecture`、`codebase-design`（`DEEPENING.md`、`DESIGN-IT-TWICE.md`）— 扫描、深模块词汇、依赖类别、接缝纪律、接口双设计
 - `ask-matt`、`grill-with-docs`、`grilling`、`domain-modeling`、`to-spec`、`to-tickets`、`implement`、`implement-spec`、`wayfinder`、`prototype`、`handoff`、`retro`、`tdd`、`code-review` — Matt 流程与实施 / 审查
 - `root-cause-to-close`（`references/matt-flow.md`、`references/review-brief.md`、§2.2/§2.3）— 流程路由、共享审查基线、提问与脱敏协议
-- 规则 / 工具：`review-judgements`、`mandatory-testing`、`quality-gates`、`dev-rules`、`parallel-branch-development`、`codegraph-knowledge-graph`；验证 `ui-probe.mjs` / `playwright-cli` / `desktop-e2e-wdio`；调研 `research`
+- 规则 / 工具：`review-judgements`、`mandatory-testing`、`quality-gates`、`dev-rules`、`parallel-branch-development`、`codegraph-knowledge-graph`；验证 `e2e:rune` / `cargo test -p adlo-rune --lib` / `test:scripts` / `playwright-cli`（网页）；调研 `research`

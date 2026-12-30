@@ -1,5 +1,7 @@
 # P4：审查引擎（4a–4e 主代理流程）
 
+> **历史流程说明：** 本文中的 `check:changed` / `check:review` / `check:review:since` / `test:one` / 前端相关命令属于 Tauri/React 时期记录，已随全面 Rune 迁移删除；现行等价为中间轮 `check:fast` + 定向 `cargo test -p <crate>` / `test:scripts`，收口 `check:repo`（全量 `check:all` 获批）与 `e2e:rune`。流程结构保留，仅把命令替换为现行门禁。
+>
 > **范围边界：** P4 只修**代码与代码内注释**。`GLOSSARY.md`、`docs/adr/`、`docs/design-system/`、`docs/operations/ui-manual/`、`docs/root-cause-to-close/**`、`docs/superpowers/specs/**`、`.scratch/**`、issue 规格 / 工单正文等文档工件留到 P5（或只作为审查需求真源）。P4 发现这些文档过期时，**当场写进进度文件的 P5 待办台账**（文件:行 + 修法 + 来源 F#），不把文档改动送进下一轮快照。台账只存在于对话 / 记忆时，复审无法判定已记录。
 
 ## 4a. 前置检查

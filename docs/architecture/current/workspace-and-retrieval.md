@@ -1,14 +1,14 @@
 # 工作区与检索
 
-工作区身份、文件访问、忽略语义和预览由不同层负责。实现位置见 [Renderer 源码](../../analysis/adlo/frontend.md#工作区与编辑器)与 [Rust 源码](../../analysis/adlo/rust-references.md#工作区与变更引擎)。
+工作区身份、文件访问、忽略语义和预览由不同层负责。实现位置见 Rune 壳 `adlo/rune-app/src/workspace.rs` / `workspace_ui.rs` / `editor.rs` 与 [Rust 源码](../../analysis/adlo/rust-references.md#工作区与变更引擎)。
 
 ## 工作区、Git 与预览
 
-workspace crate 负责检测/打开、文件 CRUD、watcher、Git 快照、分支与搜索；Renderer 只走类型化调用。快照是分支、变更和安全摘要，不是独立恢复库。显式批处理路径不能缺失回退活动工作区；提交须非空，推送优先 upstream，无时用 origin/单远程；拉取仅快进。本地操作无网络超时，推送/拉取有网络超时并终止进程树。放弃前区分无提交仓库与损坏 HEAD，后者不能当作干净仓库处理。界面控制、字段与接口见 [Git 与变更源码](../../analysis/adlo/workspace.md)。
+workspace crate 负责检测/打开、文件 CRUD、watcher、Git 快照、分支与搜索；Rune 客户端只走类型化 HTTP 调用。快照是分支、变更和安全摘要，不是独立恢复库。显式批处理路径不能缺失回退活动工作区；提交须非空，推送优先 upstream，无时用 origin/单远程；拉取仅快进。本地操作无网络超时，推送/拉取有网络超时并终止进程树。放弃前区分无提交仓库与损坏 HEAD，后者不能当作干净仓库处理。界面控制、字段与接口见 [Git 与变更源码](../../analysis/adlo/workspace.md)。
 
-多工作区 root watcher 负责文件变化，refs/index 的单独变化走 Git 元数据 watcher；分支切换或跨基准创建会丢弃改动时先确认、受控 stash、切后刷新树、快照、预览和检索；见 [ADR 0018](../../adr/0018-multi-root-workspace-watchers.md)、[ADR 0019](../../adr/0019-git-metadata-watchers.md)。Git 可视化最早年取可达根提交中最早年份，非仓库、空仓库或不可解析时返回空值；桌面/预览同义并清除继承的 `GIT_*`，见 [ADR 0060](../../root-cause-to-close/2026-12/progress-2026-12-27-024608.md)。
+多工作区 root watcher 负责文件变化，refs/index 的单独变化走 Git 元数据 watcher；分支切换或跨基准创建会丢弃改动时先确认、受控 stash、切后刷新树、快照、预览和检索；见 [ADR 0018](../../adr/0018-multi-root-workspace-watchers.md)、[ADR 0019](../../adr/0019-git-metadata-watchers.md)。Git 可视化最早年取可达根提交中最早年份，非仓库、空仓库或不可解析时返回空值；桌面/Web 同义并清除继承的 `GIT_*`，见 [ADR 0060](../../root-cause-to-close/2026-12/progress-2026-12-27-024608.md)。
 
-文本预览流式读取，媒体/办公走相应渲染器；两者共用 `preview:` 请求代际，取消后的迟到响应不能覆盖激活项。浏览本地扩展的桌面能力不能映射成 iframe 特权。导航树、编辑器与回写接线见 [导航与编辑器源码](../../analysis/adlo/features/workspace-navigation-reference.md)。
+文本预览流式读取，媒体/办公走相应渲染器；两者共用请求代际，取消后的迟到响应不能覆盖激活项。浏览本地扩展的桌面能力不能映射成 iframe 特权。导航树、编辑器与回写接线见 [导航与编辑器源码](../../analysis/adlo/features/workspace-navigation-reference.md)。
 
 ## 文件树、搜索与限制
 

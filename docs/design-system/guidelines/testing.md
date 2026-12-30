@@ -2,70 +2,61 @@
 
 The design system ships with layered coverage. **No public helper may land without a corresponding test.** 门禁以 `.agents/rules/quality-gates.md` 与 `mandatory-testing.md` 为准。
 
-## 1. Unit tests (Vitest)
+## 1. Rune shell state / theme / i18n
 
-Location: `frontend/src/design-system/__tests__/` (`icons.test.ts`、`theme.test.ts`) + `frontend/src/styles/*.test.ts`（brush-tokens/center-reveal/resize-handle 等）. Real renderer integration coverage lives with the app (`frontend/src/**/*.test.ts(x)`).
+Location: inline `#[cfg(test)]` modules in `adlo/rune-app/src/`（`lib.rs`、`theme.rs`、`i18n.rs` 等），通过 `cargo test -p adlo-rune --lib` 运行。覆盖状态迁移、主题解析/布局常量、词表生成与 en-US 无 CJK、动态数据不翻译等。
 
-## 2. Right-panel editor regressions
+## 2. Workspace / editor / browser / terminal regressions
 
-The file / diff viewers, outline navigation, and shared custom scroll shells rely on CodeMirror and product-owned layout behavior that is easy to break with innocent-looking layout changes. The following targeted tests are part of the required regression net:
+Rune 界面与后端契约分离：界面树/交互由 `adlo-rune --scene <scene> --tree <json>` 与 `e2e:rune` 覆盖；业务与协议由 crate 单测/集成测试覆盖：
 
-| File | Scope |
-| --- | --- |
-| `frontend/src/app/regions/right-panel/cmPreviewStyling.test.ts` | CodeMirror preview/diff shell CSS, fold gutter marker styling, minimap anchoring, custom scrollbar visibility rules, native-scrollbar suppression for the app-owned standard rail, and side-by-side diff scroll ownership. |
-| `frontend/src/app/regions/right-panel/filesEditorOptions.test.ts` | Files editor wiring, preview/editor scope IDs, shared minimap extension attachment, and shared fold gutter marker wiring. |
-| `frontend/src/app/regions/right-panel/editor-support/` 相关（`stickyContext` 等） | Sticky row derivation, top-row visibility, max-row cap, markdown/plain-text fallback, diff-side context selection. |
-| `frontend/src/app/regions/right-panel/changesEditorOptions.test.ts` | Diff editor options, side-by-side scroll policy, unified right-side minimap behavior, and shared fold gutter marker wiring. |
-| `frontend/src/app/regions/right-panel/outlinePanelWiring.test.ts` | Files / Changes 大纲接线、共享滚动壳和浏览器 preview outline 接线。 |
-| `frontend/src/app/features/file-tree/fileTree.test.tsx` | 文件树行级交互与共享滚动壳基础渲染。 |
+| 领域 | 测试入口 | Scope |
+| --- | --- | --- |
+| Rune 无头场景 | `pnpm --dir adlo run e2e:rune` / `cargo run -p adlo-rune -- --scene <scene> --tree <json>` | 7 个场景渲染树非空、关键节点/文案与启动状态 |
+| 工作区/Git/编辑器 | `cargo test -p adl-workspace` · `cargo test -p adl-server` | 树加载、检索、Git 快照、保存/回退、媒体预览、补丁审查 |
+| 终端 | `cargo test -p adl-pty` · `cargo test -p adl-server` · `cargo test -p adlo-rune --lib` | WS 协议、合批背压、resize ack、终端帧解码/布局/会话恢复 |
+| 浏览器 | `cargo test -p adl-browser-engine`（`--features cef` 可用时）· `cargo test -p adl-browser` · `cargo test -p adlo-rune --lib` | CEF 线协议/扩展/下载/书签、站点缓存、Rune `browser.rs` 解析 |
+| 脚本/发布 | `pnpm --dir adlo run test:scripts` | 打包/签名/校验/门禁/工作树脚本 |
 
-When touching `FilesPanel`, `ChangesPanel`, `DiffViewer`, sticky navigation, minimap sizing, minimap context menus, or custom scrollbar ownership, run at least:
-
-```bash
-pnpm --dir adlo/frontend test -- --run \
-  src/app/regions/right-panel/cmPreviewStyling.test.ts \
-  src/app/regions/right-panel/filesEditorOptions.test.ts \
-  src/app/regions/right-panel/changesEditorOptions.test.ts \
-  src/app/regions/right-panel/outlinePanelWiring.test.ts
-```
+When touching editor/diff/preview/terminal/browser behavior, run the affected crate tests plus `cargo test -p adlo-rune --lib`；界面结构改动加 `e2e:rune`。
 
 ## 3. Build verification
 
-`pnpm --dir adlo/frontend run build` validates that:
+```powershell
+cargo check -p adlo-rune --target wasm32-unknown-unknown   # 桌面/Web 同源编译
+cargo check --workspace
+pnpm --dir adlo run check:fast
+pnpm --dir adlo run check:repo
+```
 
-- All design-system imports type-check.
-- All CSS imports resolve and merge (styles 已拆 40+ 文件 + Tailwind，具体体积以构建输出为准）。
-
-`pnpm --dir adlo/frontend run typecheck` covers the WebView frontend; `pnpm run cargo:check` covers the Rust backend.
+`check:fast` / `check:repo` 覆盖 i18n 漂移、注释断言、死代码、文档/链接与仓库不变量；`cargo check` 覆盖 Rust workspace 编译。
 
 ## 4. Visual regression
 
-Visual regression 尚未自动化。以 `quality-gates.md` / `mandatory-testing.md` 的红绿测试与双端验证为准。
+Visual regression 尚未自动化。以 `quality-gates.md` / `mandatory-testing.md` 的红绿测试、无头场景与人工视觉验收为准；真实窗口的字体、对比度、动画与鼠标命中由用户确认。
 
 ## Coverage expectations
 
-
-| Area                         | Target                                                                                                    |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `design-system/*.ts` helpers | ≥ 90 % statements + branches.                                                                             |
-| `styles/*.css`               | Spot-checked via integration test rendering and build.                                                    |
-| `main.tsx` / `app/*` | Covered indirectly by app-level integration tests; add focused unit tests when adding WebView-only behavior. |
-| `theme.ts` controller        | 100 % public surface.                                                                                     |
-
+| Area | Target |
+| --- | --- |
+| Rune state/theme/i18n helpers | 关键状态、主题解析与 en-US 边界有单测覆盖。 |
+| Headless scenes | 7 个场景均输出非空渲染树并覆盖核心壳布局。 |
+| Rust domain crates | 边界/失败/取消/并发路径有单测或集成测试。 |
+| Release/tooling scripts | 纯函数与打包/签名/门禁行为由 `test:scripts` 覆盖。 |
 
 ## Local commands
 
-```bash
-# Single test run (frontend)
-pnpm --dir adlo/frontend run test
+```powershell
+# Rune shell unit tests
+cargo test -p adlo-rune --lib
 
-# Watch a specific design-system spec
-pnpm --dir adlo/frontend exec vitest src/design-system/__tests__/theme.test.ts
+# Rune headless E2E
+pnpm --dir adlo run e2e:rune
 
-# Type check (frontend + Rust backend)
-pnpm --dir adlo/frontend run typecheck
-pnpm run cargo:check
+# Script / tooling tests
+pnpm --dir adlo run test:scripts
 
-# Build to verify CSS + JS bundle size
-pnpm --dir adlo/frontend run build
+# Static gates
+pnpm --dir adlo run check:fast
+pnpm --dir adlo run check:repo
 ```

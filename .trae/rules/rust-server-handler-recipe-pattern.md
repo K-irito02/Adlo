@@ -63,7 +63,7 @@ pub async fn bad_handler(State(state): State<ServerState>) -> Json<Value> {
 
 ### 适用场景
 
-所有 `crates/server/src/handlers/` 下的 HTTP handler 函数。此模式基于 axum 框架，与 Tauri Command 模式共存。
+所有 `crates/server/src/handlers/` 下的 HTTP handler 函数。此模式基于 axum 框架，是业务能力的唯一 HTTP/WS 通道（Tauri Command 已随迁移移除）。
 
 ### 注意
 

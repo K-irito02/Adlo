@@ -1,6 +1,8 @@
-# Zustand 与持久化线索
+# Zustand 与持久化线索（历史）
 
-本页只说明查阅 Store 时容易误判的模式；现行设计与规则由 [状态与桥接](../frontend.md#状态与桥接) 和 [持久化规则](../../../../.agents/rules/zustand-patterns.md)持有。
+> **历史文档**：Zustand/React Store 已随全面 Rune 迁移删除；当前状态真源为 `adlo/rune-app/src/lib.rs` 的 `State` 与各域模块。
+
+本页只说明查阅 Store 时容易误判的模式；历史设计与规则见 [状态与桥接](../frontend.md#状态与桥接) 和 [历史持久化规则](../../../../.agents/rules/zustand-patterns.md)。
 
 - **单一合并入口、多个归属**：从 [slicedStore](../../../../adlo/frontend/src/app/stores/slicedStore.ts) 看全部已接切片与 action；目录中的辅助类型、已被移除的切片不算状态。不要从其中注释里的固定数量推导规模或新增切片编号。
 - **action 的错误/在途状态**：Store 中用独立 `isFetching` 记录异步读取，由 `finally` 或在所有出口重置；失败保留类型化错误，勿用错误提示来假定已成功。选择器从需要的字段派生对象时配 `useShallow`，数据库查询结果和纯瞬时派生不要硬塞持久化。

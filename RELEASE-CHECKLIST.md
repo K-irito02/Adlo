@@ -8,9 +8,9 @@
 
 - [ ] 根目录 [`LICENSE`](./LICENSE) 存在（MIT，2026 K-irito02），且随安装包一起分发
 - [ ] **第三方声明与锁文件同步（最容易漏）**：`pnpm --dir adlo run notices:check` 通过。
-      生成器扫描 `Cargo.lock` 与 `adlo/pnpm-lock.yaml`，把全部 npm / Cargo 依赖的清单与
+      生成器扫描 `Cargo.lock`、`adlo/pnpm-lock.yaml` 与 Rune 相关依赖，把全部依赖的清单与
       许可正文内嵌进「关于 → 第三方声明」；依赖升级后必须重新运行
-      `pnpm --dir adlo run notices:generate` 并提交生成物（`release:build` 会离线复核）。
+      `pnpm --dir adlo run notices:generate` 并提交生成物（`rune:package` 前离线复核）。
       缺失许可证 / 正文的条目在弹窗中如实标出，不补造
 - [ ] 抽查 3 个第三方声明的版本号/许可证与锁文件一致；清单可随依赖升级重新生成
 - [ ] **素材来源审计**：所有随包图标、图片、字体登记「名称 / 来源 URL / 作者 / 许可 / 是否修改」；
@@ -34,23 +34,20 @@
 
 ## 3. 版本与构建
 
-- [ ] 版本号升位并保持一致（仅正式发布；本地测试包 `release:build:local` 保持当前版本、不 bump）：`pnpm --dir adlo run release:bump -- X.Y.Z` 一次改三处
-      （`tauri.conf.json` + 两个 `package.json`；`Cargo.toml` workspace 版本是 crate 版本，不动）；正式发布与本地测试构建都在 `main` 工作树分支执行
+- [ ] 版本号升位并保持一致（仅正式发布；版本真源为 `adlo/rune-app/rune.conf.json`，同步 `adlo/package.json`；`Cargo.toml` workspace 版本是 crate 版本，不动）；正式发布与本地测试构建都在 `main` 工作树分支执行
 - [ ] 应用内「关于」页显示的版本与安装包版本一致
-- [ ] 应用图标若已更新：`src-tauri/icons/128x128.png` 与 `adlo/frontend/public/adlo-icon.png`（关于页）同步替换
-- [ ] 生产构建用 **`pnpm --dir adlo run release:build`**（NSIS + 签名；需要
-      `TAURI_SIGNING_PRIVATE_KEY`（路径或内容）与 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`；
-      普通 `cargo tauri build` 会因 `createUpdaterArtifacts` 直接失败）
-- [ ] 产物核对：`adlo/target/release/bundle/nsis/Adlo_<ver>_x64-setup.exe` 与同名 `.exe.sig` 都存在
-- [ ] 发布与自检：`pnpm --dir adlo run release:publish -- --tag vX.Y.Z [--notes-file …]`
-      → `pnpm --dir adlo run release:verify -- --tag vX.Y.Z`（两行 OK）
+- [ ] 应用图标若已更新：同步更新品牌素材与 `notices:check` 登记
+- [ ] 生产构建：`pnpm --dir adlo run notices:check` → `pnpm --dir adlo run rune:package:release`（构建并暂存 `adl-server` / `adlo-rune` / 辅助进程 / 资源 / `rune-manifest.json`）
+- [ ] 安装包：`pnpm --dir adlo run rune:nsis -- --package rune-app/package --build`（不带 `--build` 只生成 `.nsi` 脚本）
+- [ ] 签名与清单：`pnpm --dir adlo run rune:release -- --version X.Y.Z --installer <setup.exe> --seed <b64|@file> --notes-file .release/notes.md` 产出 `.sig`、双源 `latest.json`、`.sha256` 与 `rune-release.json`；`rune:verify-signature` 离线回验通过
+- [ ] 发布与自检：按 `adlo-release` 技能上传安装包与清单到 GitHub / Gitee，并核对两个更新源（清单版本、安装包 URL 与签名）
 - [ ] 安装包签名私钥已备份（离线一份 + 密码管理器一份；丢失将无法再推送更新）
-- [ ] 双端一致：Tauri 桌面与浏览器模式下「关于」组行为一致（链接落点、弹窗、诊断入口）
+- [ ] 双端一致：Rune 桌面与 Web 模式下「关于」组行为一致（链接落点、弹窗、诊断入口）
 
 ## 4. 验证（全量门禁需用户批准）
 
-- [ ] `pnpm run check:all`
-- [ ] 桌面 E2E 冒烟（opt-in）：`pnpm run e2e:build` + `pnpm run e2e`
+- [ ] `pnpm --dir adlo run check:all`
+- [ ] 桌面 E2E 冒烟（opt-in）：`pnpm --dir adlo run e2e:rune`
 - [ ] 诊断单内容复核：应用版本、运行模式、依赖实测版本齐全（不含固定/过期版本号）
 
 > 干净安装 / 升级冒烟已由用户实测通过（v0.1.5，代理开 / 关两种网络），不再列为发版必做项；

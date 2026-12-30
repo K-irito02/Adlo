@@ -1,5 +1,7 @@
 # Data Visualization
 
+> 实现说明：文中前端组件/CSS 路径来自已删除的 React 前端；配色与阈值原则仍适用，当前实现参考 `adlo/rune-app/src/git_vis.rs` / `git_vis_ui.rs` 与 `theme.rs` 语义 token。
+
 Reusable rules for chart palettes that must stay readable as data changes.
 
 ## Dynamic heatmap levels

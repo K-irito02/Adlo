@@ -1,6 +1,8 @@
 # Responsive Design
 
-Implementation: dispersed styles under `frontend/src/styles/` (`tokens.css` 断点变量 + `regions/*`、`center.css`、`form-layout.css`、`statusbar.css` 等；无单体 `layout.css`）。
+> 实现说明：文中旧 CSS 文件路径来自已删除的 React 前端；响应式原则仍适用，当前实现以 Rune 壳 `theme.rs` 布局常量与各视图布局代码为准。
+
+Current implementation: `adlo/rune-app/src/theme.rs` layout constants（`TITLEBAR_HEIGHT`、`SIDEBAR_WIDTH`、`RIGHT_PANEL_MIN` 等）与 `rune-app/src/*_ui.rs` 的窄档布局处理。
 
 The desktop renderer is a single window app; it is therefore tuned for **resizable desktop windows** rather than full mobile layouts, but it remains usable down to 640 px wide (minimum supported).
 

@@ -1,6 +1,6 @@
 ---
 description: Rust use statement three-section ordering convention — std → external crates → adl_* internal crates, separated by blank lines
-globs: adlo/crates/**/*.rs,adlo/src-tauri/**/*.rs
+globs: adlo/crates/**/*.rs,adlo/rune-app/**/*.rs,adlo/browser-engine/**/*.rs
 alwaysApply: false
 ---
 
@@ -45,4 +45,4 @@ use std::path::Path;
 
 ### 适用场景
 
-所有 `crates/` 和 `src-tauri/src/` 目录下的 Rust 源文件。三段式分组（std / 外部 / 内部）需人工维护；组内顺序由 `cargo fmt` 的 `reorder_imports` 决定（见上），以 `cargo fmt --check` 通过为准。
+所有 `crates/`、`rune-app/src/` 与 `browser-engine/src/` 下的 Rust 源文件。三段式分组（std / 外部 / 内部）需人工维护；组内顺序由 `cargo fmt` 的 `reorder_imports` 决定（见上），以 `cargo fmt --check` 通过为准。

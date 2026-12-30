@@ -1,6 +1,6 @@
 # 任务治理
 
-任务编排与命令执行分开。高风险执行是有审批、审计与可追溯恢复边界的状态，不向 WebView 增加直接系统权限。运行时间线见 [运行活动](run-activity.md)。
+任务编排与命令执行分开。高风险执行是有审批、审计与可追溯恢复边界的状态，不向 Rune 客户端增加直接系统权限。运行时间线见 [运行活动](run-activity.md)。
 
 ## 持久化与流转
 
@@ -12,4 +12,4 @@ SQLite 存任务、审批请求、审计、补丁集/文件补丁/hunk 决定、
 
 ## 边界与验证
 
-原生文件、进程、SQL 权限只在服务端；WebView 走批准、补丁和受控读取命令或同义 HTTP，见 [IPC 清单](../../development/adding-an-ipc-domain.md)和 [术语表](../../../GLOSSARY.md)。改动审批、超时、原文件不一致、部分 hunk 与恢复路径时同步行为和失败测试，门禁见 [测试规则](../../../.agents/rules/mandatory-testing.md)。
+原生文件、进程、SQL 权限只在服务端；Rune 客户端走批准、补丁和受控读取端点，见 [IPC 清单](../../development/adding-an-ipc-domain.md)和 [术语表](../../../GLOSSARY.md)。改动审批、超时、原文件不一致、部分 hunk 与恢复路径时同步行为和失败测试，门禁见 [测试规则](../../../.agents/rules/mandatory-testing.md)。

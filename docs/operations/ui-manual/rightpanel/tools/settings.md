@@ -36,7 +36,7 @@
 | `openMethod` | 打开方式 | 内部网址链接打开位置 + 智能体站点链接拦截与白名单 |
 | `dsh` | DSH | 版本管理、运行状态与手动重启（下载源 / 代理设置已迁入「网络」组） |
 
-> 组顺序与标签的单一真源为 `frontend/src/app/components/settings/settingsGroups.ts` 的 `SETTINGS_GROUPS`。
+> 当前设置组定义与搜索索引在 Rune 壳 `adlo/rune-app/src/settings_ui.rs`；旧前端设置组文件已随迁移删除。
 
 ### 组级恢复默认
 
@@ -79,14 +79,10 @@
 
 ### 锚点约定
 
-每个可搜索项在 DOM 上带 `data-settings-anchor="<组ID>:<锚点ID>"`，字符串由
-`frontend/src/app/components/settings/settingsSearchIndex.ts` 的 `anchorFor(group, anchorId)` 单点生成，
-索引条目与实际挂载点必须一一对应（由 `settingsSearchAnchors.test.tsx` 的「锚点必存在」用例锁定）。
+每个可搜索项在历史前端 DOM 上带 `data-settings-anchor="<组ID>:<锚点ID>"`（当前 Rune 壳用设置组/锚点 key 统一索引；见 `settings_ui.rs`）。
+索引条目与实际挂载点必须一一对应（历史测试曾锁定锚点存在）。
 
-命中后由**共享落点高亮**提示：内容宿主内常驻覆盖层 `.adl-reveal-highlight`（视口夹层
-`.adl-reveal-highlight-viewport` 裁剪溢出）播放 1.4 秒淡出动画，本面板带主题蓝变体类
-`adl-reveal-highlight--accent`（文件面板检索→预览用 `--warning`，同一实现两套配色，
-见 `frontend/src/app/utils/revealHighlight.ts`、`frontend/src/app/components/RevealHighlight.tsx`）。
+命中后由**共享落点高亮**提示：内容宿主内常驻覆盖层播放约 1.4 秒淡出动画，本面板用主题蓝变体，文件面板检索→预览用警示色变体（当前由 Rune 壳 `settings_ui.rs` / `editor_ui.rs` 共用高亮语义实现）。
 
 落点元素：命中块主标题时落在块锚点容器；命中**块内某行的副标题/提示说明**时落在那一行
 （行容器带 `data-settings-row="<该行主文案>"`，取值与索引 `SettingsSearchDetail.locate` 同源同 key；
@@ -220,9 +216,9 @@ await page.fill('.adl-settings-row__control input', 'value');
 
 ## 存储设置组
 
-> 统一根 / 每类独立两种模式（`features/storage-settings/StorageSettings.tsx`）。10 条可迁移路径 + 1 个设置值路径（`downloads_default`，仅记录浏览器默认下载目录，不迁移）+ 6 项不可移动（keyring/机器身份/localStorage/IndexedDB/WebView2/工作区缓存，UI 附原因说明）。
+> 服务端存储契约支持统一根 / 每类独立模式与迁移 API；当前 Rune 设置 → 存储视图展示当前数据根（`storage-data-dir`），完整迁移 UI 属后端契约后续接线。
 >
-> - 迁移二选一：立即迁移并重启（Tauri 经 `storage_*` 命令直写 locator + `app_restart`），或下次启动生效（浏览器模式 `restartApp` 返回 `NOT_SUPPORTED` 并提示）
+> - 历史说明：旧 Tauri `storage_*` 命令与浏览器 `restartApp` 桥接已随迁移删除；服务端保留 `/storage/*` 迁移契约，Rune 客户端按 `adl-server` 端点消费。
 > - 预检非纯只读：`preflight` 创建目标父目录并写 `adl-write-probe` 探测文件
 > - 空间未知：服务端 `freeBytes` 恒为 0 时 UI 跳过空间判定（不渲染 verdict）
 > - 恢复全部默认时存储排最后（可能触发迁移与重启），见上文聚合确认框
@@ -362,8 +358,4 @@ await page.click('[data-testid="dsh-runtime-card"] .adl-dsh-settings__action-btn
 
 ## 相关文件
 
-- `frontend/src/app/components/settings/SettingsPanel.tsx` — 面板壳、搜索态、恢复全部编排
-- `frontend/src/app/components/settings/ResetAllDialog.tsx` — 聚合确认框
-- `frontend/src/app/components/settings/SettingsSearchResults.tsx` — 搜索结果列表
-- `frontend/src/app/components/settings/settingsSearchIndex.ts` — 搜索索引与 `anchorFor` 单一真源
-- `frontend/src/shared/settings-reset/` — 各组重置的纯执行层（依赖注入）
+- `adlo/rune-app/src/settings_ui.rs` — 设置组导航/视图、搜索态、重置与锚点单一真源（历史前端组件已删除）

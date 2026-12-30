@@ -14,7 +14,9 @@ agent_created: true
 >
 > **真相优先级：** 当前代码 / 命令输出 > 进度文件 > 本技能 > 记忆。
 >
-> **文档基准：** 本技能所有 `docs/...` 以仓库根（`adlo/` 的父目录）为基准；`adlo/docs/` 不另建目录。命令基准：`git` 在仓库根；`pnpm` / `cargo` 在 `adlo/` 下执行（`pnpm --dir frontend ...` 即 `adlo/frontend`）。不确定 cwd 时在仓库根用 `pnpm run adlo -- <adlo-script>`（或 `-- cargo ...`），由根包装自动切到 `adlo/`。
+> **文档基准：** 本技能所有 `docs/...` 以仓库根（`adlo/` 的父目录）为基准；`adlo/docs/` 不另建目录。命令基准：`git` 在仓库根；`pnpm` / `cargo` 在 `adlo/` 下执行。不确定 cwd 时在仓库根用 `pnpm run adlo -- <adlo-script>`（或 `-- cargo ...`），由根包装自动切到 `adlo/`。
+>
+> **现行命令（Rune 迁移后）**：日常静态门禁 `check:fast` / `check:repo`，脚本测试 `test:scripts`，Rust 定向/全量测试 `cargo test -p <crate>` / `cargo test --workspace`（全量需批准），桌面无头回归 `e2e:rune`；旧 `check:changed` / `check:review:since` / `test:one` / `dev:tauri` / `dev:preview` 已随 Tauri/React 移除，下文的历史 P4 流程表述按此等价替换。
 
 ## 0. 章节路由
 
@@ -87,7 +89,7 @@ agent_created: true
 - **位置：** `docs/root-cause-to-close/YYYY-MM/progress-YYYY-MM-DD-HHmmss.md`；模板 `docs/root-cause-to-close/_template.md`。
 - **状态：** `待处理 → 进行中 → 待用户确认 → 已完成`。自动化 / 日志通过只到 `待用户确认`；`已完成` 只在用户确认已解决后标记。
 - **时机：** 开工前列出全部事项（含中途新增）；进入 P0 置 `进行中`；每阶段 / Step 完成**立即**写结论、证据、决策理由、下一步；上下文压缩前确认已落盘；P6 前通读确认状态。用户提新任务立即追加 `待处理` 并告知；重排优先级则旧事项备注「已暂停 — 重排至 [新事项]」。
-- **只留一份当前状态：** 每轮用 `check:changed` / Vitest 输出校对数字；旧轮结论压成一行（状态 + 最新计数 + 验证出处），新结论原地替换旧文案，不新增平行小节。
+- **只留一份当前状态：** 每轮用 `check:fast` / `check:repo` 与测试输出校对数字；旧轮结论压成一行（状态 + 最新计数 + 验证出处），新结论原地替换旧文案，不新增平行小节。
 - **数字：** 测试数、行数、轮次、条数必须来自命令输出或重新计数。循环期引用失败数时同时写当时用例总数（如 `4 failed | 23 passed`（当时 27 条））。证据数字只在最终门禁跑完后粘贴一次；先填预期值再改会让计数漂移。提交数写 `git log --oneline <base>..HEAD`，不写总数。
 - **子代理报告：** 命名与报告契约见 `references/review-brief.md` §6；返回消息只给路径 + ≤5 行摘要 + `需修复项：N`。主代理收到后：先运行 `pnpm --dir adlo run review:report -- check <报告路径>` 验证物证，再正文转写关键信息 + 正文索引报告路径（缺一不可）。
 
@@ -149,7 +151,7 @@ agent_created: true
 
 加了日志 / 埋点必须产生一次日志再下结论；「加完即认为生效」不算验证。
 
-1. **按手册启动：** 读 `docs/development/logs.md` §1，用 CLI 加日志：桌面 `pnpm dev:tauri -- --log-level trace --terminal-log-mode multi`；浏览器 `pnpm dev:preview -- ...`；双端 `pnpm dev:both -- ...`。`--` 不可省；设过 `RUST_LOG` 先 unset（硬顶）。启动后先断言 `[ADL-LOG]` / `[ADL-CLI]` 行（session-only，重启即失效）。
+1. **按手册启动：** 读 `docs/development/logs.md` §1，用 CLI/env 加日志：设置 `$env:ADL_LOG_LEVEL='trace'`、`$env:ADL_CLI_LOG_MODE='multi'` 后运行 `pnpm run dev`（`run-rune-surface.mjs` 启动隔离 `adl-server` + `adlo-rune`），或直接以 `--log-level trace --terminal-log-mode multi` 启动 `adl-server` 并手动设置 `ADL_SERVER_URL`。设过 `RUST_LOG` 先 unset（硬顶）。启动后先断言 `[rune-dev] server=` 与日志中的 `[ADL-LOG]` / `[ADL-CLI]` 行（session-only，重启即失效）。
 2. **触发（二选一）：**
    - A. 有自动化能力（优先环境内置 browser 工具，否则 `playwright-cli`；见 `references/playwright-cli-experience.md`）→ 自己驱动，复现后读最新日志断言。
    - B. 无能力 → 用户当「手」：给编号步骤（启动模式 → 打开地址 / 窗口 → 点击 → 看什么）并声明预期日志文件与标记；等用户回复「操作完成」后再读日志。
@@ -159,10 +161,10 @@ agent_created: true
 
 ### 2.6 测试协议（分级执行）
 
-- **定位范围：** `git diff --name-only` → Rust 按 crate（`cargo test -p <crate>`）、前端按 `__tests__/` 相关文件（`pnpm --dir frontend run test:one -- <file…>`）；保持 clippy / tsc 通过（`cargo check` 不单跑，clippy 已覆盖编译）。
-- **默认只跑受影响部分：** 修复后、每轮审查后、收尾均同。全量（`cargo test --workspace` / 前端全量 `test`）仅在变更面广或分级已通过需兜底时、经用户同意后跑；前后端两组放在同一条消息里并行跑。
-- **先单后全：** 迭代期与 P3 只跑受影响单文件（`test:one`）；完整 `check:changed`（含 vitest）只在 P4 退出前与 P6 提交前（文档同步后）各跑一次。
-- **仅文档增量 / 已提交后只改文档：** `check:changed` 在 `<adlo>/.adl-instance/check-changed-tests.json` 记录最近一次含测试完整通过的非文档代码摘要；相对 base 的非文档变更摘要不变（例如 P5 只改 `docs/**`、进度文件、治理文档或原型）时自动跳过 vitest 与 Rust 测试，仍跑静态与文档检查。也可显式加 `--skip-tests`；需要强制含测试时改动任一非文档文件或删除该缓存文件。进度文件记录上一轮含测试门禁的时间/提交。不带 `--base` 时缓存仍按当前 base 解析后的 diff 计算摘要，代码未变即命中。
+- **定位范围：** `git diff --name-only` → Rust 按 crate/包（`cargo test -p <crate>`，Rune 模型 `cargo test -p adlo-rune --lib`）、脚本按 `adlo/scripts/*.test.mjs`（`pnpm --dir adlo run test:scripts` 或 `node --test` 单文件）；保持 clippy 与 `cargo check` 通过。
+- **默认只跑受影响部分：** 修复后、每轮审查后、收尾均同。全量（`cargo test --workspace` / `check:all`）仅在变更面广或分级已通过需兜底时、经用户同意后跑。
+- **先单后全：** 迭代期与 P3 只跑受影响单文件/crate；完整 `check:repo` + `test:scripts` 只在 P4 退出前与 P6 提交前（文档同步后）各跑一次；`check:all`（全量）需用户批准。
+- **仅文档增量 / 已提交后只改文档：** 纯文档改动跑 `pnpm --dir adlo run check:repo`（docs-links / doc-source-paths / docs-index / readme-parity / skills 等）与 `check:stale-terms` 即可，不重跑 Rust 全量测试；进度文件记录上一轮含测试门禁的时间/提交。
 - **新用例先红后绿**（`tdd`）：写用例后先确认它按预期原因失败（RED），再改实现变绿；不先写一排测试再实现。**回归用例交付前做删除性推演：** 用 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file>`（或 `--revert-hunk <file>:<hunk|start-end>`）在隔离临时副本中回退选中文件/差异 hunk 跑单用例，确认输出 `PASS` 且原因是真实失败断言（`Tests no tests` / 依赖解析失败等收集错误不算 RED）并记录实际回退行范围；活工作树不会被修改。进度文件记「回退后：<用例名> 变红」。只有实跑过回退证据才算回归保护；没有就按未验证处理。
 - **工具失败：** 只修工具报告的问题；自动修复引入新变更则重跑类型检查；3 次不通过 → 停并报告等指示。
 - **flaky：** 疑似用例连跑 5 次，≤2 败视为 flaky（验收排除并记录），>2 败视为真失败。
@@ -189,8 +191,8 @@ agent_created: true
    - **正确接缝才建测试：** 接缝太浅（单调用者、私有方法 / 内部字段唯一断言）不建假信心用例，记为架构发现（写入进度文件）；若因此无法锁定回归且需要大改架构，按 §1.1 走 Matt 流程。无自动化条件则用一次性复现脚本。
 2. **在源头一次只改一处**（最小修复），不顺手改进；重构留 P4 / 独立任务。
 3. **搜同类根因模式并一并处理**；替换旧门控/流程语义，或调整展示上限/过滤条件/托管环境策略时，全仓回扫旧术语的代码注释、i18n 帮助文案、测试标题/夹具与 ADR/GLOSSARY（含未进 diff 调用方；文档类漂移记 P5 台账）；语义翻转时把旧措辞登记到 `adlo/scripts/check-stale-terms.mjs` 的 `STALE_TERMS`（代码树自动拦截），并在进入 P3 前运行 `pnpm --dir adlo run check-stale-terms -- --grep "<旧行为短语>"` 确认全仓代码树零命中（退出码 0）并记入进度文件。
-4. **加验证日志**（进出、转换前后值、错误路径、依赖假设），加完必须触发一次（见 §2.5）。临时日志用 `[DBG-xxxx]`；`check:changed` 的 source-hygiene 会拦截未豁免的 debug-tag——诊断期在该行尾加 `hygiene-allow`，P6 仍按前缀清零；或改用 `debugLogCollector` 收集的普通 `console` 输出。
-5. **先跑秒级前置再进 P3：** `pnpm --dir adlo run check:fast`（comment-claims / dead-code / Rust pub docs / script lint）与 `pnpm --dir adlo/frontend run lint:changed:fix`（仅本轮改动文件；格式 / ESLint 自动修复），通过后记进度文件 → P3。避免把注释断言、死导出或格式问题拖到耗时更长的 `check:slice` / `check:review` 才暴露。
+4. **加验证日志**（进出、转换前后值、错误路径、依赖假设），加完必须触发一次（见 §2.5）。临时日志用 `[DBG-xxxx]`；`check-source-hygiene` 会拦截未豁免的 debug-tag——诊断期在该行尾加 `hygiene-allow`，P6 仍按前缀清零；Rune 原生壳无 console 收集器，用 tracing/`eprintln` 或日志文件输出。
+5. **先跑秒级前置再进 P3：** `pnpm --dir adlo run check:fast`（comment-claims / rune-i18n / dead-code / Rust pub docs / script lint）与 `cargo fmt --all -- --check`，通过后记进度文件 → P3。避免把注释断言、死导出或格式问题拖到耗时更长的门禁才暴露。
 
 **Exit criteria：** 失败测试已建并看过 RED（或已按接缝规则记为架构发现）**且**源头单点改动完成 **且**同类根因已扫 **且**验证日志已加并触发。
 
@@ -206,19 +208,19 @@ agent_created: true
 
 **证据铁律：** 宣告通过必须引用本轮刚跑的命令 + 输出（含退出码 / 计数）；旧输出、子代理口头「已通过」、局部检查都不算。
 
-1. **补日志与秒级前置**（P2A 已加则跳过）：格式 `[时间戳] [级别] [组件::函数] 消息 — 键=值`；DEBUG 路径追踪 / INFO 状态转换 / WARN 预期异常 / ERROR 意外失败。若尚未跑过 `check:fast` / `lint:changed:fix`，先补跑再进入触发验证。
+1. **补日志与秒级前置**（P2A 已加则跳过）：格式 `[时间戳] [级别] [组件::函数] 消息 — 键=值`；DEBUG 路径追踪 / INFO 状态转换 / WARN 预期异常 / ERROR 意外失败。若尚未跑过 `check:fast` / `cargo fmt --all -- --check`，先补跑再进入触发验证。
 2. **触发验证：** 有自动化能力则自己驱动（§2.5）；否则用户当「手」（编号步骤，等「操作完成」再读日志）；**不预告成功**；记进度文件。修复后重跑 P0 原始（未最小化）反馈环，确认用户原症状消失。
-   - **后端接口**（不起桌面壳）：`pnpm --dir adlo run serve:server`——先构建 `adl-server`，再以临时数据目录启动，打印 URL 与 `proxyEffective`；用当前构建的二进制，不手跑旧二进制。
-   - **UI / 主题：** 在真实浏览器 / WebView 读 `getComputedStyle`（亮暗两套都读），把 color / background / 关键变量写入进度文件。CSS 文本断言、截图、肉眼判断都不能替代 computed style。
+   - **后端接口**（不起桌面壳）：`pnpm --dir adlo run serve:server`——启动独立 `adl-server`（临时数据目录）并打印地址；用当前构建的二进制，不手跑旧二进制。
+   - **Rune UI / 主题：** 用无头场景 `adlo-rune --scene <scene> --tree <json> --snap <png>` 核对结构与文案，亮暗主题由 `theme.rs` token 覆盖；真实窗口视觉与交互交用户按编号步骤确认，日志/端点状态写入进度文件。
    - **进程 / 环境：** 用真实子进程或终端验证最终二进制 / 最终快照；纯函数单测不能替代。
-   - **桌面专属分支**（`isTauriShell` / WebView2 / 原生对话框 / 仅桌面可见）：二选一并在进度文件记录：① `pnpm run e2e`（或 `e2e:build` + 单 spec）；② 编号用户手动步骤并以用户回复为准。浏览器 + mock 单测不能证明桌面端行为。
+   - **桌面专属分支**（CEF 浏览器 / 原生对话框 / 系统媒体会话 / 仅桌面可见）：二选一并在进度文件记录：① `pnpm --dir adlo run e2e:rune` + 针对性的 `cargo test -p adlo-rune --lib` / `--cef-smoke`；② 编号用户手动步骤并以用户回复为准。Rune 单测与 Web 降级路径不能证明桌面端行为。
 3. **日志分析**（只取最新）：预期条目在 → 生效；错误条目 → 边界缺口；条目缺失 → 路径未触发；意外模式 → 假设错。
 4. **分流：**
    - 通过（日志 + 触发方双确认）→ 状态置 `待用户确认`；`已完成` 只在用户确认后标记。停下走 P3→P4 门控。
    - 部分有效 → 回 P2 补缺口并记录。
    - 无效 / 回归 → 记录后按 方案 → 代码 → 方法 → 架构 逐层排查。
    - 用户说没解决 → 记「用户报告无效」进失败迭代（最多 3 轮；到第 4 轮直接升级报告）。
-   - 用户报视觉差异但自动化无法复现 → 先索要截图 / 录屏 + 精确步骤（注明浏览器预览还是 Tauri 桌面），确认前不改设计数值试探；「未复现」与「已修复」分开记录。
+   - 用户报视觉差异但自动化无法复现 → 先索要截图 / 录屏 + 精确步骤（注明 Rune 桌面还是 Web 模式），确认前不改设计数值试探；「未复现」与「已修复」分开记录。
 
 ### P3→P4 门控（用户批准后才进 P4）
 
@@ -236,7 +238,7 @@ P3 自动化通过后必须停下，按 §2.2 用 grilling 轮次报告验证结
 
 - **范围边界：** P4 只修**代码与代码内注释**；`GLOSSARY.md`、`docs/**`、`.agents|.opencode|.trae/**` 等文档工件留 P5（或只作需求真源）。P4 发现的文档过期当场写进进度文件 P5 待办台账（文件:行 + 修法 + 来源 F#；审查报告统一用独占行 `- P5 台账：…` 标注，`check-review-gate --phase exit` 会校验进度表非空），不送进下一轮快照。
 - **顺序门控（铁律）：** R1（正确性，双轴 Spec + Standards）达到本轮零问题后才进 R2（清理）；两轮各自循环到子代理报告「需修复项：0」，自判/改动小/跳过派发均不算通过。派发 R2 前跑 `node adlo/scripts/check-review-gate.mjs --phase r2`，进入 P5 前跑 `--phase exit`。
-- **每轮循环：** `审查 → 4d 逐项验证（默认修；误报/有据保留记理由）→ 4e 修复 → rev 递增并重生成最新快照 → 同范围复审`；可用 `review-snapshot.mjs --phase r1|r2 --rev <N>` 一键快照，每轮生成快照前跑 `check:review`（静态），仅收尾候选轮跑完整 `check:changed`。
+- **每轮循环：** `审查 → 4d 逐项验证（默认修；误报/有据保留记理由）→ 4e 修复 → rev 递增并重生成最新快照 → 同范围复审`；可用 `review-snapshot.mjs --phase r1|r2 --rev <N>` 一键快照，每轮生成快照前跑 `check:fast`（静态），仅收尾候选轮跑完整 `check:repo`（必要时 `check:all` 获批）。
 - **Exit criteria：** 已批准收尾（P3→P4 门控通过或已授权直进）且 R1 零问题且 R2 零问题且分级测试通过。**最终状态证据：** 最后一次端到端 / 视觉验证后若又改代码，必须在最终快照上重跑对应验证并记录命令与时间。
 
 ## P5：文档同步（强制检查，可「无需更新」但不可跳过）
@@ -245,7 +247,7 @@ P3 自动化通过后必须停下，按 §2.2 用 grilling 轮次报告验证结
 
 逐项表态「需要 / 无需 + 理由」，记入进度文件；「变更小」/ 计划文档 / commit 信息不算表态。UI 引入可复用模式或修正规范时更新 `docs/design-system/` 与对应手册；用户可感知行为 / 术语变化时同步 `GLOSSARY.md` 与 `docs/adr/`。
 
-**Exit criteria：** 十类文档逐项表态，更新文件已列出，三目录哈希一致，索引已登记；新建进度文档在最终 `check:changed` 前 `git add`（文档链接只认已跟踪路径）。完成后直接进 P6（结算性工作，无需再批）。
+**Exit criteria：** 十类文档逐项表态，更新文件已列出，三目录哈希一致，索引已登记；新建进度文档在最终 `check:repo` 前 `git add`（文档链接只认已跟踪路径）。完成后直接进 P6（结算性工作，无需再批）。
 
 ## P6：清理 + 总结
 
@@ -272,7 +274,7 @@ P3 自动化通过后必须停下，按 §2.2 用 grilling 轮次报告验证结
 - `receiving-code-review` — P4 4d 审查反馈接收、验证与有据 pushback
 - `requesting-code-review` — P4 派发审查子代理：crafted context、不传会话历史、不自审替代
 - `verification-before-completion` — 宣告成功前以新证据验证（P3 / P6）
-- `run-project-surfaces` — 按手册启动 Tauri / 浏览器 / 双端（启动器，不代操作）
+- `run-project-surfaces` — 按手册启动 Rune 桌面 / 无头场景 / `e2e:rune`（启动器，不代操作）
 - `playwright-cli` — 浏览器模式自动化触发；经验见 `references/playwright-cli-experience.md`
 - 规则 `mandatory-testing`（`.agents/rules/mandatory-testing.md`）— 每次变更的验收流程；与本技能测试协议互补（前者轻量、后者收尾兜底）
 - 外部可选（引入前先与用户确认）：Playwright MCP、WebdriverIO `@wdio/tauri-service`

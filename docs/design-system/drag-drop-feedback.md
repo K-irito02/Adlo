@@ -1,5 +1,7 @@
 # 拖拽落点反馈与抬起副本
 
+> 实现说明：文中 WebView2/React 相关说明来自已删除的旧前端；设计模式仍适用，当前实现以 Rune 壳交互与 `theme.rs` token 为准。
+
 > 适用范围：面板内列表/树的内部拖拽（书签目录、已打开标签页、右侧「文件」面板导航树）。不覆盖 HTML5 文件拖入。右侧「变更」面板**不支持**内部拖拽（只共享目录显示顺序）。
 
 ## 放入（Drop Into）
@@ -36,5 +38,5 @@
 
 ## 输入方式
 
-- 桌面 WebView2 默认 `dragDropEnabled: true` 会拦截 HTML5 DnD；内部拖拽统一使用 Pointer Events（4px 阈值 + `elementFromPoint`），保留原生文件/文件夹拖入。
+- 内部拖拽统一使用 Pointer Events（4px 阈值 + 命中检测），保留原生文件/文件夹拖入；不再存在 WebView2 原生子窗口拦截。
 - CSS 文本断言不能验证实际视觉；亮暗主题需读取 `getComputedStyle`。

@@ -113,14 +113,14 @@
 |----------|--------|------|
 | `codegraph-knowledge-graph` | `codegraph-knowledge-graph` | 查询本地 CodeGraph 代码知识图谱，追踪符号、调用链与变更影响范围；需要理解代码结构、追踪调用关系或评估变更影响时优先使用，替代逐文件 `grep` / 读取。 |
 | `architecture-deepening` | `architecture-deepening` | 当用户要寻找并修复代码库的「加深机会」（架构摩擦、浅模块、接缝/适配器、性能与电脑资源消耗）时使用：按 codebase-design 审视并产出 HTML 可视化报告（含性能/资源权衡）→ 走 Matt Pocock 流程（grill-with-docs → to-spec/to-tickets → implement/tdd/code-review）解决选中项 → 循环执行双轴审查（Spec + Standards：仓库规约、判断项、气味基线、副作用与安全、预存问题、优化机会、死代码、冗余守卫、多余防御）至零问题 → 自包含 Phase 5/6 文档同步、清理与归档总结（活动进度存 `docs/architecture/deepening/current/`，结算归档在 `docs/architecture/reviews/`）。触发词：加深机会、架构审视、架构优化、性能优化、资源占用、双轴审查。 |
-| `adlo-release` | `adlo-release` | 发布 Adlo 桌面应用新版本：按 SemVer 判断并建议版本号（经用户确认后 `release:bump` 同步三处版本号，`tauri.conf` + 两个 `package.json`，Cargo workspace 版本不动）、`release:build` 产出 NSIS + minisign 签名、`release:publish` 双源（GitHub + Gitee）发布并更新 `latest.json`、`release:verify` 自检两个更新源；写发布说明前自动收集上次发布以来关闭的 issue、合并的 PR 与提交，整理成简洁友好的更新内容并交用户确认；发布说明确认后做演示视频需求预判（仅内部记录）；正式发布后只提示并询问，未经用户明确批准不得制作更新说明图或演示视频，批准后按获批范围交接对应产线；也覆盖只构建不发布与离线验签。用户说发版、打 tag、升版本号、该升哪个版本、版本号怎么定、同步 Gitee、补发 Release、整理发布说明、生成发布说明、更新内容、更新说明图、版本演示视频时使用。 |
-| `desktop-e2e-wdio` | `desktop-e2e-wdio` | 当需要验证 Tauri 桌面端真实交互（原生点击、窗口/面板、窗口几何、真实 IPC）、运行桌面冒烟、排查 WDIO 的 5s 超时/窗口焦点警告/adl-server 残留，或维护 `adlo/e2e/` 时使用；用 embedded WebDriver 驱动真实窗口，无需 `tauri-driver`/`msedgedriver`，不进 `check:all`。 |
+| `adlo-release` | `adlo-release` | 发布 Adlo 桌面应用新版本：按 SemVer 判断并建议版本号（经用户确认后同步 `rune-app/rune.conf.json` 与 `adlo/package.json`，Cargo workspace 版本不动）、Rune 独立打包链（`rune:package` / `rune:nsis --build` / `rune:release`）产出 NSIS + minisign 签名与双源 `latest.json` 清单并离线验签；写发布说明前自动收集上次发布以来关闭的 issue、合并的 PR 与提交，整理成简洁友好的更新内容并交用户确认；发布说明确认后做演示视频需求预判（仅内部记录）；正式发布后只提示并询问，未经用户明确批准不得制作更新说明图或演示视频，批准后按获批范围交接对应产线；也覆盖只构建不发布与离线验签。用户说发版、打 tag、升版本号、该升哪个版本、版本号怎么定、同步 Gitee、补发 Release、整理发布说明、生成发布说明、更新内容、更新说明图、版本演示视频时使用。 |
+| `desktop-e2e-wdio` | `desktop-e2e-wdio` | Rune 桌面端无头 E2E 冒烟（`e2e:rune`）：构建 `adlo-rune` 后逐一运行 shell/ready/wizard/workspace/terminal/browser/error 场景并校验 `--tree` 渲染树非空；用于 Rune 界面/启动流程改动回归、排查无头场景失败；旧 `@wdio/tauri-service` / `adlo/e2e/` 已随 Tauri 移除，桌面 UI 仍由用户做真实窗口验收，不进 `check:all`。 |
 | `documentation-organizer` | `documentation-organizer` | 将项目文档整理为清晰、规范的层级结构；用户要求整理文档、清理文档结构、修复散乱文档文件或建立文档约定时调用。 |
 | `governance-audit` | `governance-audit` | 审计并同步治理文档（规则文件、`AGENTS.md`、各级 README、根文档、docs 目录、工程基线）以及三个规则目录与三个技能目录，输出发现并在获批后修复；不用于源码审计。 |
 | `learn` | `learn` | 分析代码库以发现模式、约定与架构决策，并生成项目规则文件；用户要求“从这个项目学习”“提取项目规则”“发现模式”或“自动生成规则”时调用。 |
 | `parallel-branch-development` | `parallel-branch-development` | 多会话 / 多 agent 并行开发本仓库时使用：开工环境自检、新建或复用分支工作树、隔离与保留约定；本技能即唯一真源（全文自包含）。 |
 | `root-cause-to-close` | `root-cause-to-close` | 当 Bug、测试失败、回归、偶发或性能问题需要先定位根因再修复时使用；也用于已完成会话的收尾——R1/R2 审查、文档同步、清理与总结。新功能、新需求与重大 / 庞大改动先走 Matt Pocock 流程（`ask-matt`：`grill-with-docs` → `to-spec` / `to-tickets` → `implement`，巨大迷雾事项先 `wayfinder`），再由本技能负责 P3–P6；用户决策按 grilling 轮次提问。不适用于琐碎改动。 |
-| `run-project-surfaces` | `run-project-surfaces` | 启动 Adlo 的三种运行模式（浏览器预览、Tauri 桌面、双端并行），按工作树分配稳定 dev 端口（主工作树 5173、slot-N → 5173+N）并校验实例令牌并统一管理子进程生命周期；用户要求运行、启动或预览应用时使用。 |
+| `run-project-surfaces` | `run-project-surfaces` | 启动与验证 Adlo 的 Rune 运行界面：桌面开发实例（隔离 `adl-server` + `adlo-rune`）、wasm32 编译检查、无头场景与 `e2e:rune`，统一管理子进程生命周期；用户要求运行、启动或预览应用时使用。 |
 
 ### 4.4 Matt Pocock 技能（27）
 

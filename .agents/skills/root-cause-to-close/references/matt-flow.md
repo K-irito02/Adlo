@@ -19,7 +19,7 @@
    - **巨大 / 迷雾 / 超出单会话（greenfield、重大改动、方向不明）：** 先 `wayfinder`（GitHub 上 `wayfinder:map` 地图 + 子决策票；类型 `research|prototype|grilling|task`；原生 blocking；每会话最多解决一票，research 除外）→ 地图清晰后交 `to-spec` → `to-tickets` → `implement` / `implement-spec`。若发现实际很小，直接 `implement`。
 4. **实施（`implement` / `implement-spec`）**
    - 逐票调用 `tdd`（红 → 绿，一次一个垂直切片；测试走约定公共接缝；期望值来自独立真源；mock 符合真实依赖契约）。
-   - 经常跑类型检查与单文件测试；本仓全量门禁 / 全量测试需用户批准（日常 `check:changed`，最终门禁由本技能 P4/P6 负责）。
+   - 经常跑静态检查与定向测试；本仓全量门禁 / 全量测试需用户批准（日常 `check:fast` / `check:repo` / `cargo test -p <crate>` / `test:scripts`，最终门禁由本技能 P4/P6 负责）。
    - 实施完成后调用 `code-review`（Standards + Spec 双轴、并行子代理、分离汇报）；不过本仓收尾仍以本技能 P4 的 R1/R2 顺序门控与报告契约为准。
 5. **复盘（`retro`）**
    - 构建结束后在同一会话（清上下文前）跑 `retro`，只提对 agent 环境的改进（导航指针、自动检查、审查规范、steering、工具）。

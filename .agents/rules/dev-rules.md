@@ -13,12 +13,11 @@ alwaysApply: true
 
 代码变更完成后，**必须自动触发结束验收流程**。流程与命令清单以 [quality-gates.md](./quality-gates.md) 为唯一真源（默认只跑受影响范围；全量需用户批准），分层与修复约束见 [mandatory-testing.md](./mandatory-testing.md)。
 
-- 前端命令一律带目录：在 `adlo/` 执行 `pnpm --dir frontend run check:changed`；在仓库根执行 `pnpm --dir adlo/frontend run check:changed`（仓库根没有 `package.json`）。
-- 全量/发布门禁（`check:full`、`check:all`、`cargo test --workspace`、`cargo tauri build`）执行前必须通知用户并获批准。
-- 前端格式化配置以 `adlo/frontend/` 下的 `.prettierrc` / `.prettierignore` 为准（根目录同名文件不生效）。
+- 命令基准：在 `adlo/` 执行时直接写 `pnpm run <script>` / `cargo ...`；在仓库根写 `pnpm --dir adlo run <script>`，或用根包装 `pnpm run adlo -- <script>`。
+- 全量/发布门禁（`check:all`、`cargo test --workspace`、`cargo clippy --workspace`）执行前必须通知用户并获批准。
+- 脚本格式化/检查以 `adlo/scripts/` 与 `adlo/package.json` 为准；不要引用已删除的 `adlo/frontend/scripts` 或 `check:changed`。
 - **提交遇 `.git/index.lock`**：pre-commit 会在 hook 内 `git add` 规范化后的文件，Windows 上偶发锁释放滞后。不要删锁文件；等待 3–5 秒重试同一提交，连续 3 次仍失败再报告用户。
-- **提交在 lint-staged 清理后无步骤名地 exit 1**：hook 进程可能在 lint-staged 收尾阶段被 MSYS/Node 异常终止（无 `[pre-commit] FAILED at step` 输出）。等待 3–5 秒重试；仍失败时先跑 `git hook run pre-commit` 验证 hook 本身（exit 0 即属 git/MSYS 侧偶发），再重试。不要 `--no-verify`。
-- **提交在 lint-staged 报「参数太长」**：Windows `cmd.exe` 参数上限约 8191 字符，68+ 前端文件的大提交会让 prettier 失败；`.husky/pre-commit` 已显式传 `--max-arg-length 4096` 提前分块。不要拆提交或 `--no-verify`；若仍失败先确认该参数未丢，再报告用户。
+- 不要 `--no-verify`；hook 无步骤名地 exit 1 时先跑 `git hook run pre-commit` 验证 hook 本身再重试。
 
 ## 询问卡片机制
 
@@ -36,11 +35,11 @@ alwaysApply: true
 
 ## 终端命令规则
 
-1. **超时基线**：vitest 冷跑预留 ≥300s；`check:changed` 通常约 150s，但 `src/test-setup.ts` 等共享 setup 变更会让 `vitest related` fan-out 到 500+ 文件（约 10–13 min），此时超时设 **1800s**；修复循环可先 `--skip-tests` + 定向测试，最终快照再跑全量。长命令一律显式设 timeout，不依赖默认 120s。
+1. **超时基线**：`cargo test --workspace` / `cargo clippy --workspace` 冷跑预留 ≥600s；`check:repo` 秒级到分钟级；`e2e:rune` 首次构建预留数分钟。长命令一律显式设 timeout，长驻 dev 用后台模式。
 2. **安装源回退**：`pnpm install` 遇网络错误（`error 23` / `ECONNRESET`）时加 `--registry=https://registry.npmmirror.com` 重试。
 3. **退出码判断**：长命令 / 测试不要用 `Select-Object` 等管道判断结果（管道会吞掉原命令退出码）；重定向到文件后读 tail，并用 `$LASTEXITCODE` 判定成败。
 4. **文件操作走专用工具**：列目录用 `glob`、读文件用 `read`、文本检索用 `grep`、写文件用 `write`/`edit`；`Get-Content`、`Select-String`、`Get-ChildItem -Recurse` 会被 shell 规则拒绝并中断命令。
-5. **编辑锚点**：`edit` 用短唯一锚点；大块 JSX/Rust/转义文本分步小改，勿整块复制；`edit` 报 `oldString` 不存在时先 `read` 当前片段再重试，不要凭记忆猜。
+5. **编辑锚点**：`edit` 用短唯一锚点；大块 Rust/Rune/转义文本分步小改，勿整块复制；`edit` 报 `oldString` 不存在时先 `read` 当前片段再重试，不要凭记忆猜。
 
 ## 代码修改规则
 
@@ -50,25 +49,24 @@ alwaysApply: true
 
 ### i18n 全覆盖
 
-所有 UI 展示文本必须使用 i18n key，禁止硬编码中英文：
-- 按钮标签、Tooltip、aria-label、占位符、空状态、加载状态、错误提示
+所有 UI 展示文本必须走 i18n 词表（`adlo/rune-app/i18n/catalog.json` 中英成对），禁止硬编码中英文：
+- 按钮标签、Tooltip、aria/role 标签、占位符、空状态、加载状态、错误提示
 - 过滤器标签、卡片内容、相对时间、日期格式
-- 条件渲染中的标签映射（如 sectionLabels 对象）
-
-工具函数内包含展示文本的必须支持 locale 感知（接受 locale 参数）。过滤器/列表定义必须在组件函数体内（在 `useTCopy()` 之后）以访问 `t` 对象。语言切换时标题行/路径栏的渲染条件必须使用稳定性 fallback（优先使用 `activeCiWorkspaceId` 等稳定 store ID，而非易变列表）。
+- 静态模板用 `text` / `raw_text` 或命名 key；动态用户数据（路径、文件名、标题、补丁、剪贴板、编辑器行等）用 `dynamic_text`，不参与翻译
+- 新增/修改词表后运行 `node scripts/gen-rune-i18n.mjs` 生成 `i18n_catalog.rs`；`check-rune-i18n` 与 `gen-rune-i18n --check` 会拦截漂移
 
 ### 空状态文本格式
 
 - **禁止句号结尾**：所有空状态文字提示结尾不得有句号 "。" 或英文句点 "."
 - **居中显示**：空状态文字必须在各自显示区域内水平居中
-- 使用统一 `EmptyRow` 组件（`components/LoadingRow.tsx`）展示空状态
+- 复用现有共享组件/样式模式，不在单个面板另造一套
 
 ### 影响评估
 
 变更前：
 1. 识别涉及模块与依赖
 2. 设计完整测试用例，覆盖相关功能路径
-3. 评估对双端一致性（Tauri / 浏览器模式）的影响
+3. 评估对双端一致性（Rune 桌面 / Web 模式）的影响
 
 ### 风险把控
 
@@ -90,55 +88,40 @@ alwaysApply: true
 
 | 现象 | 常见根因 | 检查方法 |
 |------|---------|---------|
-| 启动期窗口"未响应" | **Tauri 同步命令阻塞主线程**（文件 I/O、git 子进程等） | 检查是否有 `#[tauri::command] pub fn`（非 async）执行 I/O 操作；查看 Rust 日志中窗口消息是否有长间隙 |
-| 覆盖层动画卡顿 | 主线程 CPU 争用 | 检查动画帧率日志、主线程阻塞帧 |
-| 覆盖层期间加载光标 | CSS cursor 属性沿 DOM 级联 | 检查覆盖层元素的 `cursor` 计算值 |
-| 浅色主题下覆盖层空白/动画不显示 | `transferControlToOffscreen()` 重复调用崩溃 | 检查 canvas 组件的 useEffect 依赖项是否包含颜色 props；主题切换时 effect 是否重新执行 |
+| 桌面壳界面不刷新/卡顿 | Rune 状态更新未唤醒重渲染或阻塞调用 | 检查 `Latest`/队列驱动与主线程阻塞；用 `--scene <scene> --tree` 核对结构与状态 |
+| 后端接口 500/前端显示连接失败 | `adl-server` 未启动、`ADL_SERVER_URL` 不一致或 handler 错误 | 看 `[rune-dev] server=`、`/health`、`adl-server` 日志与 `AppError` 映射 |
+| CEF 浏览器无画面 | 引擎未安装/启动失败或帧回读失败 | 查 `env-hosted/cef`、`ADLO_BROWSER_ENGINE_SOCKET`、引擎日志与 `--cef-smoke` 报告 |
 | NSIS 安装钩子探针误杀宿主进程 | 默认 `ADL_SIDECAR_IMAGE` 执行 taskkill | 用 `scripts/nsis-hook-probe.mjs`（传假进程名）运行探针 |
 
 ### 无法定位根因时的调试手段
 
 无法定位根因时，不要凭空猜测。按以下优先级执行：
 
-1. **调试日志收起器**（最高优先级）：在代码中添加 `console.log/warn/error/info/debug` 输出调试信息（无需特殊前缀）。应用启动后通过右上角"复制调试日志"按钮查看，或直接查看日志文件（debug 构建均落 `<仓库根>/.adl-logs/`：Tauri 桌面壳 `debug-logs*.txt`、浏览器模式 `debug-logs-browser*.txt`；后端引擎另在 `<仓库根>/adlo/.adl-logs/adl-server-logs*.txt`）。控制台可执行 `__clearDebugLogs()` 清除旧日志，`__exportDebugLogs()` 手动导出。
-2. **复制调试日志**：引导用户通过界面上的"复制调试日志"按钮获取调试信息。
-3. **其他调试手段**：在前述方式不可行时，采用合适的替代调试方案。
+1. **无头场景树**：`adlo-rune --scene <scene> --tree <json>` 或 `pnpm run e2e:rune`，核对渲染结构与状态。
+2. **日志文件**：`adl-server` 日志（debug `<worktree>/adlo/.adl-logs/`；dev 启动器临时数据根 `logs/`；release `<data_root>/logs/`），用 `log:tail` 或 `read` 查看；详见 [日志手册](../../docs/development/logs.md)。
+3. **端点/数据取证**：`/app/info`、`/health`、`/env/status` 与数据根文件；CEF 浏览器数据在 `<data_root>/browser/rune-profile*`。
+4. **其他调试手段**：在前述方式不可行时，采用合适的替代调试方案（例如对照测试或最小复现脚本）。
 
-详见 [adlo/AGENTS.md](../../adlo/AGENTS.md#调试工具)。
+详见 [adlo/AGENTS.md](../../adlo/AGENTS.md#调试工具) 与 [session-evidence.md](../../docs/agents/session-evidence.md)。
 
 ## 编码风格规范
 
-### TypeScript 风格
-- **禁止 `any`**：使用精确类型，善用 `unknown` 和 type guard
-- **类型推断优先**：避免不必要的显式类型注解或接口定义
-- **禁止 `else`**：使用提前返回模式
-- **`const` 优先**：禁止 `let` 重赋值，用三元/提前返回替代
-- **禁止 import 别名**：不使用 `import { foo as bar }`
-- **禁止 star import**：不使用 `import * as Foo`
-- **避免不必要的解构**：使用点号保持上下文
-- **函数式方法**：`flatMap`、`filter`、`map` 优先于 `for` 循环
-- **减少中间变量**：内联仅使用一次的值，不预提取单次使用的 helper
-- **Happy Path 模式**：主函数保持 happy path，验证逻辑提取为下方小 helper
-
-### Rust 风格
-- 遵循 `rustfmt` 默认配置
-- **禁止 `unwrap()`**：使用 `?` 运算符或模式匹配
-- 错误类型使用 `thiserror` + `AppError` 统一处理
+### Rust 与脚本
+- 遵循 `rustfmt` 默认配置；**禁止 `unwrap()`**（测试外），使用 `?` 运算符或模式匹配
+- 错误类型使用 `thiserror` + `AppError` 统一处理；禁止裸 `String` 错误跨边界
+- Node 脚本（`adlo/scripts/*.mjs`）遵循现有脚本风格与 `check-script-lint`；禁止新增 `as any` 型弱化或未登记的死导出
+- Rune 客户端 `text(...)` 只接受静态字面量；动态文本走 `raw_text` / `dynamic_text` 并用 `i18n-allow:` 说明原因
 
 ### 注释与断言
 
-注释只写代码与测试能证明的事实。写范围、极值、唯一性时给出证据：数字直接引常量或用「当前实现…」表述；确需保留绝对措辞时在该行加 `claim-allow: <证据>`。`check:changed` 的 comment-claims 会对「必然 / 总是 / 永远 / 唯一 / 全部…都 / 一律」一类措辞要证据。
+注释只写代码与测试能证明的事实。写范围、极值、唯一性时给出证据：数字直接引常量或用「当前实现…」表述；确需保留绝对措辞时在该行加 `claim-allow: <证据>`。`check:comment-claims` 会对「必然 / 总是 / 永远 / 唯一 / 全部…都 / 一律」一类措辞要证据。
 
-**可枚举清单不复述**：不要写「三种构建方式 / 四项检查 / 五个成员」这类会随实现变化的清单，改为指向定义处（`见 helper.tsx` / 见对应测试）。两份清单会逐渐漂移，并在复审里变成低价值的逐轮措辞修正。
-
-### 样式与组件边界
-- **禁止跨 feature 复用 BEM 类名**（如 OpenCode 组复用 `.adl-dsh-settings__*`）：各自建命名空间；确实通用的控件样式放共享样式表（`styles/components/`），不要在业务样式里互借。
-- **样式与组件同域**：区域样式放 `styles/regions/<feature>.css`，由 `styles/index.css` 统一 `@import`。
+**可枚举清单不复述**：不要写「三种构建方式 / 四项检查 / 五个成员」这类会随实现变化的清单，改为指向定义处（见对应模块 / 测试）。两份清单会逐渐漂移，并在复审里变成低价值的逐轮措辞修正。
 
 ### Commit 与分支规范
 - **分支命名**：kebab-case，最多 3 个单词，禁止斜杠/类型前缀
 - **Commit 信息**：`type(scope): summary`（feat/fix/docs/chore/refactor/test）
-- Scope 选项：`core` / `frontend` / `rust` / `stores` / `browser` / `terminal` / `ipc` / `docs` / `deps`
+- Scope 选项：`core` / `rune` / `rust` / `browser` / `terminal` / `ipc` / `docs` / `deps`
 - **含特殊字符的提交信息**：用 `write` 工具把消息写到临时文件（UTF-8 无 BOM），再 `git commit -F <文件>`；shell 内联写文件（`Set-Content` / `WriteAllText` / here-string）会被权限拒绝。
 - **多行或含中文标点的提交信息也走 `-F`**：这类 `git commit -m` 偶发被 shell 扫描器以
   `invalid-structure` 拒绝。被拒后不要反复重试同一条
@@ -147,8 +130,8 @@ alwaysApply: true
 ### 并行工作树约束
 - **隔离单位**：一分支 = 一工作树 = 一会话；并发会话各自在 `SourceWorkspace-worktrees/` 下的独立工作树中开发，禁止两个会话共用同一目录
 - **不跨树编辑**：禁止直接修改其他工作树的文件；跨分支协作只通过提交与合并
-- **不共享构建目录**：禁止共享 `CARGO_TARGET_DIR`（dev 脚本按 exe 路径查杀进程，共享后跨槽互杀）
-- **契约单写者**：IPC 四端、store slices/actions、i18n 字典、依赖与构建配置同时只允许一个会话修改
+- **不共享构建目录**：禁止共享 `CARGO_TARGET_DIR`
+- **契约单写者**：HTTP/WS 端点与类型、CEF 线协议、i18n 词表、依赖与构建配置同时只允许一个会话修改
 - **记忆不落分支**：分支工作树内禁止写 `.workbuddy/memory/**`（该目录被 git 跟踪，多分支并行必然冲突）
 - **保留优先**：工作树默认保留（含合并后），清理须用户明确要求
 

@@ -196,7 +196,7 @@ await page.waitForSelector(".adl-sidebar-menu");
 1. 右键菜单高亮（`.is-context-menu-target`）在菜单关闭时立即消失（无子对话框操作）或子对话框关闭时消失（重命名/删除）。
 2. 粘贴操作自动处理目标路径冲突（`-copy1`、`-copy2`...后缀）。
 3. 剪切+粘贴时无论源与目标是否同目录，均使用 duplicate+delete 方式操作（避免 rename 跨文件系统的限制）。
-4. 删除操作通过 `trash` crate（Tauri）或 PowerShell（浏览器）移至系统回收站，非永久删除。
+4. 删除操作由 `adl-server`/系统回收站能力处理（移至系统回收站，非永久删除）；Rune 客户端不直接删文件。
 5. **目录级"放弃更改"需二次确认**：目录会递归执行 `git restore`（失败分支再 `git clean`），一次影响面大，故先弹确认对话框（`changesDiscardDirConfirm`）；文件级"放弃更改"保持即时执行。
 
 ---
@@ -482,7 +482,7 @@ await page
 | 无法预览             | 统一卡片：说明 + 「用系统默认程序打开」（二进制/旧版格式/损坏文档/odp） | `.adl-unsupported-preview`      |
 | 媒体读取失败（删除型） | 「无法读取该文件（文件已删除或读取失败）」+「重试」+ 系统入口       | `.adl-unsupported-preview`      |
 
-- 「用系统默认程序打开」走 `workspace.openInDefaultApp`（桌面 Tauri 命令 / 浏览器预览 `/system/open-file`）；内置解码器不支持的编码（mkv/avi 等）由它交给系统播放器。
+- 「用系统默认程序打开」走桌面原生外壳 / `/system/open-file` 端点；内置解码器不支持的编码（mkv/avi 等）由它交给系统播放器，Web 端按能力降级。
 - 「重试」落在预览所属工作区（不读当前工作区目录）；工作区已从侧栏移除时不回退。
 
 ---

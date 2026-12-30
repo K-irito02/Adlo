@@ -44,7 +44,7 @@ git -C "$WT" diff --stat "$OLD..<new-branch>" -- `  # 6 依赖是否变化
 | ------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------- |
 | 依赖变了没重装            | 第 6 步含 `pnpm-lock.yaml`                     | `pnpm install`                                                          |
 | 依赖变化引发大面积重编    | 第 6 步含 `Cargo.lock` / `Cargo.toml`          | 正常现象，重跑 `pnpm run cargo:check`                                   |
-| **跑了 stale 可执行文件** | 是否直接运行 `target/debug/*.exe`              | 禁止；先 `pnpm run cargo:build` 或 `pnpm run dev:tauri`                 |
+| **跑了 stale 可执行文件** | 是否直接运行 `target/debug/*.exe`              | 禁止；先 `pnpm run cargo:build` 或 `pnpm run dev`                       |
 | 旧分支未跟踪残留          | `git -C "$WT" clean -nd`（干跑，不含 ignored） | 列给用户，由用户决定                                                    |
 | 旧分支 stash 债           | `git -C "$WT" stash list`                      | 记入注册表 `notes`                                                      |
 | CodeGraph 索引仍是旧分支  | `adlo/.codegraph` 存在且刚切过分支             | 删掉该目录后重跑 `pnpm --dir adlo run setup:worktree`（索引不自动跟随） |

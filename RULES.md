@@ -165,9 +165,9 @@ alwaysApply: false
 | 规则文件 | 应用方式 | 约束内容 |
 |----------|----------|----------|
 | `mandatory-testing.md` | 始终 | 结束验收流程与强制红绿测试（不涉及 UI 视觉验证） |
-| `quality-gates.md` | 测试 / 前端 / crates / src-tauri | 测试、类型检查、lint、格式化、迁移与合并前门禁 |
-| `error-handling.md` | 始终 | 错误处理、加载状态与前后端统一动作模式（`AppError` 体系） |
-| `governance-gate-script-ratchet.md` | `adlo/scripts/**`、`adlo/frontend/scripts/**` | 门禁脚本棘轮：diff-only 断言只拦新增、baseline 兜底存量、内联 `no-new-any-allow` opt-out |
+| `quality-gates.md` | `adlo/**` | 测试、格式、lint、迁移与合并前门禁（Rune + Rust workspace） |
+| `error-handling.md` | 始终 | 错误处理、加载状态与服务端/Rune 统一动作模式（`AppError` 体系） |
+| `governance-gate-script-ratchet.md` | `adlo/scripts/**` | 门禁脚本棘轮：diff-only 断言只拦新增、baseline 兜底存量、内联 opt-out |
 | `review-judgements.md` | 按需（审查代理逐条核对） | 跨域审查判断项：越权、分层、凭据、单端、i18n、iframe/WebView、面板归属计数等 |
 
 ### 6.3 操作与验证（3）
@@ -175,20 +175,20 @@ alwaysApply: false
 | 规则文件 | 应用方式 | 约束内容 |
 |----------|----------|----------|
 | `commands.md` | `adlo/**` | 常用命令与环境设置速查（脚本入口） |
-| `desktop-ui-verification.md` | `frontend/**` | 桌面端 UI 验证：改 UI 后必须重启应用确认双端一致 |
+| `desktop-ui-verification.md` | `adlo/rune-app/**` | Rune 界面验证：无头场景 + 真实窗口 + 双端降级边界 |
 | `shell-encoding.md` | 始终 | 终端中文编码与批量替换：禁止内联 CJK 替换、禁止根目录递归扫描 |
 
 ### 6.4 Rust 后端（10）
 
 | 规则文件 | 应用方式 | 约束内容 |
 |----------|----------|----------|
-| `rust-patterns.md` | `crates/**`、`src-tauri/**` | Rust 性能模式（`LazyLock` 缓存等）、crate 治理、数据库规范 |
+| `rust-patterns.md` | `crates/**`、`rune-app/**`、`browser-engine/**` | Rust 性能模式（`LazyLock` 缓存等）、crate 治理、数据库规范 |
 | `rust-cargo-workspace-central-config.md` | `Cargo.toml`、`crates/*/Cargo.toml`、`clippy.toml` | workspace 集中配置：`[workspace.package]`/`[workspace.lints]`/`[workspace.dependencies]`，成员 crate 只写继承指令 |
-| `rust-command-domain-action-naming.md` | `src-tauri/src/commands/**` | Tauri Command 函数 `{domain}_{action}` 蛇形命名 |
-| `rust-crate-adl-prefix-convention.md` | `crates/*/Cargo.toml` | 内部 crate 统一 `adl-` 前缀 |
+| `rust-command-domain-action-naming.md` | 历史（`src-tauri` 已删除） | Tauri Command 命名（仅存档） |
+| `rust-crate-adl-prefix-convention.md` | `crates/*/Cargo.toml`、`browser-engine`/`rune-app` | 内部 crate 统一 `adl-` 前缀（bin 包保留 `adlo-`） |
 | `rust-crate-lib-barrel-export-pattern.md` | `crates/*/src/lib.rs` | lib.rs 公共 API 桶导出（模块声明 + 集中 `pub use`） |
-| `rust-inline-cfg-test-pattern.md` | `crates/**`、`src-tauri/**` | 单元测试内联在源文件末尾，不建独立 `tests/` |
-| `rust-use-statement-ordering-convention.md` | `crates/**`、`src-tauri/**` | `use` 三段式排序：std → 外部 crate → `adl_*` |
+| `rust-inline-cfg-test-pattern.md` | `crates/**`、`rune-app/**`、`browser-engine/**` | 单元测试内联在源文件末尾，不建独立 `tests/` |
+| `rust-use-statement-ordering-convention.md` | `crates/**`、`rune-app/**`、`browser-engine/**` | `use` 三段式排序：std → 外部 crate → `adl_*` |
 | `rust-server-handler-recipe-pattern.md` | `crates/server/**` | adl-server HTTP handler 统一四步配方与阻塞隔离 |
 | `serde-default-rename-all-convention.md` | `crates/**/types/**` | 跨 IPC 类型必须同时 `#[serde(default)]` 与 `#[serde(rename_all)]` |
 | `tagged-enum-camelcase-serde-pattern.md` | `crates/types/**` | 共享类型 `rename_all = "camelCase"` + `tag = "type"` 序列化 |
@@ -197,52 +197,52 @@ alwaysApply: false
 
 | 规则文件 | 应用方式 | 约束内容 |
 |----------|----------|----------|
-| `tauri-shell.md` | `src-tauri/**`、`frontend/**`、`crates/**` | 后端 / 命令 / WebView 边界、安全基线、capability 白名单 |
-| `remote-webview-least-privilege-capabilities.md` | `src-tauri/capabilities/**`、`src-tauri/permissions/**`、`crates/browser/**` | 远端 WebView 最小权限分级：`browser-remote.json` 仅 `core:default`，业务命令逐条枚举 |
-| `tauri-command-ipc-wrapper-pattern.md` | `src-tauri/**` | 命令统一走 `ipc()` / `ipc_try()` 包装器 |
-| `tauri-event-subscription-lifecycle-pattern.md` | `tauri-bridge/**`、`app/**`、`shared/**` | 事件订阅生命周期：异步 unlisten 幂等清理、竞态守卫 |
-| `ts-rs-type-generation-barrel-import.md` | `crates/**`、`frontend/src/kernel/**` | ts-rs 自动生成 TS 类型 + kernel 桶导入 |
-| `bridge-four-implementation-pattern.md` | `ipc/**`、各 bridge、`mock/**`、`httpBridge.ts` | Bridge 四端（Tauri / Preview / HTTP / Mock）行为对齐 |
-| `cross-language-constant-contract.md` | 前后端常量文件 | 跨语言常量契约：两侧钉值测试 + 交叉引用注释 |
+| `tauri-shell.md` | 历史（Tauri 已删除） | 后端 / 命令 / WebView 边界（仅存档） |
+| `remote-webview-least-privilege-capabilities.md` | 历史（WebView2 已删除） | 远端 WebView 最小权限分级（仅存档） |
+| `tauri-command-ipc-wrapper-pattern.md` | 历史（Tauri 已删除） | 命令 `ipc()` 包装器（仅存档） |
+| `tauri-event-subscription-lifecycle-pattern.md` | 历史（Tauri 已删除） | 事件订阅生命周期（仅存档） |
+| `ts-rs-type-generation-barrel-import.md` | 历史（ts-rs 已移除） | TS 类型生成（仅存档） |
+| `bridge-four-implementation-pattern.md` | 历史（桥接已删除） | Bridge 四端行为对齐（仅存档） |
+| `cross-language-constant-contract.md` | 服务端 / Rune / browser-engine 常量与协议 | 跨进程常量契约：两侧钉值测试 + 交叉引用注释 |
 
 ### 6.6 前端架构与状态（8）
 
 | 规则文件 | 应用方式 | 约束内容 |
 |----------|----------|----------|
-| `component-architecture.md` | `frontend/**` | 组件体量阈值、拆分策略与 Hook 提取 |
-| `zustand-patterns.md` | `frontend/**` | Zustand 切片合并、选择器与 Store 架构 |
-| `react-ref-mirror-latest-pattern.md` | `frontend/**` | Ref 镜像最新值，避免过期闭包与监听器重绑 |
-| `createlazyloader-factory-pattern.md` | `frontend/**` | `createLazyLoader` 按工作区 ID 分片懒加载 |
-| `localstorage-central-registry-persistence-architecture.md` | `stores/**` | localStorage 中心登记表：唯一写盘入口 + 构造期水合 |
-| `workspace-scoped-state.md` | `frontend/src/**`、`crates/server/src/**`、`crates/types/src/**` | 按 workspaceId 持久化状态：工作区分桶、删除即清、读写剪枝 |
-| `store-action-jsdoc-annotation-convention.md` | `stores/actions/**` | Store Action 标准 JSDoc（reads / writes / see IPC） |
-| `region-layout-shell-architecture.md` | `app/regions/**` | Region 布局壳：shell 布局与领域功能分离 |
+| `component-architecture.md` | 历史（React 前端已删除） | 组件体量阈值与 Hook 提取（仅存档） |
+| `zustand-patterns.md` | 历史（React 前端已删除） | Zustand 切片合并与 Store 架构（仅存档） |
+| `react-ref-mirror-latest-pattern.md` | 历史（React 前端已删除） | Ref 镜像最新值（仅存档） |
+| `createlazyloader-factory-pattern.md` | 历史（React 前端已删除） | `createLazyLoader` 懒加载（仅存档） |
+| `localstorage-central-registry-persistence-architecture.md` | 历史（React 前端已删除） | localStorage 中心登记表（仅存档） |
+| `workspace-scoped-state.md` | `crates/server/src/**`、`crates/types/src/**`、`rune-app/src/**` | 按 workspaceId 持久化状态：工作区分桶、删除即清、读写剪枝 |
+| `store-action-jsdoc-annotation-convention.md` | 历史（React 前端已删除） | Store Action JSDoc（仅存档） |
+| `region-layout-shell-architecture.md` | 历史（React 前端已删除） | Region 布局壳（仅存档） |
 
 ### 6.7 导入、标识与测试组织（3）
 
 | 规则文件 | 应用方式 | 约束内容 |
 |----------|----------|----------|
-| `frontend-at-alias-convention.md` | `frontend/src/**` | 统一 `@` 别名导入，禁止深层相对路径 |
-| `branded-nominal-type-id.md` | `shared/**` | `Branded<T, B>` 名义类型保护领域 ID，IPC 边界集中收窄 |
-| `frontend-test-tests-co-location.md` | `frontend/src/**` | 测试文件放在待测模块同级的 `__tests__/` |
+| `frontend-at-alias-convention.md` | 历史（React 前端已删除） | 统一 `@` 别名导入（仅存档） |
+| `branded-nominal-type-id.md` | 历史（React 前端已删除） | TS 名义类型保护领域 ID（仅存档） |
+| `frontend-test-tests-co-location.md` | 历史（React 前端已删除） | 测试同位 `__tests__/`（仅存档） |
 
 ### 6.8 样式与设计（5）
 
 | 规则文件 | 应用方式 | 约束内容 |
 |----------|----------|----------|
-| `css-architecture.md` | `frontend/**/*.css` | CSS 拆分阈值、死 CSS 预防、布局稳定性 |
-| `css-adl-prefix-private-variable-naming.md` | `frontend/**/*.css` | 公共 Token 无前缀、组件/区域私有变量 `--adl-` 前缀 |
-| `design-system.md` | `frontend/**` | 设计系统约束、主题、组件规范与可访问性 |
-| `ui-patterns.md` | 按需（`docs/design-system/README.md` 入口） | UI 模式速查唯一入口（对话框 / 菜单 / 悬停 / 点击 / 颜色 / Hint Card / 按钮 / 文件树 / Tooltip / Toast） |
-| `hint-color-usage.md` | `frontend/**` | 提示色规范：拖拽手柄、分界线用中性色，禁用 accent 蓝 |
+| `css-architecture.md` | 历史（React/CSS 已删除） | CSS 拆分与动画约束（仅存档） |
+| `css-adl-prefix-private-variable-naming.md` | 历史（React/CSS 已删除） | CSS 变量命名（仅存档） |
+| `design-system.md` | `adlo/rune-app/**` | Rune 设计系统约束、主题、组件规范与可访问性 |
+| `ui-patterns.md` | 按需（`docs/design-system/README.md` 入口） | UI 模式速查（设计原则；部分示例为历史前端实现） |
+| `hint-color-usage.md` | `adlo/rune-app/**` | 提示色规范：拖拽手柄、分界线用中性色，禁用 accent 蓝 |
 
 ### 6.9 i18n 与图标（3）
 
 | 规则文件 | 应用方式 | 约束内容 |
 |----------|----------|----------|
-| `usetcopy-i18n-context-pattern.md` | `frontend/src/**` | `useTCopy()` + `TCopyContext` 编译期类型安全 i18n |
-| `i18n-dictionary-domain-split-organization.md` | `app/i18n/**` | 字典按语言包 / 领域拆分，经 barrel 合并 |
-| `svg-icon-domain-split-organization.md` | `app/icons/**` | SVG 图标按领域拆分（`make` 工厂族 + 桶导出） |
+| `usetcopy-i18n-context-pattern.md` | 历史（React 前端已删除） | `useTCopy()` 上下文 i18n（仅存档） |
+| `i18n-dictionary-domain-split-organization.md` | `adlo/rune-app/**` | 词表 `catalog.json` 中英成对、生成物与运行时翻译约束 |
+| `svg-icon-domain-split-organization.md` | 历史（React 前端已删除） | SVG 图标领域拆分（仅存档） |
 
 ---
 

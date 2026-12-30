@@ -1,91 +1,43 @@
 ---
 name: run-project-surfaces
-description: 启动 Adlo 的三种运行模式（浏览器预览、Tauri 桌面、双端并行），按工作树分配稳定 dev 端口（5173+N）并校验实例令牌，统一管理子进程生命周期。当用户要求运行、启动或预览应用时使用。
+description: 启动与验证 Adlo 的 Rune 运行界面：桌面开发实例（隔离 adl-server + adlo-rune）、wasm32 编译检查、无头场景与 e2e:rune；统一管理子进程生命周期。当用户要求运行、启动或预览应用时使用。
 ---
 
 # 启动项目界面
 
-通过 `adlo/scripts/run-project-surface.mjs` 启动 Adlo，该脚本自动探测空闲端口、启动 Vite 开发服务器，并按需启动 Tauri 桌面应用。
+Adlo 现在只有一套界面源码：`adlo/rune-app/src`（桌面与 wasm32 同源）。Tauri/Vite `dev:tauri` / `dev:preview` / `dev:browser` / `dev:both`、`dev:status` / `dev:stop` 与 `run-project-surface.mjs` 均已删除。
 
-## 三种模式
+## 可用入口
 
-| 模式        | 命令                                      | 行为                                                                     |
-| ----------- | ----------------------------------------- | ------------------------------------------------------------------------ |
-| **browser** | `pnpm run dev:browser`                    | 仅启动 Vite，不启动 adl-server；业务域走 mock/降级，可能白屏，仅适合纯前端静态检查。真实 UI 验证用 `dev:preview`        |
-| **tauri**   | `pnpm run dev:tauri`（或 `pnpm run dev`） | 启动 Vite + Tauri 原生桌面窗口（`dev` 为默认命令，等同于 `dev:tauri`）   |
-| **both**    | `pnpm run dev:both`                       | 同时启动 Tauri + 浏览器 Vite 页；浏览器侧未注入 `VITE_ADL_SERVER_URL`（preview/mock 回退，可能不挂载完整应用），真实双端验证请分别跑 `dev:tauri` 与 `dev:preview` |
+| 模式 | 命令（在 `adlo/` 执行） | 行为 |
+| --- | --- | --- |
+| 桌面开发（默认） | `pnpm run dev`（或 `dev:rune`） | `scripts/run-rune-surface.mjs` 执行 `cargo build -p adl-server`，在系统临时目录创建隔离数据根并启动 `adl-server --port 0 --data-dir <tmp>`，读取 `AD_SERVER_PORT` 后打印 `[rune-dev] server=http://127.0.0.1:<port>`，再以 `ADL_SERVER_URL` 运行 `cargo run -p adlo-rune`；应用退出时清理 server 与临时目录 |
+| Web 编译检查 | `cargo check -p adlo-rune --target wasm32-unknown-unknown` | 校验同一份 Rune 源码可编译到 wasm32；Web 端需要真实 `adl-server` 可达 |
+| 单场景无头 | `cargo run -p adlo-rune -- --scene <scene> --tree <json> [--settle]` | 运行 `shell`/`ready`/`wizard`/`workspace`/`terminal`/`browser`/`error` 之一并输出渲染树；`--snap <png>` 导出快照 |
+| 无头 E2E | `pnpm run e2e:rune` | 构建 `adlo-rune` 后逐一运行 7 个场景并校验 `--tree` 非空；`-- --skip-build` 或 `ADLO_RUNE_BIN` 复用二进制 |
 
-模式参数别名：`app`、`external` 均等价于 `tauri`。
-
-所有命令从**当前工作树**的 `adlo/` 目录执行；先在仓库根用 `git rev-parse --show-toplevel` 确认位置，不要使用其它工作树或主工作树的路径。
-
-## 端口选择
-
-- 每个工作树有**稳定首选端口**：主工作树 `5173`、`slot-N` → `5173+N`；被占用时顺延到下一个空闲端口（最多探测 20 个，仍无空位则交给系统分配）。
-- `--port` / `--host`（转发参数，形如 `--port 6000` 或 `--port=6000`）与 `ADL_PORT` / `PORT` / `ADL_HOST` 可显式指定；**显式端口被占用时直接报错**——绝不静默顺延，那会让窗口加载另一个工作树的前端。
-- 解析到的端口同时用于 Vite 与 Tauri 的 `devUrl`；Vite 侧 `strictPort: true`，端口被占即失败。
-- Vite 就绪以实例令牌为准：启动器请求 `GET /__adl_dev_instance__`，只有回显本次令牌（`ADL_DEV_TOKEN`）才继续；同端口上是别人的 dev server 会立即报错。
-- 桌面应用进程**不继承** `ADL_PORT` / `PORT` / `ADL_DEV_TOKEN`，因此可以在 App 内嵌终端里直接启动另一个工作树（父实例的端口不会串进来）。
-- 直接运行 `pnpm run frontend:dev`（裸 `vite`）不经过启动器：端口恒为 `5173` 或显式 `ADL_PORT`，且 `strictPort` 下被占用即失败；并行场景请用 `pnpm run dev:browser`（纯前端）或 `dev:preview`（需要业务数据）。
-- **主工作树隔离与 CDP**：主工作树 dev 与安装版共用 `%APPDATA%\com.adlo.app` 及同一 WebView2 profile；安装版运行中时主工作树 dev 可能无法打开 CDP。需要真实桌面渲染证据时成对设置 `ADL_INSTANCE_ID=<临时名>` 与 `ADL_WEBVIEW_DEBUG_PORT=<空闲端口>`（数据根、WebView2 profile、实例锁随 `ADL_INSTANCE_ID` 隔离）。自定义 `ADL_INSTANCE_ID` 未显式设 CDP 端口时启动器会从 9333 起自动挑一个空闲端口并打印 `[adl-run] cdp=`；`dev:status` 按目录名归属，连之前以启动行的 cdp 端口为准。
+所有命令从**当前工作树**的 `adlo/` 目录执行；先在仓库根用 `git rev-parse --show-toplevel` 确认位置，不要使用其它工作树或主工作树的路径。不要在 `adlo/` 内重复 `--dir adlo`（会解析成 `adlo/adlo`）。
 
 ## 启动与停止
 
-- **启动**：实例令牌校验通过（最多 30 秒）后输出 `[adl-run] frontend ready at <url>`。
-- **停止**：用 `pnpm run dev:stop` 精准终止本槽位；`Ctrl+C` 同样清理进程树。
-- **收尾**：`dev:status` → `dev:stop` → 再 `dev:status` 确认端口释放；`cargo` 报 `PermissionDenied` 时同样先走这两步（桌面实例会锁 `target/debug` 二进制）。
-- **长驻命令**：不要依赖 shell 默认 timeout（会误杀已构建的 app），后台启动按文末日志 + PID 流程。
-- **Tauri 前置**：Rust 工具链可用（`cargo`），必要时补 `$env:Path`。
+- **启动**：`pnpm run dev` 会持续运行；用 OpenCode shell 时用 `background` 模式或重定向到 `$env:TEMP` 日志，不要前台等待超时。启动成功的判据是 `[rune-dev] server=http://127.0.0.1:<port>`，随后 `cargo run -p adlo-rune` 启动桌面窗口。
+- **停止**：由启动器响应 `Ctrl+C` / 进程终止并清理 `adl-server` 与临时数据根；若进程被硬杀，按 `adl-server` 命令行里的临时 `--data-dir` 定位并结束对应进程，不要按进程名误杀其它工作树实例。
+- **数据隔离**：dev 启动器使用临时数据根（`ADL_STORAGE_LOCATOR_PATH` / `ADL_LOG_DIR` 指向其中），不触碰安装版数据根。需要固定数据根或单独调试后端时，先运行 `pnpm run serve:server`（`serve-adl-server.mjs`）并手动设置 `ADL_SERVER_URL` 运行 `cargo run -p adlo-rune`。
+- **前置**：Rust 工具链可用（`cargo`），必要时补 `$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"`；浏览器功能需要已安装 CEF 宿主依赖（见 `env-cef` runbook）。
 
 ## 规则
 
-- 优先采用用户明确要求的模式；除非用户明确要求或验证需要，否则不要同时启动两个界面。
-- 将输出中 `[adl-run]` 显示的本地 URL **以纯文本**形式报告给用户，不要用反引号包裹，以便 IDE 内置浏览器点击打开。
-- 启动后**不要替用户**打开该 URL/占用 Review 面板，由用户自行点击；若 P3/P4 需要真实渲染证据（如 CSS `getComputedStyle`），可以自行打开验证，结束后关闭会话并按 P6 清理截图/产物。
-- 若 Trae IDE 内置浏览器功能因本地环境问题不可用，明确告知用户，并保持本地预览服务器继续运行。
-- 验证 Tauri 桌面模式时，确认 Tauri 进程确实在运行（可通过 `[adl-run]` 日志输出确认），不要仅凭命令退出就认为启动成功。
+- 启动后不要把内部临时 URL 当作可分享链接；Rune 桌面是原生窗口，没有浏览器预览页。
+- 启动后**不要替用户**操作真实窗口；需要真实渲染/交互证据时，交给用户按编号步骤确认，或先用无头场景 `--tree` 核对结构。
+- 验证桌面模式时确认 `adlo-rune` 与 `adl-server` 进程实际存活（`Get-Process adlo-rune, adl-server` 或启动行），不要仅凭命令退出就认为启动成功。
+- 验证 Web 端编译/降级时使用 wasm32 编译检查与真实 `adl-server` 端点；不要引用已删除的 `VITE_*` 前端环境变量。
 
-## Agent 视觉验证已知问题
-
-- **`dev:browser` / `dev:both` 浏览器页白屏**：两者只起 Vite，不注入 `VITE_ADL_SERVER_URL`，前端会落到兜底 `http://127.0.0.1:61234`（见 `frontend/src/httpBridge.ts`），业务调用失败后可能只剩空壳 / 调试按钮。需要真实数据 / 设置 / 面板时用 `dev:preview`（会先起 adl-server 再绑 URL）；`dev:both` 的浏览器页同样不可用于真实双端验证。
-- **`dev:preview` 控制台的 CORS / `ERR_PROXY_CONNECTION_FAILED`**：adl-server 已对所有响应发送 `Access-Control-Allow-Origin: *`（`crates/server/src/router.rs`）。这类报错通常是本机系统代理拦截，先看 `[adl-bridge] … falls back` 警告判断业务域是否降级，不要据此改代码。
-- **取计算样式优先 `ui-probe.mjs`**：`node scripts/ui-probe.mjs --url <预览地址> --selector <css> --props <属性>`（无头 Edge/Chrome CDP，不占用 Review 面板）。**SPA 冷启动先 `--wait-for '#app .adl-shell'`**（Vite 首次编译常 >6s，固定 `--settle` 会读到空壳并误判「应用没启动」）；悬停/聚焦态加 `--hover <触发元素选择器>` 或 `--focus <选择器>`；伪元素加 `--pseudo`；没有真实指针入口的状态（`:active` / `:focus-visible`）加 `--force-pseudo '<选择器>=hover,active'`（退出前自动恢复）；亮暗两套用 `--theme light|dark`，窄视口用 `--viewport 720x900`。探针会先 `scrollIntoView` 再移动真实指针/聚焦并读 `getComputedStyle`。内置 browser 工具用于点击/填表/网络/控制台；`screenshot` 需要桌面窗口可见，窗口不可见时会失败，不要把它当作样式取证手段。
-- **首次运行准备挡住预览**：`dev:preview` 使用新数据目录时会弹出「首次运行准备」，可能卡在 Git/Node 下载。开发/视觉验证会话可在启动前设置 `$env:VITE_ADL_SKIP_FIRST_RUN='1'`（仅 `import.meta.env.DEV` 生效；显式「继续向导」仍会打开），或使用已准备好的数据目录。不要用手工 DOM 隐藏遮罩代替。
-- **长 HMR 后静态资源/图表不渲染**：长会话反复 HMR 后，可能出现动态导入 `ERR_PROXY_CONNECTION_FAILED`、右侧面板错误边界、或 `ParentSize` 高度为 0 导致热力图空白。先 `pnpm run dev:stop` 再重启 `dev:preview`、重开/刷新 tab，再判断是否为代码回归。
-- **`dev:preview` 首次构建**：没有预构建 `target/debug/adl-server.exe` 时会走 `cargo run` 冷编译（数分钟）；先看 `[adl-dev]` 日志确认 `adl-server bound` 与 `frontend ready at`，不要误判为启动失败。
-- **视觉验证顺序**：重启 dev server → 打开新 tab → 切到目标面板 → 等目标 DOM 出现 → 再读 `getComputedStyle`。不要在旧 HMR tab 上直接下结论。
-- **开屏层会挡住命中检测**：后台标签的 `.adl-splash` 可能保持 `display:block; pointer-events:auto; z-index:9999`，`document.elementFromPoint` 会命中 `.adl-splash__grid`，导致拖拽/落点类自动化全部失效（按钮 `click()` 却正常）。驱动前先 `tabs.focus` 并轮询等待 `.adl-splash` 消失（或仅本次会话内注入 `display:none` 探针），再计算坐标。
-
-## 常见错误
-
-| 错误                             | 修正                                                               |
-| -------------------------------- | ------------------------------------------------------------------ |
-| 从错误路径运行（如其他项目目录） | 切换到当前工作树的 `adlo/` 后执行                                  |
-| 使用 `npm run` 而非 `pnpm run`   | 本项目使用 pnpm 作为包管理器                                       |
-| 直接调用 `cargo tauri dev`       | 使用包装脚本，以便端口被正确探测和共享                             |
-| 用反引号包裹 URL                 | 以纯文本输出，使 IDE 可点击                                        |
-| 启动后用 agent-browser 打开 URL  | 不要替用户打开；P3/P4 的自动化验证可以打开，结束后关闭并清理产物   |
-| Tauri 模式下 Rust 工具链不可用   | 先设置 PATH：`$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"` |
-| 仅凭命令退出就认为桌面模式已启动 | 验证 `[adl-run]` 日志确认 Tauri 进程实际运行                       |
-| Tauri 窗口空白、标题栏拖拽失效   | 参见下方「adl-server 二进制缺失排查」                              |
-
-## 故障排查：adl-server 二进制缺失（桌面窗口空白）
+## 故障排查
 
 见 [references/troubleshooting.md](./references/troubleshooting.md)。
 
-## Agent 后台启动（无交互终端时）
-
-Agent 不能按 `Ctrl+C` 守护进程：OpenCode 用 shell 后台模式，其它 harness 按下列方式：
-
-1. `Start-Process <pnpm.cmd> -ArgumentList "run","dev:preview" -WorkingDirectory "<worktree>/adlo" -RedirectStandardOutput <log> -RedirectStandardError <err> -WindowStyle Hidden`
-2. 工具可能立即返回 `ChildProcess.kill` —— 这是 harness 断开包装进程，**不是启动失败**；不要重复启动。
-3. 下一次调用轮询 `<log>` 中的 `[adl-run] frontend ready at` / `adl-server bound`，再打开页面或跑 playwright。
-4. 结束用 `pnpm run dev:stop`（按工作树路径精准停止）；若需按 PID 收尾，先用 `dev:status` 定位本槽位，不要按进程名误杀其它槽位。
-
-详见 [playwright-cli 经验](../root-cause-to-close/references/playwright-cli-experience.md) §3「后台启动」。
-
 ## 相关
 
-- 包装脚本实现：`adlo/scripts/run-project-surface.mjs`
-- 真实渲染探针：`adlo/scripts/ui-probe.mjs`；用法与状态参数见上文「取计算样式优先」。
+- 实现：`adlo/scripts/run-rune-surface.mjs`、`adlo/scripts/e2e-rune.mjs`
+- 宿主能力与参数：`adlo/rune-app/README.md`
 - 常用命令速查：[commands.md](../../rules/commands.md)

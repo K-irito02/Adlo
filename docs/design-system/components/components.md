@@ -1,8 +1,8 @@
 # Components
 
-> `render*` helpers in `design-system/components.ts` 仅作设计约束参考；React 消费端以 `Toast`/`Tooltip` 等组件为准。
+> 实现说明：本文档中的 `render*` helpers、React/TSX 与 CSS 路径来自已删除的 React 前端，仅作组件设计约束与历史实现参考；当前 Rune 实现真源为 `adlo/rune-app/src/theme.rs`（token）与 `adlo/rune-app/src/components.rs`（公共组件/图标）。
 
-Source of truth: `[frontend/src/styles/components.css](../../../adlo/frontend/src/styles/components.css)` (visual rules) and `[frontend/src/design-system/components.ts](../../../adlo/frontend/src/design-system/components.ts)` (renderer helpers).
+Historical source of truth (removed React frontend): `frontend/src/styles/components.css` and `frontend/src/design-system/components.ts`.
 
 All renderer helpers return `RawHtml` from the `[html](../../../adlo/frontend/src/design-system/html.ts)` tagged template, so they compose safely with each other while interpolated user data is automatically HTML-escaped.
 

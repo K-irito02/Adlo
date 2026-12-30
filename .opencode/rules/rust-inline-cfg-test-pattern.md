@@ -1,6 +1,6 @@
 ---
 description: Rust inline #[cfg(test)] unit test organization — all unit tests inlined at end of source files, not in separate tests/ directories
-globs: adlo/crates/**/*.rs,adlo/src-tauri/**/*.rs
+globs: adlo/crates/**/*.rs,adlo/rune-app/**/*.rs,adlo/browser-engine/**/*.rs
 alwaysApply: false
 ---
 
@@ -44,4 +44,4 @@ mod tests {
 
 ### 适用场景
 
-所有 `crates/` 和 `src-tauri/src/` 目录下的 Rust 源文件。新增 Rust 代码时，对应的单元测试直接写在同文件末尾。
+所有 `crates/`、`rune-app/src/` 与 `browser-engine/src/` 下的 Rust 源文件。新增 Rust 代码时，对应的单元测试直接写在同文件末尾。

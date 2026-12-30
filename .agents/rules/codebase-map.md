@@ -1,228 +1,65 @@
 ---
-description: Codebase map, Cargo workspace, frontend layout, and indexing strategy
-globs: adlo/**/*
+description: 代码地图：Cargo 工作区、Rune 壳、browser-engine、包列表与索引策略
+globs: adlo/**
 alwaysApply: false
 ---
 
 # 代码地图
 
-## 顶层结构
-
-```
+```text
 adlo/
-├── Cargo.toml          # Rust workspace 根
-├── src-tauri/          # Tauri 二进制与 #[tauri::command]
-├── crates/             # Rust 库 crate（集成测试在各 crate 的 tests/）
-├── frontend/           # WebView：React + Vite
-├── e2e/                # 桌面 E2E：@wdio/tauri-service（opt-in，见技能 desktop-e2e-wdio）
-└── scripts/            # 构建 / 开发辅助脚本
+├── Cargo.toml              # Rust workspace 根（crates + browser-engine + rune-app）
+├── crates/                 # Rust 领域与服务 crate
+├── rune-app/               # Rune 桌面/Web 同源壳 + 无头场景 + i18n 词表
+├── browser-engine/         # CEF 158.1.0 OSR sidecar（本地 socket 线协议）
+├── packages/               # builtin-plugins、plugin-sdk
+├── resources/              # env-baseline.json / env-deps.json / cef-required-files.json / runbooks / conpty / libghostty-vt
+├── public/                 # 设计规范等静态资料
+└── scripts/                # 门禁、打包发布、审查、工作树与调试脚本
 ```
 
-> 架构、设计系统、计划与规格文档在仓库根 `docs/`（不在实现工作区内）。
+## Rust crates
 
-## 应用层
+| 领域 | crate / 入口 | 职责 |
+|------|--------------|------|
+| 服务端与协议 | `adlo/crates/server/` | axum HTTP/WS 路由、handlers、`terminal_engine`、`pty_ws`、启动迁移与内置插件播种 |
+| 类型/内核/错误 | `adlo/crates/types/`、`adlo/crates/kernel/`、`adlo/crates/errors/` | 跨进程契约类型、存储路径/配置/事件、`AppError` |
+| 存储与迁移 | `adlo/crates/storage/`、`adlo/crates/migration/` | SQLite 实体表、CRUD、迁移与清理 |
+| 工作区与编辑 | `adlo/crates/workspace/`、`outline/`、`change-engine/`、`fs-ops/` | 检测/打开、树/搜索、watcher、Git、补丁/检查点 |
+| 终端 | `adlo/crates/pty/`、`ghostty-vt/`、`rust-pty/` | PTY 会话/合批背压、libghostty-vt 引擎与 ConPTY 宿主 |
+| 浏览器/宿主 | `adlo/crates/browser/`、`webapp-host/`、`plugin/` | 站点元数据/下载记录、webapp 托管、插件内核 |
+| 环境/更新/凭据 | `adlo/crates/adl-env/`、`adl-hosted/`、`update/`、`credential/`、`download-source/` | 环境依赖检测/安装、宿主版本、更新、凭据与下载源 |
+| 外围能力 | `adlo/crates/clipboard/`、`sysmon/`、`ci-status/`、`harness-version/`、`translate/`、`fxtranslate/` | 剪贴板、系统监控、CI 状态、harness 版本管理、翻译 |
 
-| 位置 | 职责 |
+## Rune 壳（`adlo/rune-app/src/`）
+
+| 文件 | 职责 |
 |------|------|
-| `rune-app/` | Rune 桌面/Web 同源壳、终端/浏览器/设置/更新与辅助进程（`terminal.rs`、`browser.rs`、`workspace_ui.rs`、`editor_ui.rs`、`settings_ui.rs`、`update.rs`） |
-| `crates/server/src/handlers/` | `adl-server` 本地 HTTP/WS 后端处理器（工作区、终端 WS、插件、环境、浏览器引擎等） |
-| `crates/browser/` · `browser-engine/` | 浏览器账本/下载管理与 CEF 引擎进程 |
-| `crates/workspace/` · `crates/outline/` | 工作区文件树/Git/搜索与多语言大纲解析 |
-| `rune-app/src/terminal_ui.rs` | 终端 UI：仅按 `/pty` WS 帧渲染，不提供假终端 |
+| `lib.rs` | `State` 真源、壳根视图、事件与命令分派、无头入口 |
+| `main.rs` / `transport.rs` | 进程入口与 `adl-server` HTTP/WS 客户端、操作队列 |
+| `shell.rs` / `components.rs` | 壳布局状态（中心/面板/设置组）与公共组件 |
+| `workspace.rs` / `workspace_ui.rs` / `workspace_events.rs` | 工作区、文件树、Git 变更、文件预览与 watcher 事件 |
+| `editor.rs` / `editor_ui.rs` / `patch.rs` / `patch_ui.rs` | 编辑器、差异/媒体/PDF 预览、补丁审查 |
+| `terminal.rs` / `terminal_ui.rs` | `/pty` 协议客户端、终端多标签/分屏渲染与会话恢复 |
+| `browser.rs` | CEF 本地 socket 客户端、书签/历史/站点规则/CDP 账本/截图 |
+| `settings_ui.rs` / `harness.rs` / `harness_ui.rs` / `periph.rs` / `periph_ui.rs` | 设置全集、DSH/OpenCode 版本管理、剪贴板/系统监控/插件/更新/关于 |
+| `theme.rs` / `i18n.rs` / `i18n_catalog.rs` / `i18n/catalog.json` | 语义 token 主题与 zh-CN/en-US 词表 |
+| `commands.rs` / `model.rs` | 快捷键命令注册表、服务端快照模型 |
+| `update.rs` / `background_asset.rs` / `default_browser.rs` / `port_scan.rs` / `media_session.rs` / `single_instance.rs` | 更新、背景素材、默认浏览器、端口扫描、媒体会话、单实例 |
 
-## 桌面壳（Rune）要点
+浏览器引擎位于 `adlo/browser-engine/src/`（`main.rs`、`cef_runtime.rs`、`server.rs`、`engine_state.rs`、`wire/`、`browser_data.rs`、`downloads.rs`、`extensions.rs`、`shared_texture_readback.rs`）。
 
-- 桌面壳与 Web 共用 `adlo/rune-app/`；系统媒体卡片由独立辅助进程 `adlo-media-session`（WinRT SMTC）承载，经 stdin/stdout JSON 与 `rune-app/src/media_session.rs` 通信。
-- PDF 页面光栅化由辅助进程 `adlo-pdf-render`（Windows.Data.Pdf）承载；Rune 库自身禁止 `unsafe`。
-- 系统媒体卡片的运行时约束（关闭 Chromium `MediaSessionService`、浏览器标签镜像进宿主 SMTC）见 [知识库记录](../../docs/knowledge-base/code-quality/frontend-render-pitfalls-2026-10-18.md)。
+## 脚本与资源
 
-## Crates 层
+- 门禁与工具：`adlo/scripts/`（`check-*.mjs`、`review-*.mjs`、`worktree-*.mjs`、`skills-*.mjs`、`agents-mirror.mjs`、`run-rune-surface.mjs`、`e2e-rune.mjs`、`ui-probe.mjs`、`cdp-eval.mjs` 等）。
+- 打包发布：`adlo/scripts/build-rune.mjs`、`package-rune.mjs`、`package-rune-nsis.mjs`、`rune-manifest.mjs`、`rune-sign.mjs`、`rune-verify-signature.mjs`、`rune-release.mjs`、`package-browser-engine.mjs`、`fetch-cef-build.mjs`、`assemble-browser-engine-stage.mjs`。
+- 环境资源：`adlo/resources/`（`env-baseline.json`、`env-deps.json`、`cef-required-files.json`、`runbooks/`、`conpty/`、`libghostty-vt/`）。
 
-| crate | 职责 |
-|-------|------|
-| `kernel` | 共享类型与常量（serde），含 `domain` 模块 |
-| `storage` / `migration` | SQLite（r2d2 连接池，`EntityTable` 宏生成，外部 SQL 文件 `sql/`） |
-| `types` | 纯类型定义（前后端公共契约 + doom_loop） |
-| `kernel` | 共享内核（app_info/config/config_watcher/events/storage） |
-| `storage` | SQLite 连接池 + CRUD（WAL 模式） |
-| `migration` | SQLite schema 版本化迁移 |
-| `adl-logging` | tracing 初始化、结构化字段 |
-| `errors` | thiserror 错误枚举（`AppError`） |
-| `workspace` | 工作区（fs/git/search/tree 子模块拆分 + 文件 CRUD + 16+ 语言大纲解析） |
-| `outline` | 大纲解析（从 workspace 抽出为独立 crate） |
-| `pty` | 伪终端（PTY）进程管理 |
-| `fs-ops` | notify 监听、原子写、路径作用域 |
-| `change-engine` | patch 预览、应用、回滚、checkpoint |
-| `browser` | Tauri child WebView 生命周期管理（create/destroy/navigate/goBack/goForward/reload/setBounds/eval） |
-| `ci-status` | GitHub Actions CI 状态轮询、缓存、解析 |
-| `clipboard` | 系统剪贴板监听（clipboard-win monitor，写 `data.db` 的 `clipboard_items` 表，图片 PNG 落盘 + 缩略图 + digest 去重 + 硬删） |
-| `sysmon` | 系统资源快照（sysinfo：CPU/内存/磁盘/网络/进程 Top-N） |
-| `server` | adl-server 后端引擎（axum HTTP + WebSocket，与 Tauri 壳共用领域逻辑） |
-| `harness-version` | harness 版本管理（已装版本目录、最新查询、回退/升级/重装，DSH 与 OpenCode 多包线；registry 镜像优先） |
-| `webapp-host` | harness 进程托管（进程拉起、健康检查、WebView 宿主） |
-| `download-source` | 下载源配置（npm 仓库/镜像源、代理设置、连通性测试） |
-| `adl-hosted` | 通用宿主版本托管（`env-hosted/<dep>/installed/<v>`、原子换装、adopt、安装锁、子进程宿主、进度任务） |
-| `adl-env` | 环境依赖（6 providers：node/git/bash/webview2/adlserver/netprobe；`env-sources.json` 来源偏好 + `env-baseline.json` 基线；`resolve()` 来源解析） |
-| `credential` | 凭据存储（keyring + 加密文件降级，禁入普通配置/日志） |
+## 已删除实现
 
-## 前端关键目录
+`adlo/src-tauri/`、`adlo/frontend/`、`adlo/e2e/` 与 WebView2 浏览器模块已删除。涉及这些路径的历史文档/注释只能作为历史说明并标注 legacy，不能作为现行入口。
 
-| 目录 | 职责 |
-|------|------|
-| `app/components/` | React 组件（含 ContextMenu、ConfirmDialog、RenameInput、Tooltip 等） |
-| `app/hooks/` | 自定义 Hooks（含 useTooltip、useAppActions、useDragDropWorkspace、useEditorReveal、useKeyboardShortcuts、useNavigatorResize、usePatchReview、useTaskCenterPolling、useThemeSync 等） |
-| `app/utils/` | 纯函数（含 tooltipPosition、clipboard、preferencesMerger） |
-| `app/stores/` | Zustand 状态管理（切片合并模式 + actions/ 领域模块） |
-| `app/features/` | 按功能域分层的模块化组件（含 terminal/ 中 3 个子 hook、tree/ 中 MultiTreeEntryShell 共享骨架） |
-| `app/features/environment/` | 环境依赖设置（7 依赖行、聚合条、复制给 agent、卸载/重装、`runbooks/` 6 份手册、首启向导） |
-| `app/features/network/` | 网络设置组（源/代理/测试连接，自 DSH 搬迁） |
-| `app/regions/` | 区域布局组件（left-sidebar / right-panel(panels+editor-support+hooks) / center-pane；per-panel prop hooks 集中到 hooks/ 目录） |
-| `design-system/` | 设计 Token 类型定义（tokens.ts / theme.ts / icons.ts） |
-| `styles/` | CSS 样式文件（themes.css / tokens.css / regions/*.css 等）；`styles/vendor/` 存**生成**的第三方主题变量表（如 `markdown-theme-vars.css`，由脚本生成，勿手改） |
-| `scripts/` | 构建期/开发辅助脚本（如 `generate-md-theme-vars.mjs`：从 `github-markdown-css` 生成变量驱动单表，自带自校验） |
-| `public/vendor/` | 随包发布的运行时静态资源（如 `onig.wasm`：starry-night 语法高亮 WASM），运行时按 `import.meta.env.BASE_URL` 拼 URL 加载 |
+## 索引策略
 
-## Stores 架构（Zustand 切片合并模式）
-
-> 切片与 action 的权威清单以 `slicedStore.ts` / `actions/` 实测为准；此处仅保留目录结构说明，不重复维护逐项清单。
-
-```
-app/stores/
-├── slicedStore.ts               # 基于切片合并的完整 Store（真源）
-├── StoreState.ts                # 完整 StoreState 类型接口（interface extends）
-├── slices.ts                    # 统一导出所有切片
-├── selectors.ts                 # 选择器（useShallow React Hook 版本）
-├── shared.ts                    # 共享状态、LRU 缓存、防抖搜索、错误处理、lazy loader 工厂（7+ 工具函数）
-├── localStorageUtils.ts         # localStorage JSON 读写工具
-├── storageScheduler.ts          # 批量 debounce 写入调度器
-├── conversationUtils.ts         # 会话工具函数
-├── index.ts                     # 模块索引
-│
-├── slices/                      # 32 个切片及其辅助文件（以 slicedStore.ts 实测为准，含 8 浏览器 + 3 GitHub，权威清单见 adlo/AGENTS.md）
-│   ├── uiSlice.ts               # UI 状态（侧边栏、工具栏）
-│   ├── workspaceSlice.ts        # 工作区状态
-│   ├── gitSlice.ts              # Git 状态
-│   ├── sessionSlice.ts          # 会话状态
-│   ├── editorSlice.ts           # 编辑器状态
-│   ├── patchSlice.ts            # 补丁状态
-│   ├── searchSlice.ts           # 搜索状态（含 300ms debounce）
-│   ├── diagnosticSlice.ts       # 诊断状态
-│   ├── taskSlice.ts             # 任务状态
-│   ├── commandSlice.ts          # 命令状态
-│   ├── clipboardSlice.ts        # 剪贴板状态
-│   ├── terminalSlice.ts         # 终端会话管理
-│   ├── browserSlice.ts          # 浏览器核心（导航布局、持久化）
-│   ├── browserTabsSlice.ts      # 浏览器标签页
-│   ├── browserBookmarkSlice.ts  # 浏览器书签（含 browserWorkspaceBookmarks 工作区书签）
-│   ├── browserHistorySlice.ts   # 浏览器历史记录
-│   ├── browserFoldersSlice.ts   # 浏览器书签文件夹（BookmarkFolder.entries: BookmarkEntry[] = { id, url, title, addedAt, lastModifiedAt })
-│   └── browserLandingSlice.ts   # 浏览器着陆页（快捷站点、端口、背景）
-│
-├── actions/                     # 18 个跨切片 action 模块（*Actions.ts，+ helpers/类型文件，权威清单见 adlo/AGENTS.md）
-│   ├── workspaceActions.ts      # 工作区操作
-│   ├── sessionActions.ts        # 会话操作
-│   ├── editorActions.ts         # 编辑器操作
-│   ├── patchActions.ts          # 补丁操作
-│   ├── gitActions.ts            # Git 操作
-│   ├── searchActions.ts         # 文件搜索操作
-│   ├── fetchActions.ts          # 数据拉取操作
-│   ├── streamActions.ts         # 流式消息操作
-│   ├── generalActions.ts        # 通用操作
-│   ├── taskActions.ts           # 任务审批/恢复操作
-│   ├── commandActions.ts        # 命令执行操作
-│   └── browserCleanupActions.ts # 浏览器清理操作
-```
-
-## 桥接层架构
-
-```
-frontend/src/
-├── shared/ipc/             # DigitalLifeBridge + 29 个子接口（域拆分，index.ts barrel）
-├── tauri-bridge.ts         # Tauri 模式桥接 barrel（1 行 re-export）
-├── tauri-bridge/           # Tauri 桥接子模块（27 个子文件，tauri-*.ts 按 IPC 域拆分）
-├── mock-bridge.ts          # 纯内存回退入口（委托到 mock/ 子模块）
-├── mock/                   # mock 桥接子模块（31 个文件，mock-*.ts + mock-shared-*.ts 可变状态）
-└── preview-bridge/         # 浏览器模式桥接模块（11 个实现文件 + index.ts 组合入口）
-    ├── preview-pty-bridge.ts    # PTY 轮询（1000ms：/pty/list + /pty/output-since）
-    ├── preview-workspace.ts     # 工作区核心 + 文件 CRUD + 检索
-    ├── preview-git.ts           # Git 操作
-    ├── preview-search.ts        # 搜索 + 大纲
-    ├── preview-events.ts        # 事件订阅
-    ├── preview-window.ts        # 窗口控制 + 浏览器导航
-    ├── preview-diagnostic.ts    # 健康检查/诊断
-    ├── preview-patch.ts         # 补丁（mock 代理）
-    ├── preview-storage.ts       # 存储层 re-export
-    ├── preview-browser-audio.ts # 浏览器标签音频指示
-    ├── preview-reachability.ts  # adl-server 可达性检测
-    └── preview-api.ts           # 已迁移至 shared/ipc/preview-api.ts
-```
-
-### 切片职责说明
-
-| 切片 | 状态 | Actions |
-|------|------|---------|
-| `uiSlice` | leftSidebarVisible, rightPanelVisible, activeRightTool, currentModel, composerMessage, isFetching, error | set*, toggle*, setError |
-| `workspaceSlice` | appInfo, recentWorkspaces, workspaceTrees, workspaceContextMode | setAppInfo, setRecentWorkspaces, setWorkspaceTree |
-| `gitSlice` | gitSnapshot, gitBranches | setGitSnapshot, setGitBranches |
-| `sessionSlice` | sessions, activeSessionId, sessionDetails, activeRun | set*, append* |
-| `editorSlice` | openTabs, openTabsByPath, selectedFilePath | set*, add*, remove*, clear* |
-| `patchSlice` | activePatchSet, latestPatchApplication | set*, clear* |
-| `searchSlice` | searchQuery, searchResults | set*, clear* |
-| `diagnosticSlice` | indexingStatus, repoMap, auditEntries, modelHealth | set*, append*, clear* |
-| `taskSlice` | taskCenter | set*, clear* |
-| `commandSlice` | latestCommandRun, commandHistory | set*, append*, clear* |
-
-## 路径别名（Vite/TypeScript）
-
-前端项目配置了 `@` 路径别名，映射关系如下：
-
-| 别名 | 映射路径 | 用途 |
-|------|----------|------|
-| `@app` | `src/app` | 应用主入口 |
-| `@features` | `src/app/features` | 功能域模块 |
-| `@stores` | `src/app/stores` | Zustand 状态管理 |
-| `@components` | `src/app/components` | 通用组件（Dialog、Tooltip、Toast 等） |
-| `@icons` | `src/app/icons` | 图标模块 |
-| `@i18n` | `src/app/i18n` | 国际化 |
-| `@utils` | `src/app/utils` | 纯函数工具 |
-| `@hooks` | `src/app/hooks` | 自定义 Hooks |
-| `@regions` | `src/app/regions` | 区域布局组件 |
-| `@tauri-bridge` | `src/tauri-bridge` | Tauri 桥接层 |
-| `@shared` | `src/shared` | 共享类型/IPC 契约 |
-| `@root` | `src` | 前端源码根 |
-
-> 新增别名必须同步更新 `vite.config.ts` 和 `tsconfig.json` 两处配置。
-
-## 浏览器模块结构（browser/）
-
-浏览器面板是最大的前端功能域，组件分解如下：
-
-```
-features/browser/
-├── BrowserPanel.tsx          # 浏览器面板主壳（~458行）
-├── BrowserPanelDialogs.tsx   # 对话框提取（CreateTab/Bookmark/Rename/Toast）
-├── BrowserPanelStateContext.tsx  # 面板状态上下文（取代 BrowserPanelContent 的 props 传递）
-├── BrowserPanelActionsContext.tsx # 面板操作上下文
-├── BrowserNavigator.tsx      # 导航器壳（工具栏 + 模式切换，~120行）
-├── BrowserNavOpenMode.tsx    # 已打开标签模式（封装 BrowserOpenTabFlatList）
-├── BrowserNavTreeMode.tsx    # 书签目录树模式（封装 BrowserTabTree）
-├── BrowserNavListMode.tsx    # 列表视图模式（BrowserTabTree viewMode="list"）
-├── BrowserNavSearchMode.tsx  # 搜索模式（搜索结果列表）
-├── BrowserOpenTabFlatList.tsx# 已打开标签扁平列表（可拖拽）
-├── BrowserSearchOverlay.tsx  # 搜索覆盖层
-├── BrowserToolbar.tsx        # 浏览器工具栏组件
-├── BrowserMenuDropdown.tsx   # 菜单下拉
-├── BrowserIframeStack.tsx    # 多 iframe 堆叠管理器
-├── BookmarkToFolderDialog.tsx# 收藏到目录对话框
-├── browser-landing/          # 着陆页（快捷键网格、端口、自定义背景）
-├── useBrowserPanelMenuItems.ts   # 菜单项构建 Hook（提取自 BrowserPanel）
-├── useBrowserPanelAddressSubmit.ts# 地址提交逻辑 Hook（提取自 BrowserPanel）
-├── useBrowserPanelEffects.ts     # 副作用 Hook（提取自 BrowserPanel）
-├── useBrowserPanelCloseHandlers.ts# 关闭处理 Hook（提取自 BrowserPanel）
-├── * (useBrowser*.ts)        # 15 个浏览器 Hook（按功能域拆分）
-└── browserPanelHelpers.ts    # 工具函数（目录树构建/目录工作区解析）
-```
-
-## 索引
-
-代码检索位置路由见 [project-overview.md](./project-overview.md#任务路由)（单一事实来源，避免在 codebase-map 与 project-overview 双份维护）。
+- 符号/调用链/影响面用 CodeGraph（`adlo/.codegraph/`），字面量用 grep，单文件细节用 read。
+- 架构落点与边界见 `docs/architecture/current/`；本文件只维护目录地图，不复制功能清单。

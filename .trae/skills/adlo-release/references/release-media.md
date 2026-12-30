@@ -7,7 +7,7 @@
 | 时机 | 何时触发 | 做什么 | 不做什么 |
 | --- | --- | --- | --- |
 | **草稿预判** | 发版第 5 步发布说明草稿经用户确认后（或用户只要求「整理发布说明」且草稿确认后） | 按 §3 对中文草稿逐条做演示视频需求预判，输出版本级结论 + 推荐候选摘要；结果写进发版记录 / release commit 正文，或仓库已忽略的 `.release/media-preview.md` | 不写进 `notes` 正文、不改变草稿确认门、不创建 `MediaWorkspace` 版本目录或任何媒体文件、不启动 dev 实例或采集、不渲染 |
-| **正式发布后提示** | 正式发版第 13 步：`release:verify` 两行 `OK`、清单已并回本地 `main` | 在普通助手消息正文报告发布完成，询问用户是否需要制作更新说明图 / 演示视频（可附内部预判摘要或推荐）；等待用户明确答复 | **不自动制作**：不创建 `MediaWorkspace/projects/adlo/release-notes/vX.Y.Z/`、不写 README / 候选表 / 源文件、不渲染说明图、不建 `videos/`、不采集不提交 |
+| **正式发布后提示** | 正式发版第 14 步：双源清单自检一致、清单已并回本地 `main` | 在普通助手消息正文报告发布完成，询问用户是否需要制作更新说明图 / 演示视频（可附内部预判摘要或推荐）；等待用户明确答复 | **不自动制作**：不创建 `MediaWorkspace/projects/adlo/release-notes/vX.Y.Z/`、不写 README / 候选表 / 源文件、不渲染说明图、不建 `videos/`、不采集不提交 |
 | **用户批准后执行** | 用户明确批准制作更新说明图 / 演示视频（可只批一项，或用户事后点名「生成更新说明图 / 发版物料」） | 仅执行获批部分：说明图按 §4.2；演示视频按 §4.3 先产出候选表并交用户拍板具体条目 | 不替用户决定演示视频具体清单；只批准说明图时不做视频，只批准视频时不做说明图；未批准不制作 |
 
 ## 2. 文案真源与发布日期（先核对再动手）
@@ -93,6 +93,6 @@
   ```powershell
   python E:\AI-DIGITAL-LIFE\MediaWorkspace\tools\dev-window.py run --worktree E:/AI-DIGITAL-LIFE/SourceWorkspace-worktrees/slot-2 --cdp-port 9335 --log E:\AI-DIGITAL-LIFE\MediaWorkspace\out\dev.log
   ```
-- **绝不**杀、改、附着或重启安装版 `D:\Adlo\adlo.exe`（`com.adlo.app`），也不操作主工作树或别的 slot 实例；注意不要在用户正在跑的发版/开发进程上抢端口。
+- **绝不**杀、改、附着或重启安装版 `D:\Adlo\adlo-rune.exe`（`com.adlo.app`），也不操作主工作树或别的 slot 实例；注意不要在用户正在跑的发版/开发进程上抢端口。
 - 破坏性操作只在演练工作区（`E:\AI-DIGITAL-LIFE\Git-Test-Repository-worktrees\feature-no-upstream*`）或隔离演练目录内进行；环境依赖下载状态复位只限 slot-2 隔离数据根。
-- 采集完成后只结束本轮启动的 slot-2 `target/debug/adlo.exe` 进程树，并确认安装版 `D:\Adlo\adlo.exe` 仍在正常运行。
+- 采集完成后只结束本轮启动的 slot-2 `target/debug/adlo-rune.exe` 进程树，并确认安装版 `D:\Adlo\adlo-rune.exe` 仍在正常运行。

@@ -4,17 +4,29 @@ CEF `158.1.0` (`158.0.7`, engine revision `77`) OSR sidecar wrapper for Adlo,
 adapted from OpenCode Desktop's MIT `apps/browser-engine` and
 `crates/browser-pane` (see `NOTICE.md`).
 
-## Current state (Slice 3 in progress)
+## Current implementation
 
 - `src/main.rs` — wrapper entrypoint: `--version`, `--describe`,
-  `--verify-stage <dir>`; identity pinned to `env-baseline.json`.
+  `--verify-stage <dir>`, `--cef-smoke`, `--cef-selftest`, `--listen <socket>
+  --profile <dir> [--extension <crx>]...`; identity is pinned to
+  `resources/env-baseline.json`, and the required bundle file list comes from
+  the shared `resources/cef-required-files.json`.
 - `src/protocol.rs` — wire constants (`MOD_*`, `CPU_SHM_PROTOCOL_VERSION`),
   shared enums and newline-JSON framing helpers.
 - `src/wire/` — ported `HostMsg` / `EngineMsg` wire message definitions and
-  device types.
+  device types. The `SharedFrame` wire variant is kept for host compatibility;
+  this engine has no `SharedFrame` producer (accelerated frames are read back to
+  BGRA8 as regular `cpu_frame` messages).
+- `src/server.rs` / `src/engine_state.rs` — local-socket line protocol,
+  `Hello` → `Ready` handshake and engine capabilities; `Ready.software_frames`
+  echoes `Hello.software_frames` on CEF builds.
 - `src/extensions.rs` — extension action snapshot / shim metrics wire types,
   CRX3 RSA/ECDSA verification, unpacked payload extraction, `manifest.json`
-  parsing and public-key binding for unpacked extension ids.
+  parsing and public-key binding for unpacked extension ids. Installed CRX
+  files persist under `<profile>/extensions/installed/<id>.crx` and are
+  re-verified/reloaded on later startups; `reload_extension` re-reads,
+  re-verifies, unpacks into staging, swaps the live directory and replies
+  `extension_reloaded { ext_id, ok, error }`.
 - Optional dependency feature `cef` pins `cef = "=158.1.0"` and
   `cef-dll-sys = "=158.1.0"`; default build compiles without CEF.
 - `--listen <socket> --profile <dir> [--extension <crx>]...` (feature `cef`):
@@ -22,19 +34,12 @@ adapted from OpenCode Desktop's MIT `apps/browser-engine` and
   message loop. Each `--extension` CRX3 is verified with the production
   RSA/ECDSA verifier, unpacked to `<profile>/extensions/<id>` (with the CRX
   public key injected into `manifest.json`), registered in the session registry
-  and passed to CEF via `--load-extension` on the browser command line. Each
-  verified CRX is persisted to `<profile>/extensions/installed/<id>.crx` and
-  re-verified/reloaded on later startups without `--extension`.
-- `reload_extension` re-reads `<profile>/extensions/installed/<id>.crx`,
-  re-verifies the CRX3 signature/id, unpacks into a staging directory, swaps it
-  over the live unpacked directory, updates the registry manifest/action and
-  replies `extension_reloaded { ext_id, ok, error }`. Chromium serves updated
-  page resources after a tab reload/reopen; manifest/permission changes also
-  take effect on the next engine start.
+  and passed to CEF via `--load-extension` on the browser command line.
 - Windows D3D11 shared-texture OSR frames: `on_accelerated_paint` reads CEF's
   NT shared texture back to BGRA8 through a D3D11 staging texture
   (`shared_texture_readback.rs`) and forwards it as a regular `cpu_frame`, so the
-  Rune browser pane displays GPU-path frames; fallback emits `shared_frame`.
+  Rune browser pane displays GPU-path frames. Readback failure never forwards a
+  raw handle and never emits `shared_frame`.
 - Persistent browser data (`browser_data.rs`, under `<profile>/browser/`):
   bookmarks (`add_bookmark` / `remove_bookmark` / `list_bookmarks` →
   `bookmarks_state`), visited history auto-recorded from committed main-frame
@@ -59,9 +64,8 @@ adapted from OpenCode Desktop's MIT `apps/browser-engine` and
 - `--cef-smoke <url> [profile-dir] [timeout-ms]` (feature `cef`): initializes the
   real CEF runtime with windowless rendering + external message pump, opens an
   offscreen browser, pumps the CEF message loop, and prints a JSON report
-  (`loaded`, `loading_events`, `frames`/`shared_frames`, `first_frame`,
-  `first_shared_texture`, callback counts). Desktop GPU mode takes the D3D11
-  shared-texture path by default; `ADLO_CEF_SOFTWARE=1` forces the Skia software
+  (`ok`, `frames`, `first_frame`, `loading_events`, `loaded`, callback counts,
+  `downloads`, `last_download`). `ADLO_CEF_SOFTWARE=1` forces the Skia software
   OSR path (`disable-gpu` + `disable-gpu-compositing`) for CPU frames.
 
 ## Build prerequisites for the `cef` feature
@@ -69,17 +73,10 @@ adapted from OpenCode Desktop's MIT `apps/browser-engine` and
 `cargo check -p adlo-browser-engine --features cef` compiles `cef-dll-sys`,
 which requires **CMake (>= 3.19)**, **Ninja**, the MSVC toolchain and the pinned
 CEF `158.0.7` binary distribution (`CEF_PATH` or the cache populated by
-`browser-engine:fetch-cef`). On this machine CMake 4.5.2 and Ninja 1.13.2 are
-installed via MSYS2 under `D:\msys64\ucrt64\bin` (wrappers in `D:\DevTools\bin`,
-both on the user PATH). The default build (the wrapper skeleton, protocol and
-local socket handshake) does not need CMake.
+`browser-engine:fetch-cef`). The default build (protocol, line server and local
+socket handshake) does not need CMake.
 
-## Next steps
-
-1. Persist installed extension CRX files across engine restarts and expose
-   extension install/reload over the host protocol.
-2. Complete browser feature parity (downloads, bookmarks, history, site rules,
-   CDP ledger) and wire the Rune browser pane to shared-texture frame transport.
-3. Wire the packaging pipeline (`browser-engine:fetch-cef` →
-   `browser-engine:assemble` → `browser-engine:package` →
-   `adl-env::providers::cef`).
+Packaging: `browser-engine:fetch-cef` → `browser-engine:assemble` →
+`browser-engine:package` stages the engine bundle; `cef` is then installed as a
+host-managed base dependency by `adl-env::providers::cef` and verified through
+`resources/cef-required-files.json`.

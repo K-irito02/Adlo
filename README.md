@@ -25,13 +25,13 @@ Adlo · 阿洛 是基于 Rust + Rune 构建的桌面应用。打开一个工作�
 
 ### 终端
 
-- libghostty-vt 终端引擎（Rust 后端）+ 自建 WebGL2/Canvas2D 渲染器，多会话 PTY
+- libghostty-vt 终端引擎（Rust 后端）+ Rune 原生帧解码与彩色单元格渲染，多会话 PTY
 - 一个终端标签内多窗格，均分 / 自由布局，比例与像素拖拽
 - 布局与标注持久化
 
 ### 内置浏览器
 
-- WebView / iframe 双模式
+- 桌面端 CEF 158.1.0 OSR 引擎（`adlo/browser-engine`），Web 端 iframe 受限降级
 - 标签、书签、历史、下载
 - 站点元数据缓存
 
@@ -43,15 +43,15 @@ Adlo · 阿洛 是基于 Rust + Rune 构建的桌面应用。打开一个工作�
 ### 系统与存储
 
 - 剪贴板历史、系统监视器、系统凭据存储
-- 统一数据根、启动期迁移、设置面板存储组
+- 统一数据根，设置 → 存储展示当前数据根
 - 目前仅支持中英两种语言与亮 / 暗主题
 
 ## 下载与安装
 
 - 系统要求：Windows x64
 - 安装包：NSIS（.exe），已签名；SHA-256 校验和随 Release 提供
-- 应用数据目录：`%APPDATA%\com.adlo.app`
-- 首次启动会进行环境准备（Node / Git / Bash 等依赖检测），需要网络连接，可在设置中配置镜像源
+- 应用数据根：由 `adl-server --data-dir` 与 `storage-locator.json` 解析，设置 → 存储可查看当前路径
+- 首次启动会进行环境准备（Node / Git / Bash / CEF / DSH / OpenCode），需要网络连接，可在设置中配置镜像源
 
 暂不支持 Linux 与 macOS。
 
@@ -63,7 +63,7 @@ Adlo · 阿洛 是基于 Rust + Rune 构建的桌面应用。打开一个工作�
 | --- | --- | --- |
 | Rune 桌面 | `pnpm run dev` | 启动隔离 `adl-server` 并运行 Rune 桌面壳 |
 | 发布构建 | `pnpm run build` | 暂存 release 版服务端、Rune 壳与辅助进程 |
-| 安装包 | `pnpm run rune:package:release && pnpm run rune:nsis -- --package rune-app/package` | 生成 Rune NSIS 安装包 |
+| 安装包 | `pnpm run rune:package:release && pnpm run rune:nsis -- --package rune-app/package --build` | 暂存发布包并构建 NSIS 安装包（不带 `--build` 只生成 `.nsi` 脚本） |
 
 ## 技术栈
 

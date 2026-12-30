@@ -1,6 +1,6 @@
 # 环境依赖
 
-桌面壳与浏览器模式共用 `adl-server` 的 `/env/*`，不新增另一套 Tauri 业务命令。依赖描述符、来源偏好与基线是检测、安装、诊断共用的事实。
+Rune 桌面壳与 Web 模式共用 `adl-server` 的 `/env/*` 端点，经 `rune-app/src/transport.rs` / `settings_ui.rs` 消费。依赖描述符、来源偏好与基线是检测、安装、诊断共用的事实。
 
 ## 来源与安装
 
@@ -21,10 +21,10 @@
 | `POST /env/set-custom-path` | 设置显式路径并参与校验/注入 |
 | `POST /env/recheck` | 按需重检；未知项、`netprobe` 返回 `InvalidInput`，有缓存时只合并请求项，冷缓存可能全量刷新 |
 
-实现在 `adl-server` 的 [handler](../../../adlo/crates/server/src/handlers/env.rs)；`tauri-env.ts` 转发端点，HTTP、Preview、Mock 按 [IPC 接线清单](../../development/adding-an-ipc-domain.md)保持相同形状。`RunGuard`、状态缓存和操作归属由后端持有；UI 不把快照缓存误当持久状态。
+实现在 `adl-server` 的 [handler](../../../adlo/crates/server/src/handlers/env.rs)；Rune 客户端 `rune-app/src/transport.rs` / `settings_ui.rs` 消费端点并按 [IPC 接线清单](../../development/adding-an-ipc-domain.md)保持相同形状。`RunGuard`、状态缓存和操作归属由后端持有；UI 不把快照缓存误当持久状态。
 
 ## PATH 与就绪口径
 
 `path_env::path_dirs` 生成受管目录，在启动及安装、卸载、来源/路径变更后应用。内部 Git、DSH 的 `spawn_node_direct("node")` 与新终端继承服务端进程环境；不回溯既有 PTY，不修改用户系统环境。切换来源先移除上一轮 `APPLIED`，`join_paths` 失败保留原 PATH 并告警。`auto` 优先宿主然后自定义路径；`system`/`custom` 按指定目录解析，未指定则保持系统行为。PortableGit 的 Bash 与 Git host 同源；内置 Bash Shell 选择器仍保留其既有优先级。
 
-就绪统计含六项可检测版本依赖与网络，排除模型引导。`dshReady` 只看 Node。首次启动六项任务顺序为 Node → Git → Bash → CEF → DSH → OpenCode（CEF 宿主托管、失败跳过不阻塞并可续接）；`adl-server` 与 WebView2 仍作为应用运行基础依赖处理。功能界面、runbook 与诊断说明的具体布局、URL 和开关见 [开发操作手册](../../development/guide.md#环境日志与本地状态)。`adl-server` 用静态 CRT 随包，构建前后由 staging 脚本校验；WebView2 使用 `embedBootstrapper`，固定版本默认关闭。环境设计依据见 [ADR 0012](../../adr/0012-env-dependency-path-injection.md)与 [环境依赖实施进度](../../root-cause-to-close/2026-10/progress-2026-10-23-230432.md)。
+就绪统计含可检测依赖与网络，排除模型引导。`dshReady` 只看 Node。首次启动六项任务顺序为 Node → Git → Bash → CEF → DSH → OpenCode（CEF 宿主托管、失败跳过不阻塞并可续接）；`adl-server` 与 WebView2 仍作为应用运行基础依赖处理（WebView2 保留系统检测与诊断行）。功能界面、runbook 与诊断说明的具体布局、URL 和开关见 [开发操作手册](../../development/guide.md#环境日志与本地状态)。`adl-server` 用静态 CRT 随包，构建前后由 staging 脚本校验。环境设计依据见 [ADR 0012](../../adr/0012-env-dependency-path-injection.md)、[ADR 0073](../../adr/0073-cef-as-env-base-dependency.md)与 [环境依赖实施进度](../../root-cause-to-close/2026-10/progress-2026-10-23-230432.md)。

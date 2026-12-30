@@ -6,17 +6,14 @@ Adlo 目前处于 0.x 早期阶段。以下安全边界按「防御深度」思�
 
 | 安全层        | 已实现的边界                                                                                   |
 | ------------- | ---------------------------------------------------------------------------------------------- |
-| IPC 安全      | 桌面模式下系统能力均经 Tauri Command 暴露，WebView 不直接访问文件系统、进程、SQLite 或密钥     |
-| Capability    | `capabilities/*.json` 精确登记允许的命令与 API，禁止 `all` / `**` 通配权限                      |
+| IPC 安全      | 桌面能力经 `adl-server` HTTP/WS 端点暴露，Rune 客户端不直接访问文件系统、进程、SQLite 或密钥   |
+| 本地边界      | `adl-server` 仅绑定 `127.0.0.1`；CEF 引擎经本地 socket 通信，网站权限按站点规则持久化          |
 | 凭据隔离      | API Key / Token 存于 `crates/credential/`（keyring 优先、加密文件降级），不落入普通配置或日志   |
-| CSP 策略      | `tauri.conf.json` 显式声明 `app.security.csp`，`withGlobalTauri` 默认关闭                        |
-| 更新校验      | 更新清单与安装包经 minisign 签名校验，公钥内置在 `tauri.conf.json` 的 updater 配置中            |
+| 更新校验      | 更新清单与安装包经 minisign 签名校验，公钥内置在 `rune.conf.json` 的 updater 配置中             |
 | SQL 注入防护  | 所有查询使用 `rusqlite` 参数绑定，禁止字符串拼接 SQL                                           |
 
-CSP 的两处关键配置：
-
-- `dangerousDisableAssetCspModification: ["style-src"]`：允许运行时注入 `<style>`，避免 nonce / hash 失效
-- `img-src` / `media-src` 包含 `blob:`：Office 内嵌媒体与 object URL 依赖它
+Web 端（wasm32）与桌面共用 Rune 源码，系统能力经 `adl-server` HTTP/WS 或明确的能力降级表达；
+桌面 Chrome 渲染进程由 CEF 沙箱承载，远端页面不获得宿主文件与命令权限。
 
 ## 报告漏洞
 
@@ -44,14 +41,15 @@ CSP 的两处关键配置：
 | ----------- | ------------------------------------------------------------------------------------------------------ |
 | 沙箱隔离    | 命令执行不提供沙箱；权限与审批属于体验层约束，不是安全隔离                                             |
 | 本地数据    | SQLite 数据库与工作区文件不加密，依赖操作系统账户隔离                                                  |
-| adl-server  | 本机 sidecar HTTP 服务（桌面壳与浏览器预览共用），绑定 `127.0.0.1`，无鉴权且 CORS 允许任意来源；请勿暴露到网络 |
+| adl-server  | 本机 sidecar HTTP 服务（Rune 桌面壳与 Web 端共用），绑定 `127.0.0.1`，无鉴权且 CORS 允许任意来源；请勿暴露到网络 |
 | 网络        | 无内置防火墙或出站限制规则                                                                             |
 
 ## 依赖安全
 
-- 前端依赖由 `pnpm-lock.yaml` 锁定，Rust 依赖由 `Cargo.lock` 锁定
+- JS 工具链依赖由 `pnpm-lock.yaml` 锁定，Rust 依赖由 `Cargo.lock` 锁定
 - 开发阶段无自动化漏洞扫描，合入前人工审查
 - 禁止引入已知存在漏洞的版本
+- 第三方声明由 `notices:generate` / `notices:check` 与锁文件对齐
 
 ## 凭据管理
 
@@ -72,8 +70,8 @@ CSP 的两处关键配置：
 
 ## 禁止项
 
-- 在 capability 文件中使用 `all` / `**` 通配权限
-- WebView 直接调用文件系统、进程、网络特权、数据库原语或任意命令执行
+- Rune 客户端直接调用文件系统、进程、SQLite、网络特权或任意命令执行；能力必须经 `adl-server` 端点或其明确降级
+- 在站点规则或权限配置中使用无界通配放行
 - 设计接受任意 SQL 或任意路径写入的「万能命令」
 - 密钥、令牌、凭据进入普通配置、快照或日志
 - SQLite 查询使用字符串拼接（必须参数绑定）
@@ -85,4 +83,5 @@ CSP 的两处关键配置：
 
 - [AGENTS.md](./AGENTS.md) — 治理规则与禁止项
 - [CONTRIBUTING.md](./CONTRIBUTING.md) — 贡献与验收流程
-- [.agents/rules/tauri-shell.md](.agents/rules/tauri-shell.md) — Tauri 壳与命令边界
+- [docs/architecture/current/builtin-browser.md](docs/architecture/current/builtin-browser.md) — 浏览器安全边界
+- [docs/development/constraints.md](docs/development/constraints.md) — 工程约束

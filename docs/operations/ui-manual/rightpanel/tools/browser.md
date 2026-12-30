@@ -1,6 +1,6 @@
 # 浏览器工具面板
 
-> 内置浏览器面板，支持双模式：Tauri 桌面模式使用系统 WebView，浏览器预览模式使用 `<iframe>` + 外部浏览器降级按钮。
+> 内置浏览器面板：Rune 桌面模式使用 CEF OSR 引擎（`adlo/browser-engine`），Web 模式使用 `<iframe>` + 外部浏览器降级按钮。下方部分选择器/WebView2 细节来自历史 React 前端，仅作交互语义参考。
 
 ## 容器选择器
 
@@ -195,13 +195,13 @@ await page.click('.adl-browser-audio-indicator');
 
 | 模式 | 音频检测 | 静音控制 |
 |------|----------|----------|
-| Tauri 桌面 | WebView2 原生 COM 事件 `IsDocumentPlayingAudioChanged` | WebView2 `SetIsMuted()` 真实静音 |
-| 浏览器 iframe（同域） | iframe `audioprocess` / `play` / `pause` 事件检测 | 前端状态记录，不实际影响音频 |
+| Rune 桌面（CEF） | 引擎 `TabSnapshot.muted` / 媒体状态 | Rune 发送 `set_audio_muted` 切换标签静音 |
+| Web iframe（同域） | iframe `audioprocess` / `play` / `pause` 事件检测 | 前端状态记录，不实际影响音频 |
 
 **注意**：
 - 跨域 iframe 无法自动检测音频播放，仅支持手动静音/取消静音
-- 静音状态在标签切换后保持（对应 WebView2 的 `IsMuted` 标记持久化）
-- 页面播放/暂停不会覆盖用户设置的静音状态（`webview2_audio.rs` 中通过 `ICoreWebView2_18.IsMuted()` 读取实际状态）
+- 静音状态在标签切换后保持（CEF `TabSnapshot.muted` 持久化）
+- 页面播放/暂停不会覆盖用户设置的静音状态（引擎按 `set_audio_muted` 保持）
 
 **功能差异**（v2026-06-27 修订）：
 
@@ -760,26 +760,24 @@ await page.dblclick('.adl-landing-volume__percent'); // 双击百分比输入
 |--------|------|
 | `.adl-browser-landing__footer-btn` | 底部操作按钮（自定义背景 / 管理快捷站点） |
 
-### WebView 生命周期（面板切换行为）
+### 浏览器面板生命周期（当前 Rune + 历史说明）
 
-浏览器面板使用原生 Tauri WebView（桌面模式）或 `<iframe>`（浏览器模式）。面板切换时的 WebView 行为如下：
+当前 Rune 桌面浏览器面板由 `rune-app/src/browser.rs` 经本地 socket 驱动 CEF OSR 帧（`cpu_frame`），面板切换/隐藏只改变 Rune 状态与帧绘制，不创建 WebView 子窗口；浮动菜单/对话框与网页帧在同一个 Rune 场景中按 z-order 合成。Web 模式使用 iframe，受父容器显隐控制。下表为历史 WebView2 前端行为，仅作交互语义参考：
 
-| 动作 | Tauri 桌面模式 | 浏览器预览模式 |
-|------|---------------|---------------|
-| 切换到其他面板 | WebView 被移动到离屏位置 `(32767, 32767)` 且缩小为 1×1 | iframe 随父容器 `display: none` 隐藏 |
-| 切回浏览器面板 | WebView 重新定位到内容区，**页面不刷新，状态保持** | iframe 恢复显示，**页面不刷新** |
-| 收起右侧面板 | WebView 离屏隐藏（同上） | iframe 隐藏（同上） |
-| 展开右侧面板 | WebView 重新定位到内容区 | iframe 恢复显示 |
-| 切换标签页（v2026-06-23 新增） | 单 WebView 导航到新 URL（页面重新加载） | 多 iframe 堆叠：每个已查看标签的 iframe 保持挂载（隐藏状态），仅切换可见性；**页面不刷新，状态保持** |
-| 浮动元素打开（对话框/菜单等） | WebView 被瞬移到离屏位置 `(-10000,-10000)`，**菜单/对话框正常显示**，关闭后恢复 | iframe 不受影响（HTML 层叠上下文） |
-| 鼠标悬停/拖拽右侧面板左边缘 | WebView 保持可见；右侧面板 `border-left: 3px solid transparent` 占 3px 位 + `.adl-rightpanel::before` 以 `background: var(--seam-hairline)` 绘制整高 3px 极光渐变发丝线（中区内容在发丝左侧结束、面板内容/WebView 从发丝右侧开始），同位置 3px `.adl-rightpanel__resize-handle` 命中/高亮带（`::before`，默认 opacity 0，悬停/按下/拖拽仅换色为 `--text-secondary` 且宽高不变；容器 `pointer-events: none`、`z-index: var(--z-raised)` 低于弹层遮罩）；折叠时 `.adl-rightpanel--collapsed::before` 隐藏（`display: none`）；无额外留白/原生桥接条 | 双端一致：使用同一 DOM 发丝线与手柄，仅 3px 发丝可命中，弹层遮罩层叠拦截穿透 |
+| 动作 | 历史 Tauri WebView2 | Web iframe（仍适用） |
+|------|----------------------|-----------------------|
+| 切换到其他面板 | 离屏移动且缩小为 1×1 | iframe 随父容器隐藏 |
+| 切回浏览器面板 | 重新定位，页面不刷新 | iframe 恢复显示，页面不刷新 |
+| 收起/展开右侧面板 | 离屏隐藏/重新定位 | iframe 隐藏/恢复 |
+| 切换标签页 | 单 WebView 导航到新 URL | 多 iframe 保持挂载，仅切换可见性 |
+| 浮动元素打开 | 离屏移动避免遮挡 | iframe 不受影响（HTML 层叠上下文） |
 
-### 定位选择器
+### 定位选择器（历史前端）
 
 | 模式 | 选择器 | 说明 |
 |------|--------|------|
-| Tauri 桌面 | `webview[label="adl-browser-view"]` | 系统 WebView 元素 |
-| 浏览器预览 | `.adl-browser-iframe` | iframe 元素 |
+| Rune 桌面 | `adlo-rune --scene browser --tree <json>` | 无头场景树（无 DOM selector） |
+| 历史 Web 前端 | `.adl-browser-iframe` | 历史 iframe 元素 |
 
 ### 外部浏览器打开按钮
 

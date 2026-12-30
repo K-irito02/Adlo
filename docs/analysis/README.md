@@ -5,11 +5,12 @@
 | 查找维度 | 入口 | 适用问题 |
 | --- | --- | --- |
 | Adlo 代码地图 | [adlo/](./adlo/README.md) | 从产品能力到源码根、入口和编码惯例 |
-| Frontend | [frontend.md](./adlo/frontend.md) | 功能目录、状态、桥接、i18n、布局与组件 |
+| Rune 壳 | [adlo/rune-app/README.md](../../adlo/rune-app/README.md) · [patterns/rust.md](./adlo/patterns/rust.md) | 桌面/Web 同源界面、状态、i18n、主题与无头场景 |
 | Rust 与数据 | [rust-references.md](./adlo/rust-references.md) · [workspace.md](./adlo/workspace.md) | crate/入口定位、SQLite/数据流、Git/工作区 |
-| 编码与测试模式 | [patterns/](./adlo/patterns/README.md) | 选择器、动画、依赖注入与测试策略；规范仍以规则为准 |
+| 终端 / 浏览器 / 导航 | [terminal-reference.md](./adlo/features/terminal-reference.md) · [browser-reference.md](./adlo/features/browser-reference.md) · [workspace-navigation-reference.md](./adlo/features/workspace-navigation-reference.md) | Rune 模块与后端 crate 的对应入口 |
+| 编码与测试模式 | [patterns/](./adlo/patterns/README.md) | 分层、阻塞边界与测试策略；规范仍以规则为准 |
 | 验证与复现 | [operations.md](./adlo/operations.md) | 测试入口、源码断言、风险和复现线索 |
-| 外部研究取证 | [WebView2 调研](../architecture/reviews/browser/README.md) | WebView2 能力、会话、身份与登录研究的原样本 |
+| 历史 Frontend 地图 | [frontend.md](./adlo/frontend.md) | **历史**：React/Tauri 前端已删除，仅供追溯，不代表当前实现 |
 
 ## Code Graph
 

@@ -1,6 +1,8 @@
 # UI 操作手册
 
-> 本手册为 Agent 自动化浏览器测试提供 UI 元素定位和操作指导。
+> **现行实现说明（Rune 壳）**：Adlo 桌面/Web 界面已迁移为 Rune 原生壳（`adlo/rune-app/src/`），不再有 DOM/CSS 选择器、`data-testid` 或 Playwright 页面可操作。Agent 自动化入口为 `pnpm --dir adlo run e2e:rune`（7 个无头场景 + `--tree` 渲染树断言）与 `adlo-rune --scene <scene> --tree <json>`；真实窗口的视觉/交互验收由用户按编号步骤完成。本手册下方区域文档来自历史 React 前端的 DOM 选择器手册，仅作交互语义与布局设计的历史参考，不代表当前 DOM 契约。
+
+> 历史说明：本手册曾为 Agent 自动化浏览器测试提供 UI 元素定位和操作指导。
 
 ## 布局概览
 

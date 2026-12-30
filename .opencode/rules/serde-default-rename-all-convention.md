@@ -66,6 +66,6 @@ pub struct Config {
 ## 适用场景
 
 - 所有 `#[derive(TS)]` 的数据类型（struct 和 enum）
-- 所有通过 Tauri IPC 传输的参数和返回值
+- 所有通过 `adl-server` HTTP/WS 或 CEF 本地 socket 线协议传输的参数和返回值
 - 所有持久化到 SQLite JSON 列的数据结构
 - 配置、偏好、权限规则等需要向前兼容的领域模型

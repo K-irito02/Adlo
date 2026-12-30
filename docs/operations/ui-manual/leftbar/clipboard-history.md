@@ -1,6 +1,6 @@
 # 剪贴板（Clipboard History）
 
-> 左侧边栏「剪贴板」模块的交互说明。对应实现：`frontend/src/app/features/clipboard-history/`。
+> 左侧边栏「剪贴板」模块的交互说明。当前实现：Rune 壳 `adlo/rune-app/src/periph.rs` / `periph_ui.rs`；旧 `frontend/src/app/features/clipboard-history/` 为历史前端（已删除）。
 
 ## 头部工具行
 
@@ -56,7 +56,7 @@
   - 图片面不提供滚动条（平移由拖拽承担），滚动条只服务文本 / 预览面
 - 关闭方式：**只有** `Escape` 与右上角 `×` 两个出口。点击遮罩**不再关闭**（拖选文本后松手到卡片外、想点回弹窗时容易误触）；关闭后焦点归还打开它的行按钮
 - 焦点陷阱：`Tab` 圈在覆盖层内（`aria-modal`）
-- Tauri 模式：覆盖层已注册到 `shared/overlayManager.ts`（`OVERLAY_SELECTORS`），浏览器 WebView 会为其让位，避免 WebView2 原生表面覆盖模态框
+- 历史说明：旧 Tauri/WebView2 覆盖层让位机制已随迁移删除；Rune 原生浮层由壳布局与焦点管理保证浮于内容之上。
 
 ## 清空确认对话框
 

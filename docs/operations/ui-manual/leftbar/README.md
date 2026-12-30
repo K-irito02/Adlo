@@ -56,7 +56,7 @@
 
 > 钳制常量另见 `stores/slices/uiSliceTypes.ts`（`LEFT_PANEL_WIDTH_MIN/MAX`）。
 
-### 持久化状态（中心登记表 `adl:ui.*`，见 `stores/persisted/registry.ts`）
+### 持久化状态（历史前端 `adl:ui.*`；当前由 Rune 服务端数据根/`/app/preferences` 承载）
 
 | 状态 | 键名 | 说明 |
 | ---- | ---- | ---- |

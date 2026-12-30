@@ -61,7 +61,7 @@
 1. **全部可执行缺陷都要修**；判断项若保留，必须在轮次 `README.md` 写明理由，不能沉默跳过。
 2. 修复要带**会变红的锁**：删掉修复行或用例必须变红；「空转测试」（fixture 里根本没有目标字符串、断言的实现不在目标文件）不算锁。
 3. 不许用削弱门禁的方式过审：放宽检查、全局豁免、删除断言都属于未修复。
-4. 每轮修复跑 `pnpm --dir adlo/frontend run check:round`（= `check:review`，静态项 + Rust fmt/clippy，不跑 vitest）加**定向** `pnpm --dir adlo/frontend run test:one -- <file…>`；完整 `check:changed`（含受影响 vitest）只在两轴已零问题、准备最终确认时跑一次。未提交的小改动用 `pnpm --dir adlo/frontend run check:slice`。不要把全量门禁跑成每轮固定动作。
+4. 每轮修复跑 `pnpm --dir adlo run check:fast`（静态项）+ **定向** `cargo test -p <crate>` / `pnpm --dir adlo run test:scripts`；完整 `check:repo` / `check:all`（获批）只在两轴已零问题、准备最终确认时跑一次；Rune 壳回归用 `e2e:rune`。不要把全量门禁跑成每轮固定动作。
 5. 修复与文档分开提交；提交信息按 `type(scope): summary`。
 
 ## 5. 复审与退出条件

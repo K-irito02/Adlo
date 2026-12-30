@@ -4,6 +4,8 @@ globs: adlo/src-tauri/**/*.rs
 alwaysApply: false
 ---
 
+> **历史规则（已移除实现）**：本规则针对的 Tauri/React/WebView2/旧前端实现已随全面 Rune 迁移（ADR 0071/0074）删除，不再作为当前实现约束；仅保留给历史分支/审查取证。现行规则见 [project-overview.md](./project-overview.md)、[codebase-map.md](./codebase-map.md) 与 `adlo/rune-app/`。
+
 # Tauri 命令 IPC 包装模式
 
 所有 Tauri 命令必须使用 `src/commands/mod.rs` 中的 `ipc()` 或 `ipc_try()` 包装器，将 `Result<T, AppError>` 统一转为 `IpcResult<T>` 响应信封。

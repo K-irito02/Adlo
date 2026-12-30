@@ -10,11 +10,11 @@ How the engineering skills should consume this repo's domain documentation when 
 
 If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
 
-`GLOSSARY.md` shape is machine-checked by `pnpm --dir adlo/frontend check:glossary`: every term needs an `_Avoid_` line, and implementation tokens (paths, file names, or nouns such as `IndexedDB` / `localStorage` / `object URL` / `<video>` / `<canvas>`) or numeric counts are rejected. The same check rejects Markdown emphasis corruption in glossary bodies (`HTTP*PROXY`, `\_Avoid_`) — always wrap environment-variable names in backticks, otherwise Prettier turns bare underscores into emphasis and silently changes the definition.
+`GLOSSARY.md` 词条正文只写概念语言：每个词条需要 `_Avoid_` 行，避免写入模块级路径、字段名、UI 控件名或易变计数；环境变量名用反引号包裹，避免被 Markdown 误作强调。当前仓库没有自动 `check:glossary` 脚本，收尾时按本页清单人工核对，并在 `check:docs-links` / `check:doc-source-paths` 中确认引用的路径存在。
 
-Backticked entries inside an `_Avoid_` line are **enforced**: `check:glossary` fails if they appear in `frontend/src/app/i18n/zh-CN/**`, `docs/operations/**`, or `docs/architecture/**`（以 `adlo/frontend/scripts/check-glossary.ts` 的 `ENFORCED_SOURCES` 为准）. Put a `glossary-allow` marker on a line for an intentional exception (for example, quoting a historical UI string). Plain `_Avoid_` entries are advisory only.
+Backticked entries inside an `_Avoid_` line 表示禁用同义词；新增/修改 UI 文案或文档时避免使用，除非用户明确指定该文案并在行尾标注 `glossary-allow`。当前文案真源为 `adlo/rune-app/i18n/catalog.json`，文档区域包括 `docs/operations/` 与 `docs/architecture/`。
 
-**用户指定文案优先**：用户明确指定的界面文案优先于 `_Avoid_`。在 i18n 行或文档引用行末尾加 `glossary-allow` 标记即可，不要为个别文案放宽检查器。示例见 `zh-CN/common.ts` 的 `centerTabShowInCenter`（用户指定「中间区」，代码注释与测试描述仍用规范词「中心」）。
+**用户指定文案优先**：用户明确指定的界面文案优先于 `_Avoid_`。示例：用户指定「中间区」作为界面文案时，保留该文案并在出现行加 `glossary-allow` 标记。
 
 ## 收尾时的词表核对
 

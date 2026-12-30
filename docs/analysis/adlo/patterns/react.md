@@ -1,6 +1,8 @@
-# React 模式线索
+# React 模式线索（历史）
 
-实现入口见 [Frontend](../frontend.md)。以下优先用于读懂已有功能，不替代 [前端规则](../../../../.agents/rules/component-architecture.md)。
+> **历史文档**：React/Tauri 前端已随全面 Rune 迁移删除；当前界面模式见 [Rust 模式线索](./rust.md) 与 `adlo/rune-app/src/`。
+
+实现入口见 [历史 Frontend](../frontend.md)。以下仅用于历史取证，不替代 [Rust 模式](./rust.md) 或现行规则。
 
 - **组合优先于 prop 展开**：多个域复用组件接口，面板把数据与动作拆由不同 Context 或 props 供给（见浏览器面板），避免把大量字段逐层传递为公共约定。局部 UI 留在拥有者，不强行收进 Context。
 - **延迟加载与稳定槽位**：大域经 `LazyComponents` 按需加载，右面板或区域在初启时定位显隐；观察者、定时器以实际可见性/归属驱动。锁存、卸载与 RAF 清理优先于重复订阅，见 `features/terminal/`、`features/editor/` 和区域 shell。

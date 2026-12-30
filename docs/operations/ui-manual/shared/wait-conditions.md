@@ -96,7 +96,7 @@ await page.waitForResponse(response =>
 |------|----------|----------|
 | 切换工具 | `[role="tabpanel"].is-active` 更新 | 1000ms |
 | 加载文件树 / 文档大纲 | `.adl-multitree .adl-filetree__row` 内容出现 | 3000ms |
-| 加载文件内容 | CodeMirror 编辑器内容就绪 | 5000ms |
+| 加载文件内容 | Rune 编辑器文本/预览节点就绪（历史前端为 CodeMirror） | 5000ms |
 | 执行命令 | 终端输出更新 | 10000ms+ |
 
 ## 等待函数模板

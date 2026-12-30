@@ -4,6 +4,8 @@ globs: adlo/frontend/src/app/regions/**
 alwaysApply: false
 ---
 
+> **历史规则（已移除实现）**：本规则针对的 Tauri/React/WebView2/旧前端实现已随全面 Rune 迁移（ADR 0071/0074）删除，不再作为当前实现约束；仅保留给历史分支/审查取证。现行规则见 [project-overview.md](./project-overview.md)、[codebase-map.md](./codebase-map.md) 与 `adlo/rune-app/`。
+
 # Region 布局壳架构
 
 应用 shell 布局按区域（Region）组织，每个区域对应一个顶级布局容器，集中在 `regions/` 目录下。

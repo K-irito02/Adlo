@@ -5,10 +5,10 @@
 | 主题 | 文档 | 先看什么 |
 | --- | --- | --- |
 | 系统全景 | [system-overview.md](system-overview.md) | 技术栈、运行模式、安全与数据边界 |
-| 技术选型 | [tech-stack.md](tech-stack.md) | 选型理由、替代方案与可选桌面 E2E |
+| 技术选型 | [tech-stack.md](tech-stack.md) | 选型理由、替代方案与 Rune 无头 E2E |
 | 存储 | [storage.md](storage.md) | 路径解析、启动迁移、磁盘落点与共享边界 |
 | 终端 | [terminal.md](terminal.md) | 引擎、渲染、布局、生命周期与调试入口 |
-| 浏览器 | [builtin-browser.md](builtin-browser.md) | 双模式、WebView2 会话、清理与导航 |
+| 浏览器 | [builtin-browser.md](builtin-browser.md) | Rune + CEF 桌面浏览器、Web iframe 降级与历史边界 |
 | 工作区与检索 | [workspace-and-retrieval.md](workspace-and-retrieval.md) | 工作区边界、Git、树与检索契约 |
 | 运行活动 | [run-activity.md](run-activity.md) | 事件、回放与持久化上限 |
 | 环境依赖 | [env-dependencies.md](env-dependencies.md) | 来源模型、安装、PATH 与诊断 |
@@ -21,4 +21,4 @@
 
 - **决策**：[架构决策记录](../../adr/README.md)；**术语**：[GLOSSARY.md](../../../GLOSSARY.md)；**界面规范**：[设计系统](../../design-system/README.md)。
 - **怎么改**：[工程约束](../../development/constraints.md) · [开发手册](../../development/README.md)；[新增 IPC 域](../../development/adding-an-ipc-domain.md) 是接线清单。
-- **现在在哪**：[源码索引](../../analysis/README.md)；**历史证据**：[审查中心](../reviews/README.md)（全部按轮次或主题归档）。设计变化时更新本区；不要重写历史报告。
+- **现在在哪**：[源码索引](../../analysis/README.md)（含 [Rune 壳入口](../../../adlo/rune-app/README.md) 与 Rust crate 地图）；**历史证据**：[审查中心](../reviews/README.md)（全部按轮次或主题归档）。设计变化时更新本区；不要重写历史报告。

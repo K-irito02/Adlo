@@ -29,21 +29,21 @@
 [ERROR] [safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":83,"threshold":50,"scope":"turn","targets":["...\\dist\\assets"]}
 ```
 
-已实测的后果（2026-12-02 发版）：`check:all` 在子步骤退出时被拦、`cargo tauri build` 因 Vite 的 `emptyOutDir` 清 `frontend/dist` 直接失败。关掉 shell 沙箱不影响该拦截，说明它在宿主运行时层。
+已实测的后果（2026-12-02 发版）：`check:all` 在子步骤退出时被拦，批量清理构建/暂存目录也可能直接失败。关掉 shell 沙箱不影响该拦截，说明它在宿主运行时层。
 
 处置约定：
 
-- **改名代替删除**：同卷 `Move-Item` / `rename()` 不计入删除配额。`release:build` 已在构建前把 `frontend/dist` 移进 `.release/dist-prev/<时间戳>/`（gitignore，不影响发布干净树校验）。
+- **改名代替删除**：同卷 `Move-Item` / `rename()` 不计入删除配额；发布与暂存脚本需要清理旧目录时优先改名移到备份目录。
 - 门禁被拦时**按段续跑**：`node scripts/check-all.mjs --from <step>`，不要整条重跑。
 - 目录里出现 0 字节 `_tmp_<pid>_<uuid>` 是宿主的命令标记文件（`adlo/.gitignore` 已忽略），不是项目产物，成批清理同样会撞配额。
 
 ## OpenCode shell 后台进程
 
-OpenCode 的 shell 工具在前台命令退出后会回收该调用派生的子进程：用 `Start-Process pnpm.cmd run dev:...` 启动的长驻 dev server 会在命令返回后消失（2026-12-17 实测日志已打印 `frontend ready`，紧接着 `dev:status` 无监听）。长驻服务（`dev:preview` / `dev:tauri`）请用 shell 工具的后台模式启动，收尾用 `dev:stop`；其它 harness 若使用 `Start-Process`，启动后先用 `dev:status` 确认进程仍存活。
+OpenCode 的 shell 工具在前台命令退出后会回收该调用派生的子进程：用 `Start-Process pnpm.cmd run dev` 启动的 Rune dev 进程会在命令返回后连同其临时 `adl-server` 一起消失。长驻服务（`pnpm run dev`）请用 shell 工具的后台模式启动，结束时由启动器清理临时数据根；其它 harness 若使用 `Start-Process`，启动后先确认 `adlo-rune` 与 `adl-server` 进程仍存活，并按 PID 精准收尾。
 
 ## 单行生成物
 
-`thirdPartyNotices.generated.ts` 这类生成物是单行 JSON：`git diff` / `git show` 会输出 MB 级内容。
+`adlo/rune-app/notices/third-party-notices.json` 这类声明生成物可能是单行/超长 JSON：`git diff` / `git show` 会输出 MB 级内容。
 查差异用 `pnpm --dir adlo run notices:inspect -- --stats`（或 `-- --package <name>`），或写小型比较脚本；
 只确认锁文件漂移时直接跑 `notices:check`。
 

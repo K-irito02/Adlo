@@ -25,13 +25,13 @@ Adlo · 阿洛 is a desktop app built with Rust + Rune. After opening a workspac
 
 ### Terminal
 
-- Multi-session PTY backed by a libghostty-vt engine (Rust) and a custom WebGL2/Canvas2D renderer
+- Multi-session PTY backed by a libghostty-vt engine (Rust) with Rune-native frame decoding and colored-cell rendering
 - Multiple panes per terminal tab, even / free layouts, ratio and pixel dragging
 - Persisted layouts and annotations
 
 ### Built-in browser
 
-- WebView / iframe dual mode
+- Desktop CEF 158.1.0 OSR engine (`adlo/browser-engine`) and a restricted iframe fallback on the Web
 - Tabs, bookmarks, history, and downloads
 - Site metadata cache
 
@@ -43,15 +43,15 @@ Adlo · 阿洛 is a desktop app built with Rust + Rune. After opening a workspac
 ### System and storage
 
 - Clipboard history, system monitor, OS credential store
-- Unified data root, startup migration, storage group in settings
+- Unified data root, shown in Settings → Storage
 - Chinese and English UI, light and dark themes
 
 ## Download and install
 
 - Requires Windows x64
 - Installer: NSIS (.exe), signed; SHA-256 checksums published with each release
-- App data directory: `%APPDATA%\com.adlo.app`
-- First launch runs environment preparation (Node / Git / Bash detection) and needs network access; mirrors can be configured in settings
+- App data root: resolved from `adl-server --data-dir` and `storage-locator.json`; Settings → Storage shows the current path
+- First launch runs environment preparation (Node / Git / Bash / CEF / DSH / OpenCode) and needs network access; mirrors can be configured in settings
 
 Linux and macOS are not supported yet.
 
@@ -63,7 +63,7 @@ Requirements: Node.js 24.15+, pnpm 12.x+, Rust 1.85+
 | --- | --- | --- |
 | Rune desktop | `pnpm run dev` | Starts isolated `adl-server` and runs the Rune desktop shell |
 | Release build | `pnpm run build` | Stages release `adl-server`, Rune shell and helper binaries |
-| Installer | `pnpm run rune:package:release && pnpm run rune:nsis -- --package rune-app/package` | Generates the Rune NSIS installer |
+| Installer | `pnpm run rune:package:release && pnpm run rune:nsis -- --package rune-app/package --build` | Stages the release package and builds the NSIS installer (without `--build` it only generates the `.nsi` script) |
 
 ## Tech stack
 

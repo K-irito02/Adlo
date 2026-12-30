@@ -243,7 +243,7 @@ await page.click('button[aria-label="搜索"]');
 
 ### 落点高亮（事项 1–4 落地）
 
-- 点击内容片段跳转后，预览模式（Markdown）以**预览面内常驻覆盖层**高亮目标行：直角左侧警示竖线 + 黄色行背景，横向铺满并与预览面左右边缘贴合（`.adl-reveal-highlight`，视口夹层 `.adl-reveal-highlight-viewport` 裁剪溢出，本面板带 `--warning` 变体；与设置面板搜索跳转共用同一实现，见 `frontend/src/app/utils/revealHighlight.ts`）。
+- 点击内容片段跳转后，预览模式（Markdown）以**预览面内常驻覆盖层**高亮目标行：直角左侧警示竖线 + 黄色行背景，横向铺满并与预览面左右边缘贴合（与设置面板搜索跳转共用同一高亮语义；旧前端 revealHighlight 实现已随迁移删除，当前由 Rune 壳 editor_ui/settings_ui 承载）。
 - 目标距可视区中心超过 1.5 屏时瞬时定位，否则平滑滚动；高亮约 1.4s 后淡出。
 - 闪烁仅在**检索文件模式**出现（含其文档大纲子模式）；文件/变更面板的文档大纲导航只定位不闪烁。
 - 编辑器链路（code/text 文件）跳转采用"渲染实测闭环 + 语言扩展就绪闸门"：以渲染后几何校验落点、连续两次居中且字体就绪才揭示（定位帘遮盖过程），远端大行号首次点击即精准。
@@ -252,7 +252,7 @@ await page.click('button[aria-label="搜索"]');
 
 ## 编辑器与预览
 
-> CodeMirror 编辑器与 Markdown 预览
+> Rune 文本编辑器与 Markdown 预览（历史前端为 CodeMirror）
 
 ### 定位选择器
 
@@ -433,7 +433,7 @@ await page.click('.adl-btn--primary.adl-btn--square');
 
 ### 国际化支持
 
-> CodeMirror 编辑器内置 phrase 国际化机制，Diff 视图中的折叠区块控件文案随应用语言切换自动变化。`locale` prop 通过 `appInfo.config.language` 传入 CodeEditor / DiffViewer。
+> 编辑器/差异视图的静态文案随 Rune `State.lang` 与 `catalog.json` 词表切换（历史前端通过 CodeMirror phrase 国际化与 `locale` prop 实现）。
 
 ### Minimap / 滑动条菜单
 
@@ -565,5 +565,5 @@ await page.waitForSelector('.adl-outline-tree__meta', { state: 'visible' });
 | 滚动条 | `.adl-filetree-scrollbar` | 自定义滚动条 |
 | 大纲树 | `.adl-outline-tree` | 文档大纲树 |
 | 大纲滚动条 | `.adl-outline-tree__scrollbar` | 文档大纲自定义滚动条 |
-| 编辑器 | `div[data-testid="editor-shell"] .cm-editor` | CodeMirror 编辑器 |
+| 编辑器 | `adlo-rune --scene workspace --tree <json>` | Rune 无头树（历史前端为 `.cm-editor`） |
 | 预览区 | `.adl-tool-editor__surface--preview` | Markdown / 只读预览 |

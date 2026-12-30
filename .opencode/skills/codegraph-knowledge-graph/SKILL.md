@@ -7,11 +7,11 @@ description: 查询本地 CodeGraph 代码知识图谱以追踪符号、调用�
 
 ## 概述
 
-`adlo/` 下有 1 份预索引的本地 CodeGraph 图谱（`.codegraph/codegraph.db`，SQLite，100% 本地，原生文件监听自动增量同步），覆盖 Rust + Tauri + TypeScript/TSX，自动排除 `target/`、`node_modules/` 与 `.gitignore` 命中项。
+`adlo/` 下有 1 份预索引的本地 CodeGraph 图谱（`.codegraph/codegraph.db`，SQLite，100% 本地，原生文件监听自动增量同步），覆盖 Rust + Rune 壳（桌面/wasm32 同源），自动排除 `target/`、`node_modules/` 与 `.gitignore` 命中项。
 
 | 项目根 | 内容 |
 |--------|------|
-| `adlo/` | Rust + Tauri + TypeScript 主项目 |
+| `adlo/` | Rust + Rune 主项目（crates / rune-app / browser-engine / scripts） |
 
 ## 何时使用
 
@@ -71,7 +71,7 @@ codegraph status                         # 健康状态 / 引擎版本 / 待同�
 
 ## 典型工作流
 
-1. **理解架构**：`codegraph_explore "前端如何调用 Tauri command"` → 一次拿到相关源码与调用链
+1. **理解架构**：`codegraph_explore "Rune 客户端如何调用 adl-server 端点"` → 一次拿到相关源码与调用链
 2. **安全重构**：`codegraph_explore` 看 blast radius，必要时 `codegraph impact <符号> --depth 3`
 3. **追踪调用链**：`codegraph_explore` 命名链路两端的符号（如 `submitAddress navigateTab`）
 4. **定位符号**：`codegraph query <符号名>` → `codegraph node <符号>` 读上下文

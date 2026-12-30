@@ -19,7 +19,7 @@ git log v0.1.0..HEAD --pretty=format:"%h %s" > $env:TEMP\release-range.log
 `git show --stat <sha>`，别整段 dump（会被截断）。
 
 - 提交区间 `<tag>..HEAD`；issue / PR 的查询起点用 **tag 日期往前一天**（`2026-11-29`），避免时区或发版当天边界漏项。
-- 比较基准是上一个**正式发布** tag 的安装版；同版本本地测试构建（如 `v0.1.7-pre-*` 或本地 `release:build:local` 产物）不是参考基准，其专属行为见 §3。
+- 比较基准是上一个**正式发布** tag 的安装版；同版本本地测试构建（如 `v0.1.7-pre-*` 或本地签名测试包）不是参考基准，其专属行为见 §3。
 - 仓库**没有任何 tag**（首版）：日期取首个提交 `git log --reverse --format=%cI | Select-Object -First 1`，草稿里注明「首个版本」，不要写「相比上版」。
 
 ## 2. 采集三条来源
@@ -87,13 +87,13 @@ git log v0.1.0..HEAD --pretty=format:"%h %s" > $env:TEMP\release-range.log
 
 ```powershell
 # 1) 先确认路径在旧版真实存在（路径写错时 git log 只给空输出，不能当成「旧版没有」）
-git ls-tree -r --name-only v0.1.1 -- adlo/frontend/package.json
+git ls-tree -r --name-only v0.1.1 -- adlo/rune-app/rune.conf.json
 # 2) 看相关触发路径是否在本轮被引入/改动
-git log --oneline v0.1.1..HEAD -- adlo/frontend/src/.../相关文件
+git log --oneline v0.1.1..HEAD -- adlo/rune-app/src/.../相关文件
 # 3) 把旧版文件导到临时文件，再用 read / grep 查，确认旧版能触发缺陷行为而不只是依赖存在
-git show v0.1.1:adlo/frontend/package.json > $env:TEMP\prev-package.json
+git show v0.1.1:adlo/package.json > $env:TEMP\prev-package.json
 # 4) 字符串/特性哪一轮引入：reverse 看首个提交
-git log --oneline -S"@xterm/addon-webgl" --reverse -- adlo/frontend
+git log --oneline -S"<symbol>" --reverse -- adlo/rune-app adlo/browser-engine adlo/crates
 ```
 
 shell 里的 `Get-Content` / `Select-String` / `git grep` 会被权限拒绝；一律把输出或旧版文件落到临时文件再用 `read` / `grep` 读取。
@@ -168,11 +168,11 @@ This release makes workspaces and the terminal smoother, fixes several everyday 
 - 用户改：按反馈调整后再展示一次，直到确认。
 - 用户确认：才写入 `.release/notes.md`，继续第 6 步。
 - **确认前不落盘、不进入构建/发布**。这是发版文案的唯一入口；确认门不可跳过。
-- 落盘后跑 `pnpm --dir adlo run check:release-notes -- .release/notes.md` 自检（`release:publish` 上传前也会用同一份规则拦一次）。
+- 落盘后跑 `pnpm --dir adlo run check:release-notes -- .release/notes.md` 自检（发布前人工核对同一规则）。
 
 `.release/notes.md` 已 gitignore，不需提交；但 `--notes-file` 必须传给它，否则脚本会使用测试版默认文案。
 
 ## 6. 文案确认后的媒体预判与批准门（不写入 notes）
 
 1. **草稿确认后立即预判（仅内部记录）**：按 [release-media.md](./release-media.md) §3 对已确认中文条目逐条判断「是否需要 / 适合做演示视频」（画面可感知性、动作→结果闭环、slot-2 采集可复现性、30s 单主题可讲性），给出版本级结论与推荐候选。结果只写发版记录 / release commit 正文或 `.release/media-preview.md`，**不追加到 `.release/notes.md` 或线上发布说明正文**；不在 `MediaWorkspace` 创建任何目录或文件、不渲染、不采集。
-2. **正式发布后只提示并征求批准**：`release:verify` 通过且清单并回后，报告发布完成并询问用户是否制作更新说明图 / 演示视频；**未经用户明确批准不得自动启动制作**。用户批准后仅执行获批部分：说明图用 `poster-render` 管线（§4.2）；演示视频先产出候选表并交用户拍板具体条目，再用 `video-shotcraft` 共同创作（§4.3）。未批准不创建 MediaWorkspace 版本目录、不渲染、不采集不制作。完整流程与文案真源防坑见 [release-media.md](./release-media.md)。
+2. **正式发布后只提示并征求批准**：两个更新源自检一致且清单并回后，报告发布完成并询问用户是否制作更新说明图 / 演示视频；**未经用户明确批准不得自动启动制作**。用户批准后仅执行获批部分：说明图用 `poster-render` 管线（§4.2）；演示视频先产出候选表并交用户拍板具体条目，再用 `video-shotcraft` 共同创作（§4.3）。未批准不创建 MediaWorkspace 版本目录、不渲染、不采集不制作。完整流程与文案真源防坑见 [release-media.md](./release-media.md)。

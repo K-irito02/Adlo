@@ -1,6 +1,6 @@
 # 工作区操作按钮（WorkspaceSplitButton）
 
-> 实现：`frontend/src/app/components/WorkspaceSplitButton.tsx`（`.adl-split-btn`）。
+> 当前实现：Rune 壳 `adlo/rune-app/src/workspace_ui.rs` / `components.rs`；旧 `.adl-split-btn` 选择器与 React 组件为历史前端（已删除）。
 
 ## 三种操作模式
 

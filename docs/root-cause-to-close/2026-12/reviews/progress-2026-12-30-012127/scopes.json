@@ -1,0 +1,9 @@
+{
+  "scopes": [
+    "backend-rust",
+    "legacy-removal",
+    "rules-docs",
+    "rune-app",
+    "tooling"
+  ]
+}

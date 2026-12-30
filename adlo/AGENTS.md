@@ -51,12 +51,11 @@
 ### 桌面 E2E（按需）
 
 ```powershell
-pnpm run e2e:build   # 内置 stage:sidecar；用 debug + --features e2e（不是 release）
-pnpm run e2e         # 必须经 e2e/run-e2e.mjs 包装器
+pnpm run e2e:rune   # 构建 adlo-rune 后跑 shell/ready/wizard/workspace/terminal/browser/error 无头场景
 ```
 
-- 包装器清理 Windows 硬杀留下的 `adl-server.exe` 孤儿；结果摘要写入 `e2e/artifacts/last-run.json`；数据目录隔离在 `%APPDATA%\com.adlo.app.e2e`。
-- 套件不进 `check:all`；用例规则、排障与从零重建见技能 `desktop-e2e-wdio`。
+- 逐一运行 `adlo-rune.exe --scene <scene> --tree <json>` 并校验渲染树非空；`-- --skip-build` 或 `ADLO_RUNE_BIN` 复用已构建二进制。
+- 套件不进 `check:all`；场景说明与无头参数见 [rune-app/README.md](./rune-app/README.md)，排查指南见技能 `desktop-e2e-wdio`。
 
 ## 设计系统约束
 
@@ -71,8 +70,8 @@ CSS 选择器/层叠/布局/主题变更：按 [desktop-ui-verification.md](../.
 
 ## 状态架构（Rune）
 
-- 真源：`rune-app/src/lib.rs` 的 `State` 与各域状态模块（`workspace_ui.rs`、`editor.rs`、`terminal_ui.rs`、`browser.rs`、`periph.rs` 等）。
-- 切片（`slices/`）与跨切片 action 模块（`actions/`）的数量与清单以 `slicedStore.ts` 实测为准，本文件不复制；localStorage 持久化走 `persisted/registry.ts` 中心登记表。
+- 真源：`rune-app/src/lib.rs` 的 `State` 与各域状态模块（`shell.rs`、`workspace.rs`、`editor.rs`、`terminal.rs`、`terminal_ui.rs`、`browser.rs`、`harness_ui.rs`、`periph.rs`、`patch_ui.rs` 等）；字段清单以模块实测为准，本文件不复制。
+- 跨进程能力经 `rune-app/src/transport.rs` 的 HTTP/WS 客户端访问 `adl-server`；会话文件与偏好落在服务端返回的数据根，不存在独立前端 Store / localStorage 持久化层。
 
 ## 调试工具
 
@@ -104,8 +103,8 @@ CSS 选择器/层叠/布局/主题变更：按 [desktop-ui-verification.md](../.
 ## 磁盘空间管理
 
 - 第三方依赖 `debug=1` + `opt-level=1`；自有 crate 白名单保留 `debug=2`（`.cargo/config.toml`）。
-- **dev 实例状态不在 `target/`**：launcher 登记（`dev-instance.json`）、locator 指针与 adl-server 数据根在 `adlo/.adl-instance/`（gitignored）；**桌面壳数据根与 WebView2 profile 在 `%APPDATA%\<identifier>`**（`com.adlo.app` / `com.adlo.app.<worktree>`，含 `site-meta-cache.db`）。两处都不受 `cargo clean` 影响；旧工作树的 `target/adl-instance/` 会在首次清理时迁移过去。逐路径对照表见 [storage-locations.md](../docs/architecture/current/storage.md#同机实例的路径)。
-- **清理策略**：`target/debug` 超过 30 GB → `pwsh -NoProfile -File .cargo\clean-target.ps1`（保留 dev 状态；`-WhatIf` 干跑）。脚本先做进程预检，`adlo.exe` / `adl-server.exe` 被占用时退出码 2；确需连 dev 状态一起删，显式加 `-IncludeInstanceState`。
+- **dev 实例状态不在 `target/`**：`pnpm run dev`（`run-rune-surface.mjs`）在系统临时目录创建隔离 `adl-server` 数据根并随进程清理；安装版数据根在 `%APPDATA%\<identifier>`（默认 `com.adlo.app`），包含应用库、浏览器 profile、`env-hosted/` 与日志。两处都不受 `cargo clean` 影响；逐路径对照表见 [storage-locations.md](../docs/architecture/current/storage.md#同机实例的路径)。
+- **清理策略**：`target/debug` 超过 30 GB → `pwsh -NoProfile -File .cargo\clean-target.ps1`（保留 dev 状态；`-WhatIf` 干跑）。脚本先做进程预检，`adlo-rune.exe` / `adl-server.exe` 被占用时退出码 2；确需连 dev 状态一起删，显式加 `-IncludeInstanceState`。
 - **跨工作树**：`pnpm run worktree:disk` 报告各槽体积、`cleaned`（距上次清理）与 `session`（active 会话占用；报告默认只扫描 `target/`，`node_modules` / `.adl-instance` 仅在 `--include-node-modules` / `--include-instance-state` 时测量，未测量显示 `—`）；`-- --only <branch,…> --clean` 只清理点名的工作树（默认只删 `target/`，`--include-node-modules` / `--include-instance-state` 才连依赖与 dev 状态；locked dev image 或他人**非 stale** active claim 时跳过，stale claim 只打印 NOTE 并被忽略；`--dry-run` 不扫描大小只打印待删目录名；`--force` 仅在用户明确批准后使用），清理事件追加到 `adlo/.adl-instance/clean-events.jsonl`。其余开关见 `-- --help`。注册表维护用 `pnpm run worktree:sessions`：`--reap` 把 stale active（默认阈值 24h，与注册表 stale 一致）收口为 paused，并顺带 `--purge`（默认删除 30 天前的 done / merged / paused 条目，active 永不删除；`--purge-after 90d` 调整阈值，`--dry-run` 预览）。stale 他人 active claim 不再阻塞 `worktree:env`、`worktree:session claim/check` 与磁盘清理，但不擅自修改他人注册表文件。
 - 所有删除均为**永久删除**：不进回收站/垃圾箱。
 

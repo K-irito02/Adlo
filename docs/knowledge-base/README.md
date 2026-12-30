@@ -2,6 +2,8 @@
 
 本目录集中管理全项目的**总结性知识**与**经验教训**，按内容主题（领域/子主题）分类维护，不按时间归档。
 
+> **历史记录说明**：本目录条目为按日期沉淀的当时经验，部分旧条目引用已随全面 Rune 迁移删除的 Tauri/React/WebView2/frontend 路径或命令；这些是历史取证，不代表当前实现。现行入口见 [docs/architecture/current/](../architecture/current/README.md) 与 [.agents/rules/commands.md](../../.agents/rules/commands.md)。
+
 ## 组织原则
 
 - **按内容归类**：同类知识/经验教训归入同一子主题目录（如浏览器 favicon 经验统一在 `browser/favicon-meta/`），不按 `2026-XX/` 月份拆分

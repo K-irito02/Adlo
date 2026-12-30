@@ -10,6 +10,8 @@ alwaysApply: false
 # UI 模式速查
 
 > 按需查阅（不再常驻注入）。文件入口：`docs/design-system/README.md` 的 “Pattern quick reference”。
+>
+> **实现说明**：本文档部分示例选择器/代码来自已删除的 React 前端；设计原则与视觉契约仍适用，当前 Rune 实现见 `docs/design-system/README.md` 与 `adlo/rune-app/src/theme.rs` / `components.rs`。
 
 本文档是项目 UI/UX 标准的**唯一速查入口**。每个模式包含：场景识别 → 模式名 → 关键约束 → 权威文档链接。详细规范见
 `docs/design-system/` 和本目录中的对应文件。

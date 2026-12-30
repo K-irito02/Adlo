@@ -1,5 +1,7 @@
 # playwright-cli 使用注意事项与经验教训
 
+> **历史经验**：本文记录 Tauri/React 前端时期（`dev:preview` / `dev:tauri` / Vite）的真机实测，相关命令与前端已随全面 Rune 迁移删除；通用 Playwright/浏览器调试原则仍可参考，当前 Rune 壳验证见 `e2e:rune` 与 `docs/agents/session-evidence.md`。
+>
 > 来源：真机实测（TodoMVC demo + 本地 `dev:preview` 实战），非文档复述。
 > 对应技能正文：`SKILL.md` → 调试埋点触发与自动化验证。
 

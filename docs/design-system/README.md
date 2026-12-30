@@ -1,19 +1,18 @@
 # Design System
 
-> 定位：本目录为 Adlo 桌面渲染器的设计系统实现契约（中英双语：canonical design-system reference + implementation contract）。
+> 定位：本目录为 Adlo 桌面渲染器的设计规范与实现契约（中英双语：canonical design-system reference + implementation contract）。
+> 当前实现为 Rune 壳：token 真源 `adlo/rune-app/src/theme.rs`，公共组件 `adlo/rune-app/src/components.rs`，各域视图在 `adlo/rune-app/src/*_ui.rs`。旧的 React/CSS 前端实现已随全面 Rune 迁移（ADR 0071/0074）删除，本文档中历史路径/选择器示例仅作设计参考。
 
-This is the canonical design-system reference for the **Adlo** desktop renderer.
-
-This folder is the **implementation contract**: anything the renderer ships must match the rules below, and any spec change must update both.
+This is the canonical design-system reference for the **Adlo** desktop renderer. Current implementation lives in `adlo/rune-app/src/`; legacy React/CSS paths quoted in pattern pages are historical context only.
 
 ## Goals
 
 - **Standardised, structured UI** for the complete product form (desktop host + third-party harness integration).
 - **Two theme modes** (`light`, `dark`) + `system` resolution, with consistent semantic tokens.
-- **WCAG AA** color contrast, full keyboard accessibility, screen-reader friendly markup.
+- **WCAG AA** color contrast, full keyboard accessibility, screen-reader friendly labels.
 - **Responsive** down to a 640 px window (minimum supported width).
-- **Performance-first**: tree-shake friendly modules, virtualisation for big lists, debounced inputs, no synchronous layout thrash.
-- **Test coverage** for every public design-system helper.
+- **Performance-first**: bounded lists, debounced inputs, no synchronous layout thrash or blocking work on the render thread.
+- **Test coverage** for state/theme/i18n and headless scene structure (`cargo test -p adlo-rune --lib`, `e2e:rune`).
 
 ## Directory Structure
 
@@ -31,7 +30,7 @@ docs/design-system/
 ├── foundations/             # Core design primitives
 │   ├── README.md
 │   ├── tokens.md            # Design tokens (spacing/typography/radius/shadow/...)
-│   └── themes.md            # light/dark modes, system resolution, ThemeController
+│   └── themes.md            # light/dark modes, system resolution, ThemeMode
 ├── components/
 │   ├── README.md
 │   └── components.md        # UI component specs (Button/Card/Pill/Modal/Toast/...)
@@ -39,60 +38,38 @@ docs/design-system/
     ├── README.md
     ├── accessibility.md     # WCAG AA, keyboard nav, screen reader, contrast
     ├── responsive.md        # Breakpoints, app-shell adaptation
-    ├── testing.md           # Unit/integration/build coverage strategy
+    ├── testing.md           # Unit/headless/Rust coverage strategy
     └── data-visualization.md # Dynamic heatmap levels + branch categorical palette
 ```
 
 ## Layered Architecture
 
 ```
-frontend/src/
-├── main.tsx               # Vite/React 入口：挂载根节点、全局样式
-├── app/
-│   ├── App.tsx            # 根组件（TCopyProvider 注入）
-│   ├── stores/            # Zustand 切片合并状态管理
-│   │   ├── slicedStore.ts # 基于切片合并的完整 Store（真源，切片数以本文件实测为准）
-│   │   ├── StoreState.ts  # 完整类型接口
-│   │   ├── slices/        # 状态切片（含浏览器 + GitHub 系列）
-│   │   └── actions/       # 跨切片 action 模块（数量以目录实测为准）
-│   ├── i18n/              # 国际化（25 领域 × 中英，TCopyContext + useTCopy 驱动）
-│   ├── icons/             # SVG 图标（actions/core/file/helper/status/terminal-*）
-│   ├── features/          # 功能模块（30 个，含 center/dsh/storage-settings）
-│   └── regions/           # 布局区域（TitleBar/CenterPane/LeftSidebar/RightPanel）
-├── styles/
-│   ├── tokens.css         # 1. Atomic CSS custom properties
-│   ├── themes.css         # 2. light/dark theme variables
-│   ├── base.css           # 3. Resets, focus, scrollbar
-│   ├── components.css     # 4. Buttons, cards, pills, modal, ...
-│   ├── components/        # 5. Per-component styles (~30 files)
-│   ├── regions/           # 6. Shell region styles (rightpanel/)
-│   ├── testing/           # 7. Test-only styles
-│   ├── utilities.css      # 8. sr-only, skip link, gap helpers
-│   ├── tailwind.css       # 9. Tailwind entry
-│   └── index.css          # Single import surface
-└── design-system/
-    ├── tokens.ts          # Design token types（真源：Spacing/Shadow/Radius/Duration/Icon/Layout/ZIndex）
-    ├── html.ts            # html`` template + escape + classNames
-    ├── icons.ts           # SVG icon registry (currentColor, no emoji)
-    ├── theme.ts           # ThemeController (setTheme({ mode }) + subscribe/dispose/getState)
-    ├── components.ts      # string renderers (renderButton/renderCard/…，仅设计约束参考)
-    ├── __tests__/        # icons/theme tests
-    └── index.ts           # Single import surface
+adlo/rune-app/src/
+├── main.rs / lib.rs         # 进程入口；State 真源、壳根视图与无头场景入口
+├── shell.rs                 # 壳布局状态（标题栏/左右面板/中心标签/工具切换/设置组）
+├── components.rs            # 公共组件与内联 SVG 图标常量
+├── theme.rs                 # 亮/暗语义 token、ThemeMode 与布局常量
+├── i18n.rs / i18n_catalog.rs / i18n/catalog.json  # 中英词表与运行时翻译
+├── commands.rs              # 快捷键/命令注册表与键位
+├── settings_ui.rs           # 设置全集、搜索与环境/存储/浏览器/终端组
+├── workspace.rs / workspace_ui.rs / editor.rs / editor_ui.rs   # 文件、编辑器、预览、补丁
+├── terminal.rs / terminal_ui.rs                               # 终端多标签/分屏渲染
+├── browser.rs                                                 # CEF 本地 socket 浏览器面板
+├── harness.rs / harness_ui.rs / periph.rs / periph_ui.rs      # DSH/OpenCode 与系统工具
+└── git_vis.rs / git_vis_ui.rs / patch.rs / patch_ui.rs / update.rs / background_asset.rs
 ```
 
 ## Quick Start
 
-Theme control (real API):
+Theme definition:
 
-```ts
-import { ThemeController } from "./design-system";
-
-const theme = new ThemeController(); // options: { root?, systemDarkQuery? }
-theme.setTheme({ mode: "system" }); // 只传 mode；resolvedTheme 内部经 systemPrefersDark() 解析
-const unsub = theme.subscribe((state) => console.log(state.resolvedTheme));
+```rust
+let theme = ThemeMode::Dark.resolve(system_dark); // light / dark / system
+let tokens = Theme::for_mode(theme);               // 亮/暗语义 token（bg/text_*/accent/border_* 等）
 ```
 
-> `render*` string helpers in `components.ts` are legacy (React 消费端以 `Toast`/`Tooltip` 等组件为准）。
+> 设计模式页中的 `render*` / React 组件 / CSS 类名示例是历史前端的实现参考；当前 Rune 实现以 `theme.rs` token 与 `components.rs` 组件为准。
 
 ## Module Index
 
@@ -106,32 +83,23 @@ const unsub = theme.subscribe((state) => console.log(state.resolvedTheme));
 | [`components/components.md`](./components/components.md) | Components | Button / Input / Card / Pill / Banner / Modal / Tooltip / etc. |
 | [`guidelines/accessibility.md`](./guidelines/accessibility.md) | Guidelines | Keyboard, screen reader, contrast, reduced motion |
 | [`guidelines/responsive.md`](./guidelines/responsive.md) | Guidelines | Breakpoints, app-shell adaptations |
-| [`guidelines/testing.md`](./guidelines/testing.md) | Guidelines | Unit + integration coverage strategy |
+| [`guidelines/testing.md`](./guidelines/testing.md) | Guidelines | Unit + headless + Rust coverage strategy |
 | [`guidelines/data-visualization.md`](./guidelines/data-visualization.md) | Guidelines | Dynamic heatmap levels + branch categorical palette |
 
 > **UI 模式速查**：[`ui-patterns.md`](../../.agents/rules/ui-patterns.md) — 按场景（对话框、菜单、悬停、点击、颜色、Hint Card、按钮、文件树等 20 类）索引到本文档各章节，开发时快速定位。
 
 ## Non-Negotiables
 
-1. Components **MUST** consume CSS custom properties (`var(--…)`); raw colors are a hard error in code review. Exception: third-party embedded surfaces that require programmatic theme objects may mirror documented semantic/background values in code, but those values must stay aligned with [`themes.md`](./foundations/themes.md).
-2. Icons **MUST** ship as SVG that inherits `currentColor`. **No emojis** anywhere in the UI. Exception: `lucide-animated` (MIT) is a permitted third-party animated icon library for specific click-feedback animation use cases (e.g. copy button). It satisfies the SVG + `currentColor` constraint and uses `motion` (Framer Motion) for its animations.
-3. The project has **two** icon systems — React components in `frontend/src/app/icons/` and the string registry in `frontend/src/design-system/icons.ts`. Shared glyph geometry (e.g. the chevron family) MUST stay identical across both; changing one requires syncing the other. Icon-family geometry must remain internally consistent (e.g. left/right/down/up chevrons share one unit box) so expand/collapse toggles don't visually jump.
-4. Every interactive control exposes default / hover / focus-visible / active / disabled / loading states with adequate contrast.
-5. The renderer never mutates persisted theme state directly — it goes through the store `updatePreferences` (+ localStorage cache `adl-theme-mode`/`adl-resolved-theme`).
-6. Reduced motion is honored automatically through `@media (prefers-reduced-motion: reduce)`.
+1. Components **MUST** consume semantic `Theme` tokens; long-lived hardcoded colors are a hard error in code review. Third-party embedded surfaces may mirror documented semantic/background values in code, but must stay aligned with [`themes.md`](./foundations/themes.md).
+2. Icons **MUST** ship as inline SVG that inherits `currentColor`. **No emojis** anywhere in the UI.
+3. Shared glyph geometry (e.g. the chevron family) MUST remain internally consistent so expand/collapse toggles don't visually jump; icon constants live in `components.rs`.
+4. Every interactive control exposes default / hover / focus / active / disabled / loading states with adequate contrast and a readable keyboard focus.
+5. The Rune shell never mutates persisted theme state directly from a view; preferences go through `/app/preferences` and `State.theme_mode` / `State.lang`.
+6. Reduced motion is honored (no non-essential animation; respect system settings).
 7. The desktop minimum supported window width is **640 px**.
 
 ## 设置面板行律
 
-设置行（`.adl-settings-row`）的上下留白与分隔线依赖 `:first-child` / `:last-child`，
-即**行必须是卡片的直接子元素**。需要按依赖/主题分组时，包装元素（如环境组的 `<section>`）
-必须自己承担行距与分隔线，并中和组内行的首末收边；否则整组会粘连、分组语义倒置。
-参考实现：`frontend/src/styles/regions/environment-settings.css`（契约注释在 `settings.css` 的 Rows 段）。
+设置视图由 `settings_ui.rs` 的组视图与共享组件构造；行间距与分隔线由内容布局容器负责，不依赖旧 CSS 的 `:first-child` / `:last-child` 收边。新增设置组时同步 `SETTINGS_GROUPS` / 搜索索引锚点与重置清单，确保行、组与搜索跳转一致。
 
-行内控件的垂直对齐有两种来源：组级 `align-items: center`（如 `.adl-settings-controls` /
-`.adl-browser-settings` / `.adl-dsh-settings`），以及行级修饰类 `--center` / `--path-center`。
-共用行组件（如 `features/harness/sub-components/SourceCard.tsx` 的 `SourceRow`）应自带行级修饰类，
-这样新增设置组（例如 OpenCode CLI）不会因为漏写组级规则而贴顶。窄档（容器 ≤600px）由
-`@container` 的堆叠规则统一覆盖回 `stretch`。
-
-表格式设置行（如终端设置组的 WSL 发行版列表）可在卡片内用共享列轨道的 grid 包装行（`subgrid`）保证名称 / 徽章 / 开关列对齐；包装层自身不占 padding、边框，由局部规则还原首末行上下收边；行悬停/键盘 `focus-visible` 背景以等量内外边距包裹行内容，保持文本列与上方标题对齐。
+行内控件的垂直对齐与窄档堆叠由共享行组件/容器统一处理；表格式设置行（如终端 WSL 发行版列表）使用共享列轨道对齐名称 / 徽章 / 开关列，不在单个面板复制另一套布局。

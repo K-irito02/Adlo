@@ -1,6 +1,6 @@
 # Design Tokens
 
-Source of truth: 类型真源 [`frontend/src/design-system/tokens.ts`](../../../adlo/frontend/src/design-system/tokens.ts)（`SpacingToken/ShadowToken/…`），CSS 变量值真源 [`frontend/src/styles/tokens.css`](../../../adlo/frontend/src/styles/tokens.css)（除行级 Source 另注者外；Hint 节 token 定义于 `themes.css`）。
+Source of truth: 当前 Rune 壳 token 真源 [`adlo/rune-app/src/theme.rs`](../../../adlo/rune-app/src/theme.rs)（`Theme` 语义色值与布局常量；亮/暗两套）。历史 React/CSS token 文件（`frontend/src/design-system/tokens.ts`、`frontend/src/styles/tokens.css`）已随全面 Rune 迁移删除；下文数值与命名作为设计基线参考。
 
 Tokens are the only acceptable way to express atomic design decisions in the codebase. Components MUST refer to them via CSS custom properties — `color: #fff` is forbidden, `color: var(--text-on-accent)` is required.
 
@@ -106,7 +106,7 @@ Strict layering tokens — nothing else may declare arbitrary z-index numbers:
 
 ## 面板接缝默认色（用户 2026-12-21 选定）
 
-中区↔右侧面板的 3px 静态发丝线默认色使用 `--seam-hairline`（极光渐变：`--accent` 蓝 → `--accent-violet` 紫 → `--accent-orange` 琥珀，亮/暗主题各自赋值，见 `themes.css`），仅由 `.adl-rightpanel::before` 消费。该彩色默认态由用户通过 `adlo/frontend/prototype/seam-color/` 原型明确选定（E 方案）；发丝线的悬停/按下/拖拽提示色仍遵守上一节的 `--text-secondary` 中性色，不引入彩色。
+中区↔右侧面板的 3px 静态发丝线默认色使用极光渐变（`accent` 蓝 → `accent_violet` 紫 → `accent_orange` 琥珀，亮/暗主题各自赋值，见 `theme.rs`）。该彩色默认态由用户通过原型明确选定（E 方案）；发丝线的悬停/按下/拖拽提示色仍遵守上一节的中性次要色，不引入彩色。
 
 ## 特殊提示警醒色 / 填充色（用户指令）
 

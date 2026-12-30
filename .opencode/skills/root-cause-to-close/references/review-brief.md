@@ -1,5 +1,7 @@
 # 审查子代理共享简报（R1 / R2）
 
+> **历史流程说明：** 本文中的 `check:changed` / `check:review` / `check:review:since` / `test:one` / 四端桥接 / Tauri/WebView2 事实属于 Tauri/React 时期记录；当前仓命令以 `check:fast` / `check:repo` / `test:scripts` / `cargo test -p <crate>` / `e2e:rune`（全量 `check:all` 获批）为准，前端作用域示例按当前 Rune 改动目录圈 scope。
+
 派发审查子代理时，先让它读本文件，再只给「本轮范围 / 要验证的上轮项 / 报告路径」。不要把本文件内容重复粘进每个提示词。
 
 > 本简报是 P4 审查的唯一契约；`SKILL.md` 只讲流程与门控。两者冲突时，以 `SKILL.md` 的阶段门控与本简报的审查细则为准。

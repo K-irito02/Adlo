@@ -76,9 +76,11 @@
 
 - 导入/导出执行前以 `document.querySelector('[role="dialog"]')` 判定对话框打开。
 - 两个对话框的"取消/返回"关闭后 `document.querySelector('.adl-prompt-modal')` 应消失。
-- 文件选择器弹出由系统/WebView2 负责，无 DOM 可等。
+- 文件选择器由系统对话框负责，无 DOM 可等。
 
-## 自动化 / 调试备忘（2026-11-10 实录）
+## 自动化 / 调试备忘（2026-11-10 实录，历史前端）
+
+> 以下备忘中的 dev preview / Tauri / localStorage 流程已随全面 Rune 迁移删除；当前书签持久化由 CEF `browser_data.rs` / `adl-server` 承载，Agent 入口为 `e2e:rune` 与端点日志，真实交互交用户验收。
 
 以下两个坑各自烧掉过一轮会话时间，留档给下一次：
 
@@ -102,7 +104,7 @@
   input.dispatchEvent(new Event('change', { bubbles: true }));
   ```
 - **等待**：`下一步` 按钮可见即 step 1 已就绪；点击 `下一步` 后等 `text:导入方式` 出现再切换导入模式。
-- **dev preview 与真实 Tauri 的差异**：dev preview 的持久层走 node dev-server（CORS 经常失败），`localStorage` 播种仅影响 preview 实例自身；真正导入的书签不会持久化到 Tauri 端。想看持久化效果，必须走真实应用或 `pnpm dev:tauri`。
+- **历史说明**：旧 dev preview 与 Tauri 的持久层差异（`localStorage` 只在预览自身生效）已不适用；当前书签经 `/bookmarks` 端点与 CEF 引擎 `<profile>/browser/` 持久化，验证走真实桌面实例或 `e2e:rune` + 日志。
 
 ### 3. 亮暗主题 getComputedStyle 需直接切换 `data-theme`
 

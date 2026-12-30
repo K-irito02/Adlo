@@ -1,5 +1,7 @@
 # 操作三态回显（Action Flash Triad）
 
+> 实现说明：文中共享 hook/前端路径来自已删除的 React 前端；设计模式仍适用，当前实现以 Rune 壳 `theme.rs` / 组件与各 `*_ui.rs` 为准。
+
 行级异步操作统一走 `loading`（圆圈）→ `success`（打勾）/ `error`（打叉），回显约 1.4s 后自动复位。
 
 ## 何时用

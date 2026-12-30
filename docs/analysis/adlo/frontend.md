@@ -1,4 +1,6 @@
-# Frontend 源码
+# Frontend 源码（历史）
+
+> **历史文档**：`adlo/frontend/`（React + Vite + Zustand）已随全面 Rune 迁移（ADR 0071/0074）删除。当前 Rune 桌面/Web 同源壳源码见 [`adlo/rune-app/src/`](../../../adlo/rune-app/src/lib.rs) 与 [rune-app/README.md](../../../adlo/rune-app/README.md)；本页仅保留给历史提交/审查取证，不代表当前实现。
 
 路径相对 `adlo/frontend/`；功能名是源码目录的分组提示，具体子文件按调用点阅读。
 

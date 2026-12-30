@@ -1,6 +1,6 @@
 ---
 description: Rust 内部 crate 统一使用 adl- 前缀命名
-globs: adlo/crates/*/Cargo.toml,adlo/src-tauri/Cargo.toml
+globs: adlo/crates/*/Cargo.toml,adlo/browser-engine/Cargo.toml,adlo/rune-app/Cargo.toml
 alwaysApply: false
 ---
 
@@ -23,11 +23,13 @@ name = "adl-storage"
 ```
 
 ```toml
-# src-tauri/Cargo.toml
+# rune-app/Cargo.toml
 [dependencies]
 adl-storage = { path = "../crates/storage" }
 adl-errors = { path = "../crates/errors" }
 ```
+
+> 例外：`adlo-browser-engine` 与 `adlo-rune` 保留产品前缀 `adlo-`（bin 包名）；其他内部库 crate 使用 `adl-` 前缀。
 
 ```rust
 use adl_storage::EntityTable;

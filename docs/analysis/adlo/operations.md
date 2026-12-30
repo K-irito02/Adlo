@@ -7,16 +7,16 @@
 | 改了什么 | 首选证据 | 进一步核验 |
 | --- | --- | --- |
 | 仅架构/源码路径说明 | 链接检查、`check:doc-source-paths`、`check:brand`；对应插件/审计检查 | 显示渲染和跨端说法对照实际实现；历史文档路径不能作为已知半真半假的契约 |
-| 功能代码、桥接、错误 | 定向 Vitest 或 crate 测试，必要时真实 HTTP/WS 与浏览器 | `check:changed`/对应本地门禁；需要原生环境再跑真 Tauri |
-| 文档转储、日志目录、诊断材料 | [会话取证](../../agents/session-evidence.md)与 [日志手册](../../development/logs.md) | 使用正确工作树 instance 与落点，输出给 agent 的上下文不含凭据 |
+| 功能代码、端点、错误 | 定向 crate 测试、Node 脚本测试（`test:scripts`），必要时真实 HTTP/WS | `check:fast` / `check:repo`；桌面壳回归用 `pnpm --dir adlo run e2e:rune` |
+| 文档转储、日志目录、诊断材料 | [会话取证](../../agents/session-evidence.md)与 [日志手册](../../development/logs.md) | 使用正确工作树的进程、数据根与日志落点，输出给 agent 的上下文不含凭据 |
 | 历史审查结论 | [审查中心](../../architecture/reviews/README.md) | 查该轮状态、ADR 与当时提交；不能从今天的 diff/行号推断旧报告仍然适用 |
 
 ## 源码证据读法
 
 - **配置、版本、结构与生成物**：由 manifest、统一 JSON 描述符和当前生成文件核实；用 `git ls-files`/当前目录查数量，README 不设计数保证。生成脚本、源文件、运行命令以现有脚本入口为准；不要新建取代它的拷贝。
-- **接线与接口**：先用 [新增 IPC 域](../../development/adding-an-ipc-domain.md)定位，再阅读对应 handler、接口、桥接与 action。只有编译契约通过、真实 endpoint 测试和无后端/模拟结果可分开；Mock 不受真实服务约束时不算双端跑通。
+- **接线与接口**：先用 [新增 IPC 域](../../development/adding-an-ipc-domain.md)定位，再阅读对应 handler、Rust 类型、Rune `transport.rs` 与 `State` 模块。只有编译契约通过、真实 endpoint 测试和降级路径可分开；Web 端降级结果不算桌面端跑通。
 - **安全与恢复**：审批≠已经执行；命名的类型/文件≠全路径已覆盖，需对有普通用法的攻击路径和业务分支。例如 Rust 外部子进程清 `GIT_*`，Browser 清理需区分 HTTP 缓存、本站存储与 Cookie，均有源码与回归值得查。
-- **状态和行为边界**：一个修复是否依赖窗口聚焦、平台或初始化时机，要从调用方/测试确认。前端主题解析、后端 mode 持久化与原生 WebView 策略不是同一层；工作区 Tree 的懒加载、兼容全量接口、检索忽略不在一个队列里。
+- **状态和行为边界**：一个修复是否依赖窗口聚焦、平台或初始化时机，要从调用方/测试确认。Rune `theme.rs` 解析、后端 mode 持久化与 CEF 页面策略不是同一层；工作区 Tree 的懒加载、兼容全量接口、检索忽略不在一个队列里。
 
 ## 维护方式
 

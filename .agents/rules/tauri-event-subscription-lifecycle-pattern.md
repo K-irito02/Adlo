@@ -4,6 +4,8 @@ globs: adlo/frontend/src/tauri-bridge/**,adlo/frontend/src/app/**,adlo/frontend/
 alwaysApply: false
 ---
 
+> **历史规则（已移除实现）**：本规则针对的 Tauri/React/WebView2/旧前端实现已随全面 Rune 迁移（ADR 0071/0074）删除，不再作为当前实现约束；仅保留给历史分支/审查取证。现行规则见 [project-overview.md](./project-overview.md)、[codebase-map.md](./codebase-map.md) 与 `adlo/rune-app/`。
+
 # Tauri 事件订阅生命周期封装（异步 unlisten 幂等清理）
 
 ## 规则描述
