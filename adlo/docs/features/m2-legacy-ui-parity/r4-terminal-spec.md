@@ -24,7 +24,7 @@
 
 ### R4b 多标签/分屏、profile/工作区与中心终端（`issues/18`，当前前沿）
 
-- 共享 PTY 会话注册表：右面板与中心终端共享同一真实会话，切换工具/隐藏面板不销毁会话；多标签、分屏、焦点与尺寸同步。
+- 共享 PTY 会话注册表：右面板与中心终端共享同一真实会话，切换工具/隐藏面板不销毁会话；多标签、分屏、焦点与动态尺寸同步。
 - 旧版终端目录导航器（每工作区/独立终端）与 profile/workspace 选择器；入口页“打开终端”切换到真实终端标签。
 - 中心终端中心标签宿主；动态 resize（按面板/分屏几何计算 cols/rows）；复制粘贴、搜索、主题、滚动历史与更完整 VT 渲染（颜色/选区/鼠标/图片/WebGL 或等效原生渲染）。
 - 旧版 TerminalPanel CDP 基线采集与对齐；场景/golden/契约/真实端到端证据。
@@ -37,6 +37,7 @@
 - 已交付中心创建前选择卡：入口 launcher 转中心终端标签后显示 360px 选择卡（终端类型、绑定工作区、新建终端、返回入口页）；选择卡期间不自动创建 PTY，点击新建才走真实 `TerminalCreate`，返回入口页不销毁已有会话。fixture 离线时创建按钮明确禁用并显示服务端提示，在线由端到端验证。新增 `center-terminal-chooser` 场景与亮暗 golden（50→52），Rune 80→81 项测试；真实证据 `r4b-center-terminal-chooser-live.*`（创建前服务端会话数为 0）与更新后的 `r4b-center-terminal-live.*`（入口→选择卡→新建→真实输出）通过；独立 `location:"center"` 标签仍待后续。
 - 已交付 Shell 可用性检测：适配器按 `PATH` 检测真实可用 profile（Windows powershell/pwsh/cmd，Unix bash/pwsh/sh），服务端新增 `GET /api/v1/pty/profiles`；Rune 调度器在终端可视时预取，Selector 菜单只展示检测结果，失败/空列表回退平台默认并显示提示，不可用的已保存偏好自动回退并持久化。新增 `terminal-profile-menu` 场景与亮暗 golden（52→54）；Rune 81→83、适配器 33→34、真实契约 16→17 项测试，全量 `r4b-profiles-check.log` 通过。真实检测返回 `powershell,pwsh,cmd`，选择 `pwsh` 创建真实会话输出 `adlo-pwsh-profile-ok`；WSL 发行版/profile 仍待后续。
 - 已交付会话重命名与批量关闭：`TerminalUiState.session_titles`/`renaming_session_id`/`rename_input` 保存标题与编辑态；双击目录行或点击 `{prefix}-tab-rename-{i}` 进入内联编辑并通过 `tx.focus`/`tx.select_all_text` 聚焦全选，Enter/失焦提交 trim 后的非空标题，空值/Escape 取消；清空全部关闭全部会话并清理标题。新增 `terminal-rename` 场景与 `terminal-rename-{light,dark}.png`（54→56），Rune 83→85 项测试，全量 `r4b-rename-check.log` 通过（85 Rune、34 适配器、17 真实契约、56 golden）；真实端到端 `r4b-terminal-rename-live.*` 重命名为 `Build shell live` 且保留两个真实会话。
+- 已交付窗口动态尺寸同步：终端屏幕使用 Rune `on_layout` rect，扣除 8px 内边距后按 6.9×16px 单元计算 cols/rows 并夹紧 20..300/4..120；中心终端可视且在选择卡之外时优先采用中心屏幕，否则在右侧 Terminal 工具激活时采用右侧屏幕。`TerminalViewportResized` 在 reducer 中与活动会话当前尺寸及 pending 请求去重，发送 `Effect::TerminalResize` 调用既有 `/api/v1/pty/resize`；成功更新会话与快照尺寸并立即刷新，失败保留旧尺寸并显示 `terminal.resizeFailed`，切换/关闭/新建会话时重新同步活动会话。中心终端与右面板的测量断言覆盖优先级；Rune 85→86 项测试，golden 保持 56（静态布局不变），真实端到端 `r4b-terminal-resize-live.*` 显示 PowerShell 尺寸 `26x39`→`52x39` 且 `/pty/list` 的 PTY 尺寸为 `52x39`。
 
 ## 状态与边界
 
@@ -48,5 +49,5 @@
 
 - 适配器：VT 子集解析、真实 PTY echo/resize/kill、无效 profile/不存在会话。
 - 服务端契约：真实 `adlo-server` 进程、真实 shell、输入→快照轮询→resize→list→kill；无伪造成功。
-- Rune：reducer/Effect 状态机、输入失败恢复、忙碌/结束/新建/清空、Shell 与工作区偏好、目录折叠、会话重命名/批量关闭、UI 状态持久化/恢复、场景 smoke 与亮暗 golden；真实端到端脚本验证实际 PTY 输出。
+- Rune：reducer/Effect 状态机、输入失败恢复、忙碌/结束/新建/清空、Shell 与工作区偏好、目录折叠、会话重命名/批量关闭、窗口尺寸测量/去重/失败恢复、UI 状态持久化/恢复、场景 smoke 与亮暗 golden；真实端到端脚本验证实际 PTY 输出与动态 resize。
 - 旧版基线：R4b 已采集 TerminalPanel/中心终端 CDP 亮暗截图、computed style 与 DOM 几何，见 `docs/parity/oracle/README.md`；新版已按基线实现右侧终端目录/上下文工具条/Shell 与工作区选择、分组折叠/组内新建、偏好持久化、Shell 可用性检测与动态菜单、中心 31px 工具条与创建前选择卡，但独立中心标签、WSL 发行版/profile 等仍未对齐，不声称已收口。

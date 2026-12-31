@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use rune::{El, ScrollSpec, TextStyle, col, el, icon, row, text_input};
 
-use crate::app::state::AppState;
+use crate::app::state::{AppState, CenterTabKind, Screen, ToolId};
 use crate::app::update::{Action, dispatch};
 use crate::design::theme::AdloTokens;
 use crate::i18n::t;
@@ -15,6 +15,34 @@ use crate::icons;
 use crate::kit::widgets::{hint, txt};
 
 use super::shell_display_name;
+
+const TERMINAL_PADDING: f32 = 8.0;
+const TERMINAL_CELL_WIDTH: f32 = 6.9;
+const TERMINAL_CELL_HEIGHT: f32 = 16.0;
+
+fn controls_viewport(state: &AppState, prefix: &str) -> bool {
+    let center_visible = state.screen == Screen::Shell
+        && !state.terminal.center_chooser_open
+        && state
+            .shell
+            .active_center_tab()
+            .is_some_and(|tab| tab.kind == CenterTabKind::Terminal);
+    if prefix == "center-terminal" {
+        center_visible
+    } else {
+        state.screen == Screen::Shell
+            && !center_visible
+            && state.shell.active_tool == ToolId::Terminal
+    }
+}
+
+pub(crate) fn grid_for_rect(rect: [f32; 4]) -> (u16, u16) {
+    let usable_width = (rect[2] - TERMINAL_PADDING * 2.0).max(0.0);
+    let usable_height = (rect[3] - TERMINAL_PADDING * 2.0).max(0.0);
+    let cols = ((usable_width / TERMINAL_CELL_WIDTH).floor() as i64).clamp(20, 300) as u16;
+    let rows = ((usable_height / TERMINAL_CELL_HEIGHT).floor() as i64).clamp(4, 120) as u16;
+    (cols, rows)
+}
 
 fn terminal_button(
     tokens: AdloTokens,
@@ -1178,6 +1206,12 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                     .w_full()
                     .min_h(16.0),
             );
+        }
+        if controls_viewport(state, prefix) {
+            lines = lines.on_layout(|s: &mut AppState, rect| {
+                let (cols, rows) = grid_for_rect(rect);
+                dispatch(s, Action::TerminalViewportResized { cols, rows });
+            });
         }
         body = body.child(lines);
         if snapshot.running {

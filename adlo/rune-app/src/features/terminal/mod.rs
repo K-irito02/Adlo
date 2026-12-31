@@ -23,6 +23,13 @@ pub struct TerminalPreferences {
     pub collapsed_groups: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerminalResizePending {
+    pub session_id: String,
+    pub cols: u16,
+    pub rows: u16,
+}
+
 #[derive(Default)]
 pub struct TerminalUiState {
     pub sessions: Vec<TerminalSessionInfo>,
@@ -49,6 +56,10 @@ pub struct TerminalUiState {
     pub session_titles: BTreeMap<String, String>,
     pub renaming_session_id: Option<String>,
     pub rename_input: TextEdit,
+    /// Last viewport measured by the active Rune terminal host, in columns/rows.
+    pub viewport: Option<(u16, u16)>,
+    /// The in-flight resize request; its result is matched by session and size.
+    pub resize_pending: Option<TerminalResizePending>,
 }
 
 pub fn shell_display_name(shell: &str) -> String {
@@ -227,6 +238,8 @@ impl TerminalUiState {
         self.input = TextEdit::default();
         self.renaming_session_id = None;
         self.rename_input = TextEdit::default();
+        self.viewport = None;
+        self.resize_pending = None;
         self.next_poll_at = None;
     }
 }

@@ -872,6 +872,11 @@ const ENTRIES: &[(&str, &str, &str)] = &[
         "终端进程已结束，可新建终端",
         "The terminal process has ended; start a new terminal",
     ),
+    (
+        "terminal.resizeFailed",
+        "调整终端窗口尺寸失败",
+        "Failed to resize the terminal",
+    ),
     ("terminal.error", "终端错误", "Terminal error"),
     ("terminal.directory", "终端目录", "Terminal Directory"),
     (

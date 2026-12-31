@@ -3147,6 +3147,9 @@ mod tests {
         let mut state = AppState::new(None, None);
         scenes::scene_terminal(&mut state);
         let mut rt = runtime(state, 1280.0, 800.0);
+        rt.frame(0.0);
+        let measured = crate::features::terminal::view::grid_for_rect(rect(&rt, "terminal-screen"));
+        assert_eq!(rt.state.terminal.viewport, Some(measured));
         for key in [
             "tool-tab-terminal",
             "terminal-panel",
@@ -3186,14 +3189,146 @@ mod tests {
         }
         click(&mut rt, "terminal-navigator-toggle");
         assert!(rt.find("terminal-navigator").is_none());
+        rt.frame(0.0);
+        assert!(
+            rt.state.terminal.viewport.expect("viewport").0 > measured.0,
+            "collapsing the terminal navigator must widen the measured terminal"
+        );
         click(&mut rt, "terminal-navigator-toggle");
+        rt.frame(0.0);
         assert!(rt.find("terminal-navigator").is_some());
+        assert_eq!(rt.state.terminal.viewport, Some(measured));
         assert!(rt.find("terminal-tab-0").is_some());
         click(&mut rt, "terminal-group-toggle-1");
         assert!(rt.state.terminal.collapsed_groups.contains("adlo-demo"));
         assert!(rt.find("terminal-tab-0").is_none());
         click(&mut rt, "terminal-group-toggle-1");
         assert!(rt.find("terminal-tab-0").is_some());
+    }
+
+    #[test]
+    fn r4b_terminal_viewport_resize_dedupes_tracks_pending_and_follows_session_changes() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut state);
+        assert!(state.terminal.viewport.is_none());
+
+        let effects = update(
+            &mut state,
+            Action::TerminalViewportResized { cols: 60, rows: 40 },
+        );
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalResize { session_id, cols: 60, rows: 40 }]
+                if session_id == "term-fixture"
+        ));
+        assert_eq!(state.terminal.viewport, Some((60, 40)));
+        assert!(
+            state
+                .terminal
+                .resize_pending
+                .as_ref()
+                .is_some_and(|pending| pending.session_id == "term-fixture"
+                    && pending.cols == 60
+                    && pending.rows == 40)
+        );
+        assert!(
+            update(
+                &mut state,
+                Action::TerminalViewportResized { cols: 60, rows: 40 }
+            )
+            .is_empty()
+        );
+
+        let effects = update(
+            &mut state,
+            Action::TerminalResizeResult {
+                session_id: "term-fixture".into(),
+                cols: 60,
+                rows: 40,
+                ok: true,
+            },
+        );
+        assert!(effects.is_empty());
+        assert!(state.terminal.resize_pending.is_none());
+        let active = state.terminal.active_session().expect("active session");
+        assert_eq!((active.cols, active.rows), (60, 40));
+        let snapshot = state.terminal.active_snapshot().expect("active snapshot");
+        assert_eq!((snapshot.cols, snapshot.rows), (60, 40));
+        assert!(state.terminal.next_poll_at.is_none());
+
+        let effects = update(
+            &mut state,
+            Action::TerminalViewportResized { cols: 70, rows: 44 },
+        );
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalResize { session_id, cols: 70, rows: 44 }]
+                if session_id == "term-fixture"
+        ));
+        update(
+            &mut state,
+            Action::TerminalResizeFailed {
+                session_id: "term-fixture".into(),
+                message: "resize denied".into(),
+            },
+        );
+        assert!(state.terminal.resize_pending.is_none());
+        assert_eq!(state.terminal.error.as_deref(), Some("resize denied"));
+        let active = state.terminal.active_session().expect("active session");
+        assert_eq!((active.cols, active.rows), (60, 40));
+
+        state.terminal.error = None;
+        let effects = update(
+            &mut state,
+            Action::TerminalSelectSession("term-fixture-2".into()),
+        );
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalResize { session_id, cols: 70, rows: 44 }]
+                if session_id == "term-fixture-2"
+        ));
+        assert!(
+            state
+                .terminal
+                .resize_pending
+                .as_ref()
+                .is_some_and(|pending| pending.session_id == "term-fixture-2")
+        );
+
+        let effects = update(
+            &mut state,
+            Action::TerminalViewportResized { cols: 1, rows: 1 },
+        );
+        assert_eq!(state.terminal.viewport, Some((20, 4)));
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalResize { session_id, cols: 20, rows: 4 }]
+                if session_id == "term-fixture-2"
+        ));
+        let effects = update(
+            &mut state,
+            Action::TerminalCloseSession("term-fixture-2".into()),
+        );
+        assert!(
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::TerminalKill { session_id } if session_id == "term-fixture-2")),
+            "closing the session must still kill its real PTY"
+        );
+        assert!(
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::TerminalResize { session_id, cols: 20, rows: 4 } if session_id == "term-fixture")),
+            "the remaining active session must inherit the measured viewport"
+        );
+        assert_eq!(
+            state
+                .terminal
+                .resize_pending
+                .as_ref()
+                .map(|pending| pending.session_id.as_str()),
+            Some("term-fixture")
+        );
     }
 
     #[test]
@@ -3255,7 +3390,7 @@ mod tests {
         };
         update(&mut state, Action::TerminalSnapshotLoaded(snapshot));
         state.shell.active_tool = ToolId::Terminal;
-        let rt = runtime(state, 1280.0, 800.0);
+        let mut rt = runtime(state, 1280.0, 800.0);
         for key in [
             "center-terminal-panel",
             "center-terminal-toolbar",
@@ -3281,6 +3416,13 @@ mod tests {
         }
         assert!(rt.find("center-terminal-navigator").is_none());
         assert!(rt.find("terminal-navigator").is_some());
+        rt.frame(0.0);
+        let center_grid =
+            crate::features::terminal::view::grid_for_rect(rect(&rt, "center-terminal-screen"));
+        let right_grid =
+            crate::features::terminal::view::grid_for_rect(rect(&rt, "terminal-screen"));
+        assert_eq!(rt.state.terminal.viewport, Some(center_grid));
+        assert_ne!(center_grid, right_grid);
     }
 
     #[test]

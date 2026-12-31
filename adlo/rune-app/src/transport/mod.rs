@@ -61,6 +61,10 @@ fn failure_action(effect: &Effect, message: String) -> Action {
             session_id: session_id.clone(),
             message,
         },
+        Effect::TerminalResize { session_id, .. } => Action::TerminalResizeFailed {
+            session_id: session_id.clone(),
+            message,
+        },
         Effect::WorkspaceSaveFile { .. } => {
             if message.starts_with("conflict:") {
                 Action::WorkspaceEditorConflict(message)
@@ -117,14 +121,14 @@ mod native {
         ApiError, ClipboardIdRequest, ClipboardItem, ClipboardListResponse, ClipboardUpdateRequest,
         DepRequest, EnvStatusResponse, EnvTask, GitSnapshot, HealthResponse, Preferences,
         RecheckRequest, SelectSourceRequest, SetCustomPathRequest, SystemSnapshot,
-        TerminalCreateRequest, TerminalInputRequest, TerminalSessionInfo, TerminalSessionRequest,
-        TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction, WizardDoneRequest,
-        WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
-        WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceGitCommitRequest,
-        WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest,
-        WorkspaceGitRequest, WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem,
-        WorkspacePathPairRequest, WorkspacePathRequest, WorkspaceRenameRequest,
-        WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
+        TerminalCreateRequest, TerminalInputRequest, TerminalResizeRequest, TerminalSessionInfo,
+        TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction,
+        WizardDoneRequest, WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest,
+        WorkspaceEntryRequest, WorkspaceFileDocument, WorkspaceFileNameSearchResponse,
+        WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
+        WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceMediaQuery, WorkspaceMeta,
+        WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
+        WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
         WorkspaceUpdateFileRequest,
     };
     use futures::{SinkExt, StreamExt};
@@ -741,6 +745,28 @@ mod native {
                 )?;
                 Ok(vec![Action::TerminalKillResult {
                     session_id: session_id.clone(),
+                    ok,
+                }])
+            }
+            Effect::TerminalResize {
+                session_id,
+                cols,
+                rows,
+            } => {
+                let ok: bool = send(
+                    base,
+                    Method::POST,
+                    "/pty/resize",
+                    &TerminalResizeRequest {
+                        session_id: session_id.clone(),
+                        cols: *cols,
+                        rows: *rows,
+                    },
+                )?;
+                Ok(vec![Action::TerminalResizeResult {
+                    session_id: session_id.clone(),
+                    cols: *cols,
+                    rows: *rows,
                     ok,
                 }])
             }

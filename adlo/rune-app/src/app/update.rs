@@ -19,6 +19,7 @@ use crate::features::changes::{ChangeState, ChangesMode, DiffLayout, GitAction};
 use crate::features::files::{
     FileEditor, FileOpKind, FilesNavigatorMode, FilesSearchMode, WorkspaceMutation,
 };
+use crate::features::terminal::TerminalResizePending;
 use crate::i18n;
 
 /// Every user/system input is reduced through this enum.
@@ -303,6 +304,20 @@ pub enum Action {
         session_id: String,
         message: String,
     },
+    TerminalViewportResized {
+        cols: u16,
+        rows: u16,
+    },
+    TerminalResizeResult {
+        session_id: String,
+        cols: u16,
+        rows: u16,
+        ok: bool,
+    },
+    TerminalResizeFailed {
+        session_id: String,
+        message: String,
+    },
     SysmonCollapsedToggle,
     SysmonPoll,
     SysmonLoaded(SystemSnapshot),
@@ -395,6 +410,11 @@ pub enum Effect {
     },
     TerminalKill {
         session_id: String,
+    },
+    TerminalResize {
+        session_id: String,
+        cols: u16,
+        rows: u16,
     },
     WorkspaceSaveFile {
         relative_path: String,
@@ -570,6 +590,55 @@ fn begin_terminal_create_target(
         cwd,
         cols: 48,
         rows: 32,
+    }]
+}
+
+/// Request a resize for the active session when the visible terminal host has
+/// measured a different grid size. A pending request with the same target is
+/// not retried until its result arrives.
+fn terminal_resize_effect(state: &mut AppState) -> Vec<Effect> {
+    if state.base_url.is_none() {
+        return Vec::new();
+    }
+    let Some((cols, rows)) = state.terminal.viewport else {
+        return Vec::new();
+    };
+    let Some(session_id) = state.terminal.session_id().map(ToOwned::to_owned) else {
+        return Vec::new();
+    };
+    if !state.terminal.running() {
+        return Vec::new();
+    }
+    let Some(session) = state
+        .terminal
+        .sessions
+        .iter()
+        .find(|session| session.session_id == session_id)
+    else {
+        return Vec::new();
+    };
+    if session.cols == cols && session.rows == rows {
+        return Vec::new();
+    }
+    if state
+        .terminal
+        .resize_pending
+        .as_ref()
+        .is_some_and(|pending| {
+            pending.session_id == session_id && pending.cols == cols && pending.rows == rows
+        })
+    {
+        return Vec::new();
+    }
+    state.terminal.resize_pending = Some(TerminalResizePending {
+        session_id: session_id.clone(),
+        cols,
+        rows,
+    });
+    vec![Effect::TerminalResize {
+        session_id,
+        cols,
+        rows,
     }]
 }
 
@@ -2555,6 +2624,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.pending_input = None;
             state.terminal.sending = false;
             state.terminal.next_poll_at = None;
+            state.terminal.resize_pending = None;
             state.terminal.selector_menu_open = false;
             if let Some(active) = state.shell.center_active_tab_id.clone()
                 && let Some(tab) = state
@@ -2683,11 +2753,12 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             {
                 tab.ref_id = Some(session_id.clone());
             }
+            let mut effects = Vec::new();
             if needs_snapshot && state.terminal.running() && state.base_url.is_some() {
-                vec![Effect::TerminalSnapshot { session_id }]
-            } else {
-                Vec::new()
+                effects.push(Effect::TerminalSnapshot { session_id });
             }
+            effects.extend(terminal_resize_effect(state));
+            effects
         }
         Action::TerminalCloseSession(session_id) => {
             finish_terminal_rename(state, true);
@@ -2730,15 +2801,24 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.pending_input = None;
             state.terminal.sending = false;
             state.terminal.next_poll_at = None;
+            if state
+                .terminal
+                .resize_pending
+                .as_ref()
+                .is_some_and(|pending| pending.session_id == session_id)
+            {
+                state.terminal.resize_pending = None;
+            }
             state.terminal.selector_menu_open = false;
             state.terminal.loading = state.terminal.active_session().is_some()
                 && state.terminal.active_snapshot().is_none()
                 && state.terminal.running();
+            let mut effects = Vec::new();
             if was_running && state.base_url.is_some() {
-                vec![Effect::TerminalKill { session_id }]
-            } else {
-                Vec::new()
+                effects.push(Effect::TerminalKill { session_id });
             }
+            effects.extend(terminal_resize_effect(state));
+            effects
         }
         Action::TerminalSessionCreated(info) => {
             state.terminal.creating = false;
@@ -2766,9 +2846,11 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             {
                 tab.ref_id = Some(info.session_id.clone());
             }
-            vec![Effect::TerminalSnapshot {
+            let mut effects = vec![Effect::TerminalSnapshot {
                 session_id: info.session_id,
-            }]
+            }];
+            effects.extend(terminal_resize_effect(state));
+            effects
         }
         Action::TerminalCreateFailed(message) => {
             state.terminal.creating = false;
@@ -2912,6 +2994,71 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 state.terminal.error = Some(message.clone());
             }
             toast(state, ToastKind::Error, message);
+            Vec::new()
+        }
+        Action::TerminalViewportResized { cols, rows } => {
+            let cols = cols.clamp(20, 300);
+            let rows = rows.clamp(4, 120);
+            if state.terminal.viewport == Some((cols, rows)) {
+                return Vec::new();
+            }
+            state.terminal.viewport = Some((cols, rows));
+            terminal_resize_effect(state)
+        }
+        Action::TerminalResizeResult {
+            session_id,
+            cols,
+            rows,
+            ok,
+        } => {
+            let matches_pending = state
+                .terminal
+                .resize_pending
+                .as_ref()
+                .is_some_and(|pending| {
+                    pending.session_id == session_id && pending.cols == cols && pending.rows == rows
+                });
+            if matches_pending {
+                state.terminal.resize_pending = None;
+            }
+            if ok {
+                if let Some(session) = state
+                    .terminal
+                    .sessions
+                    .iter_mut()
+                    .find(|session| session.session_id == session_id)
+                {
+                    session.cols = cols;
+                    session.rows = rows;
+                }
+                if let Some(snapshot) = state.terminal.snapshots.get_mut(&session_id) {
+                    snapshot.cols = cols;
+                    snapshot.rows = rows;
+                }
+                if state.terminal.active_session_id.as_deref() == Some(session_id.as_str()) {
+                    state.terminal.next_poll_at = None;
+                }
+            } else if state.terminal.active_session_id.as_deref() == Some(session_id.as_str()) {
+                state.terminal.error =
+                    Some(i18n::t(state.language, "terminal.resizeFailed").to_string());
+            }
+            Vec::new()
+        }
+        Action::TerminalResizeFailed {
+            session_id,
+            message,
+        } => {
+            if state
+                .terminal
+                .resize_pending
+                .as_ref()
+                .is_some_and(|pending| pending.session_id == session_id)
+            {
+                state.terminal.resize_pending = None;
+            }
+            if state.terminal.active_session_id.as_deref() == Some(session_id.as_str()) {
+                state.terminal.error = Some(message);
+            }
             Vec::new()
         }
         Action::SetLeftWidth(width) => {
