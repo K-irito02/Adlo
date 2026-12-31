@@ -227,6 +227,10 @@ pub fn start() {
             app::scenes::scene_terminal_profile_menu,
         ),
         ("terminal-more-menu", app::scenes::scene_terminal_more_menu),
+        (
+            "terminal-scrollback",
+            app::scenes::scene_terminal_scrollback,
+        ),
         ("terminal-tab-menu", app::scenes::scene_terminal_tab_menu),
         ("terminal-rename", app::scenes::scene_terminal_rename),
         ("center-terminal", app::scenes::scene_center_terminal),
@@ -3084,6 +3088,7 @@ mod tests {
             cols: 80,
             rows: 24,
             lines: vec!["hello".into()],
+            scrollback: Vec::new(),
             cursor_row: 0,
             cursor_col: 5,
         };
@@ -3206,6 +3211,42 @@ mod tests {
         assert!(rt.find("terminal-tab-0").is_none());
         click(&mut rt, "terminal-group-toggle-1");
         assert!(rt.find("terminal-tab-0").is_some());
+    }
+
+    #[test]
+    fn r4b_terminal_scrollback_scene_prepends_history_before_screen_lines() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_terminal_scrollback(&mut state);
+        let rt = runtime(state, 1280.0, 800.0);
+        let elements = rt.elements();
+        let line_text = |key: &str| {
+            elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .and_then(|element| element.text.clone())
+        };
+        assert_eq!(
+            line_text("terminal-line-0").as_deref(),
+            Some("history line 01")
+        );
+        assert_eq!(
+            line_text("terminal-line-39").as_deref(),
+            Some("history line 40")
+        );
+        assert_eq!(
+            line_text("terminal-line-40").as_deref(),
+            Some("Adlo Terminal")
+        );
+        assert_eq!(
+            line_text("terminal-line-46").as_deref(),
+            Some("PS E:\\workspaces\\adlo-demo> ")
+        );
+        assert!(rt.find("terminal-line-71").is_some());
+        assert!(rt.find("terminal-line-72").is_none());
+        assert_eq!(
+            rt.state.terminal.snapshots["term-fixture"].scrollback.len(),
+            40
+        );
     }
 
     #[test]
@@ -3803,6 +3844,7 @@ mod tests {
             cols: 48,
             rows: 32,
             lines: vec!["shared terminal".into()],
+            scrollback: Vec::new(),
             cursor_row: 0,
             cursor_col: 16,
         };
@@ -3872,6 +3914,7 @@ mod tests {
                 cols: 48,
                 rows: 32,
                 lines: vec!["first session".into()],
+                scrollback: Vec::new(),
                 cursor_row: 0,
                 cursor_col: 13,
             }),
@@ -3916,6 +3959,7 @@ mod tests {
                 cols: 48,
                 rows: 32,
                 lines: vec!["second session".into()],
+                scrollback: Vec::new(),
                 cursor_row: 0,
                 cursor_col: 14,
             }),

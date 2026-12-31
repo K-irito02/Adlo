@@ -26,7 +26,7 @@
 
 - 共享 PTY 会话注册表：右面板与中心终端共享同一真实会话，切换工具/隐藏面板不销毁会话；多标签、分屏、焦点与动态尺寸同步。
 - 旧版终端目录导航器（每工作区/独立终端）与 profile/workspace 选择器；入口页“打开终端”切换到真实终端标签。
-- 中心终端中心标签宿主；动态 resize（按面板/分屏几何计算 cols/rows）；复制粘贴、搜索、主题、滚动历史与更完整 VT 渲染（颜色/选区/鼠标/图片/WebGL 或等效原生渲染）。
+- 中心终端中心标签宿主；动态 resize（按面板/分屏几何计算 cols/rows）；复制粘贴、搜索、主题与更完整 VT 渲染（颜色/选区/鼠标/图片/WebGL 或等效原生渲染）。
 - 旧版 TerminalPanel CDP 基线采集与对齐；场景/golden/契约/真实端到端证据。
 - 已交付首段：入口页“打开终端”启用，launcher 转中心终端标签；中心终端与右面板共享同一真实 PTY 会话/快照/输入；新增 `center-terminal` 场景与亮暗 golden（总计 49），真实端到端 `r4b-center-terminal-live.*` 通过；其余多标签/分屏/目录/profile/动态 resize/完整 VT/旧版基线仍在进行。
 - 已交付多标签：Rune `TerminalUiState.sessions/snapshots/active_session_id` 支持多个真实 PTY（新建标签、切换保留屏幕、关闭标签触发结束并回退活动标签），中心终端共享当前活动会话；调度器轮询全部运行中会话。`terminal` 场景以双会话目录展示多标签，`center-terminal` 标题栏显示活动会话名，四张相关 golden 刷新（总计仍 49）；真实端到端 `r4b-terminal-tabs-live.*` 验证两个服务端会话独立输出，`r4b-terminal-close-live.*` 验证关闭标签结束对应 PTY；Rune 75 项测试通过。目录/profile/偏好/中心选择卡随后续段落完成；剩余分屏、动态 resize、完整 VT 与旧版基线细节。
@@ -41,6 +41,7 @@
 - 已交付 WSL 发行版/profile：`adlo-adapters::wsl::detect_wsl_distros` 执行 `wsl.exe --list --verbose`（5 秒超时、隐藏窗口、UTF-16LE/BOM/UTF-8 解码、`*` 默认、含空格名称、版本 u32、去重）；Windows 的 `available_shell_profiles` 在 PATH 内置 profile 后追加 `wsl:<distro>`，`shell_spec` 保留大小写并以 `wsl.exe --distribution <distro>` 启动；`/api/v1/pty/profiles` 经 `spawn_blocking` 返回真实检测结果，Rune 接受/显示/持久化 WSL 选择，菜单显示发行版名。新增 `wsl.rs` 3 项测试、PTY WSL profile 测试与 Rune WSL 测试；适配器 34→38、Rune 86→87、契约保持 17、golden 更新 `terminal-profile-menu-{light,dark}.png` 但保持 56；真实端到端 `r4b-wsl-profile-live.*` 检测 `wsl:Ubuntu-26.04` 并创建真实 WSL 会话输出 `adlo-wsl-profile-ok`。旧版手动注入设置、托管 launcher、失效发行版 guard 与配置名称本地化未实现，自动纳入菜单登记为有意差异。
 - 已交付终端“更多”菜单：`TerminalDisplayPreferences`（字号默认 13/范围 10..24、窗格边界线默认开、活动高亮默认关）持久化到 `UiState.shell.terminal`；右侧与中心工具条打开互斥的 `{prefix}-more-menu`（边界线/活动高亮 toggle、增大/减小/重置字号、杀死进程），toggle 保持打开，遮罩/其它动作关闭。字号按 13 档既有的 11.5px 字体/6.9×16 单元格等比映射并立即重算网格同步真实 `/pty/resize`；活动高亮以终端主体 1px 内描边呈现，不参与布局；边界线当前单窗格无分割线，仅保留偏好并登记残差。杀死进程在在线时结束旧会话、清旧快照并立即以原 Shell/工作目录创建新 PTY，保留自定义标题与原位置，清空/关闭时的迟到创建会被丢弃并结束。Rune 87→92 项测试、适配器 38 项、真实契约 17 项、golden 56→58（新增 `terminal-more-menu-{light,dark}.png`，更多按钮启用刷新 10 张终端相关 golden）；真实端到端 `r4b-more-menu-live.*` 与 `r4b-more-menu-pty.json` 验证 `adlo-font-24x36`→`adlo-reset-26x39` 及新会话 `adlo-restart-ok`，全量 `r4b-more-check.log` 通过。
 - 已交付标签右键菜单：非编辑态标签行右键打开 `{prefix}-tab-menu`，按点击指针以 `anchored_rect` 固定于窗口坐标（近边缘翻折/夹紧）并带 `{prefix}-tab-menu-scrim`；菜单含重命名（复用内联编辑并聚焦全选）、在中间区显示（单宿主共享会话模型下禁用并带独立 center 标签残差提示）、分隔线、删除（复用真实关闭流程）。非活动标签右键不切换当前活动会话，遮罩/其它终端菜单/重命名提交或取消/关闭清空会话收起菜单。新增 `terminal-tab-menu` 亮暗 golden（58→60）与场景 smoke；Rune 92→95 项测试覆盖指针定位、禁用项、非活动标签目标与删除、遮罩与互斥关闭。真实端到端 `r4b-tab-menu-live.*` 与服务端快照 `r4b-tab-menu-live-{sessions,snapshots}.json` 验证第二标签真实输出 `adlo-context-second`、重命名为 `Context rename live`、删除后旧 PTY `running=false` 且保留会话仍含真实输出；全量 `r4b-tab-menu-check.log` 通过（95 Rune、38 适配器、17 真实契约、60 golden）。
+- 已交付终端滚动历史：`TerminalScreen` 将滚出屏幕顶部的行去尾空格后保留最多 5000 行（`SCROLLBACK_LINES`），清屏与 resize 保留历史（不重排历史行）；`TerminalSnapshot.scrollback` 默认空以兼容旧 peer，Rune 在实时屏幕前渲染历史并采用 `stick_bottom`，用户可滚轮上滚查看、回到底部继续跟随。新增 `terminal-scrollback` 离线场景与脚本截图、适配器 39 项与 Rune 96 项测试（golden 保持 60）；真实端到端 `r4b-scrollback-live.*`/`r4b-scrollback-snapshot.json` 验证 60 行 PowerShell 输出产生 30 行服务端历史并可在 Rune 上滚查看 `adlo-1` 等行；全量 `r4b-scrollback-check.log` 通过。搜索/复制粘贴、完整 ANSI 与历史行 resize 重排仍待后续。
 
 ## 状态与边界
 

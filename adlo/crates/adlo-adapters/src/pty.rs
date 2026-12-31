@@ -1,11 +1,12 @@
 //! Real PTY session adapter with a compact VT screen model.
 //!
 //! `rust-pty` provides the native ConPTY/Unix PTY; this module owns session
-//! lifecycle, a bounded screen buffer for Rune snapshots, and a small ANSI
-//! command subset sufficient for interactive shells. Full VT compatibility,
-//! scrollback, colors and cursor styling remain later terminal slices.
+//! lifecycle, a bounded screen buffer with bounded scrollback for Rune
+//! snapshots, and a small ANSI command subset sufficient for interactive
+//! shells. Full VT compatibility, colors and cursor styling remain later
+//! terminal slices.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,6 +19,9 @@ use tokio::sync::mpsc;
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
+/// Matches the legacy terminal emulator's scrollback capacity.
+pub const SCROLLBACK_LINES: usize = 5000;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ParserState {
     Ground,
@@ -28,12 +32,13 @@ enum ParserState {
 }
 
 /// Minimal screen grid: cursor movement, line wrapping, scroll, erase and SGR
-/// ignore. It intentionally does not retain scrollback in this first slice.
+/// ignore, plus a bounded scrollback of rows that leave the top of the screen.
 #[derive(Debug)]
 pub struct TerminalScreen {
     cols: usize,
     rows: usize,
     cells: Vec<Vec<char>>,
+    history: VecDeque<String>,
     row: usize,
     col: usize,
     saved: (usize, usize),
@@ -50,6 +55,7 @@ impl TerminalScreen {
             cols,
             rows,
             cells: vec![vec![' '; cols]; rows],
+            history: VecDeque::new(),
             row: 0,
             col: 0,
             saved: (0, 0),
@@ -87,6 +93,15 @@ impl TerminalScreen {
 
     fn scroll_up(&mut self) {
         if self.rows > 1 {
+            let line = self.cells[0]
+                .iter()
+                .collect::<String>()
+                .trim_end_matches(' ')
+                .to_string();
+            if self.history.len() == SCROLLBACK_LINES {
+                self.history.pop_front();
+            }
+            self.history.push_back(line);
             self.cells.remove(0);
             self.cells.push(self.blank_row());
         }
@@ -348,6 +363,10 @@ impl TerminalScreen {
                     .to_string()
             })
             .collect()
+    }
+
+    pub fn scrollback(&self) -> Vec<String> {
+        self.history.iter().cloned().collect()
     }
 
     pub fn cursor(&self) -> (u16, u16) {
@@ -655,13 +674,14 @@ impl TerminalManager {
     }
 
     fn session_snapshot(&self, session: &TerminalSession) -> TerminalSnapshot {
-        let (running, exit_code, revision, lines, cursor_row, cursor_col) = {
+        let (running, exit_code, revision, lines, scrollback, cursor_row, cursor_col) = {
             let shared = session.shared.lock().expect("terminal state");
             (
                 shared.running,
                 shared.exit_code,
                 shared.revision,
                 shared.screen.lines(),
+                shared.screen.scrollback(),
                 shared.screen.cursor().0,
                 shared.screen.cursor().1,
             )
@@ -674,6 +694,7 @@ impl TerminalManager {
             cols: session.info.cols,
             rows: session.info.rows,
             lines,
+            scrollback,
             cursor_row,
             cursor_col,
         }
@@ -772,6 +793,32 @@ mod tests {
         assert_eq!(screen.lines()[2], "line4");
         screen.resize(2, 10);
         assert_eq!(screen.lines().len(), 2);
+    }
+
+    #[test]
+    fn scrollback_keeps_scrolled_rows_oldest_first_and_bounds_history() {
+        let mut screen = TerminalScreen::new(2, 10);
+        screen.feed_str("one\r\ntwo\r\nthree");
+        assert_eq!(screen.lines(), vec!["two", "three"]);
+        assert_eq!(screen.scrollback(), vec!["one"]);
+
+        // Clearing the visible screen keeps history, as does a resize.
+        screen.feed_str("\x1b[2J");
+        assert_eq!(screen.scrollback(), vec!["one"]);
+        screen.resize(4, 20);
+        assert_eq!(screen.scrollback(), vec!["one"]);
+
+        let mut bounded = TerminalScreen::new(2, 10);
+        let mut input = String::new();
+        for index in 0..(SCROLLBACK_LINES + 5) {
+            input.push_str(&format!("L{index}\r\n"));
+        }
+        bounded.feed_str(&input);
+        let history = bounded.scrollback();
+        assert_eq!(history.len(), SCROLLBACK_LINES);
+        let first: u32 = history[0][1..].parse().unwrap();
+        let last: u32 = history[SCROLLBACK_LINES - 1][1..].parse().unwrap();
+        assert_eq!(last - first + 1, SCROLLBACK_LINES as u32);
     }
 
     #[test]

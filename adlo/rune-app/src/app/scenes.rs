@@ -477,6 +477,7 @@ pub fn scene_terminal(state: &mut AppState) {
             cols: 48,
             rows: 32,
             lines,
+            scrollback: Vec::new(),
             cursor_row: 6,
             cursor_col: 29,
         },
@@ -500,6 +501,7 @@ pub fn scene_terminal(state: &mut AppState) {
             cols: 48,
             rows: 32,
             lines: second_lines,
+            scrollback: Vec::new(),
             cursor_row: 3,
             cursor_col: 25,
         },
@@ -541,6 +543,17 @@ pub fn scene_terminal_more_menu(state: &mut AppState) {
     scene_terminal(state);
     state.terminal.more_menu_open = true;
     state.terminal.more_menu_host = Some("terminal".into());
+}
+
+/// R4b scrollback fixture: rows above the visible screen are kept as history
+/// ahead of the live screen lines. `stick_bottom` shows the bottom at rest.
+pub fn scene_terminal_scrollback(state: &mut AppState) {
+    scene_terminal(state);
+    if let Some(snapshot) = state.terminal.snapshots.get_mut("term-fixture") {
+        snapshot.scrollback = (1..=40)
+            .map(|index| format!("history line {index:02}"))
+            .collect();
+    }
 }
 
 /// R4b tab context menu fixture: the first session's right-click menu is open.

@@ -1515,8 +1515,13 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             .min_h(0.0)
             .gap(0.0)
             .padding(8.0)
-            .scroll(ScrollSpec::default());
-        for (index, line) in snapshot.lines.iter().enumerate() {
+            .scroll(ScrollSpec::stick_bottom());
+        for (index, line) in snapshot
+            .scrollback
+            .iter()
+            .chain(snapshot.lines.iter())
+            .enumerate()
+        {
             let value = if line.is_empty() {
                 " ".to_string()
             } else {

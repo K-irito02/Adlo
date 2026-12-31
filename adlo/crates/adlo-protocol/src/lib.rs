@@ -651,6 +651,10 @@ pub struct TerminalSnapshot {
     pub cols: u16,
     pub rows: u16,
     pub lines: Vec<String>,
+    /// Rows that have scrolled off the top of the visible screen, oldest first.
+    /// Older peers omit this field; it defaults to an empty history.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scrollback: Vec<String>,
     pub cursor_row: u16,
     pub cursor_col: u16,
 }
