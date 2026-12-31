@@ -22,6 +22,7 @@ fn failure_action(effect: &Effect, message: String) -> Action {
         Effect::FetchClipboardImage(_) => Action::ClipboardImageFailed(message),
         Effect::FetchSysmon => Action::SysmonFailed(message),
         Effect::FetchWorkspace | Effect::WorkspaceOpen(_) => Action::WorkspaceFailed(message),
+        Effect::WorkspaceRemove(_) => Action::WorkspaceRemoveFailed(message),
         Effect::WorkspaceTree { relative_path } => Action::WorkspaceTreeFailed {
             relative_path: relative_path.clone(),
             message,
@@ -134,10 +135,10 @@ mod native {
         WizardDoneRequest, WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest,
         WorkspaceEntryRequest, WorkspaceFileDocument, WorkspaceFileNameSearchResponse,
         WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
-        WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceMediaQuery, WorkspaceMeta,
-        WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
-        WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
-        WorkspaceUpdateFileRequest, WslDetectionResult,
+        WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
+        WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
+        WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse,
+        WorkspaceTreeQuery, WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
     };
     use futures::{SinkExt, StreamExt};
     use reqwest::Method;
@@ -361,6 +362,19 @@ mod native {
                     Action::WorkspaceListLoaded(list),
                     Action::WorkspaceLoaded(Some(meta)),
                 ])
+            }
+            Effect::WorkspaceRemove(id) => {
+                let response: WorkspaceRemovedResponse = send(
+                    base,
+                    Method::POST,
+                    "/workspace/remove",
+                    &WorkspaceIdRequest { id: id.clone() },
+                )?;
+                Ok(vec![Action::WorkspaceRemoved {
+                    removed: response.removed,
+                    current: response.current,
+                    workspaces: response.workspaces,
+                }])
             }
             Effect::WorkspaceTree { relative_path } => {
                 let response: WorkspaceTreeResponse = get_query(

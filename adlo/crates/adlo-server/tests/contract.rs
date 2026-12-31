@@ -598,6 +598,69 @@ async fn workspace_open_add_tree_persist_and_reject_traversal() {
 }
 
 #[tokio::test]
+async fn workspace_remove_clears_current_and_persists_without_deleting_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let workspace_a = temp.path().join("workspace-a");
+    let workspace_b = temp.path().join("workspace-b");
+    fs::create_dir_all(&workspace_a).unwrap();
+    fs::write(workspace_a.join("keep.txt"), "keep me").unwrap();
+    fs::create_dir_all(&workspace_b).unwrap();
+    let client = Client::new();
+    {
+        let server = spawn_server(&data, vec![]);
+        let base = format!("{}/api/v1/workspace", server.base);
+        let (status, opened) = post_json(
+            &client,
+            &format!("{base}/open"),
+            json!({"workspacePath": workspace_a.to_string_lossy()}),
+        )
+        .await;
+        assert_eq!(status, 200);
+        let a_id = opened["id"].as_str().unwrap().to_string();
+        let (status, added) = post_json(
+            &client,
+            &format!("{base}/add"),
+            json!({"workspacePath": workspace_b.to_string_lossy()}),
+        )
+        .await;
+        assert_eq!(status, 200);
+        let b_id = added["id"].as_str().unwrap().to_string();
+
+        let (status, removed_b) =
+            post_json(&client, &format!("{base}/remove"), json!({"id": b_id})).await;
+        assert_eq!(status, 200);
+        assert_eq!(removed_b["removed"], true);
+        assert_eq!(removed_b["current"]["id"], a_id);
+        assert_eq!(removed_b["workspaces"].as_array().unwrap().len(), 1);
+        assert!(
+            workspace_b.is_dir(),
+            "removal must not delete the directory"
+        );
+
+        let (status, removed_a) =
+            post_json(&client, &format!("{base}/remove"), json!({"id": a_id})).await;
+        assert_eq!(status, 200);
+        assert_eq!(removed_a["removed"], true);
+        assert!(removed_a["current"].is_null());
+        assert!(removed_a["workspaces"].as_array().unwrap().is_empty());
+        assert!(workspace_a.join("keep.txt").is_file());
+        let (status, again) =
+            post_json(&client, &format!("{base}/remove"), json!({"id": a_id})).await;
+        assert_eq!(status, 200);
+        assert_eq!(again["removed"], false);
+    }
+    {
+        let server = spawn_server(&data, vec![]);
+        let base = format!("{}/api/v1/workspace", server.base);
+        let (_, current) = get_json(&client, &format!("{base}/current")).await;
+        assert!(current.is_null());
+        let (_, list) = get_json(&client, &format!("{base}/list")).await;
+        assert!(list.as_array().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
 async fn workspace_git_status_and_local_init_follow_real_repository_state() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");

@@ -51,9 +51,10 @@ use adlo_protocol::{
     WorkspaceCreateFileRequest, WorkspaceEntryRequest, WorkspaceFileDocument,
     WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest, WorkspaceGitCommitRequest,
     WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest, WorkspaceGitRequest,
-    WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest,
-    WorkspacePathRequest, WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery,
-    WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
+    WorkspaceIdRequest, WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem,
+    WorkspacePathPairRequest, WorkspacePathRequest, WorkspaceRemovedResponse,
+    WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
+    WorkspaceUpdateFileRequest, WslDetectionResult,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
@@ -673,6 +674,31 @@ async fn clear_workspace_current(
     drop(registry);
     sync_workspace_watcher(&state);
     Ok(Json(true))
+}
+
+async fn remove_workspace_request(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<WorkspaceRemovedResponse>, ServerError> {
+    let request: WorkspaceIdRequest = parse_body(body)?;
+    let mut registry = state
+        .workspace_registry
+        .lock()
+        .map_err(|_| internal("workspace registry lock poisoned"))?;
+    let removed = adlo_adapters::workspace::remove_workspace(&mut registry, &request.id);
+    if removed {
+        save_workspace_registry(&state.data_dir, &registry).map_err(internal)?;
+    }
+    let response = WorkspaceRemovedResponse {
+        removed,
+        current: registry.current.clone(),
+        workspaces: registry.workspaces.clone(),
+    };
+    drop(registry);
+    if removed {
+        sync_workspace_watcher(&state);
+    }
+    Ok(Json(response))
 }
 
 async fn workspace_tree(
@@ -1758,6 +1784,7 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/api/v1/workspace/list", get(list_workspaces))
         .route("/api/v1/workspace/open", post(open_workspace_path))
         .route("/api/v1/workspace/add", post(add_workspace_path))
+        .route("/api/v1/workspace/remove", post(remove_workspace_request))
         .route(
             "/api/v1/workspace/clear-current",
             post(clear_workspace_current),

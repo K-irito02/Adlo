@@ -94,6 +94,10 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
     if let Some(dialog) = changes::view::overlay(state, tokens, width, height) {
         root = root.child(dialog);
     }
+    if let Some(dialog) = crate::features::files::view::remove_overlay(state, tokens, width, height)
+    {
+        root = root.child(dialog);
+    }
     root = root.on_key_preview(
         |s: &mut AppState, event: &rune::KeyEvent, tx: &mut rune::Tx| {
             let search_shortcut = event.mods.cmd
@@ -125,7 +129,10 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
     root = root.on_key(
         |s: &mut AppState, event: &rune::KeyEvent, tx: &mut rune::Tx| {
             let terminal_host = crate::features::terminal::view::active_host(s);
-            if event.key == rune::Key::Escape && s.terminal.search_open {
+            if event.key == rune::Key::Escape && s.files.workspace_remove_confirm.is_some() {
+                dispatch(s, Action::WorkspaceRemoveCancelled);
+                true
+            } else if event.key == rune::Key::Escape && s.terminal.search_open {
                 dispatch(s, Action::TerminalCloseSearch);
                 if let Some(host) = terminal_host {
                     tx.focus(format!("{host}-input"), true);

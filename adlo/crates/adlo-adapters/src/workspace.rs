@@ -107,6 +107,22 @@ pub fn register_workspace(
     next
 }
 
+/// Remove a workspace from the persisted registry without touching the
+/// directory on disk. Removing the active workspace also clears `current`.
+pub fn remove_workspace(registry: &mut WorkspaceRegistry, id: &str) -> bool {
+    let before = registry.workspaces.len();
+    registry.workspaces.retain(|workspace| workspace.id != id);
+    let removed = registry.workspaces.len() != before;
+    if registry
+        .current
+        .as_ref()
+        .is_some_and(|current| current.id == id)
+    {
+        registry.current = None;
+    }
+    removed
+}
+
 /// Read one directory level inside a workspace. Paths returned to clients are
 /// forward-slash relative paths; canonical containment rejects escapes and
 /// symlink traversal outside the root.
@@ -177,5 +193,37 @@ mod tests {
         assert_eq!(src[0].path, "src/main.rs");
         assert!(list_tree_children(Path::new(&registered.root_path), "../").is_err());
         assert!(list_tree_children(Path::new(&registered.root_path), "missing").is_err());
+    }
+
+    #[test]
+    fn remove_workspace_clears_current_and_leaves_other_entries() {
+        let mut registry = WorkspaceRegistry::default();
+        let first = WorkspaceMeta {
+            id: "workspace-first".into(),
+            path: "E:/first".into(),
+            root_path: "E:/first".into(),
+            name: "first".into(),
+            created_at: 1,
+            updated_at: 1,
+            last_opened_at: 1,
+        };
+        let second = WorkspaceMeta {
+            id: "workspace-second".into(),
+            name: "second".into(),
+            root_path: "E:/second".into(),
+            path: "E:/second".into(),
+            ..first.clone()
+        };
+        registry.workspaces = vec![first.clone(), second.clone()];
+        registry.current = Some(first.clone());
+        assert!(!remove_workspace(&mut registry, "missing"));
+        assert!(registry.current.is_some());
+        assert!(remove_workspace(&mut registry, &first.id));
+        assert!(registry.current.is_none());
+        assert_eq!(registry.workspaces, vec![second.clone()]);
+        registry.current = Some(second.clone());
+        assert!(remove_workspace(&mut registry, &second.id));
+        assert!(registry.current.is_none());
+        assert!(registry.workspaces.is_empty());
     }
 }

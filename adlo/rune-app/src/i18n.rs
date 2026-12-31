@@ -598,6 +598,26 @@ const ENTRIES: &[(&str, &str, &str)] = &[
     ("workspace.confirmDelete", "确认删除", "Delete"),
     ("workspace.cancel", "取消", "Cancel"),
     (
+        "workspace.removeConfirmTitle",
+        "移出工作区",
+        "Remove workspace",
+    ),
+    (
+        "workspace.removeConfirmMessage",
+        "确定要移出工作区「{name}」吗？所有右侧面板将同步移出该工作区并彻底清理其数据（包括浏览器面板下收藏的书签等）。若该工作区是当前工作区，正在编辑的文件与未保存更改可能丢失。此操作不可撤销，后续需要你重新添加该工作区。",
+        "Remove workspace \"{name}\"? All right panels will remove it and permanently clear its data (including bookmarks saved under this workspace in the browser panel). If it is the current workspace, open editors and unsaved changes may be lost. This action cannot be undone; you will need to re-add the workspace later.",
+    ),
+    (
+        "workspace.unsavedDiscardedOnRemove",
+        "移除工作区时有未保存的更改，已丢弃",
+        "Unsaved changes were discarded with the removed workspace",
+    ),
+    (
+        "workspace.removeFailed",
+        "移除工作区失败，请稍后重试。",
+        "Failed to remove the workspace. Please try again.",
+    ),
+    (
         "workspace.pathLabel",
         "工作区相对路径",
         "Workspace-relative path",

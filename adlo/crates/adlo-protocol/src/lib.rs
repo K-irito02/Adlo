@@ -354,6 +354,20 @@ pub struct WorkspacePathRequest {
     pub create: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceIdRequest {
+    pub id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceRemovedResponse {
+    pub removed: bool,
+    pub current: Option<WorkspaceMeta>,
+    pub workspaces: Vec<WorkspaceMeta>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceTreeNode {

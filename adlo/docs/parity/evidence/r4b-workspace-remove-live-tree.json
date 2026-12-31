@@ -1,0 +1,6268 @@
+{
+  "t": 6.5,
+  "anim_t": 6.499999999999982,
+  "viewport": [
+    1280.0,
+    800.0
+  ],
+  "scale": 1.0,
+  "dark_system": true,
+  "reduced_motion": false,
+  "time_scale": 1.0,
+  "animating": false,
+  "elements": [
+    {
+      "path": "rune-frame",
+      "role": "group",
+      "rect": [
+        0.0,
+        0.0,
+        1280.0,
+        800.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "rune-frame",
+      "baseline": 25.5
+    },
+    {
+      "path": "rune-frame/shell-root",
+      "role": "group",
+      "rect": [
+        0.0,
+        0.0,
+        1280.0,
+        800.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "shell-root",
+      "baseline": 25.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar",
+      "role": "banner",
+      "rect": [
+        0.0,
+        0.0,
+        1280.0,
+        36.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "titlebar",
+      "label": "Titlebar",
+      "baseline": 25.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0",
+      "role": "group",
+      "rect": [
+        0.0,
+        0.0,
+        1280.0,
+        35.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "baseline": 25.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/#0",
+      "role": "group",
+      "rect": [
+        0.0,
+        0.0,
+        40.0,
+        35.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "baseline": 25.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/#0/titlebar-menu",
+      "role": "button",
+      "rect": [
+        0.0,
+        0.0,
+        32.0,
+        35.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 2.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "titlebar-menu",
+      "label": "应用菜单",
+      "help": "应用菜单",
+      "baseline": 25.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/#0/titlebar-menu/#0",
+      "role": "icon",
+      "rect": [
+        8.0,
+        9.5,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/center-tab-strip",
+      "role": "tablist",
+      "rect": [
+        40.0,
+        0.0,
+        924.0,
+        35.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "center-tab-strip",
+      "label": "中心标签页",
+      "baseline": 24.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/center-tab-strip/center-tab-strip-scroll",
+      "role": "group",
+      "rect": [
+        40.0,
+        0.0,
+        924.0,
+        35.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "center-tab-strip-scroll",
+      "baseline": 24.5,
+      "clips": true
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/center-tab-strip/center-tab-strip-scroll/center-tab-center-1",
+      "role": "tab",
+      "rect": [
+        44.0,
+        4.5,
+        180.0,
+        26.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 6.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff1f",
+      "key": "center-tab-center-1",
+      "label": "新建入口页",
+      "baseline": 24.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/center-tab-strip/center-tab-strip-scroll/center-tab-center-1/#0",
+      "role": "icon",
+      "rect": [
+        52.0,
+        10.5,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/center-tab-strip/center-tab-strip-scroll/center-tab-center-1/#1",
+      "role": "text",
+      "rect": [
+        72.0,
+        10.0,
+        116.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "新建入口页",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 400.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        60.0,
+        15.0
+      ],
+      "baseline": 22.0,
+      "inkBounds": [
+        72.0,
+        10.0,
+        60.0,
+        15.0
+      ],
+      "truncate": true
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/center-tab-strip/center-tab-strip-scroll/center-tab-center-1/center-tab-close-center-1",
+      "role": "button",
+      "rect": [
+        194.0,
+        6.5,
+        22.0,
+        22.0
+      ],
+      "opacity": 0.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 2.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "center-tab-close-center-1",
+      "label": "关闭",
+      "baseline": 23.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/center-tab-strip/center-tab-strip-scroll/center-tab-center-1/center-tab-close-center-1/#0",
+      "role": "icon",
+      "rect": [
+        199.0,
+        11.5,
+        12.0,
+        12.0
+      ],
+      "opacity": 0.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/center-tab-strip/center-tab-strip-scroll/center-tab-add",
+      "role": "button",
+      "rect": [
+        236.0,
+        6.5,
+        22.0,
+        22.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 2.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "center-tab-add",
+      "label": "新建入口页",
+      "help": "新建入口页",
+      "baseline": 24.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/center-tab-strip/center-tab-strip-scroll/center-tab-add/#0",
+      "role": "icon",
+      "rect": [
+        240.0,
+        10.5,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-drag-lane",
+      "role": "group",
+      "rect": [
+        964.0,
+        0.0,
+        24.0,
+        35.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "titlebar-drag-lane"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/#3",
+      "role": "group",
+      "rect": [
+        988.0,
+        0.0,
+        75.0,
+        35.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "baseline": 35.0
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/#3/#0",
+      "role": "group",
+      "rect": [
+        988.0,
+        0.0,
+        1.0,
+        35.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff14"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/#3/titlebar-add-workspace",
+      "role": "button",
+      "rect": [
+        989.0,
+        -0.5,
+        36.0,
+        36.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.4,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "titlebar-add-workspace",
+      "label": "添加工作区",
+      "help": "添加工作区",
+      "disabled": true,
+      "baseline": 25.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/#3/titlebar-add-workspace/#0",
+      "role": "icon",
+      "rect": [
+        999.0,
+        9.5,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.4,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#707070ff",
+      "disabled": true
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/#3/#2",
+      "role": "group",
+      "rect": [
+        1025.0,
+        0.0,
+        1.0,
+        35.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff14"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/#3/titlebar-notifications",
+      "role": "button",
+      "rect": [
+        1026.0,
+        -0.5,
+        36.0,
+        36.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.4,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "titlebar-notifications",
+      "label": "通知",
+      "help": "通知",
+      "disabled": true,
+      "baseline": 25.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/#3/titlebar-notifications/#0",
+      "role": "icon",
+      "rect": [
+        1036.0,
+        9.5,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.4,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#707070ff",
+      "disabled": true
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/#3/#4",
+      "role": "group",
+      "rect": [
+        1062.0,
+        0.0,
+        1.0,
+        35.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff14"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-panel-controls",
+      "role": "group",
+      "rect": [
+        1063.0,
+        0.0,
+        108.0,
+        35.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "titlebar-panel-controls",
+      "label": "窗口控制",
+      "baseline": 25.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-panel-controls/titlebar-toggle-both",
+      "role": "button",
+      "rect": [
+        1063.0,
+        -0.5,
+        36.0,
+        36.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 2.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "titlebar-toggle-both",
+      "label": "切换两侧面板",
+      "help": "切换两侧面板",
+      "baseline": 25.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-panel-controls/titlebar-toggle-both/#0",
+      "role": "icon",
+      "rect": [
+        1073.0,
+        9.5,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-panel-controls/titlebar-toggle-left",
+      "role": "button",
+      "rect": [
+        1099.0,
+        -0.5,
+        36.0,
+        36.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 2.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "titlebar-toggle-left",
+      "label": "切换左侧边栏",
+      "help": "切换左侧边栏",
+      "baseline": 25.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-panel-controls/titlebar-toggle-left/#0",
+      "role": "icon",
+      "rect": [
+        1109.0,
+        9.5,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-panel-controls/titlebar-toggle-right",
+      "role": "button",
+      "rect": [
+        1135.0,
+        -0.5,
+        36.0,
+        36.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 2.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "titlebar-toggle-right",
+      "label": "切换右侧面板",
+      "help": "切换右侧面板",
+      "baseline": 25.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-panel-controls/titlebar-toggle-right/#0",
+      "role": "icon",
+      "rect": [
+        1145.0,
+        9.5,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-window-controls",
+      "role": "group",
+      "rect": [
+        1171.0,
+        0.0,
+        109.0,
+        35.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "titlebar-window-controls",
+      "label": "窗口控制",
+      "baseline": 35.0
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-window-controls/#0",
+      "role": "group",
+      "rect": [
+        1171.0,
+        0.0,
+        1.0,
+        35.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff14"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-window-controls/window-minimize",
+      "role": "button",
+      "rect": [
+        1172.0,
+        -0.5,
+        36.0,
+        36.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "window-minimize",
+      "label": "最小化",
+      "help": "最小化",
+      "baseline": 24.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-window-controls/window-minimize/#0",
+      "role": "icon",
+      "rect": [
+        1183.0,
+        10.5,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-window-controls/window-maximize",
+      "role": "button",
+      "rect": [
+        1208.0,
+        -0.5,
+        36.0,
+        36.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "window-maximize",
+      "label": "最大化",
+      "help": "最大化",
+      "baseline": 24.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-window-controls/window-maximize/#0",
+      "role": "icon",
+      "rect": [
+        1219.0,
+        10.5,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-window-controls/window-close",
+      "role": "button",
+      "rect": [
+        1244.0,
+        -0.5,
+        36.0,
+        36.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "window-close",
+      "label": "关闭",
+      "help": "关闭",
+      "baseline": 24.5
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/titlebar-window-controls/window-close/#0",
+      "role": "icon",
+      "rect": [
+        1255.0,
+        10.5,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#1",
+      "role": "group",
+      "rect": [
+        0.0,
+        35.0,
+        1280.0,
+        1.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff14"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body",
+      "role": "group",
+      "rect": [
+        0.0,
+        36.0,
+        1280.0,
+        764.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "shell-body",
+      "baseline": 59.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar",
+      "role": "region",
+      "rect": [
+        0.0,
+        36.0,
+        180.0,
+        764.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "leftbar",
+      "label": "剪贴板",
+      "borderColor": "#ffffff14",
+      "baseline": 59.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard",
+      "role": "group",
+      "rect": [
+        0.0,
+        36.0,
+        180.0,
+        691.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-clipboard",
+      "baseline": 59.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-header",
+      "role": "group",
+      "rect": [
+        0.0,
+        36.0,
+        180.0,
+        32.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-clipboard-header",
+      "label": "剪贴板",
+      "baseline": 59.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-header/#0",
+      "role": "icon",
+      "rect": [
+        8.0,
+        45.0,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-header/#1",
+      "role": "text",
+      "rect": [
+        26.0,
+        44.5,
+        36.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "剪贴板",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 600.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        36.0,
+        15.0
+      ],
+      "baseline": 56.5,
+      "inkBounds": [
+        26.0,
+        44.5,
+        36.0,
+        15.0
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-header/#2",
+      "role": "group",
+      "rect": [
+        66.0,
+        52.0,
+        69.05,
+        0.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-header/leftbar-clipboard-count",
+      "role": "text",
+      "rect": [
+        139.05,
+        45.13,
+        6.95,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-clipboard-count",
+      "text": "0",
+      "color": "#707070ff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 400.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        6.95,
+        13.75
+      ],
+      "baseline": 55.13,
+      "inkBounds": [
+        139.05,
+        45.13,
+        6.94,
+        13.75
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-header/leftbar-clipboard-clear",
+      "role": "button",
+      "rect": [
+        150.0,
+        41.0,
+        22.0,
+        22.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.45,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 2.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-clipboard-clear",
+      "label": "清空全部剪贴板历史",
+      "help": "清空全部剪贴板历史",
+      "disabled": true,
+      "baseline": 59.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-header/leftbar-clipboard-clear/#0",
+      "role": "icon",
+      "rect": [
+        154.0,
+        45.0,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.45,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff",
+      "disabled": true
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-actions",
+      "role": "group",
+      "rect": [
+        0.0,
+        68.0,
+        180.0,
+        36.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-clipboard-actions",
+      "baseline": 93.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-actions/leftbar-clipboard-search-toggle",
+      "role": "button",
+      "rect": [
+        4.0,
+        72.0,
+        28.0,
+        28.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 2.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-clipboard-search-toggle",
+      "label": "搜索剪贴板",
+      "help": "搜索剪贴板",
+      "baseline": 93.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-actions/leftbar-clipboard-search-toggle/#0",
+      "role": "icon",
+      "rect": [
+        11.0,
+        79.0,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-actions/#1",
+      "role": "group",
+      "rect": [
+        36.0,
+        86.0,
+        88.0,
+        0.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-actions/leftbar-clipboard-filter",
+      "role": "button",
+      "rect": [
+        128.0,
+        72.0,
+        48.0,
+        28.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 2.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-clipboard-filter",
+      "label": "筛选类型: 全部",
+      "help": "筛选类型: 全部",
+      "baseline": 90.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-actions/leftbar-clipboard-filter/#0",
+      "role": "text",
+      "rect": [
+        132.0,
+        78.5,
+        24.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "全部",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 400.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        24.0,
+        15.0
+      ],
+      "baseline": 90.5,
+      "inkBounds": [
+        132.0,
+        78.5,
+        24.0,
+        15.0
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-actions/leftbar-clipboard-filter/#1",
+      "role": "icon",
+      "rect": [
+        160.0,
+        80.0,
+        12.0,
+        12.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#707070ff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-body",
+      "role": "group",
+      "rect": [
+        0.0,
+        104.0,
+        180.0,
+        623.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-clipboard-body",
+      "label": "暂无剪贴板历史",
+      "baseline": 420.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-clipboard/leftbar-clipboard-body/leftbar-clipboard-empty",
+      "role": "text",
+      "rect": [
+        48.0,
+        408.0,
+        84.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-clipboard-empty",
+      "text": "暂无剪贴板历史",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 400.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        84.0,
+        15.0
+      ],
+      "baseline": 420.0,
+      "inkBounds": [
+        48.0,
+        408.0,
+        84.0,
+        15.0
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon",
+      "role": "region",
+      "rect": [
+        0.0,
+        727.0,
+        180.0,
+        73.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-sysmon",
+      "label": "系统监控",
+      "borderColor": "#ffffff14",
+      "baseline": 749.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-toggle",
+      "role": "button",
+      "rect": [
+        0.0,
+        727.0,
+        180.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-sysmon-toggle",
+      "label": "系统监控",
+      "help": "系统监控",
+      "baseline": 749.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-toggle/#0",
+      "role": "icon",
+      "rect": [
+        8.0,
+        735.0,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#707070ff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-toggle/#1",
+      "role": "text",
+      "rect": [
+        28.0,
+        734.5,
+        48.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "系统监控",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 500.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        48.0,
+        15.0
+      ],
+      "baseline": 746.5,
+      "inkBounds": [
+        28.0,
+        734.5,
+        48.0,
+        15.0
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-toggle/#2",
+      "role": "group",
+      "rect": [
+        82.0,
+        742.0,
+        70.0,
+        0.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-toggle/#3",
+      "role": "icon",
+      "rect": [
+        158.0,
+        735.0,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#707070ff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini",
+      "role": "group",
+      "rect": [
+        0.0,
+        757.0,
+        180.0,
+        37.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-sysmon-mini",
+      "baseline": 767.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-cpu",
+      "role": "group",
+      "rect": [
+        8.0,
+        757.0,
+        164.0,
+        12.5
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-cpu",
+      "baseline": 767.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-cpu/#0",
+      "role": "text",
+      "rect": [
+        8.0,
+        757.0,
+        34.0,
+        12.5
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "CPU",
+      "color": "#707070ff",
+      "textStyle": {
+        "size": 10.0,
+        "weight": 400.0,
+        "lineHeight": 12.5,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        21.14,
+        12.5
+      ],
+      "baseline": 767.0,
+      "inkBounds": [
+        8.0,
+        757.0,
+        21.13,
+        12.5
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-cpu/#1",
+      "role": "group",
+      "rect": [
+        48.0,
+        761.25,
+        88.0,
+        4.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 2.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff14",
+      "baseline": 765.25
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-cpu/#1/#0",
+      "role": "group",
+      "rect": [
+        48.0,
+        761.25,
+        13.23,
+        4.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-cpu/#1/#1",
+      "role": "group",
+      "rect": [
+        61.23,
+        761.25,
+        74.77,
+        4.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-cpu/#2",
+      "role": "text",
+      "rect": [
+        142.0,
+        757.0,
+        30.0,
+        12.5
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "15%",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 10.0,
+        "weight": 400.0,
+        "lineHeight": 12.5,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        19.83,
+        12.5
+      ],
+      "baseline": 767.0,
+      "inkBounds": [
+        152.18,
+        757.0,
+        19.82,
+        12.5
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-memory",
+      "role": "group",
+      "rect": [
+        8.0,
+        773.5,
+        164.0,
+        12.5
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-memory",
+      "baseline": 783.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-memory/#0",
+      "role": "text",
+      "rect": [
+        8.0,
+        773.5,
+        34.0,
+        12.5
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "内存",
+      "color": "#707070ff",
+      "textStyle": {
+        "size": 10.0,
+        "weight": 400.0,
+        "lineHeight": 12.5,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        20.0,
+        12.5
+      ],
+      "baseline": 783.5,
+      "inkBounds": [
+        8.0,
+        773.5,
+        20.0,
+        12.5
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-memory/#1",
+      "role": "group",
+      "rect": [
+        48.0,
+        777.75,
+        88.0,
+        4.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 2.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff14",
+      "baseline": 781.75
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-memory/#1/#0",
+      "role": "group",
+      "rect": [
+        48.0,
+        777.75,
+        43.7,
+        4.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-memory/#1/#1",
+      "role": "group",
+      "rect": [
+        91.7,
+        777.75,
+        44.3,
+        4.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-memory/#2",
+      "role": "text",
+      "rect": [
+        142.0,
+        773.5,
+        30.0,
+        12.5
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "50%",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 10.0,
+        "weight": 400.0,
+        "lineHeight": 12.5,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        22.06,
+        12.5
+      ],
+      "baseline": 783.5,
+      "inkBounds": [
+        149.94,
+        773.5,
+        22.06,
+        12.5
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-resize",
+      "role": "group",
+      "rect": [
+        173.0,
+        36.0,
+        8.0,
+        764.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "leftbar-resize"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane",
+      "role": "region",
+      "rect": [
+        180.0,
+        36.0,
+        720.0,
+        764.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "center-pane",
+      "label": "中心入口页",
+      "baseline": 385.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page",
+      "role": "region",
+      "rect": [
+        180.0,
+        36.0,
+        720.0,
+        764.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "center-entry-page",
+      "label": "中心入口页",
+      "baseline": 385.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries",
+      "role": "group",
+      "rect": [
+        418.0,
+        358.5,
+        244.0,
+        119.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "launcher-entries",
+      "baseline": 385.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/launcher-entry-dsh-row",
+      "role": "group",
+      "rect": [
+        418.0,
+        358.5,
+        244.0,
+        37.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "launcher-entry-dsh-row",
+      "baseline": 385.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/launcher-entry-dsh-row/entry-open-dsh",
+      "role": "button",
+      "rect": [
+        418.0,
+        358.5,
+        208.0,
+        37.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.5,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 2.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "entry-open-dsh",
+      "label": "打开 deepseek harness",
+      "disabled": true,
+      "baseline": 385.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/launcher-entry-dsh-row/entry-open-dsh/#0",
+      "role": "group",
+      "rect": [
+        434.0,
+        369.0,
+        24.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.5,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "disabled": true,
+      "baseline": 385.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/launcher-entry-dsh-row/entry-open-dsh/#0/#0",
+      "role": "icon",
+      "rect": [
+        438.0,
+        369.0,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.5,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#d8d8d8ff",
+      "disabled": true
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/launcher-entry-dsh-row/entry-open-dsh/#1",
+      "role": "text",
+      "rect": [
+        466.0,
+        368.25,
+        155.84,
+        17.5
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.5,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "打开 deepseek harness",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 14.0,
+        "weight": 600.0,
+        "lineHeight": 17.5,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "disabled": true,
+      "textSize": [
+        155.84,
+        17.5
+      ],
+      "baseline": 382.25,
+      "inkBounds": [
+        466.0,
+        368.25,
+        155.83,
+        17.5
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/launcher-entry-dsh-row/entry-restart-dsh",
+      "role": "button",
+      "rect": [
+        630.0,
+        361.0,
+        32.0,
+        32.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.5,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 2.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "entry-restart-dsh",
+      "label": "重启",
+      "disabled": true,
+      "baseline": 385.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/launcher-entry-dsh-row/entry-restart-dsh/#0",
+      "role": "icon",
+      "rect": [
+        638.0,
+        369.0,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.5,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff",
+      "disabled": true
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/entry-open-browser",
+      "role": "button",
+      "rect": [
+        418.0,
+        399.5,
+        244.0,
+        37.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.5,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 2.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "entry-open-browser",
+      "label": "打开浏览器",
+      "disabled": true,
+      "baseline": 426.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/entry-open-browser/#0",
+      "role": "group",
+      "rect": [
+        434.0,
+        410.0,
+        24.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.5,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "disabled": true,
+      "baseline": 426.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/entry-open-browser/#0/#0",
+      "role": "icon",
+      "rect": [
+        438.0,
+        410.0,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.5,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#d8d8d8ff",
+      "disabled": true
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/entry-open-browser/#1",
+      "role": "text",
+      "rect": [
+        466.0,
+        409.25,
+        70.0,
+        17.5
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.5,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "打开浏览器",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 14.0,
+        "weight": 600.0,
+        "lineHeight": 17.5,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "disabled": true,
+      "textSize": [
+        70.0,
+        17.5
+      ],
+      "baseline": 423.25,
+      "inkBounds": [
+        466.0,
+        409.25,
+        70.0,
+        17.5
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/entry-open-terminal",
+      "role": "button",
+      "rect": [
+        418.0,
+        440.5,
+        244.0,
+        37.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 2.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "entry-open-terminal",
+      "label": "打开终端",
+      "baseline": 467.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/entry-open-terminal/#0",
+      "role": "group",
+      "rect": [
+        434.0,
+        451.0,
+        24.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "baseline": 467.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/entry-open-terminal/#0/#0",
+      "role": "icon",
+      "rect": [
+        438.0,
+        451.0,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#d8d8d8ff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/entry-open-terminal/#1",
+      "role": "text",
+      "rect": [
+        466.0,
+        450.25,
+        56.0,
+        17.5
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "打开终端",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 14.0,
+        "weight": 600.0,
+        "lineHeight": 17.5,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        56.0,
+        17.5
+      ],
+      "baseline": 464.25,
+      "inkBounds": [
+        466.0,
+        450.25,
+        56.0,
+        17.5
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/center-entry-unavailable",
+      "role": "group",
+      "rect": [
+        418.0,
+        485.5,
+        244.0,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "center-entry-unavailable",
+      "baseline": 495.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-entry-page/launcher-entries/center-entry-unavailable/#0",
+      "role": "text",
+      "rect": [
+        434.75,
+        485.5,
+        210.52,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "DeepSeek 与浏览器入口将在后续切片接入",
+      "color": "#707070ff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 400.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        210.52,
+        13.75
+      ],
+      "baseline": 495.5,
+      "inkBounds": [
+        434.75,
+        485.5,
+        210.51,
+        13.75
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel-dock-spacer",
+      "role": "group",
+      "rect": [
+        900.0,
+        36.0,
+        380.0,
+        764.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "rightpanel-dock-spacer"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel",
+      "role": "region",
+      "rect": [
+        900.0,
+        36.0,
+        380.0,
+        764.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "rightpanel",
+      "label": "工作区工具面板",
+      "baseline": 800.0,
+      "shadows": [
+        {
+          "x": 0.0,
+          "y": 4.0,
+          "blur": 16.0,
+          "spread": 0.0,
+          "color": "#00000040",
+          "inset": false
+        }
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-resize",
+      "role": "separator",
+      "rect": [
+        900.0,
+        36.0,
+        3.0,
+        764.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "rightpanel-resize",
+      "label": "Resize right panel"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content",
+      "role": "group",
+      "rect": [
+        903.0,
+        36.0,
+        377.0,
+        764.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "rightpanel-content",
+      "baseline": 59.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav",
+      "role": "toolbar",
+      "rect": [
+        903.0,
+        36.0,
+        377.0,
+        31.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "rightpanel-nav",
+      "label": "工具切换",
+      "borderColor": "#ffffff14",
+      "baseline": 59.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/tool-switcher-tabs",
+      "role": "tablist",
+      "rect": [
+        903.0,
+        36.5,
+        180.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "tool-switcher-tabs",
+      "label": "工具切换",
+      "baseline": 59.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/tool-switcher-tabs/tool-tab-files",
+      "role": "tab",
+      "rect": [
+        903.0,
+        36.5,
+        30.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "tool-tab-files",
+      "label": "文件",
+      "help": "文件 · Ctrl+Shift+E",
+      "baseline": 59.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/tool-switcher-tabs/tool-tab-files/#0",
+      "role": "icon",
+      "rect": [
+        910.0,
+        43.5,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/tool-switcher-tabs/tool-tab-changes",
+      "role": "tab",
+      "rect": [
+        933.0,
+        36.5,
+        30.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "tool-tab-changes",
+      "label": "变更",
+      "help": "变更 · Ctrl+Shift+G",
+      "baseline": 59.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/tool-switcher-tabs/tool-tab-changes/#0",
+      "role": "icon",
+      "rect": [
+        940.0,
+        43.5,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/tool-switcher-tabs/tool-tab-browser",
+      "role": "tab",
+      "rect": [
+        963.0,
+        36.5,
+        30.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "tool-tab-browser",
+      "label": "浏览器",
+      "help": "浏览器 · Ctrl+Shift+B",
+      "baseline": 59.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/tool-switcher-tabs/tool-tab-browser/#0",
+      "role": "icon",
+      "rect": [
+        970.0,
+        43.5,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/tool-switcher-tabs/tool-tab-terminal",
+      "role": "tab",
+      "rect": [
+        993.0,
+        36.5,
+        30.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff14",
+      "key": "tool-tab-terminal",
+      "label": "终端",
+      "help": "终端 · Ctrl+Shift+`",
+      "baseline": 59.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/tool-switcher-tabs/tool-tab-terminal/#0",
+      "role": "icon",
+      "rect": [
+        1000.0,
+        43.5,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#d8d8d8ff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/tool-switcher-tabs/tool-tab-plugins",
+      "role": "tab",
+      "rect": [
+        1023.0,
+        36.5,
+        30.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "tool-tab-plugins",
+      "label": "插件",
+      "help": "插件 · Ctrl+Shift+X",
+      "baseline": 59.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/tool-switcher-tabs/tool-tab-plugins/#0",
+      "role": "icon",
+      "rect": [
+        1030.0,
+        43.5,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/tool-switcher-tabs/tool-tab-settings",
+      "role": "tab",
+      "rect": [
+        1053.0,
+        36.5,
+        30.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "tool-tab-settings",
+      "label": "设置",
+      "help": "设置 · Ctrl+Shift+,",
+      "baseline": 59.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/tool-switcher-tabs/tool-tab-settings/#0",
+      "role": "icon",
+      "rect": [
+        1060.0,
+        43.5,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/#1",
+      "role": "group",
+      "rect": [
+        1083.0,
+        51.5,
+        132.0,
+        0.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/rightpanel-toolbar-toggle",
+      "role": "button",
+      "rect": [
+        1215.0,
+        36.5,
+        30.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "rightpanel-toolbar-toggle",
+      "label": "折叠工具栏",
+      "help": "折叠工具栏",
+      "baseline": 59.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/rightpanel-toolbar-toggle/#0",
+      "role": "icon",
+      "rect": [
+        1222.0,
+        43.5,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/#3",
+      "role": "group",
+      "rect": [
+        1247.0,
+        43.5,
+        1.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff3d"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/rightpanel-expand",
+      "role": "button",
+      "rect": [
+        1250.0,
+        36.5,
+        30.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "rightpanel-expand",
+      "label": "扩大右侧面板",
+      "help": "扩大右侧面板",
+      "baseline": 59.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-nav/rightpanel-expand/#0",
+      "role": "icon",
+      "rect": [
+        1257.0,
+        43.5,
+        16.0,
+        16.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main",
+      "role": "region",
+      "rect": [
+        903.0,
+        67.0,
+        377.0,
+        733.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "rightpanel-main",
+      "label": "工作区工具面板",
+      "baseline": 94.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel",
+      "role": "group",
+      "rect": [
+        903.0,
+        67.0,
+        377.0,
+        733.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "terminal-panel",
+      "baseline": 94.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar",
+      "role": "toolbar",
+      "rect": [
+        903.0,
+        67.0,
+        377.0,
+        41.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "terminal-toolbar",
+      "label": "终端",
+      "borderColor": "#ffffff14",
+      "baseline": 94.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-navigator-toggle",
+      "role": "button",
+      "rect": [
+        911.0,
+        73.5,
+        28.0,
+        28.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 3.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-navigator-toggle",
+      "label": "切换终端目录",
+      "help": "切换终端目录",
+      "baseline": 94.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-navigator-toggle/#0",
+      "role": "icon",
+      "rect": [
+        918.0,
+        80.5,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/#1",
+      "role": "group",
+      "rect": [
+        943.0,
+        78.5,
+        1.0,
+        18.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff24"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-shell-pill",
+      "role": "group",
+      "rect": [
+        948.0,
+        74.5,
+        89.0,
+        26.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 4.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#1c1c1cff",
+      "key": "terminal-shell-pill",
+      "label": "新建终端",
+      "borderColor": "#ffffff24",
+      "baseline": 93.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-shell-pill/terminal-new",
+      "role": "button",
+      "rect": [
+        948.0,
+        74.5,
+        38.0,
+        26.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-new",
+      "label": "新建终端",
+      "help": "新建终端 · PowerShell",
+      "baseline": 93.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-shell-pill/terminal-new/#0",
+      "role": "icon",
+      "rect": [
+        953.0,
+        81.5,
+        12.0,
+        12.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-shell-pill/terminal-new/#1",
+      "role": "text",
+      "rect": [
+        967.0,
+        80.63,
+        14.0,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "PowerShell",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 500.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        16.02,
+        13.75
+      ],
+      "baseline": 90.63,
+      "inkBounds": [
+        967.0,
+        80.63,
+        14.0,
+        13.75
+      ],
+      "truncate": true,
+      "textCut": true
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-shell-pill/terminal-shell-toggle",
+      "role": "button",
+      "rect": [
+        986.0,
+        74.5,
+        51.0,
+        26.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-shell-toggle",
+      "label": "Shell 类型 · 默认终端目录",
+      "help": "Shell 类型 · 默认终端目录",
+      "baseline": 90.63
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-shell-pill/terminal-shell-toggle/#0",
+      "role": "text",
+      "rect": [
+        991.0,
+        80.63,
+        27.0,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "默认终端目录",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 500.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        21.02,
+        13.75
+      ],
+      "baseline": 90.63,
+      "inkBounds": [
+        991.0,
+        80.63,
+        21.01,
+        13.75
+      ],
+      "truncate": true,
+      "textCut": true
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-shell-pill/terminal-shell-toggle/#1",
+      "role": "icon",
+      "rect": [
+        1020.0,
+        81.5,
+        12.0,
+        12.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-layout-toggle",
+      "role": "group",
+      "rect": [
+        1041.0,
+        72.5,
+        79.0,
+        30.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 999.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff1f",
+      "key": "terminal-layout-toggle",
+      "label": "均分",
+      "baseline": 90.63
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-layout-toggle/terminal-layout-equal",
+      "role": "button",
+      "rect": [
+        1042.0,
+        73.5,
+        38.0,
+        28.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.55,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 999.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "terminal-layout-equal",
+      "label": "均分",
+      "help": "分屏布局将在后续切片接入",
+      "disabled": true,
+      "baseline": 90.63
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-layout-toggle/terminal-layout-equal/#0",
+      "role": "text",
+      "rect": [
+        1050.0,
+        80.63,
+        22.0,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.55,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "均分",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 500.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "disabled": true,
+      "textSize": [
+        22.0,
+        13.75
+      ],
+      "baseline": 90.63,
+      "inkBounds": [
+        1050.0,
+        80.63,
+        22.0,
+        13.75
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-layout-toggle/terminal-layout-free",
+      "role": "button",
+      "rect": [
+        1081.0,
+        73.5,
+        38.0,
+        28.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.55,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 999.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-layout-free",
+      "label": "自由",
+      "help": "分屏布局将在后续切片接入",
+      "disabled": true,
+      "baseline": 90.63
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-layout-toggle/terminal-layout-free/#0",
+      "role": "text",
+      "rect": [
+        1089.0,
+        80.63,
+        22.0,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.55,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "自由",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 500.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "disabled": true,
+      "textSize": [
+        22.0,
+        13.75
+      ],
+      "baseline": 90.63,
+      "inkBounds": [
+        1089.0,
+        80.63,
+        22.0,
+        13.75
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-auto-layout",
+      "role": "button",
+      "rect": [
+        1124.0,
+        73.5,
+        28.0,
+        28.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.45,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 3.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-auto-layout",
+      "label": "恢复自动布局",
+      "help": "分屏布局将在后续切片接入",
+      "disabled": true,
+      "baseline": 94.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-auto-layout/#0",
+      "role": "icon",
+      "rect": [
+        1131.0,
+        80.5,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.45,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff",
+      "disabled": true
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-add-pane",
+      "role": "button",
+      "rect": [
+        1156.0,
+        73.5,
+        28.0,
+        28.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.45,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 3.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-add-pane",
+      "label": "增加终端",
+      "help": "分屏布局将在后续切片接入",
+      "disabled": true,
+      "baseline": 94.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-add-pane/#0",
+      "role": "icon",
+      "rect": [
+        1163.0,
+        80.5,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.45,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff",
+      "disabled": true
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-custom-layout",
+      "role": "button",
+      "rect": [
+        1188.0,
+        73.5,
+        28.0,
+        28.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.45,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 3.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-custom-layout",
+      "label": "自定义布局",
+      "help": "分屏布局将在后续切片接入",
+      "disabled": true,
+      "baseline": 94.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-custom-layout/#0",
+      "role": "icon",
+      "rect": [
+        1195.0,
+        80.5,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.45,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff",
+      "disabled": true
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/#7",
+      "role": "group",
+      "rect": [
+        1220.0,
+        87.5,
+        20.0,
+        0.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-more",
+      "role": "button",
+      "rect": [
+        1244.0,
+        73.5,
+        28.0,
+        28.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 3.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-more",
+      "label": "更多操作",
+      "help": "更多操作",
+      "baseline": 94.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-toolbar/terminal-more/#0",
+      "role": "icon",
+      "rect": [
+        1251.0,
+        80.5,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface",
+      "role": "group",
+      "rect": [
+        903.0,
+        108.0,
+        377.0,
+        692.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#181818ff",
+      "key": "terminal-surface",
+      "baseline": 131.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator",
+      "role": "navigation",
+      "rect": [
+        903.0,
+        108.0,
+        180.0,
+        692.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#141414ff",
+      "key": "terminal-navigator",
+      "label": "终端目录",
+      "borderColor": "#ffffff14",
+      "baseline": 131.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-navigator-header",
+      "role": "group",
+      "rect": [
+        903.0,
+        108.0,
+        180.0,
+        34.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-navigator-header",
+      "baseline": 131.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-navigator-header/terminal-expand-all",
+      "role": "button",
+      "rect": [
+        909.0,
+        113.0,
+        24.0,
+        24.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.45,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 3.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-expand-all",
+      "label": "展开全部",
+      "help": "目录展开/折叠将在后续切片接入",
+      "disabled": true,
+      "baseline": 131.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-navigator-header/terminal-expand-all/#0",
+      "role": "icon",
+      "rect": [
+        915.0,
+        119.0,
+        12.0,
+        12.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.45,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff",
+      "disabled": true
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-navigator-header/terminal-navigator-title",
+      "role": "text",
+      "rect": [
+        937.0,
+        117.5,
+        48.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-navigator-title",
+      "text": "终端目录",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 600.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        48.0,
+        15.0
+      ],
+      "baseline": 129.5,
+      "inkBounds": [
+        937.0,
+        117.5,
+        48.0,
+        15.0
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-navigator-header/#2",
+      "role": "group",
+      "rect": [
+        989.0,
+        125.0,
+        77.05,
+        0.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-navigator-header/terminal-navigator-count",
+      "role": "text",
+      "rect": [
+        1070.05,
+        118.13,
+        6.95,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-navigator-count",
+      "text": "0",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 400.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        6.95,
+        13.75
+      ],
+      "baseline": 128.13,
+      "inkBounds": [
+        1070.05,
+        118.13,
+        6.94,
+        13.75
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-navigator-subheader",
+      "role": "group",
+      "rect": [
+        903.0,
+        142.0,
+        180.0,
+        33.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-navigator-subheader",
+      "baseline": 164.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-navigator-subheader/terminal-navigator-mode",
+      "role": "button",
+      "rect": [
+        909.0,
+        146.5,
+        24.0,
+        24.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 3.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#ffffff1f",
+      "key": "terminal-navigator-mode",
+      "label": "终端目录",
+      "help": "终端目录",
+      "disabled": true,
+      "baseline": 164.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-navigator-subheader/terminal-navigator-mode/#0",
+      "role": "icon",
+      "rect": [
+        915.0,
+        152.5,
+        12.0,
+        12.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#d8d8d8ff",
+      "disabled": true
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-navigator-subheader/#1",
+      "role": "group",
+      "rect": [
+        937.0,
+        158.5,
+        112.0,
+        0.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-navigator-subheader/terminal-clear-all",
+      "role": "button",
+      "rect": [
+        1053.0,
+        146.5,
+        24.0,
+        24.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.45,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 3.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-clear-all",
+      "label": "清空全部终端",
+      "help": "清空全部终端",
+      "disabled": true,
+      "baseline": 164.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-navigator-subheader/terminal-clear-all/#0",
+      "role": "icon",
+      "rect": [
+        1059.0,
+        152.5,
+        12.0,
+        12.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 0.45,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff",
+      "disabled": true
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-tabs",
+      "role": "tree",
+      "rect": [
+        903.0,
+        175.0,
+        180.0,
+        625.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-tabs",
+      "label": "终端目录",
+      "baseline": 197.0,
+      "clips": true
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-tabs/terminal-group-0",
+      "role": "group",
+      "rect": [
+        903.0,
+        179.0,
+        180.0,
+        24.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-group-0",
+      "baseline": 197.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-tabs/terminal-group-0/terminal-group-toggle-0",
+      "role": "button",
+      "rect": [
+        909.0,
+        181.0,
+        20.0,
+        20.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 3.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-group-toggle-0",
+      "label": "折叠分组",
+      "help": "折叠分组",
+      "baseline": 197.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-tabs/terminal-group-0/terminal-group-toggle-0/#0",
+      "role": "icon",
+      "rect": [
+        913.0,
+        185.0,
+        12.0,
+        12.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-tabs/terminal-group-0/#1",
+      "role": "icon",
+      "rect": [
+        933.0,
+        184.5,
+        13.0,
+        13.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-tabs/terminal-group-0/#2",
+      "role": "text",
+      "rect": [
+        950.0,
+        184.13,
+        68.05,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "默认终端目录",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 600.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        66.0,
+        13.75
+      ],
+      "baseline": 194.13,
+      "inkBounds": [
+        950.0,
+        184.13,
+        66.0,
+        13.75
+      ],
+      "truncate": true
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-tabs/terminal-group-0/#3",
+      "role": "text",
+      "rect": [
+        1022.05,
+        184.13,
+        6.95,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "0",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 400.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        6.95,
+        13.75
+      ],
+      "baseline": 194.13,
+      "inkBounds": [
+        1022.05,
+        184.13,
+        6.94,
+        13.75
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-tabs/terminal-group-0/terminal-group-new-0",
+      "role": "button",
+      "rect": [
+        1033.0,
+        181.0,
+        20.0,
+        20.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 3.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-group-new-0",
+      "label": "在此新建终端",
+      "help": "在此新建终端",
+      "baseline": 197.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-tabs/terminal-group-0/terminal-group-new-0/#0",
+      "role": "icon",
+      "rect": [
+        1037.0,
+        185.0,
+        12.0,
+        12.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-tabs/terminal-group-0/terminal-group-more-0",
+      "role": "button",
+      "rect": [
+        1057.0,
+        181.0,
+        20.0,
+        20.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 3.0,
+      "focusable": true,
+      "focused": true,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-group-more-0",
+      "label": "更多操作",
+      "help": "更多操作",
+      "baseline": 197.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-navigator/terminal-tabs/terminal-group-0/terminal-group-more-0/#0",
+      "role": "icon",
+      "rect": [
+        1061.0,
+        185.0,
+        12.0,
+        12.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-body",
+      "role": "group",
+      "rect": [
+        1083.0,
+        108.0,
+        197.0,
+        692.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#181818ff",
+      "key": "terminal-body",
+      "baseline": 447.38
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-body/terminal-empty",
+      "role": "group",
+      "rect": [
+        1083.0,
+        108.0,
+        197.0,
+        692.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "terminal-empty",
+      "baseline": 447.38
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-body/terminal-empty/#0",
+      "role": "text",
+      "rect": [
+        1142.5,
+        434.38,
+        78.0,
+        16.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "尚未启动终端",
+      "color": "#d8d8d8ff",
+      "textStyle": {
+        "size": 13.0,
+        "weight": 500.0,
+        "lineHeight": 16.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        78.0,
+        16.25
+      ],
+      "baseline": 447.38,
+      "inkBounds": [
+        1142.5,
+        434.38,
+        78.0,
+        16.25
+      ]
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-body/terminal-empty/#1",
+      "role": "text",
+      "rect": [
+        1123.0,
+        458.63,
+        117.0,
+        15.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "输入命令，Enter 发送",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 12.0,
+        "weight": 400.0,
+        "lineHeight": 15.0,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Microsoft YaHei"
+      },
+      "textSize": [
+        117.0,
+        15.0
+      ],
+      "baseline": 470.63,
+      "inkBounds": [
+        1123.0,
+        458.63,
+        117.0,
+        15.0
+      ]
+    }
+  ],
+  "warnings": [],
+  "title": "Adlo",
+  "pointer": {
+    "at": [
+      815.0,
+      455.1
+    ],
+    "cursor": "default"
+  },
+  "accessibility": {
+    "bounds": [
+      0.0,
+      0.0,
+      1280.0,
+      800.0
+    ],
+    "children": [
+      {
+        "bounds": [
+          0.0,
+          0.0,
+          1280.0,
+          800.0
+        ],
+        "children": [
+          {
+            "bounds": [
+              0.0,
+              0.0,
+              1280.0,
+              800.0
+            ],
+            "children": [
+              {
+                "bounds": [
+                  0.0,
+                  0.0,
+                  1280.0,
+                  36.0
+                ],
+                "children": [
+                  {
+                    "actions": [
+                      "click",
+                      "focus"
+                    ],
+                    "bounds": [
+                      0.0,
+                      0.0,
+                      32.0,
+                      35.0
+                    ],
+                    "key": "titlebar-menu",
+                    "name": "应用菜单",
+                    "role": "button"
+                  },
+                  {
+                    "bounds": [
+                      40.0,
+                      0.0,
+                      924.0,
+                      35.0
+                    ],
+                    "children": [
+                      {
+                        "actions": [
+                          "scroll-up",
+                          "scroll-down",
+                          "set-scroll-offset"
+                        ],
+                        "bounds": [
+                          40.0,
+                          0.0,
+                          924.0,
+                          35.0
+                        ],
+                        "children": [
+                          {
+                            "actions": [
+                              "click",
+                              "focus",
+                              "scroll-into-view"
+                            ],
+                            "bounds": [
+                              44.0,
+                              4.5,
+                              180.0,
+                              26.0
+                            ],
+                            "children": [
+                              {
+                                "actions": [
+                                  "click",
+                                  "focus",
+                                  "scroll-into-view"
+                                ],
+                                "bounds": [
+                                  194.0,
+                                  6.5,
+                                  22.0,
+                                  22.0
+                                ],
+                                "key": "center-tab-close-center-1",
+                                "name": "关闭",
+                                "role": "button"
+                              }
+                            ],
+                            "key": "center-tab-center-1",
+                            "name": "新建入口页",
+                            "role": "tab",
+                            "states": [
+                              "selected"
+                            ]
+                          },
+                          {
+                            "actions": [
+                              "click",
+                              "focus",
+                              "scroll-into-view"
+                            ],
+                            "bounds": [
+                              236.0,
+                              6.5,
+                              22.0,
+                              22.0
+                            ],
+                            "key": "center-tab-add",
+                            "name": "新建入口页",
+                            "role": "button"
+                          }
+                        ],
+                        "key": "center-tab-strip-scroll",
+                        "role": "scroll-view",
+                        "scroll": [
+                          0.0,
+                          0.0,
+                          0.0
+                        ],
+                        "states": [
+                          "clips"
+                        ]
+                      }
+                    ],
+                    "key": "center-tab-strip",
+                    "name": "中心标签页",
+                    "role": "tab-list"
+                  },
+                  {
+                    "bounds": [
+                      964.0,
+                      0.0,
+                      24.0,
+                      35.0
+                    ],
+                    "key": "titlebar-drag-lane",
+                    "role": "group"
+                  },
+                  {
+                    "bounds": [
+                      989.0,
+                      -0.5,
+                      36.0,
+                      36.0
+                    ],
+                    "key": "titlebar-add-workspace",
+                    "name": "添加工作区",
+                    "role": "button",
+                    "states": [
+                      "disabled"
+                    ]
+                  },
+                  {
+                    "bounds": [
+                      1026.0,
+                      -0.5,
+                      36.0,
+                      36.0
+                    ],
+                    "key": "titlebar-notifications",
+                    "name": "通知",
+                    "role": "button",
+                    "states": [
+                      "disabled"
+                    ]
+                  },
+                  {
+                    "bounds": [
+                      1063.0,
+                      0.0,
+                      108.0,
+                      35.0
+                    ],
+                    "children": [
+                      {
+                        "actions": [
+                          "click",
+                          "focus"
+                        ],
+                        "bounds": [
+                          1063.0,
+                          -0.5,
+                          36.0,
+                          36.0
+                        ],
+                        "key": "titlebar-toggle-both",
+                        "name": "切换两侧面板",
+                        "role": "button"
+                      },
+                      {
+                        "actions": [
+                          "click",
+                          "focus"
+                        ],
+                        "bounds": [
+                          1099.0,
+                          -0.5,
+                          36.0,
+                          36.0
+                        ],
+                        "key": "titlebar-toggle-left",
+                        "name": "切换左侧边栏",
+                        "role": "button"
+                      },
+                      {
+                        "actions": [
+                          "click",
+                          "focus"
+                        ],
+                        "bounds": [
+                          1135.0,
+                          -0.5,
+                          36.0,
+                          36.0
+                        ],
+                        "key": "titlebar-toggle-right",
+                        "name": "切换右侧面板",
+                        "role": "button"
+                      }
+                    ],
+                    "key": "titlebar-panel-controls",
+                    "name": "窗口控制",
+                    "role": "group"
+                  },
+                  {
+                    "bounds": [
+                      1171.0,
+                      0.0,
+                      109.0,
+                      35.0
+                    ],
+                    "children": [
+                      {
+                        "actions": [
+                          "click",
+                          "focus"
+                        ],
+                        "bounds": [
+                          1172.0,
+                          -0.5,
+                          36.0,
+                          36.0
+                        ],
+                        "key": "window-minimize",
+                        "name": "最小化",
+                        "role": "button"
+                      },
+                      {
+                        "actions": [
+                          "click",
+                          "focus"
+                        ],
+                        "bounds": [
+                          1208.0,
+                          -0.5,
+                          36.0,
+                          36.0
+                        ],
+                        "key": "window-maximize",
+                        "name": "最大化",
+                        "role": "button"
+                      },
+                      {
+                        "actions": [
+                          "click",
+                          "focus"
+                        ],
+                        "bounds": [
+                          1244.0,
+                          -0.5,
+                          36.0,
+                          36.0
+                        ],
+                        "key": "window-close",
+                        "name": "关闭",
+                        "role": "button"
+                      }
+                    ],
+                    "key": "titlebar-window-controls",
+                    "name": "窗口控制",
+                    "role": "group"
+                  }
+                ],
+                "key": "titlebar",
+                "name": "Titlebar",
+                "role": "banner"
+              },
+              {
+                "bounds": [
+                  0.0,
+                  36.0,
+                  1280.0,
+                  764.0
+                ],
+                "children": [
+                  {
+                    "bounds": [
+                      0.0,
+                      36.0,
+                      180.0,
+                      764.0
+                    ],
+                    "children": [
+                      {
+                        "bounds": [
+                          0.0,
+                          36.0,
+                          180.0,
+                          691.0
+                        ],
+                        "children": [
+                          {
+                            "bounds": [
+                              0.0,
+                              36.0,
+                              180.0,
+                              32.0
+                            ],
+                            "children": [
+                              {
+                                "bounds": [
+                                  26.0,
+                                  44.5,
+                                  36.0,
+                                  15.0
+                                ],
+                                "name": "剪贴板",
+                                "role": "label"
+                              },
+                              {
+                                "bounds": [
+                                  139.1,
+                                  45.1,
+                                  7.0,
+                                  13.8
+                                ],
+                                "key": "leftbar-clipboard-count",
+                                "name": "0",
+                                "role": "label"
+                              },
+                              {
+                                "bounds": [
+                                  150.0,
+                                  41.0,
+                                  22.0,
+                                  22.0
+                                ],
+                                "key": "leftbar-clipboard-clear",
+                                "name": "清空全部剪贴板历史",
+                                "role": "button",
+                                "states": [
+                                  "disabled"
+                                ]
+                              }
+                            ],
+                            "key": "leftbar-clipboard-header",
+                            "name": "剪贴板",
+                            "role": "group"
+                          },
+                          {
+                            "bounds": [
+                              0.0,
+                              68.0,
+                              180.0,
+                              36.0
+                            ],
+                            "children": [
+                              {
+                                "actions": [
+                                  "click",
+                                  "focus"
+                                ],
+                                "bounds": [
+                                  4.0,
+                                  72.0,
+                                  28.0,
+                                  28.0
+                                ],
+                                "key": "leftbar-clipboard-search-toggle",
+                                "name": "搜索剪贴板",
+                                "role": "button"
+                              },
+                              {
+                                "actions": [
+                                  "click",
+                                  "focus"
+                                ],
+                                "bounds": [
+                                  128.0,
+                                  72.0,
+                                  48.0,
+                                  28.0
+                                ],
+                                "key": "leftbar-clipboard-filter",
+                                "name": "筛选类型: 全部",
+                                "role": "button"
+                              }
+                            ],
+                            "key": "leftbar-clipboard-actions",
+                            "role": "group"
+                          },
+                          {
+                            "bounds": [
+                              0.0,
+                              104.0,
+                              180.0,
+                              623.0
+                            ],
+                            "children": [
+                              {
+                                "bounds": [
+                                  48.0,
+                                  408.0,
+                                  84.0,
+                                  15.0
+                                ],
+                                "key": "leftbar-clipboard-empty",
+                                "name": "暂无剪贴板历史",
+                                "role": "label"
+                              }
+                            ],
+                            "key": "leftbar-clipboard-body",
+                            "name": "暂无剪贴板历史",
+                            "role": "group"
+                          }
+                        ],
+                        "key": "leftbar-clipboard",
+                        "role": "group"
+                      },
+                      {
+                        "bounds": [
+                          0.0,
+                          727.0,
+                          180.0,
+                          73.0
+                        ],
+                        "children": [
+                          {
+                            "actions": [
+                              "click",
+                              "focus"
+                            ],
+                            "bounds": [
+                              0.0,
+                              727.0,
+                              180.0,
+                              30.0
+                            ],
+                            "key": "leftbar-sysmon-toggle",
+                            "name": "系统监控",
+                            "role": "button"
+                          },
+                          {
+                            "bounds": [
+                              0.0,
+                              757.0,
+                              180.0,
+                              37.0
+                            ],
+                            "children": [
+                              {
+                                "bounds": [
+                                  8.0,
+                                  757.0,
+                                  164.0,
+                                  12.5
+                                ],
+                                "children": [
+                                  {
+                                    "bounds": [
+                                      8.0,
+                                      757.0,
+                                      34.0,
+                                      12.5
+                                    ],
+                                    "name": "CPU",
+                                    "role": "label"
+                                  },
+                                  {
+                                    "bounds": [
+                                      142.0,
+                                      757.0,
+                                      30.0,
+                                      12.5
+                                    ],
+                                    "name": "15%",
+                                    "role": "label"
+                                  }
+                                ],
+                                "key": "leftbar-cpu",
+                                "role": "group"
+                              },
+                              {
+                                "bounds": [
+                                  8.0,
+                                  773.5,
+                                  164.0,
+                                  12.5
+                                ],
+                                "children": [
+                                  {
+                                    "bounds": [
+                                      8.0,
+                                      773.5,
+                                      34.0,
+                                      12.5
+                                    ],
+                                    "name": "内存",
+                                    "role": "label"
+                                  },
+                                  {
+                                    "bounds": [
+                                      142.0,
+                                      773.5,
+                                      30.0,
+                                      12.5
+                                    ],
+                                    "name": "50%",
+                                    "role": "label"
+                                  }
+                                ],
+                                "key": "leftbar-memory",
+                                "role": "group"
+                              }
+                            ],
+                            "key": "leftbar-sysmon-mini",
+                            "role": "group"
+                          }
+                        ],
+                        "key": "leftbar-sysmon",
+                        "name": "系统监控",
+                        "role": "region"
+                      },
+                      {
+                        "bounds": [
+                          173.0,
+                          36.0,
+                          8.0,
+                          764.0
+                        ],
+                        "key": "leftbar-resize",
+                        "role": "group"
+                      }
+                    ],
+                    "key": "leftbar",
+                    "name": "剪贴板",
+                    "role": "region"
+                  },
+                  {
+                    "bounds": [
+                      180.0,
+                      36.0,
+                      720.0,
+                      764.0
+                    ],
+                    "children": [
+                      {
+                        "bounds": [
+                          180.0,
+                          36.0,
+                          720.0,
+                          764.0
+                        ],
+                        "children": [
+                          {
+                            "bounds": [
+                              418.0,
+                              358.5,
+                              244.0,
+                              119.0
+                            ],
+                            "children": [
+                              {
+                                "bounds": [
+                                  418.0,
+                                  358.5,
+                                  244.0,
+                                  37.0
+                                ],
+                                "children": [
+                                  {
+                                    "bounds": [
+                                      418.0,
+                                      358.5,
+                                      208.0,
+                                      37.0
+                                    ],
+                                    "key": "entry-open-dsh",
+                                    "name": "打开 deepseek harness",
+                                    "role": "button",
+                                    "states": [
+                                      "disabled"
+                                    ]
+                                  },
+                                  {
+                                    "bounds": [
+                                      630.0,
+                                      361.0,
+                                      32.0,
+                                      32.0
+                                    ],
+                                    "key": "entry-restart-dsh",
+                                    "name": "重启",
+                                    "role": "button",
+                                    "states": [
+                                      "disabled"
+                                    ]
+                                  }
+                                ],
+                                "key": "launcher-entry-dsh-row",
+                                "role": "group"
+                              },
+                              {
+                                "bounds": [
+                                  418.0,
+                                  399.5,
+                                  244.0,
+                                  37.0
+                                ],
+                                "key": "entry-open-browser",
+                                "name": "打开浏览器",
+                                "role": "button",
+                                "states": [
+                                  "disabled"
+                                ]
+                              },
+                              {
+                                "actions": [
+                                  "click",
+                                  "focus"
+                                ],
+                                "bounds": [
+                                  418.0,
+                                  440.5,
+                                  244.0,
+                                  37.0
+                                ],
+                                "key": "entry-open-terminal",
+                                "name": "打开终端",
+                                "role": "button"
+                              },
+                              {
+                                "bounds": [
+                                  418.0,
+                                  485.5,
+                                  244.0,
+                                  13.8
+                                ],
+                                "children": [
+                                  {
+                                    "bounds": [
+                                      434.8,
+                                      485.5,
+                                      210.5,
+                                      13.8
+                                    ],
+                                    "name": "DeepSeek 与浏览器入口将在后续切片接入",
+                                    "role": "label"
+                                  }
+                                ],
+                                "key": "center-entry-unavailable",
+                                "role": "group"
+                              }
+                            ],
+                            "key": "launcher-entries",
+                            "role": "group"
+                          }
+                        ],
+                        "key": "center-entry-page",
+                        "name": "中心入口页",
+                        "role": "region"
+                      }
+                    ],
+                    "key": "center-pane",
+                    "name": "中心入口页",
+                    "role": "region"
+                  },
+                  {
+                    "bounds": [
+                      900.0,
+                      36.0,
+                      380.0,
+                      764.0
+                    ],
+                    "key": "rightpanel-dock-spacer",
+                    "role": "group"
+                  },
+                  {
+                    "bounds": [
+                      900.0,
+                      36.0,
+                      380.0,
+                      764.0
+                    ],
+                    "children": [
+                      {
+                        "bounds": [
+                          900.0,
+                          36.0,
+                          3.0,
+                          764.0
+                        ],
+                        "key": "rightpanel-resize",
+                        "name": "Resize right panel",
+                        "role": "splitter"
+                      },
+                      {
+                        "bounds": [
+                          903.0,
+                          36.0,
+                          377.0,
+                          764.0
+                        ],
+                        "children": [
+                          {
+                            "bounds": [
+                              903.0,
+                              36.0,
+                              377.0,
+                              31.0
+                            ],
+                            "children": [
+                              {
+                                "bounds": [
+                                  903.0,
+                                  36.5,
+                                  180.0,
+                                  30.0
+                                ],
+                                "children": [
+                                  {
+                                    "actions": [
+                                      "click",
+                                      "focus"
+                                    ],
+                                    "bounds": [
+                                      903.0,
+                                      36.5,
+                                      30.0,
+                                      30.0
+                                    ],
+                                    "key": "tool-tab-files",
+                                    "name": "文件",
+                                    "role": "tab",
+                                    "states": [
+                                      "unselected"
+                                    ]
+                                  },
+                                  {
+                                    "actions": [
+                                      "click",
+                                      "focus"
+                                    ],
+                                    "bounds": [
+                                      933.0,
+                                      36.5,
+                                      30.0,
+                                      30.0
+                                    ],
+                                    "key": "tool-tab-changes",
+                                    "name": "变更",
+                                    "role": "tab",
+                                    "states": [
+                                      "unselected"
+                                    ]
+                                  },
+                                  {
+                                    "actions": [
+                                      "click",
+                                      "focus"
+                                    ],
+                                    "bounds": [
+                                      963.0,
+                                      36.5,
+                                      30.0,
+                                      30.0
+                                    ],
+                                    "key": "tool-tab-browser",
+                                    "name": "浏览器",
+                                    "role": "tab",
+                                    "states": [
+                                      "unselected"
+                                    ]
+                                  },
+                                  {
+                                    "actions": [
+                                      "click",
+                                      "focus"
+                                    ],
+                                    "bounds": [
+                                      993.0,
+                                      36.5,
+                                      30.0,
+                                      30.0
+                                    ],
+                                    "key": "tool-tab-terminal",
+                                    "name": "终端",
+                                    "role": "tab",
+                                    "states": [
+                                      "selected"
+                                    ]
+                                  },
+                                  {
+                                    "actions": [
+                                      "click",
+                                      "focus"
+                                    ],
+                                    "bounds": [
+                                      1023.0,
+                                      36.5,
+                                      30.0,
+                                      30.0
+                                    ],
+                                    "key": "tool-tab-plugins",
+                                    "name": "插件",
+                                    "role": "tab",
+                                    "states": [
+                                      "unselected"
+                                    ]
+                                  },
+                                  {
+                                    "actions": [
+                                      "click",
+                                      "focus"
+                                    ],
+                                    "bounds": [
+                                      1053.0,
+                                      36.5,
+                                      30.0,
+                                      30.0
+                                    ],
+                                    "key": "tool-tab-settings",
+                                    "name": "设置",
+                                    "role": "tab",
+                                    "states": [
+                                      "unselected"
+                                    ]
+                                  }
+                                ],
+                                "key": "tool-switcher-tabs",
+                                "name": "工具切换",
+                                "role": "tab-list"
+                              },
+                              {
+                                "actions": [
+                                  "click",
+                                  "focus"
+                                ],
+                                "bounds": [
+                                  1215.0,
+                                  36.5,
+                                  30.0,
+                                  30.0
+                                ],
+                                "key": "rightpanel-toolbar-toggle",
+                                "name": "折叠工具栏",
+                                "role": "button"
+                              },
+                              {
+                                "actions": [
+                                  "click",
+                                  "focus"
+                                ],
+                                "bounds": [
+                                  1250.0,
+                                  36.5,
+                                  30.0,
+                                  30.0
+                                ],
+                                "key": "rightpanel-expand",
+                                "name": "扩大右侧面板",
+                                "role": "button"
+                              }
+                            ],
+                            "key": "rightpanel-nav",
+                            "name": "工具切换",
+                            "role": "toolbar"
+                          },
+                          {
+                            "bounds": [
+                              903.0,
+                              67.0,
+                              377.0,
+                              733.0
+                            ],
+                            "children": [
+                              {
+                                "bounds": [
+                                  903.0,
+                                  67.0,
+                                  377.0,
+                                  733.0
+                                ],
+                                "children": [
+                                  {
+                                    "bounds": [
+                                      903.0,
+                                      67.0,
+                                      377.0,
+                                      41.0
+                                    ],
+                                    "children": [
+                                      {
+                                        "actions": [
+                                          "click",
+                                          "focus"
+                                        ],
+                                        "bounds": [
+                                          911.0,
+                                          73.5,
+                                          28.0,
+                                          28.0
+                                        ],
+                                        "key": "terminal-navigator-toggle",
+                                        "name": "切换终端目录",
+                                        "role": "button"
+                                      },
+                                      {
+                                        "bounds": [
+                                          948.0,
+                                          74.5,
+                                          89.0,
+                                          26.0
+                                        ],
+                                        "children": [
+                                          {
+                                            "actions": [
+                                              "click",
+                                              "focus"
+                                            ],
+                                            "bounds": [
+                                              948.0,
+                                              74.5,
+                                              38.0,
+                                              26.0
+                                            ],
+                                            "key": "terminal-new",
+                                            "name": "新建终端",
+                                            "role": "button"
+                                          },
+                                          {
+                                            "actions": [
+                                              "click",
+                                              "focus"
+                                            ],
+                                            "bounds": [
+                                              986.0,
+                                              74.5,
+                                              51.0,
+                                              26.0
+                                            ],
+                                            "key": "terminal-shell-toggle",
+                                            "name": "Shell 类型 · 默认终端目录",
+                                            "role": "button"
+                                          }
+                                        ],
+                                        "key": "terminal-shell-pill",
+                                        "name": "新建终端",
+                                        "role": "group"
+                                      },
+                                      {
+                                        "bounds": [
+                                          1041.0,
+                                          72.5,
+                                          79.0,
+                                          30.0
+                                        ],
+                                        "children": [
+                                          {
+                                            "bounds": [
+                                              1042.0,
+                                              73.5,
+                                              38.0,
+                                              28.0
+                                            ],
+                                            "description": "分屏布局将在后续切片接入",
+                                            "key": "terminal-layout-equal",
+                                            "name": "均分",
+                                            "role": "button",
+                                            "states": [
+                                              "disabled"
+                                            ]
+                                          },
+                                          {
+                                            "bounds": [
+                                              1081.0,
+                                              73.5,
+                                              38.0,
+                                              28.0
+                                            ],
+                                            "description": "分屏布局将在后续切片接入",
+                                            "key": "terminal-layout-free",
+                                            "name": "自由",
+                                            "role": "button",
+                                            "states": [
+                                              "disabled"
+                                            ]
+                                          }
+                                        ],
+                                        "key": "terminal-layout-toggle",
+                                        "name": "均分",
+                                        "role": "group"
+                                      },
+                                      {
+                                        "bounds": [
+                                          1124.0,
+                                          73.5,
+                                          28.0,
+                                          28.0
+                                        ],
+                                        "description": "分屏布局将在后续切片接入",
+                                        "key": "terminal-auto-layout",
+                                        "name": "恢复自动布局",
+                                        "role": "button",
+                                        "states": [
+                                          "disabled"
+                                        ]
+                                      },
+                                      {
+                                        "bounds": [
+                                          1156.0,
+                                          73.5,
+                                          28.0,
+                                          28.0
+                                        ],
+                                        "description": "分屏布局将在后续切片接入",
+                                        "key": "terminal-add-pane",
+                                        "name": "增加终端",
+                                        "role": "button",
+                                        "states": [
+                                          "disabled"
+                                        ]
+                                      },
+                                      {
+                                        "bounds": [
+                                          1188.0,
+                                          73.5,
+                                          28.0,
+                                          28.0
+                                        ],
+                                        "description": "分屏布局将在后续切片接入",
+                                        "key": "terminal-custom-layout",
+                                        "name": "自定义布局",
+                                        "role": "button",
+                                        "states": [
+                                          "disabled"
+                                        ]
+                                      },
+                                      {
+                                        "actions": [
+                                          "click",
+                                          "focus"
+                                        ],
+                                        "bounds": [
+                                          1244.0,
+                                          73.5,
+                                          28.0,
+                                          28.0
+                                        ],
+                                        "key": "terminal-more",
+                                        "name": "更多操作",
+                                        "role": "button"
+                                      }
+                                    ],
+                                    "key": "terminal-toolbar",
+                                    "name": "终端",
+                                    "role": "toolbar"
+                                  },
+                                  {
+                                    "bounds": [
+                                      903.0,
+                                      108.0,
+                                      377.0,
+                                      692.0
+                                    ],
+                                    "children": [
+                                      {
+                                        "bounds": [
+                                          903.0,
+                                          108.0,
+                                          180.0,
+                                          692.0
+                                        ],
+                                        "children": [
+                                          {
+                                            "bounds": [
+                                              903.0,
+                                              108.0,
+                                              180.0,
+                                              34.0
+                                            ],
+                                            "children": [
+                                              {
+                                                "bounds": [
+                                                  909.0,
+                                                  113.0,
+                                                  24.0,
+                                                  24.0
+                                                ],
+                                                "description": "目录展开/折叠将在后续切片接入",
+                                                "key": "terminal-expand-all",
+                                                "name": "展开全部",
+                                                "role": "button",
+                                                "states": [
+                                                  "disabled"
+                                                ]
+                                              },
+                                              {
+                                                "bounds": [
+                                                  937.0,
+                                                  117.5,
+                                                  48.0,
+                                                  15.0
+                                                ],
+                                                "key": "terminal-navigator-title",
+                                                "name": "终端目录",
+                                                "role": "label"
+                                              },
+                                              {
+                                                "bounds": [
+                                                  1070.1,
+                                                  118.1,
+                                                  7.0,
+                                                  13.8
+                                                ],
+                                                "key": "terminal-navigator-count",
+                                                "name": "0",
+                                                "role": "label"
+                                              }
+                                            ],
+                                            "key": "terminal-navigator-header",
+                                            "role": "group"
+                                          },
+                                          {
+                                            "bounds": [
+                                              903.0,
+                                              142.0,
+                                              180.0,
+                                              33.0
+                                            ],
+                                            "children": [
+                                              {
+                                                "bounds": [
+                                                  909.0,
+                                                  146.5,
+                                                  24.0,
+                                                  24.0
+                                                ],
+                                                "key": "terminal-navigator-mode",
+                                                "name": "终端目录",
+                                                "role": "button",
+                                                "states": [
+                                                  "disabled"
+                                                ]
+                                              },
+                                              {
+                                                "bounds": [
+                                                  1053.0,
+                                                  146.5,
+                                                  24.0,
+                                                  24.0
+                                                ],
+                                                "key": "terminal-clear-all",
+                                                "name": "清空全部终端",
+                                                "role": "button",
+                                                "states": [
+                                                  "disabled"
+                                                ]
+                                              }
+                                            ],
+                                            "key": "terminal-navigator-subheader",
+                                            "role": "group"
+                                          },
+                                          {
+                                            "actions": [
+                                              "scroll-up",
+                                              "scroll-down",
+                                              "set-scroll-offset"
+                                            ],
+                                            "bounds": [
+                                              903.0,
+                                              175.0,
+                                              180.0,
+                                              625.0
+                                            ],
+                                            "children": [
+                                              {
+                                                "actions": [
+                                                  "scroll-into-view"
+                                                ],
+                                                "bounds": [
+                                                  903.0,
+                                                  179.0,
+                                                  180.0,
+                                                  24.0
+                                                ],
+                                                "children": [
+                                                  {
+                                                    "actions": [
+                                                      "click",
+                                                      "focus",
+                                                      "scroll-into-view"
+                                                    ],
+                                                    "bounds": [
+                                                      909.0,
+                                                      181.0,
+                                                      20.0,
+                                                      20.0
+                                                    ],
+                                                    "key": "terminal-group-toggle-0",
+                                                    "name": "折叠分组",
+                                                    "role": "button"
+                                                  },
+                                                  {
+                                                    "actions": [
+                                                      "scroll-into-view"
+                                                    ],
+                                                    "bounds": [
+                                                      950.0,
+                                                      184.1,
+                                                      68.1,
+                                                      13.8
+                                                    ],
+                                                    "name": "默认终端目录",
+                                                    "role": "label"
+                                                  },
+                                                  {
+                                                    "actions": [
+                                                      "scroll-into-view"
+                                                    ],
+                                                    "bounds": [
+                                                      1022.1,
+                                                      184.1,
+                                                      7.0,
+                                                      13.8
+                                                    ],
+                                                    "name": "0",
+                                                    "role": "label"
+                                                  },
+                                                  {
+                                                    "actions": [
+                                                      "click",
+                                                      "focus",
+                                                      "scroll-into-view"
+                                                    ],
+                                                    "bounds": [
+                                                      1033.0,
+                                                      181.0,
+                                                      20.0,
+                                                      20.0
+                                                    ],
+                                                    "key": "terminal-group-new-0",
+                                                    "name": "在此新建终端",
+                                                    "role": "button"
+                                                  },
+                                                  {
+                                                    "actions": [
+                                                      "click",
+                                                      "focus",
+                                                      "scroll-into-view"
+                                                    ],
+                                                    "bounds": [
+                                                      1057.0,
+                                                      181.0,
+                                                      20.0,
+                                                      20.0
+                                                    ],
+                                                    "key": "terminal-group-more-0",
+                                                    "name": "更多操作",
+                                                    "role": "button",
+                                                    "states": [
+                                                      "focused"
+                                                    ]
+                                                  }
+                                                ],
+                                                "key": "terminal-group-0",
+                                                "role": "group"
+                                              }
+                                            ],
+                                            "key": "terminal-tabs",
+                                            "name": "终端目录",
+                                            "role": "tree",
+                                            "scroll": [
+                                              0.0,
+                                              0.0,
+                                              0.0
+                                            ],
+                                            "states": [
+                                              "clips"
+                                            ]
+                                          }
+                                        ],
+                                        "key": "terminal-navigator",
+                                        "name": "终端目录",
+                                        "role": "navigation"
+                                      },
+                                      {
+                                        "bounds": [
+                                          1083.0,
+                                          108.0,
+                                          197.0,
+                                          692.0
+                                        ],
+                                        "children": [
+                                          {
+                                            "bounds": [
+                                              1083.0,
+                                              108.0,
+                                              197.0,
+                                              692.0
+                                            ],
+                                            "children": [
+                                              {
+                                                "bounds": [
+                                                  1142.5,
+                                                  434.4,
+                                                  78.0,
+                                                  16.3
+                                                ],
+                                                "name": "尚未启动终端",
+                                                "role": "label"
+                                              },
+                                              {
+                                                "bounds": [
+                                                  1123.0,
+                                                  458.6,
+                                                  117.0,
+                                                  15.0
+                                                ],
+                                                "name": "输入命令，Enter 发送",
+                                                "role": "label"
+                                              }
+                                            ],
+                                            "key": "terminal-empty",
+                                            "role": "group"
+                                          }
+                                        ],
+                                        "key": "terminal-body",
+                                        "role": "group"
+                                      }
+                                    ],
+                                    "key": "terminal-surface",
+                                    "role": "group"
+                                  }
+                                ],
+                                "key": "terminal-panel",
+                                "role": "group"
+                              }
+                            ],
+                            "key": "rightpanel-main",
+                            "name": "工作区工具面板",
+                            "role": "region"
+                          }
+                        ],
+                        "key": "rightpanel-content",
+                        "role": "group"
+                      }
+                    ],
+                    "key": "rightpanel",
+                    "name": "工作区工具面板",
+                    "role": "region"
+                  }
+                ],
+                "key": "shell-body",
+                "role": "group"
+              }
+            ],
+            "key": "shell-root",
+            "role": "group"
+          }
+        ],
+        "key": "rune-frame",
+        "role": "group"
+      },
+      {
+        "bounds": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "role": "status",
+        "states": [
+          "live-polite"
+        ]
+      }
+    ],
+    "name": "Adlo",
+    "role": "window"
+  }
+}

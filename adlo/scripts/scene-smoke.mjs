@@ -165,6 +165,11 @@ const SCENES = {
     'terminal-group-menu-profile-pwsh', 'terminal-group-menu-profile-cmd',
     'terminal-group-menu-profile-wsl:Ubuntu-26.04',
   ],
+  'workspace-remove-confirm': [
+    'shell-root', 'rightpanel', 'terminal-panel', 'workspace-remove-layer',
+    'workspace-remove-scrim', 'workspace-remove-dialog', 'workspace-remove-title',
+    'workspace-remove-message', 'workspace-remove-cancel', 'workspace-remove-confirm',
+  ],
   'terminal-rename': [
     'shell-root', 'rightpanel', 'terminal-panel', 'terminal-navigator',
     'terminal-tabs', 'terminal-tab-0', 'terminal-rename-input', 'terminal-tab-1',

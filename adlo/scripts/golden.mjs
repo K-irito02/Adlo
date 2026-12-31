@@ -67,6 +67,8 @@ export const goldenCases = [
   { scene: 'terminal-tab-menu', theme: 'dark', width: 1280, height: 800, name: 'terminal-tab-menu-dark.png' },
   { scene: 'terminal-group-menu', theme: 'light', width: 1280, height: 800, name: 'terminal-group-menu-light.png' },
   { scene: 'terminal-group-menu', theme: 'dark', width: 1280, height: 800, name: 'terminal-group-menu-dark.png' },
+  { scene: 'workspace-remove-confirm', theme: 'light', width: 1280, height: 800, name: 'workspace-remove-confirm-light.png' },
+  { scene: 'workspace-remove-confirm', theme: 'dark', width: 1280, height: 800, name: 'workspace-remove-confirm-dark.png' },
   { scene: 'terminal-rename', theme: 'light', width: 1280, height: 800, name: 'terminal-rename-light.png' },
   { scene: 'terminal-rename', theme: 'dark', width: 1280, height: 800, name: 'terminal-rename-dark.png' },
   { scene: 'center-terminal', theme: 'light', width: 1280, height: 800, name: 'center-terminal-light.png' },

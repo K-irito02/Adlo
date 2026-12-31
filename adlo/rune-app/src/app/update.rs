@@ -128,6 +128,17 @@ pub enum Action {
     WorkspaceListLoaded(Vec<WorkspaceMeta>),
     WorkspaceFailed(String),
     WorkspaceOpen(String),
+    WorkspaceRemoveRequested {
+        id: String,
+    },
+    WorkspaceRemoveCancelled,
+    WorkspaceRemoveConfirmed,
+    WorkspaceRemoved {
+        removed: bool,
+        current: Option<WorkspaceMeta>,
+        workspaces: Vec<WorkspaceMeta>,
+    },
+    WorkspaceRemoveFailed(String),
     WorkspaceRefresh,
     WorkspaceTreeFetch {
         relative_path: Option<String>,
@@ -431,6 +442,7 @@ pub enum Effect {
     FetchSysmon,
     FetchWorkspace,
     WorkspaceOpen(String),
+    WorkspaceRemove(String),
     WorkspaceTree {
         relative_path: Option<String>,
     },
@@ -1395,6 +1407,33 @@ fn update_server_event(state: &mut AppState, event: EventEnvelope) -> Vec<Effect
     Vec::new()
 }
 
+fn start_pending_workspace_remove(state: &mut AppState) -> Vec<Effect> {
+    let Some(id) = state.files.workspace_remove_pending.clone() else {
+        return Vec::new();
+    };
+    if state.base_url.is_none() {
+        state.files.workspace_remove_pending = None;
+        toast(
+            state,
+            ToastKind::Error,
+            i18n::t(state.language, "workspace.removeFailed").to_string(),
+        );
+        return Vec::new();
+    }
+    vec![Effect::WorkspaceRemove(id)]
+}
+
+fn pending_workspace_remove_after_save(state: &mut AppState, saved: bool) -> Vec<Effect> {
+    if !saved && state.files.workspace_remove_pending.is_some() {
+        toast(
+            state,
+            ToastKind::Warning,
+            i18n::t(state.language, "workspace.unsavedDiscardedOnRemove").to_string(),
+        );
+    }
+    start_pending_workspace_remove(state)
+}
+
 /// Pure root update: mutate state and return effects; never perform I/O.
 pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
@@ -1874,6 +1913,145 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.files.opening = true;
             state.files.error = None;
             vec![Effect::WorkspaceOpen(path)]
+        }
+        Action::WorkspaceRemoveRequested { id } => {
+            let exists = state
+                .files
+                .current
+                .as_ref()
+                .is_some_and(|workspace| workspace.id == id)
+                || state
+                    .files
+                    .workspaces
+                    .iter()
+                    .any(|workspace| workspace.id == id);
+            if !exists || state.files.workspace_remove_pending.is_some() {
+                return Vec::new();
+            }
+            finish_terminal_rename(state, true);
+            state.terminal.close_group_menu();
+            state.files.workspace_remove_confirm = Some(id);
+            Vec::new()
+        }
+        Action::WorkspaceRemoveCancelled => {
+            if state.files.workspace_remove_pending.is_none() {
+                state.files.workspace_remove_confirm = None;
+            }
+            Vec::new()
+        }
+        Action::WorkspaceRemoveConfirmed => {
+            let Some(id) = state.files.workspace_remove_confirm.take() else {
+                return Vec::new();
+            };
+            if state.files.workspace_remove_pending.is_some() {
+                return Vec::new();
+            }
+            if state.base_url.is_none() {
+                toast(
+                    state,
+                    ToastKind::Error,
+                    i18n::t(state.language, "workspace.removeFailed").to_string(),
+                );
+                return Vec::new();
+            }
+            if let Some(editor) = state.files.editor.as_ref() {
+                if editor.saving {
+                    state.files.workspace_remove_pending = Some(id);
+                    return Vec::new();
+                }
+                if editor.dirty {
+                    let relative_path = editor.path.clone();
+                    let content = editor.text.text.clone();
+                    let expected_modified_at = editor.last_modified_at;
+                    if let Some(editor) = state.files.editor.as_mut() {
+                        editor.saving = true;
+                        editor.error = None;
+                        editor.conflict = false;
+                    }
+                    state.files.workspace_remove_pending = Some(id);
+                    return vec![Effect::WorkspaceSaveFile {
+                        relative_path,
+                        content,
+                        expected_modified_at,
+                    }];
+                }
+            }
+            state.files.workspace_remove_pending = Some(id);
+            start_pending_workspace_remove(state)
+        }
+        Action::WorkspaceRemoved {
+            removed,
+            current,
+            workspaces,
+        } => {
+            let Some(removed_id) = state.files.workspace_remove_pending.take() else {
+                return Vec::new();
+            };
+            let was_current = state
+                .files
+                .current
+                .as_ref()
+                .is_some_and(|workspace| workspace.id == removed_id);
+            let removed_name = state
+                .files
+                .current
+                .as_ref()
+                .into_iter()
+                .chain(state.files.workspaces.iter())
+                .find(|workspace| workspace.id == removed_id)
+                .map(|workspace| workspace.name.clone());
+            if !removed {
+                state.files.workspaces = workspaces;
+                state.files.current = current;
+                toast(
+                    state,
+                    ToastKind::Error,
+                    i18n::t(state.language, "workspace.removeFailed").to_string(),
+                );
+                return Vec::new();
+            }
+            let mut effects = Vec::new();
+            if let Some(name) = removed_name.as_deref() {
+                let session_ids: Vec<String> = state
+                    .terminal
+                    .sessions
+                    .iter()
+                    .filter(|session| {
+                        crate::features::terminal::view::workspace_name_for_cwd(state, &session.cwd)
+                            .as_deref()
+                            == Some(name)
+                    })
+                    .map(|session| session.session_id.clone())
+                    .collect();
+                for session_id in session_ids {
+                    effects.extend(update(state, Action::TerminalCloseSession(session_id)));
+                }
+                state.terminal.collapsed_groups.remove(name);
+            }
+            state.files.workspaces = workspaces;
+            state
+                .terminal
+                .workspace_default_profiles
+                .remove(&removed_id);
+            if state.terminal.preferred_workspace.as_deref() == Some(removed_id.as_str()) {
+                state.terminal.preferred_workspace = None;
+            }
+            if was_current {
+                effects.extend(update(state, Action::WorkspaceLoaded(current)));
+            } else {
+                state.files.current = current;
+            }
+            effects.extend(persist_ui(state));
+            effects
+        }
+        Action::WorkspaceRemoveFailed(_message) => {
+            state.files.workspace_remove_pending = None;
+            toast(
+                state,
+                ToastKind::Error,
+                i18n::t(state.language, "workspace.removeFailed").to_string(),
+            );
+            Vec::new()
         }
         Action::WorkspaceRefresh => {
             if state.base_url.is_none() {
@@ -2407,6 +2585,12 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.files.document = Some(document);
             state.files.document_loading = false;
             state.files.document_error = None;
+            if state.files.workspace_remove_pending.is_some() {
+                state.files.pending_open = None;
+                state.files.pending_history_record = false;
+                state.files.pending_history_index = None;
+                return pending_workspace_remove_after_save(state, true);
+            }
             let changes_effect = begin_changes_refresh(state);
             if let Some(path) = pending {
                 let mut effects =
@@ -2432,6 +2616,9 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 editor.error = Some(message);
                 editor.conflict = false;
             }
+            if state.base_url.is_some() && state.files.workspace_remove_pending.is_some() {
+                return pending_workspace_remove_after_save(state, false);
+            }
             Vec::new()
         }
         Action::WorkspaceEditorConflict(message) => {
@@ -2443,6 +2630,9 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 editor.error = Some(message);
                 editor.conflict = true;
                 editor.external_change = true;
+            }
+            if state.base_url.is_some() && state.files.workspace_remove_pending.is_some() {
+                return pending_workspace_remove_after_save(state, false);
             }
             Vec::new()
         }

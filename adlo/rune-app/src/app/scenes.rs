@@ -624,6 +624,13 @@ pub fn scene_terminal_group_menu(state: &mut AppState) {
     });
 }
 
+/// R4b workspace removal confirmation fixture, layered over the terminal
+/// workspace group that opened it.
+pub fn scene_workspace_remove_confirm(state: &mut AppState) {
+    scene_terminal(state);
+    state.files.workspace_remove_confirm = Some("workspace-demo".into());
+}
+
 /// R4b inline rename fixture: the first session directory row is in edit mode.
 pub fn scene_terminal_rename(state: &mut AppState) {
     scene_terminal(state);

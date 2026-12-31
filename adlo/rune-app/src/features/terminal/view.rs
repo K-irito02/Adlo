@@ -1156,6 +1156,7 @@ fn group_menu(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         &[("profile", &current_label)],
     );
     let remove_hint = t(language, "terminal.removeFromWorkspaceHint").to_string();
+    let remove_workspace_id = workspace_id.clone().unwrap_or_default();
     let default_key = format!("{prefix}-group-menu-default");
     let submenu_open = menu.default_submenu_open;
     let mut main = col()
@@ -1183,14 +1184,22 @@ fn group_menu(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                     format!("{prefix}-group-menu-remove"),
                     t(language, "terminal.removeFromWorkspace").to_string(),
                     Some(&icons::EYE_OFF),
-                    false,
+                    true,
                     Some(remove_hint),
                     false,
                     true,
                     None,
                 )
-                .aria_disabled_pressable(true)
-                .on_press(|_s: &mut AppState| {}),
+                .on_press(move |s: &mut AppState| {
+                    if !remove_workspace_id.is_empty() {
+                        dispatch(
+                            s,
+                            Action::WorkspaceRemoveRequested {
+                                id: remove_workspace_id.clone(),
+                            },
+                        );
+                    }
+                }),
             )
             .child(
                 row()

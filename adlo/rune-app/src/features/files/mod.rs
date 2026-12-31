@@ -191,6 +191,10 @@ pub struct FilesUiState {
     pub media_loading: bool,
     pub media_error: Option<String>,
     pub media_preview: Option<(String, rune::Pixels)>,
+    /// Workspace awaiting confirmation in the remove-workspace dialog.
+    pub workspace_remove_confirm: Option<String>,
+    /// Workspace removal waiting for an in-flight editor save to settle.
+    pub workspace_remove_pending: Option<String>,
 }
 
 fn find_node<'a>(nodes: &'a [WorkspaceTreeNode], path: &str) -> Option<&'a WorkspaceTreeNode> {
@@ -334,6 +338,8 @@ impl FilesUiState {
         self.media_loading = false;
         self.media_error = None;
         self.media_preview = None;
+        self.workspace_remove_confirm = None;
+        self.workspace_remove_pending = None;
     }
 
     /// Open an operation form with a useful relative-path or name default.
