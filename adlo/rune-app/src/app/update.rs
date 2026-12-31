@@ -21,9 +21,10 @@ use crate::features::files::{
     FileEditor, FileOpKind, FilesNavigatorMode, FilesSearchMode, WorkspaceMutation,
 };
 use crate::features::terminal::{
-    TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN, TerminalGroupMenu,
-    TerminalResizePending, TerminalRestartPending, TerminalTabMenu, WslProbeContext,
-    WslProbeIntent, WslProbePending, WslProfileStatus, wsl_distro_name,
+    PaneNode, TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN,
+    TerminalGroupMenu, TerminalResizePending, TerminalRestartPending, TerminalSplitPending,
+    TerminalTabMenu, WslProbeContext, WslProbeIntent, WslProbePending, WslProfileStatus,
+    wsl_distro_name,
 };
 use crate::i18n;
 
@@ -345,6 +346,19 @@ pub enum Action {
     TerminalSelectCenterWorkspace(String),
     TerminalMoveSessionToCenter(String),
     TerminalCenterReturnToPanel(String),
+    TerminalSplitSession {
+        direction: String,
+    },
+    TerminalFocusPane {
+        session_id: String,
+        center: bool,
+    },
+    TerminalClosePane(String),
+    TerminalTogglePaneMaximized(String),
+    TerminalPaneLayoutMeasured {
+        session_id: String,
+        rect: [f32; 4],
+    },
     TerminalCloseAll,
     TerminalCenterCreate,
     TerminalCenterReturnEntry,
@@ -648,9 +662,10 @@ fn submit_terminal_input(state: &mut AppState, center: bool) -> Vec<Effect> {
         return Vec::new();
     }
     let session_id = if center {
-        crate::features::terminal::center_session_id(&state.shell)
-            .filter(|id| state.terminal.is_center_session(id))
-            .map(ToOwned::to_owned)
+        crate::features::terminal::center_session_id(&state.shell).and_then(|root| {
+            let pane = state.terminal.active_pane_for_tab(root);
+            state.terminal.is_center_session(&pane).then_some(pane)
+        })
     } else {
         state.terminal.session_id().map(ToOwned::to_owned)
     };
@@ -700,6 +715,130 @@ fn visible_terminal_session_id(state: &AppState) -> Option<String> {
     let host = crate::features::terminal::view::active_host(state)?;
     crate::features::terminal::view::host_session(state, host)
         .map(|session| session.session_id.clone())
+}
+
+fn terminal_host_tab_id(state: &AppState, host: &str) -> Option<String> {
+    if host == "center-terminal" {
+        crate::features::terminal::center_session_id(&state.shell)
+            .map(|root| state.terminal.tab_id_for_session(root))
+    } else {
+        state
+            .terminal
+            .active_session()
+            .map(|session| state.terminal.tab_id_for_session(&session.session_id))
+    }
+}
+
+fn begin_terminal_split(state: &mut AppState, direction: &str) -> Vec<Effect> {
+    if state.terminal.creating || !matches!(direction, "up" | "down" | "left" | "right") {
+        return Vec::new();
+    }
+    let Some(host) = crate::features::terminal::view::active_host(state) else {
+        return Vec::new();
+    };
+    let Some(session) = crate::features::terminal::view::host_session(state, host).cloned() else {
+        return Vec::new();
+    };
+    let horizontal = matches!(direction, "left" | "right");
+    let rect = state
+        .terminal
+        .pane_rects
+        .get(&session.session_id)
+        .copied()
+        .or(state.terminal.viewport_rect);
+    if let Some(rect) = rect {
+        let too_small = if horizontal {
+            rect[2] < 120.0
+        } else {
+            rect[3] < 100.0
+        };
+        if too_small {
+            toast(
+                state,
+                ToastKind::Warning,
+                i18n::t(state.language, "terminal.splitTooSmall").to_string(),
+            );
+            return Vec::new();
+        }
+    }
+    if let Some(name) = wsl_distro_name(&session.shell) {
+        if !state.terminal.wsl_entry_is_active(name) {
+            return report_wsl_missing(state, name, WslProbeContext::Open);
+        }
+    }
+    if state.base_url.is_none() {
+        state.terminal.error = Some(i18n::t(state.language, "terminal.offline").to_string());
+        return Vec::new();
+    }
+    let tab_id = state.terminal.tab_id_for_session(&session.session_id);
+    state.terminal.creating = true;
+    state.terminal.center_create_pending = false;
+    state.terminal.center_create_tab_id = None;
+    state.terminal.split_pending = Some(TerminalSplitPending {
+        tab_id,
+        host: host.to_string(),
+        active_pane: session.session_id.clone(),
+        direction: direction.to_string(),
+    });
+    state.terminal.error = None;
+    state.terminal.next_poll_at = None;
+    state.terminal.auto_started = true;
+    state.terminal.selector_menu_open = false;
+    state.terminal.close_more_menu();
+    state.terminal.close_group_menu();
+    state.terminal.close_search();
+    vec![Effect::TerminalCreate {
+        shell: Some(session.shell),
+        cwd: Some(session.cwd),
+        cols: 48,
+        rows: 32,
+    }]
+}
+
+fn queue_pane_resize(state: &mut AppState, session_id: &str, cols: u16, rows: u16) -> Vec<Effect> {
+    let cols = cols.clamp(20, 300);
+    let rows = rows.clamp(4, 120);
+    if state.base_url.is_none() {
+        return Vec::new();
+    }
+    let Some(session) = state
+        .terminal
+        .sessions
+        .iter()
+        .find(|session| session.session_id == session_id)
+    else {
+        return Vec::new();
+    };
+    let running = state
+        .terminal
+        .snapshots
+        .get(session_id)
+        .map(|snapshot| snapshot.running)
+        .unwrap_or(session.running);
+    if !running || (session.cols == cols && session.rows == rows) {
+        return Vec::new();
+    }
+    if state
+        .terminal
+        .pane_resize_pending
+        .get(session_id)
+        .is_some_and(|pending| pending.cols == cols && pending.rows == rows)
+    {
+        return Vec::new();
+    }
+    state.terminal.pane_resize_pending.insert(
+        session_id.to_string(),
+        TerminalResizePending {
+            session_id: session_id.to_string(),
+            cols,
+            rows,
+        },
+    );
+    vec![Effect::TerminalResize {
+        session_id: session_id.to_string(),
+        cols,
+        rows,
+    }]
 }
 
 fn kill_terminal_session(state: &mut AppState, session_id: Option<String>) -> Vec<Effect> {
@@ -1160,6 +1299,11 @@ fn terminal_resize_effect(state: &mut AppState) -> Vec<Effect> {
     else {
         return Vec::new();
     };
+    let tab_id = state.terminal.tab_id_for_session(&session_id);
+    if state.terminal.pane_ids(&tab_id).len() > 1 {
+        // Split panes are sized independently from their own measured rects.
+        return Vec::new();
+    }
     if !crate::features::terminal::view::host_running(state, host) {
         return Vec::new();
     }
@@ -1200,6 +1344,35 @@ fn terminal_resize_effect(state: &mut AppState) -> Vec<Effect> {
 /// PTY when the visible host is already known. The layout rect stays fixed;
 /// only the cell metrics change.
 fn reflow_terminal_after_font_change(state: &mut AppState) -> Vec<Effect> {
+    if let Some(host) = crate::features::terminal::view::active_host(state) {
+        if let Some(tab_id) = terminal_host_tab_id(state, host) {
+            let panes = state.terminal.pane_ids(&tab_id);
+            if panes.len() > 1 {
+                let font_size = state.terminal.display.font_size;
+                let rects: Vec<(String, [f32; 4])> = panes
+                    .iter()
+                    .filter_map(|pane| {
+                        state
+                            .terminal
+                            .pane_rects
+                            .get(pane)
+                            .map(|rect| (pane.clone(), *rect))
+                    })
+                    .collect();
+                let mut effects = Vec::new();
+                for (pane, rect) in rects {
+                    let (cols, rows) =
+                        crate::features::terminal::view::grid_for_rect_with_font(rect, font_size);
+                    state
+                        .terminal
+                        .pane_viewports
+                        .insert(pane.clone(), (cols, rows));
+                    effects.extend(queue_pane_resize(state, &pane, cols, rows));
+                }
+                return effects;
+            }
+        }
+    }
     if let Some(rect) = state.terminal.viewport_rect {
         let (cols, rows) = crate::features::terminal::view::grid_for_rect_with_font(
             rect,
@@ -3714,6 +3887,26 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 .panel_sessions()
                 .map(|session| session.session_id.clone())
                 .collect();
+            let closed_roots: Vec<String> = closed
+                .iter()
+                .map(|id| state.terminal.tab_id_for_session(id))
+                .collect();
+            for root in &closed_roots {
+                state.terminal.forget_tab_group(root);
+            }
+            for id in &closed {
+                state.terminal.pane_rects.remove(id);
+                state.terminal.pane_viewports.remove(id);
+                state.terminal.pane_resize_pending.remove(id);
+            }
+            if state
+                .terminal
+                .maximized_pane
+                .as_ref()
+                .is_some_and(|pane| closed.contains(pane))
+            {
+                state.terminal.maximized_pane = None;
+            }
             let center_ids = state.terminal.center_sessions.clone();
             state
                 .terminal
@@ -3774,11 +3967,14 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::TerminalMoveSessionToCenter(session_id) => {
             finish_terminal_rename(state, true);
+            let tab_root = state.terminal.tab_id_for_session(&session_id);
+            let panes = state.terminal.pane_ids(&tab_root);
+            let active_pane = state.terminal.active_pane_for_tab(&tab_root);
             let Some(session) = state
                 .terminal
                 .sessions
                 .iter()
-                .find(|session| session.session_id == session_id)
+                .find(|session| session.session_id == active_pane)
                 .cloned()
             else {
                 return Vec::new();
@@ -3788,9 +3984,14 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.close_group_menu();
             state.terminal.close_tab_menu();
             state.terminal.close_search();
-            let was_panel_active =
-                state.terminal.active_session_id.as_deref() == Some(session_id.as_str());
-            state.terminal.center_sessions.insert(session_id.clone());
+            let was_panel_active = state
+                .terminal
+                .active_session_id
+                .as_deref()
+                .is_some_and(|active| panes.iter().any(|pane| pane == active));
+            for pane in &panes {
+                state.terminal.center_sessions.insert(pane.clone());
+            }
             if was_panel_active {
                 fallback_panel_active(state);
                 state.terminal.input = rune::TextEdit::default();
@@ -3803,7 +4004,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             let existing = state.shell.center_tabs.iter().find_map(|tab| {
                 (tab.kind == CenterTabKind::Terminal
-                    && tab.ref_id.as_deref() == Some(session_id.as_str()))
+                    && tab.ref_id.as_deref() == Some(tab_root.as_str()))
                 .then(|| tab.id.clone())
             });
             let center_id = if let Some(id) = existing {
@@ -3825,19 +4026,19 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 })
             {
                 let tab = &mut state.shell.center_tabs[index];
-                tab.ref_id = Some(session_id.clone());
+                tab.ref_id = Some(tab_root.clone());
                 tab.id.clone()
             } else {
-                let mut id = format!("center-terminal-{session_id}");
+                let mut id = format!("center-terminal-{tab_root}");
                 let mut suffix = 1u32;
                 while state.shell.center_tabs.iter().any(|tab| tab.id == id) {
                     suffix += 1;
-                    id = format!("center-terminal-{session_id}-{suffix}");
+                    id = format!("center-terminal-{tab_root}-{suffix}");
                 }
                 state.shell.center_tabs.push(CenterTab {
                     id: id.clone(),
                     kind: CenterTabKind::Terminal,
-                    ref_id: Some(session_id.clone()),
+                    ref_id: Some(tab_root),
                 });
                 id
             };
@@ -3846,14 +4047,227 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.center_input = rune::TextEdit::default();
             state.terminal.next_poll_at = None;
             let mut effects = persist_ui(state);
-            if !state.terminal.snapshots.contains_key(&session_id)
+            if !state.terminal.snapshots.contains_key(&active_pane)
                 && session.running
                 && state.base_url.is_some()
             {
-                effects.push(Effect::TerminalSnapshot { session_id });
+                effects.push(Effect::TerminalSnapshot {
+                    session_id: active_pane,
+                });
             }
             effects.extend(terminal_resize_effect(state));
             effects
+        }
+        Action::TerminalSplitSession { direction } => begin_terminal_split(state, &direction),
+        Action::TerminalFocusPane { session_id, center } => {
+            let tab_root = state.terminal.tab_id_for_session(&session_id);
+            let pane = session_id.clone();
+            if !state
+                .terminal
+                .sessions
+                .iter()
+                .any(|session| session.session_id == pane)
+            {
+                return Vec::new();
+            }
+            finish_terminal_rename(state, true);
+            state.terminal.selector_menu_open = false;
+            state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
+            state.terminal.close_tab_menu();
+            state.terminal.close_search();
+            if center {
+                let Some(tab_id) = state
+                    .shell
+                    .center_tabs
+                    .iter()
+                    .find(|tab| {
+                        tab.kind == CenterTabKind::Terminal
+                            && tab.ref_id.as_deref() == Some(tab_root.as_str())
+                    })
+                    .map(|tab| tab.id.clone())
+                else {
+                    return Vec::new();
+                };
+                state.shell.center_active_tab_id = Some(tab_id);
+                state.terminal.pane_active.insert(tab_root, pane.clone());
+                state.terminal.center_chooser_open = false;
+                state.terminal.center_input = rune::TextEdit::default();
+                state.terminal.pending_input = None;
+                state.terminal.sending = false;
+                state.terminal.error = None;
+                state.terminal.next_poll_at = None;
+                let needs_snapshot = !state.terminal.snapshots.contains_key(&pane);
+                let running = state
+                    .terminal
+                    .snapshots
+                    .get(&pane)
+                    .map(|snapshot| snapshot.running)
+                    .or_else(|| {
+                        state
+                            .terminal
+                            .sessions
+                            .iter()
+                            .find(|session| session.session_id == pane)
+                            .map(|session| session.running)
+                    })
+                    .unwrap_or(false);
+                let mut effects = persist_ui(state);
+                if needs_snapshot && running && state.base_url.is_some() {
+                    effects.push(Effect::TerminalSnapshot { session_id: pane });
+                }
+                effects.extend(terminal_resize_effect(state));
+                effects
+            } else {
+                if state.terminal.is_center_session(&tab_root) {
+                    return Vec::new();
+                }
+                state.terminal.pane_active.insert(tab_root, pane.clone());
+                state.terminal.active_session_id = Some(pane.clone());
+                state.terminal.error = None;
+                state.terminal.input = rune::TextEdit::default();
+                state.terminal.pending_input = None;
+                state.terminal.sending = false;
+                state.terminal.next_poll_at = None;
+                let needs_snapshot = !state.terminal.snapshots.contains_key(&pane);
+                state.terminal.loading = needs_snapshot;
+                let mut effects = Vec::new();
+                if needs_snapshot && state.terminal.running() && state.base_url.is_some() {
+                    effects.push(Effect::TerminalSnapshot { session_id: pane });
+                }
+                effects.extend(terminal_resize_effect(state));
+                effects
+            }
+        }
+        Action::TerminalClosePane(session_id) => {
+            let tab_root = state.terminal.tab_id_for_session(&session_id);
+            let panes = state.terminal.pane_ids(&tab_root);
+            if panes.len() <= 1 {
+                return update(state, Action::TerminalCloseSession(tab_root));
+            }
+            let pane = if panes.contains(&session_id) {
+                session_id
+            } else {
+                state.terminal.active_pane_for_tab(&tab_root)
+            };
+            let was_center = state.terminal.is_center_session(&tab_root)
+                || state
+                    .terminal
+                    .active_session_id
+                    .as_deref()
+                    .is_some_and(|_| state.terminal.is_center_session(&pane));
+            let closing_root = pane == tab_root;
+            if closing_root {
+                let new_root = panes
+                    .iter()
+                    .find(|id| id.as_str() != pane.as_str())
+                    .cloned()
+                    .unwrap_or_else(|| tab_root.clone());
+                let remaining: Vec<String> = panes
+                    .iter()
+                    .filter(|id| id.as_str() != pane)
+                    .cloned()
+                    .collect();
+                state.terminal.tab_panes.remove(&tab_root);
+                if remaining.len() >= 2 {
+                    state.terminal.tab_panes.insert(new_root.clone(), remaining);
+                }
+                let active = state
+                    .terminal
+                    .pane_active
+                    .remove(&tab_root)
+                    .map(|active| {
+                        if active == pane {
+                            new_root.clone()
+                        } else {
+                            active
+                        }
+                    })
+                    .unwrap_or_else(|| new_root.clone());
+                if state.terminal.tab_panes.contains_key(&new_root) {
+                    state.terminal.pane_active.insert(new_root.clone(), active);
+                } else {
+                    state.terminal.pane_active.remove(&new_root);
+                }
+                if let Some(layout) = state.terminal.tab_layouts.remove(&tab_root) {
+                    if let Some(next) = layout.remove_leaf(&pane) {
+                        if state.terminal.tab_panes.contains_key(&new_root) {
+                            state.terminal.tab_layouts.insert(new_root.clone(), next);
+                        }
+                    }
+                }
+                for tab in state
+                    .shell
+                    .center_tabs
+                    .iter_mut()
+                    .filter(|tab| tab.kind == CenterTabKind::Terminal)
+                {
+                    if tab.ref_id.as_deref() == Some(tab_root.as_str()) {
+                        tab.ref_id = Some(new_root.clone());
+                    }
+                }
+            } else {
+                state.terminal.remove_pane_from_group(&tab_root, &pane);
+            }
+            let mut effects = update(state, Action::TerminalCloseSession(pane));
+            if was_center {
+                recompute_center_chooser(state);
+            } else if !state.terminal.is_center_session(&tab_root) {
+                let root_now = if closing_root {
+                    state.terminal.tab_id_for_session(&tab_root)
+                } else {
+                    tab_root.clone()
+                };
+                let exists = state
+                    .terminal
+                    .sessions
+                    .iter()
+                    .any(|session| session.session_id == root_now);
+                if exists && !closing_root {
+                    let active = state.terminal.active_pane_for_tab(&root_now);
+                    state.terminal.active_session_id = Some(active);
+                    state.terminal.input = rune::TextEdit::default();
+                    state.terminal.pending_input = None;
+                    state.terminal.sending = false;
+                    state.terminal.loading = state.terminal.active_session().is_some()
+                        && state.terminal.active_snapshot().is_none()
+                        && state.terminal.running();
+                }
+            }
+            effects.extend(terminal_resize_effect(state));
+            effects
+        }
+        Action::TerminalTogglePaneMaximized(session_id) => {
+            let tab_root = state.terminal.tab_id_for_session(&session_id);
+            if state.terminal.pane_ids(&tab_root).len() <= 1 {
+                return Vec::new();
+            }
+            state.terminal.maximized_pane =
+                if state.terminal.maximized_pane.as_deref() == Some(session_id.as_str()) {
+                    None
+                } else {
+                    Some(session_id)
+                };
+            Vec::new()
+        }
+        Action::TerminalPaneLayoutMeasured { session_id, rect } => {
+            if !state
+                .terminal
+                .sessions
+                .iter()
+                .any(|session| session.session_id == session_id)
+            {
+                return Vec::new();
+            }
+            state.terminal.pane_rects.insert(session_id.clone(), rect);
+            let font_size = state.terminal.display.font_size;
+            let (cols, rows) =
+                crate::features::terminal::view::grid_for_rect_with_font(rect, font_size);
+            state
+                .terminal
+                .pane_viewports
+                .insert(session_id.clone(), (cols, rows));
+            queue_pane_resize(state, &session_id, cols, rows)
         }
         Action::TerminalCenterReturnEntry => {
             finish_terminal_rename(state, true);
@@ -3894,38 +4308,43 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             else {
                 return Vec::new();
             };
-            let Some(session_id) = tab.ref_id.filter(|_| tab.kind == CenterTabKind::Terminal)
-            else {
+            let Some(tab_root) = tab.ref_id.filter(|_| tab.kind == CenterTabKind::Terminal) else {
                 return Vec::new();
             };
+            let panes = state.terminal.pane_ids(&tab_root);
+            let active_pane = state.terminal.active_pane_for_tab(&tab_root);
             remove_center_tab(state, &tab_id);
             state.terminal.selector_menu_open = false;
             state.terminal.close_more_menu();
             state.terminal.close_group_menu();
             state.terminal.close_tab_menu();
             state.terminal.close_search();
-            state.terminal.center_sessions.remove(&session_id);
+            for pane in &panes {
+                state.terminal.center_sessions.remove(pane);
+            }
             let Some(session) = state
                 .terminal
                 .sessions
                 .iter()
-                .find(|session| session.session_id == session_id)
+                .find(|session| session.session_id == active_pane)
                 .cloned()
             else {
                 recompute_center_chooser(state);
                 return persist_ui(state);
             };
-            state.terminal.active_session_id = Some(session_id.clone());
+            state.terminal.active_session_id = Some(active_pane.clone());
             state.terminal.error = None;
             state.terminal.input = rune::TextEdit::default();
             state.terminal.pending_input = None;
             state.terminal.sending = false;
             state.terminal.next_poll_at = None;
-            let needs_snapshot = !state.terminal.snapshots.contains_key(&session_id);
+            let needs_snapshot = !state.terminal.snapshots.contains_key(&active_pane);
             state.terminal.loading = needs_snapshot && session.running;
             let mut effects = persist_ui(state);
             if needs_snapshot && session.running && state.base_url.is_some() {
-                effects.push(Effect::TerminalSnapshot { session_id });
+                effects.push(Effect::TerminalSnapshot {
+                    session_id: active_pane,
+                });
             }
             effects.extend(terminal_resize_effect(state));
             effects
@@ -4107,18 +4526,26 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::TerminalSelectSession(session_id) => {
             finish_terminal_rename(state, true);
+            let tab_id = state.terminal.tab_id_for_session(&session_id);
+            if state.terminal.is_center_session(&tab_id) {
+                return Vec::new();
+            }
+            let pane_id = if state.terminal.pane_ids(&tab_id).len() > 1 {
+                state.terminal.active_pane_for_tab(&tab_id)
+            } else {
+                tab_id.clone()
+            };
             if !state
                 .terminal
                 .sessions
                 .iter()
-                .any(|session| session.session_id == session_id)
-                || state.terminal.is_center_session(&session_id)
+                .any(|session| session.session_id == pane_id)
             {
                 return Vec::new();
             }
-            state.terminal.active_session_id = Some(session_id.clone());
+            state.terminal.active_session_id = Some(pane_id.clone());
             state.terminal.error = None;
-            state.terminal.loading = !state.terminal.snapshots.contains_key(&session_id);
+            state.terminal.loading = !state.terminal.snapshots.contains_key(&pane_id);
             state.terminal.input = rune::TextEdit::default();
             state.terminal.pending_input = None;
             state.terminal.sending = false;
@@ -4128,16 +4555,28 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.close_group_menu();
             state.terminal.close_tab_menu();
             state.terminal.close_search();
-            let needs_snapshot = !state.terminal.snapshots.contains_key(&session_id);
+            let needs_snapshot = !state.terminal.snapshots.contains_key(&pane_id);
             let mut effects = Vec::new();
             if needs_snapshot && state.terminal.running() && state.base_url.is_some() {
-                effects.push(Effect::TerminalSnapshot { session_id });
+                effects.push(Effect::TerminalSnapshot {
+                    session_id: pane_id,
+                });
             }
             effects.extend(terminal_resize_effect(state));
             effects
         }
         Action::TerminalCloseSession(session_id) => {
             finish_terminal_rename(state, true);
+            let tab_id = state.terminal.tab_id_for_session(&session_id);
+            let panes = state.terminal.pane_ids(&tab_id);
+            if panes.len() > 1 {
+                state.terminal.forget_tab_group(&tab_id);
+                let mut effects = Vec::new();
+                for pane in panes {
+                    effects.extend(update(state, Action::TerminalCloseSession(pane)));
+                }
+                return effects;
+            }
             let Some(index) = state
                 .terminal
                 .sessions
@@ -4177,6 +4616,12 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.sessions.remove(index);
             state.terminal.snapshots.remove(&session_id);
             state.terminal.session_titles.remove(&session_id);
+            state.terminal.pane_rects.remove(&session_id);
+            state.terminal.pane_viewports.remove(&session_id);
+            state.terminal.pane_resize_pending.remove(&session_id);
+            if state.terminal.maximized_pane.as_deref() == Some(session_id.as_str()) {
+                state.terminal.maximized_pane = None;
+            }
             if was_panel_active {
                 fallback_panel_active(state);
             }
@@ -4233,6 +4678,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 state.terminal.creating = false;
                 state.terminal.loading = false;
                 state.terminal.restarting = None;
+                state.terminal.split_pending = None;
                 return if state.base_url.is_some() {
                     vec![Effect::TerminalKill {
                         session_id: info.session_id,
@@ -4242,6 +4688,63 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 };
             }
             state.terminal.creating = false;
+            if let Some(pending) = state.terminal.split_pending.take() {
+                let tab = state.terminal.tab_id_for_session(&pending.tab_id);
+                let was_center =
+                    state.terminal.is_center_session(&tab) || pending.host == "center-terminal";
+                if let Some(existing) = state
+                    .terminal
+                    .sessions
+                    .iter_mut()
+                    .find(|session| session.session_id == info.session_id)
+                {
+                    *existing = info.clone();
+                } else {
+                    state.terminal.sessions.push(info.clone());
+                }
+                let panes = state
+                    .terminal
+                    .tab_panes
+                    .entry(tab.clone())
+                    .or_insert_with(|| vec![tab.clone()]);
+                if !panes.contains(&info.session_id) {
+                    panes.push(info.session_id.clone());
+                }
+                state
+                    .terminal
+                    .pane_active
+                    .insert(tab.clone(), info.session_id.clone());
+                let layout = state
+                    .terminal
+                    .tab_layouts
+                    .get(&tab)
+                    .cloned()
+                    .unwrap_or_else(|| PaneNode::leaf(tab.clone()));
+                let (layout, _) =
+                    layout.split_leaf(&pending.active_pane, &pending.direction, &info.session_id);
+                state.terminal.tab_layouts.insert(tab.clone(), layout);
+                if was_center {
+                    state
+                        .terminal
+                        .center_sessions
+                        .insert(info.session_id.clone());
+                    state.terminal.center_input = rune::TextEdit::default();
+                } else {
+                    state.terminal.center_sessions.remove(&info.session_id);
+                    state.terminal.active_session_id = Some(info.session_id.clone());
+                    state.terminal.input = rune::TextEdit::default();
+                }
+                state.terminal.error = None;
+                state.terminal.next_poll_at = None;
+                state.terminal.loading = state.terminal.active_session().is_some()
+                    && state.terminal.active_snapshot().is_none()
+                    && state.terminal.running();
+                let mut effects = vec![Effect::TerminalSnapshot {
+                    session_id: info.session_id,
+                }];
+                effects.extend(terminal_resize_effect(state));
+                return effects;
+            }
             let restart = state.terminal.restarting.take();
             let restart_old_id = restart
                 .as_ref()
@@ -4249,6 +4752,12 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             let restart_center = restart.as_ref().is_some_and(|pending| {
                 pending.center || state.terminal.is_center_session(&pending.old_session_id)
             });
+            let restart_old_root = restart_old_id
+                .as_deref()
+                .map(|old| state.terminal.tab_id_for_session(old));
+            let restart_was_active = restart_old_id
+                .as_deref()
+                .is_some_and(|old| state.terminal.active_session_id.as_deref() == Some(old));
             let replaced = restart.and_then(|pending| {
                 let index = state
                     .terminal
@@ -4287,14 +4796,95 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             if let Some(old_id) = restart_old_id.as_deref() {
                 state.terminal.center_sessions.remove(old_id);
-                for tab in state
-                    .shell
-                    .center_tabs
-                    .iter_mut()
-                    .filter(|tab| tab.kind == CenterTabKind::Terminal)
-                {
-                    if tab.ref_id.as_deref() == Some(old_id) {
-                        tab.ref_id = Some(info.session_id.clone());
+                if let Some(old_root) = restart_old_root.clone() {
+                    if old_root == old_id {
+                        let new_root = info.session_id.clone();
+                        if let Some(mut panes) = state.terminal.tab_panes.remove(&old_root) {
+                            for pane in &mut panes {
+                                if pane == old_id {
+                                    *pane = new_root.clone();
+                                }
+                            }
+                            state.terminal.tab_panes.insert(new_root.clone(), panes);
+                        }
+                        if let Some(active) = state.terminal.pane_active.remove(&old_root) {
+                            let active = if active == old_id {
+                                new_root.clone()
+                            } else {
+                                active
+                            };
+                            state.terminal.pane_active.insert(new_root.clone(), active);
+                        }
+                        if let Some(mut layout) = state.terminal.tab_layouts.remove(&old_root) {
+                            layout.rename_leaf(old_id, &new_root);
+                            state.terminal.tab_layouts.insert(new_root.clone(), layout);
+                        }
+                        if let Some(rect) = state.terminal.pane_rects.remove(old_id) {
+                            state.terminal.pane_rects.insert(new_root.clone(), rect);
+                        }
+                        if let Some(size) = state.terminal.pane_viewports.remove(old_id) {
+                            state.terminal.pane_viewports.insert(new_root.clone(), size);
+                        }
+                        if let Some(pending) = state.terminal.pane_resize_pending.remove(old_id) {
+                            let mut pending = pending;
+                            pending.session_id = new_root.clone();
+                            state
+                                .terminal
+                                .pane_resize_pending
+                                .insert(new_root.clone(), pending);
+                        }
+                        if state.terminal.maximized_pane.as_deref() == Some(old_id) {
+                            state.terminal.maximized_pane = Some(new_root.clone());
+                        }
+                        for tab in state
+                            .shell
+                            .center_tabs
+                            .iter_mut()
+                            .filter(|tab| tab.kind == CenterTabKind::Terminal)
+                        {
+                            if tab.ref_id.as_deref() == Some(old_root.as_str()) {
+                                tab.ref_id = Some(new_root.clone());
+                            }
+                        }
+                    } else {
+                        for panes in state.terminal.tab_panes.values_mut() {
+                            for pane in panes {
+                                if pane == old_id {
+                                    *pane = info.session_id.clone();
+                                }
+                            }
+                        }
+                        for active in state.terminal.pane_active.values_mut() {
+                            if active == old_id {
+                                *active = info.session_id.clone();
+                            }
+                        }
+                        for layout in state.terminal.tab_layouts.values_mut() {
+                            layout.rename_leaf(old_id, &info.session_id);
+                        }
+                        if let Some(rect) = state.terminal.pane_rects.remove(old_id) {
+                            state
+                                .terminal
+                                .pane_rects
+                                .insert(info.session_id.clone(), rect);
+                        }
+                        if let Some(size) = state.terminal.pane_viewports.remove(old_id) {
+                            state
+                                .terminal
+                                .pane_viewports
+                                .insert(info.session_id.clone(), size);
+                        }
+                        if let Some(pending) = state.terminal.pane_resize_pending.remove(old_id) {
+                            let mut pending = pending;
+                            pending.session_id = info.session_id.clone();
+                            state
+                                .terminal
+                                .pane_resize_pending
+                                .insert(info.session_id.clone(), pending);
+                        }
+                        if state.terminal.maximized_pane.as_deref() == Some(old_id) {
+                            state.terminal.maximized_pane = Some(info.session_id.clone());
+                        }
                     }
                 }
             }
@@ -4303,11 +4893,14 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                     .terminal
                     .center_sessions
                     .insert(info.session_id.clone());
+                let restart_of_child = restart_old_id
+                    .as_deref()
+                    .is_some_and(|old| restart_old_root.as_deref() != Some(old));
                 let bound = state.shell.center_tabs.iter_mut().find(|tab| {
                     tab.kind == CenterTabKind::Terminal
                         && tab.ref_id.as_deref() == Some(info.session_id.as_str())
                 });
-                if bound.is_none() {
+                if bound.is_none() && !restart_of_child {
                     let target = center_tab_id
                         .filter(|id| {
                             state.shell.center_tabs.iter().any(|tab| {
@@ -4353,7 +4946,9 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 state.terminal.center_input = rune::TextEdit::default();
             } else {
                 state.terminal.center_sessions.remove(&info.session_id);
-                state.terminal.active_session_id = Some(info.session_id.clone());
+                if replaced.is_none() || restart_was_active {
+                    state.terminal.active_session_id = Some(info.session_id.clone());
+                }
             }
             state.terminal.loading = state.terminal.active_session().is_some()
                 && state.terminal.active_snapshot().is_none()
@@ -4373,6 +4968,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.discard_next_create = false;
             state.terminal.center_create_pending = false;
             state.terminal.center_create_tab_id = None;
+            state.terminal.split_pending = None;
             recompute_center_chooser(state);
             state.terminal.error = Some(message.clone());
             toast(state, ToastKind::Error, message);
@@ -4529,6 +5125,16 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             rows,
             ok,
         } => {
+            let pane_pending = state
+                .terminal
+                .pane_resize_pending
+                .get(&session_id)
+                .is_some_and(|pending| pending.cols == cols && pending.rows == rows);
+            if pane_pending {
+                state.terminal.pane_resize_pending.remove(&session_id);
+            } else if state.terminal.pane_resize_pending.contains_key(&session_id) {
+                return Vec::new();
+            }
             let matches_pending = state
                 .terminal
                 .resize_pending
@@ -4576,6 +5182,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             session_id,
             message,
         } => {
+            state.terminal.pane_resize_pending.remove(&session_id);
             if state
                 .terminal
                 .resize_pending

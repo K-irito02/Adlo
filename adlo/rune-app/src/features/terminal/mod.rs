@@ -167,6 +167,146 @@ pub struct TerminalResizePending {
     pub rows: u16,
 }
 
+/// Equal-mode split layout for one terminal tab. Every leaf is a pane session;
+/// splitting replaces the focused leaf with a two-child branch.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PaneNode {
+    Leaf(String),
+    Split {
+        orientation: PaneOrientation,
+        ratio: f32,
+        first: Box<PaneNode>,
+        second: Box<PaneNode>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaneOrientation {
+    Row,
+    Column,
+}
+
+impl PaneNode {
+    pub fn leaf(id: impl Into<String>) -> Self {
+        Self::Leaf(id.into())
+    }
+
+    pub fn split_leaf(self, target: &str, direction: &str, new_id: &str) -> (Self, bool) {
+        match self {
+            Self::Leaf(id) if id == target => {
+                let horizontal = matches!(direction, "left" | "right");
+                let new_first = matches!(direction, "left" | "up");
+                let old_leaf = Self::Leaf(id);
+                let new_leaf = Self::Leaf(new_id.to_string());
+                let (first, second) = if new_first {
+                    (new_leaf, old_leaf)
+                } else {
+                    (old_leaf, new_leaf)
+                };
+                (
+                    Self::Split {
+                        orientation: if horizontal {
+                            PaneOrientation::Row
+                        } else {
+                            PaneOrientation::Column
+                        },
+                        ratio: 0.5,
+                        first: Box::new(first),
+                        second: Box::new(second),
+                    },
+                    true,
+                )
+            }
+            Self::Leaf(_) => (self, false),
+            Self::Split {
+                orientation,
+                ratio,
+                first,
+                second,
+            } => {
+                let (new_first, done_first) =
+                    (*first).clone().split_leaf(target, direction, new_id);
+                if done_first {
+                    return (
+                        Self::Split {
+                            orientation,
+                            ratio,
+                            first: Box::new(new_first),
+                            second,
+                        },
+                        true,
+                    );
+                }
+                let (new_second, done_second) =
+                    (*second).clone().split_leaf(target, direction, new_id);
+                (
+                    Self::Split {
+                        orientation,
+                        ratio,
+                        first,
+                        second: Box::new(new_second),
+                    },
+                    done_second,
+                )
+            }
+        }
+    }
+
+    pub fn remove_leaf(self, target: &str) -> Option<Self> {
+        match self {
+            Self::Leaf(id) => (id != target).then_some(Self::Leaf(id)),
+            Self::Split {
+                orientation,
+                ratio,
+                first,
+                second,
+            } => {
+                let new_first = (*first).remove_leaf(target);
+                let new_second = (*second).remove_leaf(target);
+                match (new_first, new_second) {
+                    (Some(first), Some(second)) => Some(Self::Split {
+                        orientation,
+                        ratio,
+                        first: Box::new(first),
+                        second: Box::new(second),
+                    }),
+                    (Some(node), None) | (None, Some(node)) => Some(node),
+                    (None, None) => None,
+                }
+            }
+        }
+    }
+
+    pub fn rename_leaf(&mut self, old_id: &str, new_id: &str) {
+        match self {
+            Self::Leaf(id) => {
+                if id == old_id {
+                    *id = new_id.to_string();
+                }
+            }
+            Self::Split { first, second, .. } => {
+                first.rename_leaf(old_id, new_id);
+                second.rename_leaf(old_id, new_id);
+            }
+        }
+    }
+
+    pub fn contains(&self, target: &str) -> bool {
+        match self {
+            Self::Leaf(id) => id == target,
+            Self::Split { first, second, .. } => first.contains(target) || second.contains(target),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct TerminalSplitPending {
+    pub tab_id: String,
+    pub host: String,
+    pub active_pane: String,
+    pub direction: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TerminalRestartPending {
     pub old_session_id: String,
@@ -302,6 +442,22 @@ pub struct TerminalUiState {
     /// Center tab selected when the in-flight create was submitted, so a later
     /// tab switch while the PTY is starting cannot redirect the new session.
     pub center_create_tab_id: Option<String>,
+    /// Split tabs only: tab root session id -> all pane session ids. A plain
+    /// single-pane tab has no entry and behaves as a one-pane group.
+    pub tab_panes: BTreeMap<String, Vec<String>>,
+    /// Focused pane for each split tab.
+    pub pane_active: BTreeMap<String, String>,
+    /// Equal-mode split tree for each split tab.
+    pub tab_layouts: BTreeMap<String, PaneNode>,
+    /// In-flight split/tab-create panes. `TerminalSessionCreated` appends the
+    /// new PTY to this tab instead of creating a new tab.
+    pub split_pending: Option<TerminalSplitPending>,
+    /// Per-pane measured rects and grid sizes for independent PTY resizing.
+    pub pane_rects: BTreeMap<String, [f32; 4]>,
+    pub pane_viewports: BTreeMap<String, (u16, u16)>,
+    pub pane_resize_pending: BTreeMap<String, TerminalResizePending>,
+    /// The pane temporarily maximized inside its host, if any.
+    pub maximized_pane: Option<String>,
     pub available_profiles: Vec<String>,
     pub profiles_loaded: bool,
     pub profiles_loading: bool,
@@ -389,9 +545,10 @@ pub fn is_supported_profile(profile: &str) -> bool {
 
 impl TerminalUiState {
     pub fn panel_sessions(&self) -> impl Iterator<Item = &TerminalSessionInfo> {
-        self.sessions
-            .iter()
-            .filter(|session| !self.center_sessions.contains(&session.session_id))
+        self.sessions.iter().filter(|session| {
+            self.is_tab_root(&session.session_id)
+                && !self.center_sessions.contains(&session.session_id)
+        })
     }
 
     pub fn has_panel_sessions(&self) -> bool {
@@ -402,16 +559,136 @@ impl TerminalUiState {
         self.center_sessions.contains(session_id)
     }
 
+    /// The tab root that owns `session_id`. Plain tabs are their own root.
+    pub fn tab_id_for_session(&self, session_id: &str) -> String {
+        self.tab_panes
+            .iter()
+            .find(|(_, panes)| panes.iter().any(|pane| pane == session_id))
+            .map(|(tab, _)| tab.clone())
+            .unwrap_or_else(|| session_id.to_string())
+    }
+
+    pub fn split_tab_root(&self, session_id: &str) -> Option<String> {
+        self.tab_panes
+            .iter()
+            .find(|(_, panes)| panes.iter().any(|pane| pane == session_id))
+            .map(|(tab, _)| tab.clone())
+    }
+
+    pub fn pane_ids(&self, tab_id: &str) -> Vec<String> {
+        self.tab_panes
+            .get(tab_id)
+            .cloned()
+            .unwrap_or_else(|| vec![tab_id.to_string()])
+    }
+
+    pub fn is_tab_root(&self, session_id: &str) -> bool {
+        !self
+            .tab_panes
+            .iter()
+            .any(|(tab, panes)| tab != session_id && panes.iter().any(|pane| pane == session_id))
+    }
+
+    pub fn active_pane_for_tab(&self, tab_id: &str) -> String {
+        self.pane_active
+            .get(tab_id)
+            .filter(|pane| {
+                self.tab_panes
+                    .get(tab_id)
+                    .map(|panes| panes.contains(*pane))
+                    .unwrap_or(true)
+            })
+            .cloned()
+            .unwrap_or_else(|| tab_id.to_string())
+    }
+
+    /// Drop all split bookkeeping for a tab without touching its PTY sessions.
+    pub fn forget_tab_group(&mut self, tab_id: &str) {
+        let panes = self.pane_ids(tab_id);
+        self.tab_panes.remove(tab_id);
+        self.pane_active.remove(tab_id);
+        self.tab_layouts.remove(tab_id);
+        for pane in &panes {
+            self.pane_rects.remove(pane);
+            self.pane_viewports.remove(pane);
+            self.pane_resize_pending.remove(pane);
+        }
+        if self
+            .maximized_pane
+            .as_deref()
+            .is_some_and(|pane| panes.iter().any(|id| id == pane))
+        {
+            self.maximized_pane = None;
+        }
+        if self
+            .split_pending
+            .as_ref()
+            .is_some_and(|pending| pending.tab_id == tab_id)
+        {
+            self.split_pending = None;
+        }
+    }
+
+    /// Remove one pane from a split tab, collapsing the tree when two panes
+    /// become one. Returns the new focused pane id (or None for single tabs).
+    pub fn remove_pane_from_group(&mut self, tab_id: &str, pane_id: &str) -> Option<String> {
+        let panes = self.tab_panes.get(tab_id)?.clone();
+        if panes.len() <= 1 || !panes.iter().any(|pane| pane == pane_id) {
+            return None;
+        }
+        let index = panes.iter().position(|pane| pane == pane_id)?;
+        let remaining: Vec<String> = panes.into_iter().filter(|pane| pane != pane_id).collect();
+        let active_before = self.active_pane_for_tab(tab_id);
+        let next_active = if active_before == pane_id {
+            remaining[index.min(remaining.len() - 1)].clone()
+        } else {
+            active_before
+        };
+        if let Some(layout) = self.tab_layouts.get(tab_id) {
+            if let Some(layout) = layout.clone().remove_leaf(pane_id) {
+                self.tab_layouts.insert(tab_id.to_string(), layout);
+            }
+        }
+        self.pane_rects.remove(pane_id);
+        self.pane_viewports.remove(pane_id);
+        self.pane_resize_pending.remove(pane_id);
+        if self.maximized_pane.as_deref() == Some(pane_id) {
+            self.maximized_pane = None;
+        }
+        if remaining.len() >= 2 {
+            self.pane_active
+                .insert(tab_id.to_string(), next_active.clone());
+            if let Some(panes) = self.tab_panes.get_mut(tab_id) {
+                *panes = remaining;
+            }
+            Some(next_active)
+        } else {
+            self.tab_panes.remove(tab_id);
+            self.pane_active.remove(tab_id);
+            self.tab_layouts.remove(tab_id);
+            remaining.first().cloned()
+        }
+    }
+
     pub fn active_session(&self) -> Option<&TerminalSessionInfo> {
-        self.active_session_id
+        let active = self
+            .active_session_id
             .as_deref()
             .filter(|id| !self.center_sessions.contains(*id))
             .and_then(|id| {
                 self.sessions
                     .iter()
                     .find(|session| session.session_id == id)
-            })
-            .or_else(|| self.panel_sessions().next())
+            });
+        if active.is_some() {
+            return active;
+        }
+        let root = self.panel_sessions().next()?;
+        let pane = self.active_pane_for_tab(&root.session_id);
+        self.sessions
+            .iter()
+            .find(|session| session.session_id == pane && !self.center_sessions.contains(&pane))
+            .or(Some(root))
     }
 
     pub fn active_snapshot(&self) -> Option<&TerminalSnapshot> {
@@ -850,6 +1127,14 @@ impl TerminalUiState {
     pub fn clear_session(&mut self) {
         self.sessions.clear();
         self.center_sessions.clear();
+        self.tab_panes.clear();
+        self.pane_active.clear();
+        self.tab_layouts.clear();
+        self.split_pending = None;
+        self.pane_rects.clear();
+        self.pane_viewports.clear();
+        self.pane_resize_pending.clear();
+        self.maximized_pane = None;
         self.snapshots.clear();
         self.session_titles.clear();
         self.active_session_id = None;

@@ -1005,6 +1005,12 @@ const ENTRIES: &[(&str, &str, &str)] = &[
         "· Only the program in this terminal window is stopped; other windows and terminal tabs are unaffected.\n· The window stays open, but its previous content is cleared because a new session starts automatically.\n· To close the entire window, use the close button in its upper-right corner.",
     ),
     ("terminal.maximize", "最大化", "Maximize"),
+    ("terminal.restoreMaximized", "恢复", "Restore"),
+    (
+        "terminal.splitTooSmall",
+        "窗格空间不足，无法继续分屏",
+        "Not enough space to split this pane",
+    ),
     (
         "terminal.splitPending",
         "分屏布局将在后续切片接入",

@@ -189,6 +189,15 @@ const SCENES = {
     'center-terminal-chooser-card', 'center-terminal-return-entry',
     'center-terminal-type', 'center-terminal-workspace', 'center-terminal-create',
   ],
+  'terminal-split': [
+    'center-pane', 'center-tab-center-terminal', 'center-terminal-toolbar',
+    'center-terminal-add-pane', 'center-terminal-split-body',
+    'center-terminal-pane-term-center-fixture', 'center-terminal-pane-term-center-fixture-screen',
+    'center-terminal-pane-term-center-fixture-line-0',
+    'center-terminal-pane-term-center-fixture-maximize', 'center-terminal-pane-term-center-fixture-close',
+    'center-terminal-pane-term-split-fixture-2', 'center-terminal-pane-term-split-fixture-2-screen',
+    'center-terminal-pane-term-split-fixture-2-line-1', 'center-terminal-input', 'center-terminal-send',
+  ],
   'settings-general': [
     'settings-general', 'theme-system', 'theme-light', 'theme-dark', 'language-zh-CN',
     'language-en-US', 'settings-reset', ...['general', 'workspace', 'storage', 'shortcuts', 'terminal',

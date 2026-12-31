@@ -16,8 +16,8 @@ use crate::icons;
 use crate::kit::widgets::{hint, txt};
 
 use super::{
-    TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN, center_session_id,
-    shell_display_name,
+    PaneNode, PaneOrientation, TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX,
+    TERMINAL_FONT_SIZE_MIN, center_session_id, shell_display_name,
 };
 
 const TERMINAL_PADDING: f32 = 8.0;
@@ -57,7 +57,8 @@ pub(crate) fn host_session<'a>(
     prefix: &str,
 ) -> Option<&'a TerminalSessionInfo> {
     if prefix == "center-terminal" {
-        center_session_id(&state.shell).and_then(|id| {
+        center_session_id(&state.shell).and_then(|root| {
+            let id = state.terminal.active_pane_for_tab(root);
             state
                 .terminal
                 .sessions
@@ -118,9 +119,20 @@ fn search_target_key(state: &AppState, prefix: &str) -> Option<String> {
     }
     let matches = host_search_matches(state, prefix);
     let current = state.terminal.search_effective_current_for(&matches);
-    matches
-        .get(current)
-        .map(|matched| format!("{prefix}-line-{}", matched.line))
+    let pane = host_session(state, prefix).map(|session| session.session_id.clone());
+    let split =
+        host_tab_id(state, prefix).is_some_and(|tab| state.terminal.pane_ids(&tab).len() > 1);
+    matches.get(current).map(|matched| {
+        if split {
+            format!(
+                "{prefix}-pane-{}-line-{}",
+                pane.as_deref().unwrap_or_default(),
+                matched.line
+            )
+        } else {
+            format!("{prefix}-line-{}", matched.line)
+        }
+    })
 }
 
 #[cfg(test)]
@@ -621,12 +633,19 @@ fn right_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 key: &format!("{prefix}-add-pane"),
                 glyph: &icons::PLUS,
                 label: add_label,
-                help: split_pending,
-                enabled: false,
+                help: add_label,
+                enabled: host_session(state, prefix).is_some() && !state.terminal.creating,
                 active: false,
                 size: 28.0,
             },
-            |_s: &mut AppState| {},
+            |s: &mut AppState| {
+                dispatch(
+                    s,
+                    Action::TerminalSplitSession {
+                        direction: "right".to_string(),
+                    },
+                );
+            },
         ))
         .child(icon_button(
             tokens,
@@ -705,12 +724,19 @@ fn center_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 key: &format!("{prefix}-add-pane"),
                 glyph: &icons::PLUS,
                 label: add_label,
-                help: split_pending,
-                enabled: false,
+                help: add_label,
+                enabled: host_session(state, prefix).is_some() && !state.terminal.creating,
                 active: false,
                 size: 28.0,
             },
-            |_s: &mut AppState| {},
+            |s: &mut AppState| {
+                dispatch(
+                    s,
+                    Action::TerminalSplitSession {
+                        direction: "right".to_string(),
+                    },
+                );
+            },
         ))
         .child(icon_button(
             tokens,
@@ -766,7 +792,9 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         groups.entry(name).or_default();
     }
     for (index, session) in terminal.sessions.iter().enumerate() {
-        if terminal.is_center_session(&session.session_id) {
+        if terminal.is_center_session(&session.session_id)
+            || !terminal.is_tab_root(&session.session_id)
+        {
             continue;
         }
         let group =
@@ -1992,7 +2020,341 @@ fn search_bar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         )
 }
 
+fn host_tab_id(state: &AppState, prefix: &str) -> Option<String> {
+    if prefix == "center-terminal" {
+        center_session_id(&state.shell).map(|root| state.terminal.tab_id_for_session(root))
+    } else {
+        host_session(state, prefix)
+            .map(|session| state.terminal.tab_id_for_session(&session.session_id))
+    }
+}
+
+fn split_layout_el(
+    state: &AppState,
+    tokens: AdloTokens,
+    prefix: &str,
+    tab_id: &str,
+    node: &PaneNode,
+    grow: f32,
+) -> El {
+    match node {
+        PaneNode::Leaf(session_id) => {
+            split_pane_view(state, tokens, prefix, tab_id, session_id).grow(grow)
+        }
+        PaneNode::Split {
+            orientation,
+            ratio,
+            first,
+            second,
+        } => {
+            let ratio = ratio.clamp(0.1, 0.9);
+            let mut container = if *orientation == PaneOrientation::Row {
+                row().gap(0.0)
+            } else {
+                col().gap(0.0)
+            }
+            .grow(grow)
+            .min_w(0.0)
+            .min_h(0.0)
+            .w_full();
+            container = container
+                .child(split_layout_el(state, tokens, prefix, tab_id, first, ratio))
+                .child(split_layout_el(
+                    state,
+                    tokens,
+                    prefix,
+                    tab_id,
+                    second,
+                    1.0 - ratio,
+                ));
+            container
+        }
+    }
+}
+
+fn split_pane_view(
+    state: &AppState,
+    tokens: AdloTokens,
+    prefix: &str,
+    tab_id: &str,
+    session_id: &str,
+) -> El {
+    let language = state.language;
+    let terminal = &state.terminal;
+    let active = terminal.active_pane_for_tab(tab_id) == session_id;
+    let center = prefix == "center-terminal";
+    let Some(session) = terminal
+        .sessions
+        .iter()
+        .find(|session| session.session_id == session_id)
+    else {
+        return col()
+            .key(format!("{prefix}-pane-{session_id}-missing"))
+            .min_w(0.0)
+            .min_h(0.0)
+            .fill(tokens.input_bg);
+    };
+    let snapshot = terminal.snapshots.get(session_id);
+    let running = snapshot
+        .map(|snapshot| snapshot.running)
+        .unwrap_or(session.running);
+    let label = terminal
+        .session_label(session_id)
+        .unwrap_or_else(|| t(language, "terminal.new").to_string());
+    let focus_id = session_id.to_string();
+    let mut pane = col()
+        .key(format!("{prefix}-pane-{session_id}"))
+        .role("group")
+        .label(label)
+        .min_w(0.0)
+        .min_h(0.0)
+        .gap(0.0)
+        .fill(tokens.input_bg)
+        .on_press(move |s: &mut AppState| {
+            dispatch(
+                s,
+                Action::TerminalFocusPane {
+                    session_id: focus_id.clone(),
+                    center,
+                },
+            );
+        });
+    let maximize_id = session_id.to_string();
+    let is_maximized = terminal.maximized_pane.as_deref() == Some(session_id);
+    let maximize_label = if is_maximized {
+        t(language, "terminal.restoreMaximized")
+    } else {
+        t(language, "terminal.maximize")
+    };
+    let close_id = session_id.to_string();
+    let close_label = t(language, "workspace.close");
+    let maximize_key = format!("{prefix}-pane-{session_id}-maximize");
+    let close_key = format!("{prefix}-pane-{session_id}-close");
+    let actions = row()
+        .key(format!("{prefix}-pane-{session_id}-actions"))
+        .w_full()
+        .h(22.0)
+        .min_h(22.0)
+        .px(4.0)
+        .items_center()
+        .justify_end()
+        .child(icon_button(
+            tokens,
+            IconButton {
+                key: &maximize_key,
+                glyph: if is_maximized {
+                    &icons::WINDOW_RESTORE
+                } else {
+                    &icons::WINDOW_MAXIMIZE
+                },
+                label: maximize_label,
+                help: maximize_label,
+                enabled: true,
+                active: is_maximized,
+                size: 20.0,
+            },
+            move |s: &mut AppState| {
+                dispatch(s, Action::TerminalTogglePaneMaximized(maximize_id.clone()));
+            },
+        ))
+        .child(icon_button(
+            tokens,
+            IconButton {
+                key: &close_key,
+                glyph: &icons::CLOSE,
+                label: close_label,
+                help: close_label,
+                enabled: true,
+                active: false,
+                size: 20.0,
+            },
+            move |s: &mut AppState| {
+                dispatch(s, Action::TerminalClosePane(close_id.clone()));
+            },
+        ));
+    pane = pane.child(actions);
+    if active && let Some(error) = &terminal.error {
+        pane = pane.child(
+            row()
+                .key(format!("{prefix}-pane-{session_id}-error"))
+                .w_full()
+                .px(8.0)
+                .py(4.0)
+                .child(
+                    txt(
+                        format!("{}: {error}", t(language, "terminal.error")),
+                        tokens.danger,
+                        11.0,
+                        400.0,
+                    )
+                    .grow(1.0)
+                    .wrap(),
+                ),
+        );
+    }
+    if let Some(snapshot) = snapshot {
+        let font_size = terminal.display.font_size;
+        let search_active = active && terminal.search_open_for(prefix);
+        let search_matches = if search_active {
+            host_search_matches(state, prefix)
+        } else {
+            Vec::new()
+        };
+        let search_current = if search_active {
+            terminal.search_effective_current_for(&search_matches)
+        } else {
+            0
+        };
+        let mut lines = col()
+            .key(format!("{prefix}-pane-{session_id}-screen"))
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .gap(0.0)
+            .padding(8.0)
+            .scroll(ScrollSpec::stick_bottom());
+        for (index, line) in snapshot
+            .scrollback
+            .iter()
+            .chain(snapshot.lines.iter())
+            .enumerate()
+        {
+            let value = if line.is_empty() {
+                " ".to_string()
+            } else {
+                line.clone()
+            };
+            let highlights: Vec<rune::TextHighlight> = search_matches
+                .iter()
+                .enumerate()
+                .filter(|(_, matched)| matched.line == index)
+                .map(|(match_index, matched)| {
+                    let start_byte: usize =
+                        line.chars().take(matched.start).map(char::len_utf8).sum();
+                    let end_byte: usize = line.chars().take(matched.end).map(char::len_utf8).sum();
+                    let current = match_index == search_current;
+                    let mut highlight = rune::TextHighlight::new(
+                        start_byte..end_byte,
+                        if current {
+                            tokens.warning.alpha(0.55)
+                        } else {
+                            tokens.warning_soft
+                        },
+                    )
+                    .mark(true);
+                    if current {
+                        highlight = highlight.ring(tokens.accent_orange, 1.0);
+                    }
+                    highlight
+                })
+                .collect();
+            let mut line_el = rune::text(value)
+                .key(format!("{prefix}-pane-{session_id}-line-{index}"))
+                .font(TextStyle::new(screen_font_size(font_size), 400.0).mono())
+                .color(tokens.text)
+                .w_full()
+                .min_h(screen_line_height(font_size));
+            if !highlights.is_empty() {
+                line_el = line_el.text_highlights(highlights);
+            }
+            lines = lines.child(line_el);
+        }
+        if controls_viewport(state, prefix) {
+            let measured = session_id.to_string();
+            lines = lines.on_layout(move |s: &mut AppState, rect| {
+                dispatch(
+                    s,
+                    Action::TerminalPaneLayoutMeasured {
+                        session_id: measured.clone(),
+                        rect,
+                    },
+                );
+            });
+        }
+        pane = pane.child(lines);
+        if active && running {
+            pane = pane.child(input_row(state, tokens, prefix));
+        } else if !running {
+            pane = pane.child(
+                row()
+                    .key(format!("{prefix}-pane-{session_id}-exited"))
+                    .w_full()
+                    .px(8.0)
+                    .py(6.0)
+                    .fill(tokens.bg)
+                    .child(hint(tokens, t(language, "terminal.exitedHint"))),
+            );
+        }
+    } else {
+        pane = pane.child(
+            row()
+                .key(format!("{prefix}-pane-{session_id}-loading"))
+                .w_full()
+                .grow(1.0)
+                .padding(12.0)
+                .child(hint(tokens, t(language, "terminal.loading"))),
+        );
+        if active && running {
+            pane = pane.child(input_row(state, tokens, prefix));
+        }
+    }
+    if terminal.display.show_active_highlight && active {
+        pane = col()
+            .key(format!("{prefix}-pane-{session_id}-active-frame"))
+            .w_full()
+            .h_full()
+            .min_w(0.0)
+            .min_h(0.0)
+            .gap(0.0)
+            .outline(1.0, -1.0, tokens.text)
+            .child(pane);
+    }
+    pane
+}
+
+fn split_body(
+    state: &AppState,
+    tokens: AdloTokens,
+    prefix: &str,
+    tab_id: &str,
+    panes: &[String],
+) -> El {
+    let maximized = state
+        .terminal
+        .maximized_pane
+        .clone()
+        .filter(|pane| panes.contains(pane));
+    let layout = if let Some(pane) = maximized {
+        PaneNode::Leaf(pane)
+    } else {
+        state
+            .terminal
+            .tab_layouts
+            .get(tab_id)
+            .cloned()
+            .unwrap_or_else(|| PaneNode::Leaf(panes[0].clone()))
+    };
+    let mut body = col()
+        .key(format!("{prefix}-split-body"))
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .gap(0.0)
+        .fill(tokens.input_bg)
+        .child(split_layout_el(state, tokens, prefix, tab_id, &layout, 1.0));
+    if state.terminal.search_open_for(prefix) {
+        body = body.child(search_bar(state, tokens, prefix));
+    }
+    body
+}
+
 fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
+    if let Some(tab_id) = host_tab_id(state, prefix) {
+        let panes = state.terminal.pane_ids(&tab_id);
+        if panes.len() > 1 {
+            return split_body(state, tokens, prefix, &tab_id, &panes);
+        }
+    }
     let language = state.language;
     let terminal = &state.terminal;
     let active_session = host_session(state, prefix);

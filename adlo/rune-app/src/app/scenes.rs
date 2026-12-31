@@ -702,6 +702,68 @@ pub fn scene_center_terminal_chooser(state: &mut AppState) {
     state.terminal.center_chooser_open = true;
 }
 
+/// R4b center-terminal split fixture: the center tab owns two real-shape PTY
+/// panes side by side, with focus on the right pane.
+pub fn scene_terminal_split(state: &mut AppState) {
+    use crate::features::terminal::{PaneNode, PaneOrientation};
+
+    scene_center_terminal(state);
+    state.terminal.sessions.push(TerminalSessionInfo {
+        session_id: "term-split-fixture-2".into(),
+        shell: "powershell".into(),
+        cwd: "E:/workspaces/adlo-demo".into(),
+        cols: 48,
+        rows: 32,
+        running: true,
+        exit_code: None,
+    });
+    let mut lines = vec![
+        "Adlo Split Terminal".to_string(),
+        "PS E:\\workspaces\\adlo-demo> echo right pane".to_string(),
+        "right pane".to_string(),
+        "PS E:\\workspaces\\adlo-demo> ".to_string(),
+    ];
+    while lines.len() < 32 {
+        lines.push(String::new());
+    }
+    state.terminal.snapshots.insert(
+        "term-split-fixture-2".into(),
+        TerminalSnapshot {
+            session_id: "term-split-fixture-2".into(),
+            revision: 1,
+            running: true,
+            exit_code: None,
+            cols: 48,
+            rows: 32,
+            lines,
+            scrollback: Vec::new(),
+            cursor_row: 3,
+            cursor_col: 25,
+        },
+    );
+    state
+        .terminal
+        .center_sessions
+        .insert("term-split-fixture-2".into());
+    state.terminal.tab_panes.insert(
+        "term-center-fixture".into(),
+        vec!["term-center-fixture".into(), "term-split-fixture-2".into()],
+    );
+    state
+        .terminal
+        .pane_active
+        .insert("term-center-fixture".into(), "term-split-fixture-2".into());
+    state.terminal.tab_layouts.insert(
+        "term-center-fixture".into(),
+        PaneNode::Split {
+            orientation: PaneOrientation::Row,
+            ratio: 0.5,
+            first: Box::new(PaneNode::Leaf("term-center-fixture".into())),
+            second: Box::new(PaneNode::Leaf("term-split-fixture-2".into())),
+        },
+    );
+}
+
 /// R1 left-bar fixture with real-shape clipboard and sysmon payloads. This is
 /// deterministic test data only; production entries come from the server.
 pub fn scene_leftbar(state: &mut AppState) {
