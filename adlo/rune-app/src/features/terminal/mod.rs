@@ -46,6 +46,9 @@ pub struct TerminalUiState {
     pub profiles_loaded: bool,
     pub profiles_loading: bool,
     pub profiles_error: Option<String>,
+    pub session_titles: BTreeMap<String, String>,
+    pub renaming_session_id: Option<String>,
+    pub rename_input: TextEdit,
 }
 
 pub fn shell_display_name(shell: &str) -> String {
@@ -170,6 +173,9 @@ impl TerminalUiState {
     }
 
     pub fn session_label(&self, session_id: &str) -> Option<String> {
+        if let Some(title) = self.session_titles.get(session_id) {
+            return Some(title.clone());
+        }
         let index = self
             .sessions
             .iter()
@@ -212,12 +218,15 @@ impl TerminalUiState {
     pub fn clear_session(&mut self) {
         self.sessions.clear();
         self.snapshots.clear();
+        self.session_titles.clear();
         self.active_session_id = None;
         self.loading = false;
         self.error = None;
         self.pending_input = None;
         self.sending = false;
         self.input = TextEdit::default();
+        self.renaming_session_id = None;
+        self.rename_input = TextEdit::default();
         self.next_poll_at = None;
     }
 }

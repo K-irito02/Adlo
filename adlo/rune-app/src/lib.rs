@@ -226,6 +226,7 @@ pub fn start() {
             "terminal-profile-menu",
             app::scenes::scene_terminal_profile_menu,
         ),
+        ("terminal-rename", app::scenes::scene_terminal_rename),
         ("center-terminal", app::scenes::scene_center_terminal),
         (
             "center-terminal-chooser",
@@ -3575,6 +3576,78 @@ mod tests {
         click(&mut rt, "terminal-shell-option-pwsh");
         assert_eq!(rt.state.terminal.preferred_shell.as_deref(), Some("pwsh"));
         assert!(rt.find("terminal-shell-menu").is_none());
+    }
+
+    #[test]
+    fn r4b_terminal_rename_commits_trims_cancels_and_cleans_closed_session() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_terminal(&mut state);
+        assert_eq!(
+            state.terminal.session_label("term-fixture").as_deref(),
+            Some("PowerShell")
+        );
+        update(
+            &mut state,
+            Action::TerminalBeginRename("term-fixture".into()),
+        );
+        assert_eq!(
+            state.terminal.renaming_session_id.as_deref(),
+            Some("term-fixture")
+        );
+        assert_eq!(state.terminal.rename_input.text, "PowerShell");
+        state.terminal.rename_input.text = "  Build Shell  ".into();
+        update(&mut state, Action::TerminalRenameSubmit);
+        assert_eq!(
+            state.terminal.session_label("term-fixture").as_deref(),
+            Some("Build Shell")
+        );
+        assert!(state.terminal.renaming_session_id.is_none());
+
+        update(
+            &mut state,
+            Action::TerminalBeginRename("term-fixture-2".into()),
+        );
+        state.terminal.rename_input.text = "   ".into();
+        update(&mut state, Action::TerminalRenameSubmit);
+        assert_eq!(
+            state.terminal.session_label("term-fixture-2").as_deref(),
+            Some("PowerShell 2")
+        );
+
+        update(
+            &mut state,
+            Action::TerminalBeginRename("term-fixture".into()),
+        );
+        assert_eq!(state.terminal.rename_input.text, "Build Shell");
+        state.terminal.rename_input.text = "Other".into();
+        update(&mut state, Action::TerminalRenameCancel);
+        assert_eq!(
+            state.terminal.session_label("term-fixture").as_deref(),
+            Some("Build Shell")
+        );
+        assert!(state.terminal.renaming_session_id.is_none());
+
+        update(
+            &mut state,
+            Action::TerminalCloseSession("term-fixture".into()),
+        );
+        assert!(!state.terminal.session_titles.contains_key("term-fixture"));
+        assert_eq!(
+            state.terminal.active_session_id.as_deref(),
+            Some("term-fixture-2")
+        );
+    }
+
+    #[test]
+    fn r4b_terminal_rename_scene_renders_inline_input_without_close_button() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_terminal_rename(&mut state);
+        let rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("terminal-tab-0").is_some());
+        assert!(rt.find("terminal-rename-input").is_some());
+        assert!(rt.find("terminal-tab-1").is_some());
+        assert!(rt.find("terminal-tab-rename-0").is_none());
+        assert!(rt.find("terminal-tab-close-0").is_none());
     }
 
     #[test]

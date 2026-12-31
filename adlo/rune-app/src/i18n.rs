@@ -893,6 +893,12 @@ const ENTRIES: &[(&str, &str, &str)] = &[
     ("terminal.expandGroup", "展开分组", "Expand group"),
     ("terminal.collapseGroup", "折叠分组", "Collapse group"),
     ("terminal.newInGroup", "在此新建终端", "New terminal here"),
+    ("terminal.rename", "重命名", "Rename"),
+    (
+        "terminal.renameHint",
+        "双击重命名",
+        "Double-click to rename",
+    ),
     (
         "terminal.profilesEmpty",
         "未检测到可用 Shell",

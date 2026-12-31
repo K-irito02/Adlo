@@ -281,6 +281,9 @@ pub enum Action {
     TerminalCenterReturnEntry,
     TerminalToggleGroup(String),
     TerminalNewSessionInGroup(Option<String>),
+    TerminalBeginRename(String),
+    TerminalRenameSubmit,
+    TerminalRenameCancel,
     TerminalSelectSession(String),
     TerminalCloseSession(String),
     TerminalSessionCreated(TerminalSessionInfo),
@@ -501,7 +504,27 @@ fn begin_changes_git(state: &mut AppState, action: GitAction) -> Vec<Effect> {
     }]
 }
 
+fn finish_terminal_rename(state: &mut AppState, commit: bool) {
+    let Some(session_id) = state.terminal.renaming_session_id.take() else {
+        return;
+    };
+    if commit {
+        let title = state.terminal.rename_input.text.trim().to_string();
+        if !title.is_empty()
+            && state
+                .terminal
+                .sessions
+                .iter()
+                .any(|session| session.session_id == session_id)
+        {
+            state.terminal.session_titles.insert(session_id, title);
+        }
+    }
+    state.terminal.rename_input = rune::TextEdit::default();
+}
+
 fn begin_terminal_create(state: &mut AppState) -> Vec<Effect> {
+    finish_terminal_rename(state, true);
     let preferred_workspace = state.terminal.preferred_workspace.clone();
     begin_terminal_create_target(state, preferred_workspace.as_deref(), true)
 }
@@ -511,6 +534,7 @@ fn begin_terminal_create_target(
     workspace_id: Option<&str>,
     fallback_current: bool,
 ) -> Vec<Effect> {
+    finish_terminal_rename(state, true);
     if state.terminal.creating {
         return Vec::new();
     }
@@ -2461,11 +2485,13 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             begin_terminal_create(state)
         }
         Action::TerminalToggleNavigator => {
+            finish_terminal_rename(state, true);
             state.terminal.navigator_collapsed = !state.terminal.navigator_collapsed;
             state.terminal.selector_menu_open = false;
             persist_ui(state)
         }
         Action::TerminalToggleSelectorMenu => {
+            finish_terminal_rename(state, true);
             state.terminal.selector_menu_open = !state.terminal.selector_menu_open;
             Vec::new()
         }
@@ -2473,6 +2499,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             if !state.terminal.profile_available(&shell) {
                 return Vec::new();
             }
+            finish_terminal_rename(state, true);
             state.terminal.preferred_shell = Some(shell);
             state.terminal.selector_menu_open = false;
             persist_ui(state)
@@ -2486,6 +2513,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             {
                 return Vec::new();
             }
+            finish_terminal_rename(state, true);
             state.terminal.preferred_workspace = Some(workspace_id);
             state.terminal.selector_menu_open = false;
             persist_ui(state)
@@ -2517,10 +2545,13 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             };
             state.terminal.sessions.clear();
             state.terminal.snapshots.clear();
+            state.terminal.session_titles.clear();
             state.terminal.active_session_id = None;
             state.terminal.loading = false;
             state.terminal.error = None;
             state.terminal.input = rune::TextEdit::default();
+            state.terminal.renaming_session_id = None;
+            state.terminal.rename_input = rune::TextEdit::default();
             state.terminal.pending_input = None;
             state.terminal.sending = false;
             state.terminal.next_poll_at = None;
@@ -2547,6 +2578,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             effects
         }
         Action::TerminalCenterReturnEntry => {
+            finish_terminal_rename(state, true);
             let active = state.shell.center_active_tab_id.clone();
             if let Some(active) = active
                 && let Some(tab) = state
@@ -2564,6 +2596,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             persist_ui(state)
         }
         Action::TerminalToggleGroup(group) => {
+            finish_terminal_rename(state, true);
             if !state.terminal.collapsed_groups.remove(&group) {
                 state.terminal.collapsed_groups.insert(group);
             }
@@ -2580,6 +2613,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 else {
                     return Vec::new();
                 };
+                finish_terminal_rename(state, true);
                 state.terminal.preferred_workspace = Some(id.clone());
                 state.terminal.collapsed_groups.remove(&name);
                 let mut effects = begin_terminal_create_target(state, Some(&id), false);
@@ -2587,13 +2621,42 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 effects
             }
             None => {
+                finish_terminal_rename(state, true);
                 let default_group =
                     i18n::t(state.language, "terminal.defaultDirectory").to_string();
                 state.terminal.collapsed_groups.remove(&default_group);
                 begin_terminal_create_target(state, None, false)
             }
         },
+        Action::TerminalBeginRename(session_id) => {
+            if !state
+                .terminal
+                .sessions
+                .iter()
+                .any(|session| session.session_id == session_id)
+            {
+                return Vec::new();
+            }
+            finish_terminal_rename(state, true);
+            let title = state
+                .terminal
+                .session_label(&session_id)
+                .unwrap_or_default();
+            state.terminal.renaming_session_id = Some(session_id);
+            state.terminal.rename_input = rune::TextEdit::new(title);
+            state.terminal.selector_menu_open = false;
+            Vec::new()
+        }
+        Action::TerminalRenameSubmit => {
+            finish_terminal_rename(state, true);
+            Vec::new()
+        }
+        Action::TerminalRenameCancel => {
+            finish_terminal_rename(state, false);
+            Vec::new()
+        }
         Action::TerminalSelectSession(session_id) => {
+            finish_terminal_rename(state, true);
             if !state
                 .terminal
                 .sessions
@@ -2627,6 +2690,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
         }
         Action::TerminalCloseSession(session_id) => {
+            finish_terminal_rename(state, true);
             let Some(index) = state
                 .terminal
                 .sessions
@@ -2643,6 +2707,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 .unwrap_or(state.terminal.sessions[index].running);
             state.terminal.sessions.remove(index);
             state.terminal.snapshots.remove(&session_id);
+            state.terminal.session_titles.remove(&session_id);
             if state.terminal.active_session_id.as_deref() == Some(session_id.as_str()) {
                 state.terminal.active_session_id = state
                     .terminal

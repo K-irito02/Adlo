@@ -530,6 +530,13 @@ pub fn scene_terminal_profile_menu(state: &mut AppState) {
     state.terminal.selector_menu_open = true;
 }
 
+/// R4b inline rename fixture: the first session directory row is in edit mode.
+pub fn scene_terminal_rename(state: &mut AppState) {
+    scene_terminal(state);
+    state.terminal.renaming_session_id = Some("term-fixture".into());
+    state.terminal.rename_input = rune::TextEdit::new("Build shell");
+}
+
 /// R4b center-terminal fixture: right panel remains on Files while the active
 /// center tab hosts the same shared PTY fixture.
 pub fn scene_center_terminal(state: &mut AppState) {

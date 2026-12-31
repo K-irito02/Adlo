@@ -667,53 +667,137 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 .unwrap_or_else(|| shell_display_name(&session.shell));
             let select_id = session.session_id.clone();
             let close_id = session.session_id.clone();
-            list = list.child(
-                row()
-                    .key(format!("{prefix}-tab-{index}"))
-                    .role("tab")
-                    .label(label.clone())
-                    .a11y_selected(active)
-                    .focusable(true)
-                    .w_full()
-                    .h(28.0)
-                    .min_h(28.0)
-                    .pl(14.0)
-                    .pr(8.0)
-                    .gap(4.0)
-                    .items_center()
-                    .fill(if active {
-                        tokens.pressed
-                    } else {
-                        rune::Color::TRANSPARENT
-                    })
-                    .hover_fill(tokens.hover)
-                    .child(icon(&icons::TERMINAL, 13.0).color(tokens.text_secondary))
-                    .child(
-                        txt(label, tokens.text, 12.0, if active { 500.0 } else { 400.0 })
-                            .grow(1.0)
-                            .truncate(),
-                    )
-                    .child(
-                        row()
-                            .key(format!("{prefix}-tab-close-{index}"))
-                            .role("button")
-                            .label(t(language, "workspace.close").to_string())
-                            .focusable(true)
-                            .size(16.0, 16.0)
-                            .items_center()
-                            .justify_center()
-                            .hover_fill(tokens.hover)
-                            .group_opacity(0.0, 1.0)
-                            .child(icon(&icons::CLOSE, 10.0).color(tokens.text_secondary))
-                            .on_press(move |s: &mut AppState| {
-                                dispatch(s, Action::TerminalCloseSession(close_id.clone()));
-                            }),
-                    )
-                    .hover_group()
-                    .on_press(move |s: &mut AppState| {
-                        dispatch(s, Action::TerminalSelectSession(select_id.clone()));
-                    }),
-            );
+            let rename_id = session.session_id.clone();
+            let rename_button_id = session.session_id.clone();
+            let rename_input_key = format!("{prefix}-rename-input");
+            let rename_input_key_button = rename_input_key.clone();
+            if terminal.renaming_session_id.as_deref() == Some(session.session_id.as_str()) {
+                let rename_input =
+                    text_input(&terminal.rename_input, TextStyle::new(11.5, 400.0).mono())
+                        .key(format!("{prefix}-rename-input"))
+                        .label(t(language, "terminal.rename").to_string())
+                        .w_full()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .h(24.0)
+                        .min_h(24.0)
+                        .padding(4.0)
+                        .radius(2.0)
+                        .fill(tokens.surface)
+                        .border(1.0, tokens.border)
+                        .color(tokens.text)
+                        .on_edit(|s: &mut AppState| &mut s.terminal.rename_input)
+                        .on_submit(|s: &mut AppState, _tx: &mut rune::Tx| {
+                            dispatch(s, Action::TerminalRenameSubmit);
+                        })
+                        .on_key(
+                            |s: &mut AppState, event: &rune::KeyEvent, _tx: &mut rune::Tx| {
+                                if event.key == rune::Key::Escape {
+                                    dispatch(s, Action::TerminalRenameCancel);
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
+                        );
+                list = list.child(
+                    row()
+                        .key(format!("{prefix}-tab-{index}"))
+                        .role("tab")
+                        .label(t(language, "terminal.rename").to_string())
+                        .a11y_selected(active)
+                        .w_full()
+                        .h(28.0)
+                        .min_h(28.0)
+                        .pl(14.0)
+                        .pr(8.0)
+                        .gap(4.0)
+                        .items_center()
+                        .fill(if active {
+                            tokens.pressed
+                        } else {
+                            rune::Color::TRANSPARENT
+                        })
+                        .child(icon(&icons::TERMINAL, 13.0).color(tokens.text_secondary))
+                        .child(rename_input),
+                );
+            } else {
+                list = list.child(
+                    row()
+                        .key(format!("{prefix}-tab-{index}"))
+                        .role("tab")
+                        .label(label.clone())
+                        .help(t(language, "terminal.renameHint").to_string())
+                        .a11y_selected(active)
+                        .focusable(true)
+                        .w_full()
+                        .h(28.0)
+                        .min_h(28.0)
+                        .pl(14.0)
+                        .pr(8.0)
+                        .gap(4.0)
+                        .items_center()
+                        .fill(if active {
+                            tokens.pressed
+                        } else {
+                            rune::Color::TRANSPARENT
+                        })
+                        .hover_fill(tokens.hover)
+                        .child(icon(&icons::TERMINAL, 13.0).color(tokens.text_secondary))
+                        .child(
+                            txt(label, tokens.text, 12.0, if active { 500.0 } else { 400.0 })
+                                .grow(1.0)
+                                .truncate(),
+                        )
+                        .child(
+                            row()
+                                .key(format!("{prefix}-tab-rename-{index}"))
+                                .role("button")
+                                .label(t(language, "terminal.rename").to_string())
+                                .help(t(language, "terminal.renameHint").to_string())
+                                .focusable(true)
+                                .size(16.0, 16.0)
+                                .items_center()
+                                .justify_center()
+                                .hover_fill(tokens.hover)
+                                .group_opacity(0.0, 1.0)
+                                .child(icon(&icons::EDIT, 10.0).color(tokens.text_secondary))
+                                .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+                                    dispatch(
+                                        s,
+                                        Action::TerminalBeginRename(rename_button_id.clone()),
+                                    );
+                                    tx.focus(rename_input_key_button.clone(), true);
+                                    tx.select_all_text(rename_input_key_button.clone());
+                                }),
+                        )
+                        .child(
+                            row()
+                                .key(format!("{prefix}-tab-close-{index}"))
+                                .role("button")
+                                .label(t(language, "workspace.close").to_string())
+                                .focusable(true)
+                                .size(16.0, 16.0)
+                                .items_center()
+                                .justify_center()
+                                .hover_fill(tokens.hover)
+                                .group_opacity(0.0, 1.0)
+                                .child(icon(&icons::CLOSE, 10.0).color(tokens.text_secondary))
+                                .on_press(move |s: &mut AppState| {
+                                    dispatch(s, Action::TerminalCloseSession(close_id.clone()));
+                                }),
+                        )
+                        .hover_group()
+                        .on_press(move |s: &mut AppState| {
+                            dispatch(s, Action::TerminalSelectSession(select_id.clone()));
+                        })
+                        .on_double_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+                            dispatch(s, Action::TerminalBeginRename(rename_id.clone()));
+                            tx.focus(rename_input_key.clone(), true);
+                            tx.select_all_text(rename_input_key.clone());
+                        }),
+                );
+            }
         }
     }
 
