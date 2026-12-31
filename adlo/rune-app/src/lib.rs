@@ -257,6 +257,14 @@ pub fn start() {
             app::scenes::scene_terminal_split_free,
         ),
         (
+            "terminal-layout-card",
+            app::scenes::scene_terminal_layout_card,
+        ),
+        (
+            "terminal-layout-card-swap",
+            app::scenes::scene_terminal_layout_card_swap,
+        ),
+        (
             "terminal-add-pane-menu",
             app::scenes::scene_terminal_add_pane_menu,
         ),
@@ -7014,6 +7022,21 @@ mod tests {
         scenes::scene_terminal_split(&mut state);
         let mut rt = runtime(state, 1280.0, 800.0);
         let [bx, by, bw, bh] = rect(&rt, "center-terminal-add-pane");
+        assert_eq!(
+            crate::features::terminal::view::split_direction_at(bw * 0.5, bh * 0.5, bw, bh),
+            "right",
+            "the dead-center of the add-pane button falls back to a right split"
+        );
+        assert_eq!(
+            crate::features::terminal::view::split_direction_at(
+                bw * 0.5 - 4.0,
+                bh * 0.5 - 4.0,
+                bw,
+                bh
+            ),
+            "left",
+            "horizontal and vertical offsets tie toward the horizontal direction"
+        );
         rt.pointer_move(bx + bw * 0.15, by + bh * 0.5);
         rt.frame(0.0);
         assert_eq!(
@@ -7266,5 +7289,416 @@ mod tests {
         assert_eq!(pending.direction, "up");
         assert_eq!(pending.host, "center-terminal");
         assert!(rt.find("center-terminal-add-pane-menu").is_none());
+    }
+
+    #[test]
+    fn r4b_layout_card_modes_select_swap_revert_and_auto_close() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_terminal_split(&mut state);
+        let tab = "term-center-fixture";
+        let mut rt = runtime(state, 1280.0, 800.0);
+
+        assert!(rt.find("center-terminal-custom-layout").is_some());
+        assert!(rt.find("center-terminal-layout-card").is_none());
+        click(&mut rt, "center-terminal-custom-layout");
+        rt.frame(0.0);
+
+        assert!(rt.state.terminal.layout_card.open_center);
+        assert!(rt.find("center-terminal-layout-card").is_some());
+        assert!(rt.find("center-terminal-layout-card-minimap").is_some());
+        assert!(rt.find("center-terminal-layout-card-swap").is_some());
+        assert!(rt.find("center-terminal-layout-card-close").is_some());
+        assert!(
+            rt.find("center-terminal-layout-card-tile-term-center-fixture")
+                .is_some()
+        );
+        assert!(
+            rt.find("center-terminal-layout-card-tile-term-split-fixture-2")
+                .is_some()
+        );
+        assert!(rt.find("center-terminal-layout-card-actions").is_none());
+        assert!(rt.find("center-terminal-layout-card-confirm").is_none());
+
+        let minimap = rect(&rt, "center-terminal-layout-card-minimap");
+        assert_eq!(
+            rt.state.terminal.layout_card.rect.map(|rect| (
+                rect[0].round(),
+                rect[1].round(),
+                rect[2].round(),
+                rect[3].round()
+            )),
+            Some((
+                minimap[0].round(),
+                minimap[1].round(),
+                minimap[2].round(),
+                minimap[3].round()
+            ))
+        );
+        assert!(
+            (minimap[2] - 194.0).abs() <= 1.5,
+            "minimap width {minimap:?}"
+        );
+        let card = rect(&rt, "center-terminal-layout-card");
+        let toolbar = rect(&rt, "center-terminal-toolbar");
+        assert!(
+            (card[0] - toolbar[0]).abs() <= 1.5,
+            "the center card anchors to the toolbar left edge: card {card:?}, toolbar {toolbar:?}"
+        );
+        assert!(
+            card[1] >= toolbar[1] + toolbar[3],
+            "card sits below the toolbar"
+        );
+
+        click(&mut rt, "center-terminal-layout-card-swap");
+        rt.frame(0.0);
+        assert!(rt.state.terminal.layout_card.swap_mode);
+        assert!(rt.find("center-terminal-layout-card-actions").is_some());
+        assert!(rt.find("center-terminal-layout-card-confirm").is_some());
+        assert!(rt.find("center-terminal-layout-card-revert").is_some());
+        assert!(rt.find("center-terminal-layout-card-cancel").is_some());
+        assert!(rt.find("center-terminal-layout-card-swap").is_none());
+
+        let tile_key = "center-terminal-layout-card-tile-term-split-fixture-2";
+        let tile_fill = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(tile_key))
+            .and_then(|element| element.effective_fill)
+            .expect("the second tile paints its pane identity color");
+        click(
+            &mut rt,
+            "center-terminal-layout-card-tile-term-center-fixture",
+        );
+        click(
+            &mut rt,
+            "center-terminal-layout-card-tile-term-split-fixture-2",
+        );
+        assert_eq!(
+            rt.elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(tile_key))
+                .and_then(|element| element.effective_fill),
+            Some(tile_fill),
+            "hovering or selecting a tile keeps its pane identity color"
+        );
+        assert_eq!(
+            rt.state.terminal.layout_card.selected,
+            vec![
+                "term-center-fixture".to_string(),
+                "term-split-fixture-2".to_string()
+            ]
+        );
+        click(&mut rt, "center-terminal-layout-card-confirm");
+        rt.frame(0.0);
+        match rt.state.terminal.tab_layouts.get(tab) {
+            Some(PaneNode::Split { first, second, .. }) => {
+                assert_eq!(
+                    first.as_ref(),
+                    &PaneNode::Leaf("term-split-fixture-2".into())
+                );
+                assert_eq!(
+                    second.as_ref(),
+                    &PaneNode::Leaf("term-center-fixture".into())
+                );
+            }
+            other => panic!("expected swapped equal tree, got {other:?}"),
+        }
+        assert_eq!(
+            rt.state.terminal.tab_panes.get(tab),
+            Some(&vec![
+                "term-split-fixture-2".to_string(),
+                "term-center-fixture".to_string()
+            ])
+        );
+        assert_eq!(rt.state.terminal.layout_card.history.len(), 1);
+        assert!(rt.state.terminal.layout_card.selected.is_empty());
+
+        click(&mut rt, "center-terminal-layout-card-revert");
+        rt.frame(0.0);
+        match rt.state.terminal.tab_layouts.get(tab) {
+            Some(PaneNode::Split { first, second, .. }) => {
+                assert_eq!(
+                    first.as_ref(),
+                    &PaneNode::Leaf("term-center-fixture".into())
+                );
+                assert_eq!(
+                    second.as_ref(),
+                    &PaneNode::Leaf("term-split-fixture-2".into())
+                );
+            }
+            other => panic!("expected reverted equal tree, got {other:?}"),
+        }
+        assert!(rt.state.terminal.layout_card.history.is_empty());
+
+        click(&mut rt, "center-terminal-layout-card-cancel");
+        rt.frame(0.0);
+        assert!(!rt.state.terminal.layout_card.swap_mode);
+        assert!(rt.find("center-terminal-layout-card-actions").is_none());
+        assert!(rt.find("center-terminal-layout-card-swap").is_some());
+        assert!(rt.state.terminal.layout_card.open_center);
+
+        click(&mut rt, "center-terminal-layout-card-close");
+        rt.frame(0.0);
+        assert!(!rt.state.terminal.layout_card.open_center);
+        assert!(rt.find("center-terminal-layout-card").is_none());
+
+        click(&mut rt, "center-terminal-layout-free");
+        rt.frame(0.0);
+        assert_eq!(rt.state.terminal.layout_mode(tab), PaneLayoutMode::Free);
+        assert!(!rt.state.terminal.layout_card.open_center);
+        assert!(rt.find("center-terminal-layout-card").is_none());
+        assert!(rt.find("center-terminal-custom-layout").is_none());
+        assert!(
+            rt.find("center-terminal-pane-term-center-fixture-move-handle")
+                .is_some()
+        );
+
+        click(&mut rt, "center-terminal-auto-layout");
+        rt.frame(0.0);
+        assert_eq!(rt.state.terminal.layout_mode(tab), PaneLayoutMode::Equal);
+        assert!(rt.find("center-terminal-custom-layout").is_some());
+        assert!(rt.find("center-terminal-layout-card").is_none());
+        assert!(
+            rt.find("center-terminal-pane-term-center-fixture-move-handle")
+                .is_none()
+        );
+
+        click(&mut rt, "center-terminal-custom-layout");
+        rt.frame(0.0);
+        assert!(rt.state.terminal.layout_card.open_center);
+        click(&mut rt, "center-terminal-layout-card-scrim");
+        rt.frame(0.0);
+        assert!(
+            !rt.state.terminal.layout_card.open_center,
+            "clicking the scrim outside the card closes it"
+        );
+        assert!(rt.find("center-terminal-layout-card").is_none());
+    }
+
+    #[test]
+    fn r4b_layout_card_opens_from_the_panel_toolbar_and_closes_on_scrim() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_terminal_split(&mut state);
+        state.shell.active_tool = ToolId::Terminal;
+        state.terminal.active_session_id = Some("term-fixture".into());
+        let mut rt = runtime(state, 1280.0, 800.0);
+
+        assert!(rt.find("terminal-custom-layout").is_some());
+        click(&mut rt, "terminal-custom-layout");
+        rt.frame(0.0);
+        assert!(rt.state.terminal.layout_card.open_panel);
+        assert!(!rt.state.terminal.layout_card.open_center);
+        assert!(rt.find("terminal-layout-card").is_some());
+        assert!(rt.find("terminal-layout-card-minimap").is_some());
+        assert!(
+            rt.find("terminal-layout-card-close").is_some(),
+            "panel card has its close action"
+        );
+        let minimap = rect(&rt, "terminal-layout-card-minimap");
+        let toolbar = rect(&rt, "terminal-toolbar");
+        let card = rect(&rt, "terminal-layout-card");
+        assert!(
+            (minimap[2] - 194.0).abs() <= 1.5,
+            "panel minimap {minimap:?}"
+        );
+        assert!(
+            (card[0] + card[2] - (toolbar[0] + toolbar[2])).abs() <= 1.5,
+            "the panel card anchors to the toolbar right edge: card {card:?}, toolbar {toolbar:?}"
+        );
+        click(&mut rt, "terminal-layout-card-scrim");
+        rt.frame(0.0);
+        assert!(!rt.state.terminal.layout_card.open_panel);
+        assert!(rt.find("terminal-layout-card").is_none());
+    }
+
+    #[test]
+    fn r4b_layout_card_drag_swaps_and_click_is_suppressed() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_terminal_split(&mut state);
+        let tab = "term-center-fixture";
+        let mut rt = runtime(state, 1280.0, 800.0);
+        click(&mut rt, "center-terminal-custom-layout");
+        rt.frame(0.0);
+
+        let (x1, y1) = rt
+            .find("center-terminal-layout-card-tile-term-center-fixture")
+            .expect("first tile");
+        let (x2, y2) = rt
+            .find("center-terminal-layout-card-tile-term-split-fixture-2")
+            .expect("second tile");
+        rt.pointer_down(x1, y1);
+        rt.pointer_move(x2, y2);
+        rt.frame(0.0);
+        let drag = rt
+            .state
+            .terminal
+            .layout_card
+            .drag
+            .as_ref()
+            .expect("card drag tracks the pointer while moving");
+        assert!(drag.active, "drag should cross the four pixel threshold");
+        assert_eq!(
+            rt.state.terminal.layout_card.drop_target.as_deref(),
+            Some("term-split-fixture-2")
+        );
+        rt.pointer_up(x2, y2);
+        rt.frame(0.0);
+        match rt.state.terminal.tab_layouts.get(tab) {
+            Some(PaneNode::Split { first, second, .. }) => {
+                assert_eq!(
+                    first.as_ref(),
+                    &PaneNode::Leaf("term-split-fixture-2".into())
+                );
+                assert_eq!(
+                    second.as_ref(),
+                    &PaneNode::Leaf("term-center-fixture".into())
+                );
+            }
+            other => panic!("expected dragged tile swap, got {other:?}"),
+        }
+        assert_eq!(rt.state.terminal.layout_card.history.len(), 1);
+        assert!(rt.state.terminal.layout_card.selected.is_empty());
+        assert!(rt.state.terminal.layout_card.drag.is_none());
+        assert!(rt.state.terminal.layout_card.drop_target.is_none());
+
+        // A drag must not also act as a tile click in swap mode.
+        click(&mut rt, "center-terminal-layout-card-swap");
+        rt.frame(0.0);
+        assert!(
+            rt.state.terminal.layout_card.history.is_empty(),
+            "entering swap mode starts a new swap history"
+        );
+        let (x1, y1) = rt
+            .find("center-terminal-layout-card-tile-term-center-fixture")
+            .expect("first tile after swap");
+        let (x2, y2) = rt
+            .find("center-terminal-layout-card-tile-term-split-fixture-2")
+            .expect("second tile after swap");
+        rt.pointer_down(x1, y1);
+        rt.pointer_move(x2, y2);
+        rt.frame(0.0);
+        rt.pointer_up(x2, y2);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.terminal.layout_card.history.len(),
+            0,
+            "dragging in swap mode does not perform a second swap"
+        );
+        match rt.state.terminal.tab_layouts.get(tab) {
+            Some(PaneNode::Split { first, second, .. }) => {
+                assert_eq!(
+                    first.as_ref(),
+                    &PaneNode::Leaf("term-split-fixture-2".into())
+                );
+                assert_eq!(
+                    second.as_ref(),
+                    &PaneNode::Leaf("term-center-fixture".into())
+                );
+            }
+            other => panic!("expected single dragged tile swap, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn r4b_layout_card_labels_commit_clamp_cancel_and_close() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_terminal_split(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        click(&mut rt, "center-terminal-custom-layout");
+        rt.frame(0.0);
+
+        let double_click = |rt: &mut rune::Runtime<AppState>, key: &str| {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing key {key}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.0);
+        };
+
+        double_click(
+            &mut rt,
+            "center-terminal-layout-card-tile-term-center-fixture",
+        );
+        assert_eq!(
+            rt.state.terminal.layout_card.editing.as_deref(),
+            Some("term-center-fixture")
+        );
+        assert!(rt.find("center-terminal-layout-card-label-input").is_some());
+        rt.update(|state, _| {
+            state.terminal.layout_card.label = rune::TextEdit::new("Alpha");
+        });
+        focus(&mut rt, "center-terminal-layout-card-label-input");
+        press(&mut rt, rune::Key::Enter);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.terminal.pane_label("term-center-fixture"),
+            Some("A")
+        );
+        assert!(rt.state.terminal.layout_card.editing.is_none());
+        assert!(rt.find("center-terminal-layout-card-label-input").is_none());
+
+        double_click(
+            &mut rt,
+            "center-terminal-layout-card-tile-term-center-fixture",
+        );
+        rt.update(|state, _| {
+            state.terminal.layout_card.label = rune::TextEdit::new("终B");
+        });
+        focus(&mut rt, "center-terminal-layout-card-label-input");
+        press(&mut rt, rune::Key::Enter);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.terminal.pane_label("term-center-fixture"),
+            Some("终")
+        );
+
+        double_click(
+            &mut rt,
+            "center-terminal-layout-card-tile-term-split-fixture-2",
+        );
+        assert_eq!(
+            rt.state.terminal.layout_card.editing.as_deref(),
+            Some("term-split-fixture-2")
+        );
+        rt.update(|state, _| {
+            state.terminal.layout_card.label = rune::TextEdit::new("Ignored");
+        });
+        focus(&mut rt, "center-terminal-layout-card-label-input");
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("center-terminal-layout-card-label-input"),
+            "the label input takes focus for keyboard editing"
+        );
+        press(&mut rt, rune::Key::Escape);
+        rt.frame(0.0);
+        assert!(
+            rt.state.terminal.layout_card.editing.is_none(),
+            "Escape cancels editing (open={}, focus={:?})",
+            rt.state.terminal.layout_card.open_center,
+            focused_key(&rt)
+        );
+        assert_eq!(rt.state.terminal.pane_label("term-split-fixture-2"), None);
+        assert!(
+            rt.state.terminal.layout_card.open_center,
+            "Escape from the label input cancels editing without closing the card"
+        );
+
+        double_click(
+            &mut rt,
+            "center-terminal-layout-card-tile-term-split-fixture-2",
+        );
+        rt.update(|state, _| {
+            state.terminal.layout_card.label = rune::TextEdit::new("Zed");
+        });
+        focus(&mut rt, "center-terminal-layout-card-label-input");
+        click(&mut rt, "center-terminal-layout-card-close");
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.terminal.pane_label("term-split-fixture-2"),
+            Some("Z")
+        );
+        assert!(!rt.state.terminal.layout_card.open_center);
+        assert!(rt.find("center-terminal-layout-card").is_none());
     }
 }

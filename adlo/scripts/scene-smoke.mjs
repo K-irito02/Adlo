@@ -209,6 +209,23 @@ const SCENES = {
     'center-terminal-pane-term-split-fixture-2-line-1', 'center-terminal-pane-term-split-fixture-2-move-handle',
     'center-terminal-input', 'center-terminal-send',
   ],
+  'terminal-layout-card': [
+    'center-terminal-toolbar', 'center-terminal-custom-layout',
+    'center-terminal-layout-card', 'center-terminal-layout-card-minimap',
+    'center-terminal-layout-card-tile-term-center-fixture',
+    'center-terminal-layout-card-tile-term-split-fixture-2',
+    'center-terminal-layout-card-swap', 'center-terminal-layout-card-close',
+    'center-terminal-pane-term-center-fixture', 'center-terminal-pane-term-split-fixture-2',
+    'center-terminal-input', 'center-terminal-send',
+  ],
+  'terminal-layout-card-swap': [
+    'center-terminal-layout-card', 'center-terminal-layout-card-minimap',
+    'center-terminal-layout-card-tile-term-center-fixture',
+    'center-terminal-layout-card-tile-term-split-fixture-2',
+    'center-terminal-layout-card-actions', 'center-terminal-layout-card-confirm',
+    'center-terminal-layout-card-revert', 'center-terminal-layout-card-cancel',
+    'center-terminal-layout-card-close',
+  ],
   'terminal-add-pane-menu': [
     'center-terminal-toolbar', 'center-terminal-add-pane', 'center-terminal-add-pane-menu',
     'center-terminal-add-pane-up', 'center-terminal-add-pane-down',

@@ -349,6 +349,27 @@ impl PaneNode {
         }
     }
 
+    /// Swap the identities of two leaves in place, keeping the split tree and
+    /// every ratio untouched. Used by the custom layout card.
+    pub fn swap_leaves(&mut self, a: &str, b: &str) {
+        if a == b {
+            return;
+        }
+        match self {
+            Self::Leaf(id) => {
+                if id == a {
+                    *id = b.to_string();
+                } else if id == b {
+                    *id = a.to_string();
+                }
+            }
+            Self::Split { first, second, .. } => {
+                first.swap_leaves(a, b);
+                second.swap_leaves(a, b);
+            }
+        }
+    }
+
     pub fn equalize(&mut self) {
         match self {
             Self::Leaf(_) => {}
@@ -505,6 +526,83 @@ pub struct TerminalFreeDrag {
     pub edge: String,
     pub start: PaneRect,
     pub host: (f32, f32),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TerminalLayoutCardDrag {
+    pub tab_id: String,
+    pub pane_id: String,
+    pub start_window: [f32; 2],
+    pub pointer: [f32; 2],
+    pub active: bool,
+}
+
+/// Per-host equal-layout card UI. One interaction scratch is enough because
+/// only the active host receives input; the right panel and center each keep
+/// their own open flag, matching the legacy component instances.
+#[derive(Default)]
+pub struct TerminalLayoutCardState {
+    pub open_panel: bool,
+    pub open_center: bool,
+    pub swap_mode: bool,
+    pub selected: Vec<String>,
+    pub history: Vec<(String, String)>,
+    pub editing: Option<String>,
+    pub label: TextEdit,
+    pub drag: Option<TerminalLayoutCardDrag>,
+    pub drop_target: Option<String>,
+    pub rect: Option<[f32; 4]>,
+    pub suppress_click: bool,
+}
+
+impl TerminalLayoutCardState {
+    pub fn is_open(&self, prefix: &str) -> bool {
+        if prefix == "center-terminal" {
+            self.open_center
+        } else {
+            self.open_panel
+        }
+    }
+
+    pub fn set_open(&mut self, prefix: &str, open: bool) {
+        if prefix == "center-terminal" {
+            self.open_center = open;
+        } else {
+            self.open_panel = open;
+        }
+        if open || (!self.open_panel && !self.open_center) {
+            self.reset_interactions();
+        }
+    }
+
+    pub fn reset_interactions(&mut self) {
+        self.swap_mode = false;
+        self.selected.clear();
+        self.history.clear();
+        self.editing = None;
+        self.label = TextEdit::default();
+        self.drag = None;
+        self.drop_target = None;
+        self.suppress_click = false;
+    }
+
+    /// A pane was added, removed, or replaced under an open card. Keep the
+    /// card and its swap mode, but drop interactions that name old panes.
+    pub fn panes_changed(&mut self) {
+        self.selected.clear();
+        self.history.clear();
+        self.editing = None;
+        self.label = TextEdit::default();
+        self.drag = None;
+        self.drop_target = None;
+        self.suppress_click = false;
+    }
+
+    pub fn close_all(&mut self) {
+        self.open_panel = false;
+        self.open_center = false;
+        self.reset_interactions();
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -665,6 +763,10 @@ pub struct TerminalUiState {
     pub split_rects: BTreeMap<String, [f32; 4]>,
     /// In-flight free pane move/resize gesture.
     pub free_drag: Option<TerminalFreeDrag>,
+    /// Pane display labels and identity colors used by the layout card.
+    pub pane_labels: BTreeMap<String, String>,
+    pub pane_colors: BTreeMap<String, usize>,
+    pub layout_card: TerminalLayoutCardState,
     /// In-flight split/tab-create panes. `TerminalSessionCreated` appends the
     /// new PTY to this tab instead of creating a new tab.
     pub split_pending: Option<TerminalSplitPending>,
@@ -877,6 +979,147 @@ impl TerminalUiState {
             .insert(tab_id.to_string(), PaneLayoutMode::Equal);
     }
 
+    /// Activate the legacy layout card only for the active equal-mode tab.
+    pub fn toggle_layout_card(&mut self, prefix: &str, tab_id: &str) -> bool {
+        if self.layout_mode(tab_id) != PaneLayoutMode::Equal {
+            return false;
+        }
+        let open = !self.layout_card.is_open(prefix);
+        self.layout_card.set_open(prefix, open);
+        open
+    }
+
+    pub fn ensure_pane_color(&mut self, tab_id: &str, pane_id: &str) -> usize {
+        if let Some(index) = self.pane_colors.get(pane_id) {
+            return *index;
+        }
+        let used: BTreeSet<usize> = self
+            .pane_ids(tab_id)
+            .into_iter()
+            .filter(|pane| pane != pane_id)
+            .filter_map(|pane| self.pane_colors.get(&pane).copied())
+            .collect();
+        let mut index = 0;
+        while used.contains(&index) {
+            index += 1;
+        }
+        self.pane_colors.insert(pane_id.to_string(), index);
+        index
+    }
+
+    pub fn pane_color_index(&self, tab_id: &str, pane_id: &str) -> usize {
+        if let Some(index) = self.pane_colors.get(pane_id) {
+            return *index;
+        }
+        self.pane_ids(tab_id)
+            .iter()
+            .position(|pane| pane == pane_id)
+            .unwrap_or(0)
+    }
+
+    pub fn pane_label(&self, pane_id: &str) -> Option<&str> {
+        self.pane_labels
+            .get(pane_id)
+            .map(String::as_str)
+            .filter(|label| !label.is_empty())
+    }
+
+    pub fn remove_pane_metadata(&mut self, pane_id: &str) {
+        self.pane_labels.remove(pane_id);
+        self.pane_colors.remove(pane_id);
+        self.layout_card.selected.retain(|pane| pane != pane_id);
+        self.layout_card
+            .history
+            .retain(|(a, b)| a != pane_id && b != pane_id);
+        if self.layout_card.editing.as_deref() == Some(pane_id) {
+            self.layout_card.editing = None;
+            self.layout_card.label = TextEdit::default();
+        }
+        if self.layout_card.drop_target.as_deref() == Some(pane_id) {
+            self.layout_card.drop_target = None;
+        }
+        if self
+            .layout_card
+            .drag
+            .as_ref()
+            .is_some_and(|drag| drag.pane_id == pane_id)
+        {
+            self.layout_card.drag = None;
+        }
+    }
+
+    pub fn rename_pane_metadata(&mut self, old_id: &str, new_id: &str) {
+        if old_id == new_id {
+            return;
+        }
+        if let Some(label) = self.pane_labels.remove(old_id) {
+            self.pane_labels.insert(new_id.to_string(), label);
+        }
+        if let Some(color) = self.pane_colors.remove(old_id) {
+            self.pane_colors.insert(new_id.to_string(), color);
+        }
+        for pane in &mut self.layout_card.selected {
+            if pane == old_id {
+                *pane = new_id.to_string();
+            }
+        }
+        for (a, b) in &mut self.layout_card.history {
+            if a == old_id {
+                *a = new_id.to_string();
+            }
+            if b == old_id {
+                *b = new_id.to_string();
+            }
+        }
+        if self.layout_card.editing.as_deref() == Some(old_id) {
+            self.layout_card.editing = Some(new_id.to_string());
+        }
+        if self
+            .layout_card
+            .drag
+            .as_ref()
+            .is_some_and(|drag| drag.pane_id == old_id || drag.tab_id == old_id)
+        {
+            self.layout_card.drag = None;
+            self.layout_card.drop_target = None;
+        }
+        if self.layout_card.drop_target.as_deref() == Some(old_id) {
+            self.layout_card.drop_target = Some(new_id.to_string());
+        }
+    }
+
+    /// Swap two panes in array order and in the equal tree; free rectangles
+    /// follow the identity swap when that mode has saved geometry.
+    pub fn swap_panes(&mut self, tab_id: &str, a: &str, b: &str) -> bool {
+        if a == b
+            || !self.pane_ids(tab_id).contains(&a.to_string())
+            || !self.pane_ids(tab_id).contains(&b.to_string())
+        {
+            return false;
+        }
+        if let Some(panes) = self.tab_panes.get_mut(tab_id) {
+            let Some(ia) = panes.iter().position(|pane| pane == a) else {
+                return false;
+            };
+            let Some(ib) = panes.iter().position(|pane| pane == b) else {
+                return false;
+            };
+            panes.swap(ia, ib);
+        }
+        if let Some(layout) = self.tab_layouts.get_mut(tab_id) {
+            layout.swap_leaves(a, b);
+        }
+        if let Some(rects) = self.free_pane_rects.get_mut(tab_id) {
+            let ra = rects.get(a).copied();
+            let rb = rects.get(b).copied();
+            if let (Some(ra), Some(rb)) = (ra, rb) {
+                rects.insert(a.to_string(), rb);
+                rects.insert(b.to_string(), ra);
+            }
+        }
+        true
+    }
+
     /// In free mode a new split takes half of the focused pane's rectangle
     /// while every other pane keeps its own geometry.
     pub fn split_free_pane(
@@ -929,6 +1172,7 @@ impl TerminalUiState {
             self.pane_rects.remove(pane);
             self.pane_viewports.remove(pane);
             self.pane_resize_pending.remove(pane);
+            self.remove_pane_metadata(pane);
         }
         if self
             .maximized_pane
@@ -969,6 +1213,7 @@ impl TerminalUiState {
         if let Some(rects) = self.free_pane_rects.get_mut(tab_id) {
             rects.remove(pane_id);
         }
+        self.remove_pane_metadata(pane_id);
         self.pane_rects.remove(pane_id);
         self.pane_viewports.remove(pane_id);
         self.pane_resize_pending.remove(pane_id);
@@ -1472,6 +1717,9 @@ impl TerminalUiState {
         self.free_pane_rects.clear();
         self.split_rects.clear();
         self.free_drag = None;
+        self.pane_labels.clear();
+        self.pane_colors.clear();
+        self.layout_card.close_all();
         self.split_pending = None;
         self.pane_rects.clear();
         self.pane_viewports.clear();

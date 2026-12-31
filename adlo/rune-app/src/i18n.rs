@@ -1030,6 +1030,25 @@ const ENTRIES: &[(&str, &str, &str)] = &[
         "窗格空间不足，无法继续分屏",
         "Not enough space to split this pane",
     ),
+    ("terminal.layoutCardSwap", "交换位置", "Swap positions"),
+    ("terminal.layoutCardSwapConfirm", "交换", "Swap"),
+    ("terminal.layoutCardSwapRevert", "撤回", "Revert"),
+    ("terminal.layoutCardSwapCancel", "取消", "Cancel"),
+    (
+        "terminal.layoutCardSwapMode",
+        "进入交换位置模式",
+        "Enter swap mode",
+    ),
+    (
+        "terminal.layoutCardAnnotateHint",
+        "拖到另一块上交换位置 · 双击方块标注（限 1 字符）",
+        "Drag onto another tile to swap · Double-click a tile to label it (1 character)",
+    ),
+    (
+        "terminal.layoutCardSwapHint",
+        "点击两个需要交换位置的方块",
+        "Click two tiles to swap positions",
+    ),
     (
         "terminal.splitPending",
         "分屏布局将在后续切片接入",

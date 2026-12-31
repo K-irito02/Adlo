@@ -782,6 +782,41 @@ pub fn scene_terminal_split_free(state: &mut AppState) {
     );
 }
 
+/// R4b custom layout card fixture: the equal split center tab shows the
+/// minimap with one-character pane labels and distinct identity colors.
+pub fn scene_terminal_layout_card(state: &mut AppState) {
+    scene_terminal_split(state);
+    state
+        .terminal
+        .ensure_pane_color("term-center-fixture", "term-center-fixture");
+    state
+        .terminal
+        .ensure_pane_color("term-center-fixture", "term-split-fixture-2");
+    state
+        .terminal
+        .pane_labels
+        .insert("term-center-fixture".into(), "L".into());
+    state
+        .terminal
+        .pane_labels
+        .insert("term-split-fixture-2".into(), "R".into());
+    state
+        .terminal
+        .toggle_layout_card("center-terminal", "term-center-fixture");
+}
+
+/// R4b custom layout card swap fixture: the first tile is selected and the
+/// confirm/revert/cancel row is visible.
+pub fn scene_terminal_layout_card_swap(state: &mut AppState) {
+    scene_terminal_layout_card(state);
+    state.terminal.layout_card.swap_mode = true;
+    state
+        .terminal
+        .layout_card
+        .selected
+        .push("term-center-fixture".into());
+}
+
 /// R4b add-pane keyboard menu fixture: the center terminal shows the four
 /// direction choices anchored under its toolbar button.
 pub fn scene_terminal_add_pane_menu(state: &mut AppState) {

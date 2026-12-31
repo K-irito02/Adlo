@@ -1,0 +1,419 @@
+{
+  "url": "http://127.0.0.1:5175/",
+  "theme": "dark",
+  "reducedMotion": false,
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "results": [
+    {
+      "selector": ".adl-layout-card",
+      "values": {
+        "rect": [
+          180,
+          70,
+          220,
+          248.5
+        ],
+        "width": "220px",
+        "height": "248.5px",
+        "left": "0px",
+        "top": "34px",
+        "padding": "12px",
+        "gap": "8px",
+        "background-color": "rgb(26, 26, 26)",
+        "border": "1px solid rgba(255, 255, 255, 0.14)",
+        "border-radius": "6px",
+        "box-shadow": "rgba(0, 0, 0, 0.35) 0px 10px 15px -3px, rgba(0, 0, 0, 0.2) 0px 4px 6px -4px",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "16px",
+        "line-height": "24px",
+        "font-weight": "400",
+        "display": "flex",
+        "position": "absolute",
+        "overflow": "visible",
+        "cursor": "auto",
+        "opacity": "1",
+        "box-sizing": "border-box",
+        "text-align": "start"
+      }
+    },
+    {
+      "selector": ".adl-layout-card__minimap",
+      "values": {
+        "rect": [
+          193,
+          111,
+          194,
+          136
+        ],
+        "width": "194px",
+        "height": "136px",
+        "left": "0px",
+        "top": "0px",
+        "padding": "0px",
+        "gap": "normal",
+        "background-color": "rgb(20, 20, 20)",
+        "border": "1px solid rgba(255, 255, 255, 0.08)",
+        "border-radius": "2px",
+        "box-shadow": "none",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "16px",
+        "line-height": "24px",
+        "font-weight": "400",
+        "display": "block",
+        "position": "relative",
+        "overflow": "hidden",
+        "cursor": "auto",
+        "opacity": "1",
+        "box-sizing": "border-box",
+        "text-align": "start"
+      }
+    },
+    {
+      "selector": ".adl-layout-card__tile",
+      "values": {
+        "rect": [
+          194,
+          112,
+          96,
+          134
+        ],
+        "width": "96px",
+        "height": "134px",
+        "left": "0px",
+        "top": "0px",
+        "padding": "2px",
+        "gap": "normal",
+        "background-color": "rgba(0, 0, 0, 0)",
+        "border": "0px solid rgb(216, 216, 216)",
+        "border-radius": "0px",
+        "box-shadow": "none",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "16px",
+        "line-height": "24px",
+        "font-weight": "400",
+        "display": "block",
+        "position": "absolute",
+        "overflow": "visible",
+        "cursor": "grab",
+        "opacity": "1",
+        "box-sizing": "border-box",
+        "text-align": "start"
+      }
+    },
+    {
+      "selector": ".adl-layout-card__tile.is-selected .adl-layout-card__tile-inner",
+      "values": {
+        "rect": [
+          196,
+          114,
+          92,
+          130
+        ],
+        "width": "92px",
+        "height": "130px",
+        "left": "auto",
+        "top": "auto",
+        "padding": "0px",
+        "gap": "normal",
+        "background-color": "oklab(0.425389 0.12101 0.0514348)",
+        "border": "1px solid rgb(216, 216, 216)",
+        "border-radius": "2px",
+        "box-shadow": "rgb(154, 154, 154) 0px 0px 0px 2px",
+        "color": "rgb(255, 255, 255)",
+        "font-size": "14px",
+        "line-height": "14px",
+        "font-weight": "600",
+        "display": "flex",
+        "position": "static",
+        "overflow": "hidden",
+        "cursor": "grab",
+        "opacity": "1",
+        "box-sizing": "border-box",
+        "text-align": "start"
+      }
+    },
+    {
+      "selector": ".adl-layout-card__hint",
+      "values": {
+        "rect": [
+          193,
+          255,
+          194,
+          16.5
+        ],
+        "width": "194px",
+        "height": "16.5px",
+        "left": "auto",
+        "top": "auto",
+        "padding": "0px",
+        "gap": "normal",
+        "background-color": "rgba(0, 0, 0, 0)",
+        "border": "0px solid rgb(112, 112, 112)",
+        "border-radius": "0px",
+        "box-shadow": "none",
+        "color": "rgb(112, 112, 112)",
+        "font-size": "12px",
+        "line-height": "16.5px",
+        "font-weight": "400",
+        "display": "block",
+        "position": "static",
+        "overflow": "visible",
+        "cursor": "auto",
+        "opacity": "1",
+        "box-sizing": "border-box",
+        "text-align": "start"
+      }
+    },
+    {
+      "selector": ".adl-layout-card__actions--swap",
+      "values": {
+        "rect": [
+          193,
+          279.5,
+          194,
+          26
+        ],
+        "width": "194px",
+        "height": "26px",
+        "left": "auto",
+        "top": "auto",
+        "padding": "0px",
+        "gap": "8px",
+        "background-color": "rgba(0, 0, 0, 0)",
+        "border": "0px solid rgb(216, 216, 216)",
+        "border-radius": "0px",
+        "box-shadow": "none",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "16px",
+        "line-height": "24px",
+        "font-weight": "400",
+        "display": "grid",
+        "position": "static",
+        "overflow": "visible",
+        "cursor": "auto",
+        "opacity": "1",
+        "box-sizing": "border-box",
+        "text-align": "start"
+      }
+    },
+    {
+      "selector": ".adl-layout-card__actions--swap button:nth-child(1)",
+      "values": {
+        "rect": [
+          193.02,
+          279.5,
+          59.33,
+          26
+        ],
+        "width": "59.3281px",
+        "height": "26px",
+        "left": "0px",
+        "top": "0px",
+        "padding": "4px 10px",
+        "gap": "6px",
+        "background-color": "rgb(20, 20, 20)",
+        "border": "0px none rgb(216, 216, 216)",
+        "border-radius": "0px",
+        "box-shadow": "none",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "12px",
+        "line-height": "18px",
+        "font-weight": "500",
+        "display": "flex",
+        "position": "relative",
+        "overflow": "visible",
+        "cursor": "not-allowed",
+        "opacity": "0.5",
+        "box-sizing": "border-box",
+        "text-align": "center"
+      }
+    },
+    {
+      "selector": ".adl-layout-card__actions--swap button:nth-child(2)",
+      "values": {
+        "rect": [
+          260.34,
+          279.5,
+          59.33,
+          26
+        ],
+        "width": "59.3281px",
+        "height": "26px",
+        "left": "0px",
+        "top": "0px",
+        "padding": "4px 10px",
+        "gap": "6px",
+        "background-color": "rgb(20, 20, 20)",
+        "border": "0px none rgb(216, 216, 216)",
+        "border-radius": "0px",
+        "box-shadow": "none",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "12px",
+        "line-height": "18px",
+        "font-weight": "500",
+        "display": "flex",
+        "position": "relative",
+        "overflow": "visible",
+        "cursor": "not-allowed",
+        "opacity": "0.5",
+        "box-sizing": "border-box",
+        "text-align": "center"
+      }
+    },
+    {
+      "selector": ".adl-layout-card__actions--swap button:nth-child(3)",
+      "values": {
+        "rect": [
+          327.67,
+          279.5,
+          59.33,
+          26
+        ],
+        "width": "59.3281px",
+        "height": "26px",
+        "left": "0px",
+        "top": "0px",
+        "padding": "4px 10px",
+        "gap": "6px",
+        "background-color": "rgb(20, 20, 20)",
+        "border": "0px none rgb(216, 216, 216)",
+        "border-radius": "0px",
+        "box-shadow": "none",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "12px",
+        "line-height": "18px",
+        "font-weight": "500",
+        "display": "flex",
+        "position": "relative",
+        "overflow": "visible",
+        "cursor": "pointer",
+        "opacity": "1",
+        "box-sizing": "border-box",
+        "text-align": "center"
+      }
+    }
+  ],
+  "geometry": {
+    "viewport": {
+      "width": 1280,
+      "height": 800,
+      "dpr": 1
+    },
+    "card": [
+      180,
+      70,
+      220,
+      248.5
+    ],
+    "header": [
+      193,
+      83,
+      194,
+      20
+    ],
+    "minimap": [
+      193,
+      111,
+      194,
+      136
+    ],
+    "tiles": [
+      {
+        "className": "adl-layout-card__tile is-selected",
+        "rect": [
+          194,
+          112,
+          96,
+          134
+        ],
+        "inner": [
+          196,
+          114,
+          92,
+          130
+        ],
+        "innerShadows": "rgb(154, 154, 154) 0px 0px 0px 2px",
+        "innerBorder": "1px solid rgb(216, 216, 216)",
+        "innerBg": "oklab(0.425389 0.12101 0.0514348)",
+        "ariaLabel": "自定义布局 1",
+        "ariaPressed": "true",
+        "color": "var(--pane-color-1)"
+      },
+      {
+        "className": "adl-layout-card__tile is-active",
+        "rect": [
+          290,
+          112,
+          96,
+          134
+        ],
+        "inner": [
+          292,
+          114,
+          92,
+          130
+        ],
+        "innerShadows": "rgb(216, 216, 216) 0px 0px 0px 1px inset",
+        "innerBorder": "1px solid rgba(255, 255, 255, 0.08)",
+        "innerBg": "oklab(0.469746 0.0917901 0.091828)",
+        "ariaLabel": "自定义布局 2",
+        "ariaPressed": "false",
+        "color": "var(--pane-color-2)"
+      }
+    ],
+    "hint": [
+      193,
+      255,
+      194,
+      16.5
+    ],
+    "actions": [
+      193,
+      279.5,
+      194,
+      26
+    ],
+    "buttons": [
+      {
+        "text": "交换",
+        "rect": [
+          193.02,
+          279.5,
+          59.33,
+          26
+        ],
+        "disabled": true,
+        "className": "adl-btn adl-btn--ghost adl-btn--square",
+        "ariaLabel": null
+      },
+      {
+        "text": "撤回",
+        "rect": [
+          260.34,
+          279.5,
+          59.33,
+          26
+        ],
+        "disabled": true,
+        "className": "adl-btn adl-btn--ghost adl-btn--square",
+        "ariaLabel": null
+      },
+      {
+        "text": "取消",
+        "rect": [
+          327.67,
+          279.5,
+          59.33,
+          26
+        ],
+        "disabled": false,
+        "className": "adl-btn adl-btn--ghost adl-btn--square",
+        "ariaLabel": null
+      }
+    ]
+  },
+  "screenshot": "docs/parity/oracle/terminal-layout-card-swap-old-dark.png"
+}
