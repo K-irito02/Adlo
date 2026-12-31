@@ -1,0 +1,80 @@
+{
+  "url": "http://127.0.0.1:5175/",
+  "theme": "light",
+  "reducedMotion": false,
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "results": [
+    {
+      "selector": ".adl-center-terminal .adl-terminal-add-pane[data-hover-dir]",
+      "values": {
+        "width": "30px",
+        "height": "30px",
+        "left": "auto",
+        "top": "auto",
+        "background-color": "rgba(0, 0, 0, 0)",
+        "color": "rgb(34, 34, 34)",
+        "opacity": "1",
+        "font-size": "16px",
+        "line-height": "24px",
+        "padding": "0px",
+        "border-radius": "0px",
+        "box-shadow": "none"
+      }
+    },
+    {
+      "selector": ".adl-terminal-add-pane__tip-token",
+      "values": {
+        "width": "18px",
+        "height": "15.5938px",
+        "left": "auto",
+        "top": "auto",
+        "background-color": "color(srgb 0.145098 0.388235 0.921569 / 0.08)",
+        "color": "rgb(60, 104, 202)",
+        "opacity": "1",
+        "font-size": "12px",
+        "line-height": "15.6px",
+        "padding": "0px 3px",
+        "border-radius": "0px",
+        "box-shadow": "none"
+      }
+    },
+    {
+      "selector": ".adl-terminal-add-pane__tip-arrow",
+      "values": {
+        "width": "16.3594px",
+        "height": "15.5938px",
+        "left": "auto",
+        "top": "auto",
+        "background-color": "color(srgb 0.145098 0.388235 0.921569 / 0.08)",
+        "color": "rgb(60, 104, 202)",
+        "opacity": "1",
+        "font-size": "12px",
+        "line-height": "15.6px",
+        "padding": "0px 3px",
+        "border-radius": "0px",
+        "box-shadow": "none"
+      }
+    },
+    {
+      "selector": ".tooltip[data-state=\"open\"]",
+      "values": {
+        "width": "188.578px",
+        "height": "33.5938px",
+        "left": "225.711px",
+        "top": "74px",
+        "background-color": "rgba(0, 0, 0, 0)",
+        "color": "rgb(34, 34, 34)",
+        "opacity": "1",
+        "font-size": "12px",
+        "line-height": "18px",
+        "padding": "6px 12px",
+        "border-radius": "7px",
+        "box-shadow": "rgb(255, 255, 255) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.06) 0px 2px 4px 0px inset, rgba(0, 0, 0, 0.05) 0px -1px 2px 0px inset, rgba(0, 0, 0, 0.09) 0px -3px 8px 0px, rgba(0, 0, 0, 0.15) 0px 1px 2px 0px"
+      }
+    }
+  ],
+  "screenshot": "E:\\AI-DIGITAL-LIFE\\SourceWorkspace-worktrees\\slot-1\\adlo\\docs\\parity\\oracle\\terminal-add-pane-tooltip-old-light.png"
+}

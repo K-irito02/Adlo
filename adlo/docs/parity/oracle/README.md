@@ -61,7 +61,10 @@ pnpm run dev:status
 | `terminal-split-free-old-styles-dark.json` / `terminal-split-free-old-styles-light.json` | 上述自由布局的 computed style 与 DOM 几何（边 5px/角 10×10、move idle 20×4、opacity 0） |
 | `terminal-split-free-hover-old-dark.png` / `terminal-split-free-hover-old-styles-dark.json` | 旧版自由布局 pane hover 态（move 手柄 opacity1、20×4 pill、`text-muted` 45%） |
 | `terminal-split-free-grab-old-dark.png` / `terminal-split-free-grab-old-styles-dark.json` | 旧版自由布局 move 手柄 hover 抓取态（28×12、top3、bg `text-muted` 70%、cursor move） |
-
+| `terminal-add-pane-tooltip-old-dark.png` / `terminal-add-pane-tooltip-old-light.png` | R4b：旧版中心终端增加终端按钮悬停富提示（蓝底方向字/箭头、标题、快捷键）；1280×800 亮/暗 |
+| `terminal-add-pane-tooltip-old-styles-dark.json` / `terminal-add-pane-tooltip-old-styles-light.json` | 上述悬停提示的 computed style 与 DOM 几何（提示 192.03×34、区域 `220.98,73.5`） |
+| `terminal-add-pane-menu-old-dark.png` / `terminal-add-pane-menu-old-light.png` | R4b：旧版增加终端四向菜单（上/下/左/右四项，方向高亮与快捷键）；1280×800 亮/暗 |
+| `terminal-add-pane-menu-old-styles-dark.json` / `terminal-add-pane-menu-old-styles-light.json` | 上述四向菜单的 computed style 与 DOM 几何（244×144、四项 y 79/112/145/178） |
 ## 关键几何（1280×800，docked）
 
 - titlebar `0,0,1280,36`；hamburger `0,0,32,35`；tab strip `40,0,924,35`；拖拽车道 `964,0,24,35`
@@ -91,7 +94,8 @@ pnpm run dev:status
 - 旧版独立中心终端标签（CDP，1280×800，dark/light，真实中心 PowerShell + 右侧 2 个 panel 标签）：中心活动标签 `.adl-center-tab.is-active` 为 role=tab、aria-selected=true、data-actions=2，几何 `44,4.5,180,26`，padding `0 8px`、gap `6px`、radius `6px`、font `12px/400` 行高 `18px`；暗色 active 背景 `rgba(255,255,255,.12)`/文字 `rgb(216,216,216)`，亮色 `rgba(34,34,34,.1)`/`rgb(34,34,34)`。右侧动作簇 `.adl-clip-tab__actions` 宽 `46px`、高 `22px`、gap `2px`，静止 opacity 0、悬停 opacity 1；按钮为 22×22：返回 `adl-icon-btn--xs` aria-label“在右侧面板显示” (ArrowDownRight 12px) 位于 `172,6.5,22,22`，关闭 aria-label“关闭” (Close 12px) 位于 `196,6.5,22,22`。中心标签属于上方标题栏而非右侧面板，旧右侧目录 `.adl-multitree--terminal`（实测 `561,175.3125,179,624.6875`）只列两个非中心标签。旧版 `terminalSetLocation` 只改 location、`centerShowTerminalTab` 前移并 clamp 面板活动、`centerReturnToPanel` 移回面板并保留底层标签；中心关闭对 terminal ref 调 `terminalPtyRuntime.handleCloseTab` 真实关闭 PTY。Rune Round 12 对齐实现见 `feature-ledger.md`“R4b 独立中心终端标签段”：`center-terminal-old-*` 与新 `center-terminal-tabs-old-*` 基线逐项对照，亮暗 idle/悬停截图与 styles JSON 已保存；新版 `center-terminal` 场景改为独立 `term-center-fixture` 会话，标题栏标签几何与返回/关闭按钮按上述 CDP 值断言。
 - 旧版中心终端分屏（CDP，1280×800，dark/light，两块真实 PowerShell）：均分模式容器 `180,67,720,733`，`.adl-terminal-col-divider` 实测宽 `1px`、高 `733px`、absolute、背景暗 `rgba(255,255,255,.08)`、hover 为 text-secondary、命中区由 `::after` 左右各扩 3px；自由模式八向手柄命中边 5px、四角 10×10（透明、对应 resize cursor），move handle idle 20×4、top4、left50%、translateX(-50%)、radius9999、`text-muted` 45%、opacity0，pane hover/focus-within 时 opacity1，move 自身 hover 时展开为 28×12 pill、top3、背景 `text-muted` 70%、z-index4、cursor move。Rune Round 14 已对齐：`center-terminal-free-slot-*` 稳定 key 绝对定位、透明八向手柄（边 5px/角 10×10，无 hover 背景）、move 外框 28×12 top4 内 20×4 pill（hover 外框 top4 与旧 top3 差 1px、无尺寸过渡动画登记为残差）；分割线由 7px 命中带与中心 1px 线组成（hover `text_secondary`，Rune 合成器无 DOM 伪元素级 1px 细节）。旧右侧 TerminalPanel 自由/均分复用同一组件，本轮基线采自中心终端，右侧沿用同一布局逻辑与真实证据 `r4b-terminal-divider-drag-live.*`、`r4b-terminal-free-drag-live.*`。
 
-## 说明
+- 旧版增加终端按钮与四向菜单（CDP，1280×800，dark/light，中心终端）：按钮 28×28，点击按落点象限直接分屏（无浮层）；悬停富提示 `192.03×34`、区域 `220.98,73.5`，含方向字/箭头蓝底强调、标题与快捷键；四向菜单 `244×144`、四项（上/下/左/右）y 依次 `79/112/145/178`，每项含图标、标题、方向提示与右侧快捷键，悬停/键盘高亮使用浅色背景。Rune Round 15 已对齐为四象限复合按钮（对角切分）、`{prefix}-add-pane-tooltip` 富提示与 `{prefix}-add-pane-menu` 内联菜单；方向字/箭头蓝底与快捷键样式按 CDP 近似对齐（无 CSS 过渡动画），真实证据 `r4b-terminal-add-pane-tooltip-live.*`、`r4b-terminal-add-pane-menu-live.*`、`r4b-terminal-add-pane-split-left-live.*`、`r4b-terminal-add-pane-menu-split-live.*`，详见 `feature-ledger.md` Round 15 段。
 
+## 说明
 - 旧版右侧内容（Files、变更、Settings 的正文行）与左栏真实剪贴板/系统监控数据不属于 R0 新实现；R0 只对齐壳、菜单、ToolSwitcher/单工具宿主、入口页与 Settings 外框布局。旧图用于后续 R1/R2/R3/R8 对照。
 - 旧版 dark 截图在 Files 激活时右侧编辑器使用深色编辑器皮肤，因此壳基线以几何/computed style 与 light 截图的整体布局为主。

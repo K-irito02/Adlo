@@ -631,6 +631,13 @@ pub struct TerminalUiState {
     pub selector_menu_open: bool,
     pub more_menu_open: bool,
     pub more_menu_host: Option<String>,
+    /// Keyboard-invoked four-direction split menu (host prefix).
+    pub add_pane_menu_host: Option<String>,
+    /// Pointer-hovered split direction for the add-pane tooltip (prefix, direction).
+    pub add_pane_hover: Option<(String, String, [f32; 4])>,
+    /// Host whose add-pane button should regain focus once the split's new
+    /// pane mounts (the button is disabled while the PTY is being created).
+    pub add_pane_focus_pending: Option<String>,
     /// Legacy tab context menu anchored at the secondary-click position.
     pub tab_menu: Option<TerminalTabMenu>,
     pub group_menu: Option<TerminalGroupMenu>,
@@ -1370,6 +1377,14 @@ impl TerminalUiState {
         self.more_menu_host = None;
     }
 
+    pub fn add_pane_menu_open_for(&self, prefix: &str) -> bool {
+        self.add_pane_menu_host.as_deref() == Some(prefix)
+    }
+
+    pub fn close_add_pane_menu(&mut self) {
+        self.add_pane_menu_host = None;
+    }
+
     pub fn close_tab_menu(&mut self) {
         self.tab_menu = None;
     }
@@ -1477,6 +1492,9 @@ impl TerminalUiState {
         self.viewport_rect = None;
         self.resize_pending = None;
         self.close_more_menu();
+        self.close_add_pane_menu();
+        self.add_pane_hover = None;
+        self.add_pane_focus_pending = None;
         self.close_tab_menu();
         self.close_group_menu();
         self.close_search();

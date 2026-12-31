@@ -71,7 +71,11 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     if state.screen == Screen::Gallery {
         app::gallery::view(state, tokens)
     } else {
-        shell::view(state, tokens, width, height, cx.is_maximized())
+        shell::view(state, tokens, width, height, cx.is_maximized()).on_pointer_move_local(
+            |state: &mut AppState, event: rune::PointerEvent, _tx: &mut rune::Tx| {
+                crate::features::terminal::view::terminal_add_pane_pointer_move_any(state, &event);
+            },
+        )
     }
 }
 
@@ -251,6 +255,14 @@ pub fn start() {
         (
             "terminal-split-free",
             app::scenes::scene_terminal_split_free,
+        ),
+        (
+            "terminal-add-pane-menu",
+            app::scenes::scene_terminal_add_pane_menu,
+        ),
+        (
+            "terminal-add-pane-tooltip",
+            app::scenes::scene_terminal_add_pane_tooltip,
         ),
         ("settings-general", app::scenes::scene_settings_general),
         (
@@ -6994,5 +7006,265 @@ mod tests {
         rt.frame(0.0);
         assert!(rt.state.terminal.display.show_pane_borders);
         assert!(rt.find("center-terminal-divider-root").is_some());
+    }
+
+    #[test]
+    fn r4b_add_pane_button_hover_tooltip_pointer_quadrants_and_explicit_host() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal_split(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        let [bx, by, bw, bh] = rect(&rt, "center-terminal-add-pane");
+        rt.pointer_move(bx + bw * 0.15, by + bh * 0.5);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state
+                .terminal
+                .add_pane_hover
+                .as_ref()
+                .map(|(prefix, direction, _)| (prefix.as_str(), direction.as_str())),
+            Some(("center-terminal", "left"))
+        );
+        let tooltip = rt.find("center-terminal-add-pane-tooltip");
+        assert!(
+            tooltip.is_some(),
+            "left hover should show the split tooltip"
+        );
+        rt.pointer_move(10.0, 300.0);
+        rt.frame(0.0);
+        assert!(rt.state.terminal.add_pane_hover.is_none());
+        assert!(rt.find("center-terminal-add-pane-tooltip").is_none());
+
+        let px = bx + bw * 0.85;
+        let py = by + bh * 0.5;
+        rt.pointer_down(px, py);
+        rt.pointer_up(px, py);
+        rt.frame(0.0);
+        let pending = rt
+            .state
+            .terminal
+            .split_pending
+            .as_ref()
+            .expect("pointer click should start a split");
+        assert_eq!(pending.host, "center-terminal");
+        assert_eq!(pending.direction, "right");
+        assert_eq!(pending.tab_id, "term-center-fixture");
+        assert!(rt.state.terminal.creating);
+        assert!(!rt.state.terminal.center_create_pending);
+        assert!(rt.find("center-terminal-add-pane-menu").is_none());
+
+        let effects = update(
+            &mut rt.state,
+            Action::TerminalSessionCreated(TerminalSessionInfo {
+                session_id: "term-four-dir".into(),
+                shell: "powershell".into(),
+                cwd: "E:/workspaces/adlo-demo".into(),
+                cols: 48,
+                rows: 32,
+                running: true,
+                exit_code: None,
+            }),
+        );
+        assert!(effects.iter().any(
+            |effect| matches!(effect, Effect::TerminalSnapshot { session_id } if session_id == "term-four-dir")
+        ));
+        assert_eq!(
+            rt.state.terminal.tab_panes.get("term-center-fixture"),
+            Some(&vec![
+                "term-center-fixture".to_string(),
+                "term-split-fixture-2".to_string(),
+                "term-four-dir".to_string()
+            ])
+        );
+        assert_eq!(
+            rt.state
+                .terminal
+                .pane_active
+                .get("term-center-fixture")
+                .map(String::as_str),
+            Some("term-four-dir")
+        );
+
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal_split(&mut state);
+        let effects = update(
+            &mut state,
+            Action::TerminalSplitSessionAt {
+                direction: "down".into(),
+                center: false,
+            },
+        );
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalCreate { shell: Some(shell), .. }] if shell == "powershell"
+        ));
+        let pending = state.terminal.split_pending.as_ref().unwrap();
+        assert_eq!(pending.host, "terminal");
+        assert_eq!(pending.direction, "down");
+        assert!(pending.tab_id.starts_with("term-fixture"));
+        assert!(!state.terminal.center_create_pending);
+        assert!(
+            update(
+                &mut state,
+                Action::TerminalSplitSessionAt {
+                    direction: "down".into(),
+                    center: true,
+                }
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn r4b_add_pane_menu_keyboard_cycle_activate_escape_and_pointer_item() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal_split(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        focus(&mut rt, "center-terminal-add-pane");
+        press(&mut rt, rune::Key::Enter);
+        assert!(rt.find("center-terminal-add-pane-menu").is_some());
+        for direction in ["up", "down", "left", "right"] {
+            assert!(
+                rt.find(&format!("center-terminal-add-pane-{direction}"))
+                    .is_some()
+            );
+        }
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("center-terminal-add-pane-up")
+        );
+        press(&mut rt, rune::Key::Down);
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("center-terminal-add-pane-down")
+        );
+        press(&mut rt, rune::Key::Down);
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("center-terminal-add-pane-left")
+        );
+        press(&mut rt, rune::Key::Escape);
+        assert!(rt.find("center-terminal-add-pane-menu").is_none());
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("center-terminal-add-pane")
+        );
+        assert!(rt.state.terminal.split_pending.is_none());
+
+        press(&mut rt, rune::Key::Enter);
+        press(&mut rt, rune::Key::Down);
+        press(&mut rt, rune::Key::Enter);
+        let pending = rt
+            .state
+            .terminal
+            .split_pending
+            .as_ref()
+            .expect("Enter on a menu item should split");
+        assert_eq!(pending.host, "center-terminal");
+        assert_eq!(pending.direction, "down");
+        assert!(rt.find("center-terminal-add-pane-menu").is_none());
+        // Live Pane creation resolves over later frames; keep the trigger
+        // focused across that idle stretch before the PTY arrives.
+        rt.frame(0.0);
+        rt.frame(0.0);
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("center-terminal-add-pane"),
+            "focus stays on the trigger while the new pane is starting"
+        );
+        update(
+            &mut rt.state,
+            Action::TerminalSessionCreated(TerminalSessionInfo {
+                session_id: "term-menu-down".into(),
+                shell: "powershell".into(),
+                cwd: "E:/workspaces/adlo-demo".into(),
+                cols: 48,
+                rows: 32,
+                running: true,
+                exit_code: None,
+            }),
+        );
+        rt.frame(0.0);
+        rt.frame(0.0);
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("center-terminal-add-pane"),
+            "after the new pane mounts, focus returns to the add-pane button"
+        );
+        assert!(rt.state.terminal.add_pane_focus_pending.is_none());
+
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal_split(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        focus(&mut rt, "center-terminal-add-pane");
+        press(&mut rt, rune::Key::Enter);
+        click(&mut rt, "center-terminal-add-pane-left");
+        let pending = rt.state.terminal.split_pending.as_ref().unwrap();
+        assert_eq!(pending.host, "center-terminal");
+        assert_eq!(pending.direction, "left");
+        assert!(rt.find("center-terminal-add-pane-menu").is_none());
+    }
+
+    #[test]
+    fn r4b_add_pane_shortcuts_require_terminal_focus_and_skip_composer() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal_split(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        click(&mut rt, "center-terminal-pane-term-split-fixture-2-screen");
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("center-terminal-pane-term-split-fixture-2-screen")
+        );
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Left,
+            mods: rune::Mods {
+                alt: true,
+                shift: true,
+                ..Default::default()
+            },
+        });
+        rt.frame(0.0);
+        let pending = rt
+            .state
+            .terminal
+            .split_pending
+            .as_ref()
+            .expect("Alt+Shift+Left should split from a focused terminal pane");
+        assert_eq!(pending.host, "center-terminal");
+        assert_eq!(pending.direction, "left");
+        assert_eq!(pending.active_pane, "term-split-fixture-2");
+
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal_split(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        click(&mut rt, "center-terminal-input");
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Left,
+            mods: rune::Mods {
+                alt: true,
+                shift: true,
+                ..Default::default()
+            },
+        });
+        rt.frame(0.0);
+        assert!(
+            rt.state.terminal.split_pending.is_none(),
+            "the composer must receive Alt+Shift+Left without splitting"
+        );
+        assert!(!rt.state.terminal.creating);
+
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal_split(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        focus(&mut rt, "center-terminal-add-pane");
+        press(&mut rt, rune::Key::Up);
+        let pending = rt
+            .state
+            .terminal
+            .split_pending
+            .as_ref()
+            .expect("ArrowUp on the focused add-pane button should split directly");
+        assert_eq!(pending.direction, "up");
+        assert_eq!(pending.host, "center-terminal");
+        assert!(rt.find("center-terminal-add-pane-menu").is_none());
     }
 }

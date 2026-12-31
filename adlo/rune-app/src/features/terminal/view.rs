@@ -283,6 +283,457 @@ fn icon_button(
     }
 }
 
+fn split_title(state: &AppState, direction: &str) -> &'static str {
+    let key = match direction {
+        "up" => "terminal.splitUp",
+        "down" => "terminal.splitDown",
+        "left" => "terminal.splitLeft",
+        _ => "terminal.splitRight",
+    };
+    t(state.language, key)
+}
+
+fn split_shortcut(direction: &str) -> &'static str {
+    match direction {
+        "up" => "Alt+Shift+↑",
+        "down" => "Alt+Shift+↓",
+        "left" => "Alt+Shift+←",
+        _ => "Alt+Shift+→",
+    }
+}
+
+fn split_dir_token(state: &AppState, direction: &str) -> &'static str {
+    let key = match direction {
+        "up" => "terminal.splitDirUp",
+        "down" => "terminal.splitDirDown",
+        "left" => "terminal.splitDirLeft",
+        _ => "terminal.splitDirRight",
+    };
+    t(state.language, key)
+}
+
+fn split_arrow(direction: &str) -> &'static str {
+    match direction {
+        "up" => "↑",
+        "down" => "↓",
+        "left" => "←",
+        _ => "→",
+    }
+}
+
+fn split_direction_at(x: f32, y: f32, w: f32, h: f32) -> &'static str {
+    let dx = x - w * 0.5;
+    let dy = y - h * 0.5;
+    if dx.abs() > dy.abs() {
+        if dx < 0.0 { "left" } else { "right" }
+    } else if dy < 0.0 {
+        "up"
+    } else {
+        "down"
+    }
+}
+
+fn add_pane_key_direction(key: &rune::Key) -> Option<&'static str> {
+    match key {
+        rune::Key::Up => Some("up"),
+        rune::Key::Down => Some("down"),
+        rune::Key::Left => Some("left"),
+        rune::Key::Right => Some("right"),
+        _ => None,
+    }
+}
+
+fn add_pane_button(state: &AppState, tokens: AdloTokens, prefix: &str, _center: bool) -> El {
+    // A split keeps its trigger focusable while the new PTY starts. The menu
+    // closes on activation and returns focus here; disabling the button in
+    // the same commit would drop that focus to the composer instead.
+    let enabled = host_session(state, prefix).is_some()
+        && (!state.terminal.creating || state.terminal.split_pending.is_some());
+    let menu_open = state.terminal.add_pane_menu_open_for(prefix);
+    let label = t(state.language, "terminal.addPane");
+    let mut button = row()
+        .key(format!("{prefix}-add-pane"))
+        .role("button")
+        .label(label.to_string())
+        .focusable(enabled)
+        .disabled(!enabled)
+        .size(28.0, 28.0)
+        .items_center()
+        .justify_center()
+        .radius(3.0)
+        .fill(if menu_open {
+            tokens.pressed
+        } else {
+            rune::Color::TRANSPARENT
+        })
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .layer_opacity(if enabled { 1.0 } else { 0.45 })
+        .child(icon(&icons::ADD_TERMINAL, 14.0).color(tokens.text_secondary));
+    if enabled {
+        let hover_prefix = prefix.to_string();
+        button = button.on_pointer_move_local(move |s: &mut AppState, ev, _tx| {
+            let direction = split_direction_at(ev.x, ev.y, ev.w, ev.h).to_string();
+            let rect = [ev.window_x - ev.x, ev.window_y - ev.y, ev.w, ev.h];
+            dispatch(
+                s,
+                Action::TerminalSetAddPaneHover {
+                    prefix: hover_prefix.clone(),
+                    direction: Some(direction),
+                    rect: Some(rect),
+                },
+            );
+        });
+        let press_prefix = prefix.to_string();
+        button = button.on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+            let Some(point) = tx.press_point() else {
+                dispatch(
+                    s,
+                    Action::TerminalToggleAddPaneMenu {
+                        prefix: press_prefix.clone(),
+                    },
+                );
+                if s.terminal.add_pane_menu_open_for(&press_prefix) {
+                    tx.focus(format!("{press_prefix}-add-pane-up"), true);
+                }
+                return;
+            };
+            let direction = split_direction_at(point.x, point.y, point.w, point.h).to_string();
+            dispatch(
+                s,
+                Action::TerminalAddPane {
+                    prefix: press_prefix.clone(),
+                    direction,
+                },
+            );
+        });
+    }
+    button
+}
+
+fn add_pane_menu(state: &AppState, tokens: AdloTokens, prefix: &str, center: bool) -> El {
+    let language = state.language;
+    let mut menu = col()
+        .key(format!("{prefix}-add-pane-menu"))
+        .role("menu")
+        .label(t(language, "terminal.addPane").to_string())
+        .anchored(
+            if center {
+                format!("{prefix}-toolbar")
+            } else {
+                format!("{prefix}-add-pane")
+            },
+            rune::Side::Bottom,
+            if center {
+                rune::Align::Start
+            } else {
+                rune::Align::End
+            },
+            5.0,
+        )
+        .w(244.0)
+        .padding(7.0)
+        .gap(2.0)
+        .radius(6.0)
+        .fill(tokens.card)
+        .border(1.0, tokens.border)
+        .shadow(10.0, 15.0, rune::Color::BLACK.alpha(0.35));
+    for direction in ["up", "down", "left", "right"] {
+        let title = split_title(state, direction);
+        let shortcut = split_shortcut(direction);
+        let item_prefix = prefix.to_string();
+        let item_direction = direction.to_string();
+        let item = row()
+            .key(format!("{prefix}-add-pane-{direction}"))
+            .role("menuitem")
+            .label(format!("{title} ({shortcut})"))
+            .focusable(true)
+            .w_full()
+            .h(31.0)
+            .min_h(31.0)
+            .px(8.0)
+            .gap(8.0)
+            .items_center()
+            .radius(2.0)
+            .hover_fill(tokens.hover)
+            .focus_fill(tokens.hover)
+            .child(txt(split_arrow(direction), tokens.text_secondary, 14.0, 400.0).w(18.0))
+            .child(txt(title, tokens.text, 12.0, 400.0).grow(1.0).truncate())
+            .child(
+                row()
+                    .h(19.0)
+                    .min_h(19.0)
+                    .px(6.0)
+                    .items_center()
+                    .radius(2.0)
+                    .border(1.0, tokens.border_subtle)
+                    .fill(tokens.surface)
+                    .child(
+                        rune::text(shortcut.to_string())
+                            .font(TextStyle::new(10.0, 400.0).mono())
+                            .color(tokens.text_secondary),
+                    ),
+            )
+            .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+                dispatch(
+                    s,
+                    Action::TerminalAddPane {
+                        prefix: item_prefix.clone(),
+                        direction: item_direction.clone(),
+                    },
+                );
+                tx.focus(format!("{item_prefix}-add-pane"), true);
+            });
+        menu = menu.child(item);
+    }
+    menu
+}
+
+fn add_pane_tooltip(state: &AppState, tokens: AdloTokens, prefix: &str) -> Option<El> {
+    let (host, direction, _) = state.terminal.add_pane_hover.as_ref()?;
+    if host != prefix || state.terminal.add_pane_menu_open_for(prefix) {
+        return None;
+    }
+    let title = split_title(state, direction);
+    let shortcut = split_shortcut(direction);
+    let token = split_dir_token(state, direction);
+    let arrow = split_arrow(direction);
+    let compat_bg = if tokens.dark {
+        rune::Color::srgb(0x60a5fa).alpha(0.08)
+    } else {
+        rune::Color::srgb(0x2563eb).alpha(0.08)
+    };
+    let compat_fg = if tokens.dark {
+        rune::Color::srgb(0x6691c6)
+    } else {
+        rune::Color::srgb(0x3c68ca)
+    };
+    let plain = |value: &str| {
+        rune::text(value.to_string())
+            .font(TextStyle::new(12.0, 400.0))
+            .color(tokens.text)
+    };
+    let highlighted = |value: &str| {
+        row()
+            .h(16.0)
+            .min_h(16.0)
+            .px(3.0)
+            .items_center()
+            .radius(0.0)
+            .fill(compat_bg)
+            .child(
+                rune::text(value.to_string())
+                    .font(TextStyle::new(12.0, 400.0))
+                    .color(compat_fg),
+            )
+    };
+    let mut content = row().h(34.0).min_h(34.0).px(12.0).gap(0.0).items_center();
+    if let Some(index) = title.find(token) {
+        if index > 0 {
+            content = content.child(plain(&title[..index]));
+        }
+        content = content.child(highlighted(token).mx(2.0));
+        let rest = &title[index + token.len()..];
+        if !rest.is_empty() {
+            content = content.child(plain(rest));
+        }
+    } else {
+        content = content.child(plain(title));
+    }
+    content = content.child(plain(" · "));
+    if let Some(index) = shortcut.find(arrow) {
+        if index > 0 {
+            content = content.child(plain(&shortcut[..index]));
+        }
+        content = content.child(highlighted(arrow).ml(2.0));
+        let rest = &shortcut[index + arrow.len()..];
+        if !rest.is_empty() {
+            content = content.child(plain(rest));
+        }
+    } else {
+        content = content.child(plain(shortcut));
+    }
+    Some(
+        content
+            .key(format!("{prefix}-add-pane-tooltip"))
+            .role("tooltip")
+            .label(format!("{title} · {shortcut}"))
+            .anchored(
+                format!("{prefix}-add-pane"),
+                rune::Side::Bottom,
+                rune::Align::Center,
+                8.0,
+            )
+            .radius(7.0)
+            .max_w(280.0)
+            .fill(if tokens.dark {
+                rune::Color::srgb(0x2a2d33)
+            } else {
+                rune::Color::srgb(0xf4f5f8)
+            }),
+    )
+}
+
+fn terminal_add_pane_key(
+    state: &mut AppState,
+    event: &rune::KeyEvent,
+    prefix: &str,
+    tx: &mut rune::Tx,
+) -> bool {
+    let button_key = format!("{prefix}-add-pane");
+    if state.terminal.add_pane_menu_open_for(prefix) {
+        if event.key == rune::Key::Escape {
+            dispatch(state, Action::TerminalCloseAddPaneMenu);
+            tx.focus(button_key, true);
+            return true;
+        }
+        if matches!(event.key, rune::Key::Up | rune::Key::Down) {
+            let keys = ["up", "down", "left", "right"]
+                .map(|direction| format!("{prefix}-add-pane-{direction}"));
+            let index = tx
+                .focused()
+                .and_then(|focused| keys.iter().position(|key| key == focused))
+                .unwrap_or(0);
+            let next = if event.key == rune::Key::Up {
+                (index + 3) % 4
+            } else {
+                (index + 1) % 4
+            };
+            tx.focus(keys[next].clone(), true);
+            return true;
+        }
+        let activate = event.key == rune::Key::Enter
+            || matches!(&event.key, rune::Key::Text(text) if text == " ");
+        if activate {
+            let direction = tx
+                .focused()
+                .and_then(|focused| {
+                    ["up", "down", "left", "right"]
+                        .iter()
+                        .find(|direction| *focused == format!("{prefix}-add-pane-{direction}"))
+                })
+                .copied()
+                .unwrap_or("up");
+            dispatch(
+                state,
+                Action::TerminalAddPane {
+                    prefix: prefix.to_string(),
+                    direction: direction.to_string(),
+                },
+            );
+            tx.focus(button_key, true);
+            return true;
+        }
+        return false;
+    }
+    if let Some(direction) = add_pane_key_direction(&event.key) {
+        let modifier_free =
+            !event.mods.alt && !event.mods.shift && !event.mods.ctrl && !event.mods.cmd;
+        let button_focused = tx.focused() == Some(button_key.as_str());
+        if modifier_free && button_focused {
+            dispatch(
+                state,
+                Action::TerminalAddPane {
+                    prefix: prefix.to_string(),
+                    direction: direction.to_string(),
+                },
+            );
+            return true;
+        }
+        let shortcut = event.mods.alt
+            && event.mods.shift
+            && !event.mods.ctrl
+            && !event.mods.cmd
+            && !tx.text_focused();
+        if shortcut && host_session(state, prefix).is_some() {
+            dispatch(
+                state,
+                Action::TerminalAddPane {
+                    prefix: prefix.to_string(),
+                    direction: direction.to_string(),
+                },
+            );
+            return true;
+        }
+    }
+    let activate =
+        event.key == rune::Key::Enter || matches!(&event.key, rune::Key::Text(text) if text == " ");
+    if activate && tx.focused() == Some(button_key.as_str()) {
+        dispatch(
+            state,
+            Action::TerminalToggleAddPaneMenu {
+                prefix: prefix.to_string(),
+            },
+        );
+        if state.terminal.add_pane_menu_open_for(prefix) {
+            tx.focus(format!("{prefix}-add-pane-up"), true);
+        }
+        return true;
+    }
+    if event.key == rune::Key::Escape
+        && state
+            .terminal
+            .add_pane_hover
+            .as_ref()
+            .is_some_and(|(host, _, _)| host == prefix)
+    {
+        dispatch(
+            state,
+            Action::TerminalSetAddPaneHover {
+                prefix: prefix.to_string(),
+                direction: None,
+                rect: None,
+            },
+        );
+        return true;
+    }
+    false
+}
+
+fn terminal_add_pane_pointer_move(state: &mut AppState, event: &rune::PointerEvent, prefix: &str) {
+    let Some((host, _, rect)) = state.terminal.add_pane_hover.as_ref() else {
+        return;
+    };
+    if host != prefix {
+        return;
+    }
+    let inside = event.window_x >= rect[0]
+        && event.window_y >= rect[1]
+        && event.window_x <= rect[0] + rect[2]
+        && event.window_y <= rect[1] + rect[3];
+    if !inside {
+        dispatch(
+            state,
+            Action::TerminalSetAddPaneHover {
+                prefix: prefix.to_string(),
+                direction: None,
+                rect: None,
+            },
+        );
+    }
+}
+
+pub(crate) fn terminal_add_pane_pointer_move_any(state: &mut AppState, event: &rune::PointerEvent) {
+    let Some((prefix, _, rect)) = state.terminal.add_pane_hover.as_ref() else {
+        return;
+    };
+    let inside = event.window_x >= rect[0]
+        && event.window_y >= rect[1]
+        && event.window_x <= rect[0] + rect[2]
+        && event.window_y <= rect[1] + rect[3];
+    if !inside {
+        let prefix = prefix.clone();
+        dispatch(
+            state,
+            Action::TerminalSetAddPaneHover {
+                prefix,
+                direction: None,
+                rect: None,
+            },
+        );
+    }
+}
+
 fn text_toggle(
     tokens: AdloTokens,
     key: &str,
@@ -616,7 +1067,6 @@ fn right_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     let split_pending = t(language, "terminal.splitPending");
     let nav_label = t(language, "terminal.navigatorToggle");
     let auto_label = t(language, "terminal.autoLayout");
-    let add_label = t(language, "terminal.addPane");
     let custom_label = t(language, "terminal.customLayout");
     let host_tab = host_tab_id(state, prefix);
     row()
@@ -655,7 +1105,7 @@ fn right_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             tokens,
             IconButton {
                 key: &format!("{prefix}-auto-layout"),
-                glyph: &icons::PANELS_EXPAND,
+                glyph: &icons::AUTO_LAYOUT,
                 label: auto_label,
                 help: auto_label,
                 enabled: host_tab.is_some(),
@@ -671,26 +1121,7 @@ fn right_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 }
             },
         ))
-        .child(icon_button(
-            tokens,
-            IconButton {
-                key: &format!("{prefix}-add-pane"),
-                glyph: &icons::PLUS,
-                label: add_label,
-                help: add_label,
-                enabled: host_session(state, prefix).is_some() && !state.terminal.creating,
-                active: false,
-                size: 28.0,
-            },
-            |s: &mut AppState| {
-                dispatch(
-                    s,
-                    Action::TerminalSplitSession {
-                        direction: "right".to_string(),
-                    },
-                );
-            },
-        ))
+        .child(add_pane_button(state, tokens, prefix, false))
         .child(icon_button(
             tokens,
             IconButton {
@@ -734,7 +1165,6 @@ fn center_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     let language = state.language;
     let split_pending = t(language, "terminal.splitPending");
     let auto_label = t(language, "terminal.autoLayout");
-    let add_label = t(language, "terminal.addPane");
     let custom_label = t(language, "terminal.customLayout");
     let host_tab = host_tab_id(state, prefix);
     row()
@@ -754,7 +1184,7 @@ fn center_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             tokens,
             IconButton {
                 key: &format!("{prefix}-auto-layout"),
-                glyph: &icons::PANELS_EXPAND,
+                glyph: &icons::AUTO_LAYOUT,
                 label: auto_label,
                 help: auto_label,
                 enabled: host_tab.is_some(),
@@ -770,26 +1200,7 @@ fn center_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 }
             },
         ))
-        .child(icon_button(
-            tokens,
-            IconButton {
-                key: &format!("{prefix}-add-pane"),
-                glyph: &icons::PLUS,
-                label: add_label,
-                help: add_label,
-                enabled: host_session(state, prefix).is_some() && !state.terminal.creating,
-                active: false,
-                size: 28.0,
-            },
-            |s: &mut AppState| {
-                dispatch(
-                    s,
-                    Action::TerminalSplitSession {
-                        direction: "right".to_string(),
-                    },
-                );
-            },
-        ))
+        .child(add_pane_button(state, tokens, prefix, true))
         .child(icon_button(
             tokens,
             IconButton {
@@ -2258,14 +2669,28 @@ fn split_pane_view(
         } else {
             0
         };
+        let screen_key = format!("{prefix}-pane-{session_id}-screen");
+        let screen_focus = screen_key.clone();
+        let focus_pane = session_id.to_string();
         let mut lines = col()
-            .key(format!("{prefix}-pane-{session_id}-screen"))
+            .key(screen_key)
             .w_full()
             .grow(1.0)
             .min_h(0.0)
             .gap(0.0)
             .padding(8.0)
-            .scroll(ScrollSpec::stick_bottom());
+            .scroll(ScrollSpec::stick_bottom())
+            .focusable(true)
+            .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+                tx.focus(screen_focus.clone(), true);
+                dispatch(
+                    s,
+                    Action::TerminalFocusPane {
+                        session_id: focus_pane.clone(),
+                        center,
+                    },
+                );
+            });
         for (index, line) in snapshot
             .scrollback
             .iter()
@@ -2361,6 +2786,15 @@ fn split_pane_view(
             .gap(0.0)
             .outline(1.0, -1.0, tokens.text)
             .child(pane);
+    }
+    if state.terminal.add_pane_focus_pending.as_deref() == Some(prefix) {
+        let focus_prefix = prefix.to_string();
+        pane = pane.on_mount(move |s: &mut AppState, tx: &mut rune::Tx| {
+            if s.terminal.add_pane_focus_pending.as_deref() == Some(focus_prefix.as_str()) {
+                s.terminal.add_pane_focus_pending = None;
+                tx.focus(format!("{focus_prefix}-add-pane"), true);
+            }
+        });
     }
     pane
 }
@@ -2813,14 +3247,33 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         } else {
             0
         };
+        let screen_key = format!("{prefix}-screen");
+        let screen_focus = screen_key.clone();
+        let center_host = prefix == "center-terminal";
+        let focus_session = active_session
+            .map(|session| session.session_id.clone())
+            .unwrap_or_default();
         let mut lines = col()
-            .key(format!("{prefix}-screen"))
+            .key(screen_key)
             .w_full()
             .grow(1.0)
             .min_h(0.0)
             .gap(0.0)
             .padding(8.0)
-            .scroll(ScrollSpec::stick_bottom());
+            .scroll(ScrollSpec::stick_bottom())
+            .focusable(true)
+            .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+                tx.focus(screen_focus.clone(), true);
+                if !focus_session.is_empty() {
+                    dispatch(
+                        s,
+                        Action::TerminalFocusPane {
+                            session_id: focus_session.clone(),
+                            center: center_host,
+                        },
+                    );
+                }
+            });
         for (index, line) in snapshot
             .scrollback
             .iter()
@@ -2992,6 +3445,28 @@ pub fn view(state: &AppState, tokens: AdloTokens) -> El {
         );
         root = root.child(group_menu(state, tokens, prefix));
     }
+    if state.terminal.add_pane_menu_open_for(prefix) {
+        root = root.child(
+            el().key(format!("{prefix}-add-pane-menu-scrim"))
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .on_press(|s: &mut AppState| dispatch(s, Action::TerminalCloseAddPaneMenu)),
+        );
+        root = root.child(add_pane_menu(state, tokens, prefix, false));
+    }
+    if let Some(tooltip) = add_pane_tooltip(state, tokens, prefix) {
+        root = root.child(tooltip);
+    }
+    let key_prefix = prefix.to_string();
+    let pointer_prefix = prefix.to_string();
+    root = root
+        .on_key_preview(move |s: &mut AppState, event, tx| {
+            terminal_add_pane_key(s, event, &key_prefix, tx)
+        })
+        .on_pointer_move_local(move |s: &mut AppState, event, _tx| {
+            terminal_add_pane_pointer_move(s, &event, &pointer_prefix);
+        });
     root
 }
 
@@ -3203,5 +3678,27 @@ pub fn center_view(state: &AppState, tokens: AdloTokens) -> El {
         );
         root = root.child(more_menu(state, tokens, prefix));
     }
+    if state.terminal.add_pane_menu_open_for(prefix) {
+        root = root.child(
+            el().key(format!("{prefix}-add-pane-menu-scrim"))
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .on_press(|s: &mut AppState| dispatch(s, Action::TerminalCloseAddPaneMenu)),
+        );
+        root = root.child(add_pane_menu(state, tokens, prefix, true));
+    }
+    if let Some(tooltip) = add_pane_tooltip(state, tokens, prefix) {
+        root = root.child(tooltip);
+    }
+    let key_prefix = prefix.to_string();
+    let pointer_prefix = prefix.to_string();
+    root = root
+        .on_key_preview(move |s: &mut AppState, event, tx| {
+            terminal_add_pane_key(s, event, &key_prefix, tx)
+        })
+        .on_pointer_move_local(move |s: &mut AppState, event, _tx| {
+            terminal_add_pane_pointer_move(s, &event, &pointer_prefix);
+        });
     root
 }

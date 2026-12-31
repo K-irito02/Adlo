@@ -209,6 +209,16 @@ const SCENES = {
     'center-terminal-pane-term-split-fixture-2-line-1', 'center-terminal-pane-term-split-fixture-2-move-handle',
     'center-terminal-input', 'center-terminal-send',
   ],
+  'terminal-add-pane-menu': [
+    'center-terminal-toolbar', 'center-terminal-add-pane', 'center-terminal-add-pane-menu',
+    'center-terminal-add-pane-up', 'center-terminal-add-pane-down',
+    'center-terminal-add-pane-left', 'center-terminal-add-pane-right',
+    'center-terminal-split-body', 'center-terminal-input', 'center-terminal-send',
+  ],
+  'terminal-add-pane-tooltip': [
+    'center-terminal-toolbar', 'center-terminal-add-pane', 'center-terminal-add-pane-tooltip',
+    'center-terminal-body', 'center-terminal-screen', 'center-terminal-input', 'center-terminal-send',
+  ],
   'settings-general': [
     'settings-general', 'theme-system', 'theme-light', 'theme-dark', 'language-zh-CN',
     'language-en-US', 'settings-reset', ...['general', 'workspace', 'storage', 'shortcuts', 'terminal',

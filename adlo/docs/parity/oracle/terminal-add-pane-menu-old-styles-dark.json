@@ -1,0 +1,88 @@
+{
+  "url": "http://127.0.0.1:5175/",
+  "theme": "dark",
+  "reducedMotion": false,
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "results": [
+    {
+      "selector": ".adl-terminal-add-pane__menu",
+      "values": {
+        "width": "244px",
+        "height": "144px",
+        "left": "0px",
+        "top": "36px",
+        "padding": "6px",
+        "gap": "2px",
+        "background-color": "rgb(26, 26, 26)",
+        "border": "1px solid rgba(255, 255, 255, 0.14)",
+        "border-radius": "6px",
+        "box-shadow": "rgba(0, 0, 0, 0.35) 0px 10px 15px -3px, rgba(0, 0, 0, 0.2) 0px 4px 6px -4px",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "16px",
+        "line-height": "24px",
+        "display": "flex"
+      }
+    },
+    {
+      "selector": ".adl-terminal-add-pane__menu-item",
+      "values": {
+        "width": "230px",
+        "height": "31px",
+        "left": "auto",
+        "top": "auto",
+        "padding": "6px 8px",
+        "gap": "8px",
+        "background-color": "rgba(255, 255, 255, 0.08)",
+        "border": "0px none rgb(216, 216, 216)",
+        "border-radius": "2px",
+        "box-shadow": "rgba(255, 255, 255, 0.24) 0px 0px 0px 1px inset",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "12px",
+        "line-height": "18px",
+        "display": "flex"
+      }
+    },
+    {
+      "selector": ".adl-terminal-add-pane__kbd",
+      "values": {
+        "width": "78.4531px",
+        "height": "19px",
+        "left": "auto",
+        "top": "auto",
+        "padding": "1px 6px",
+        "gap": "normal",
+        "background-color": "rgba(255, 255, 255, 0.04)",
+        "border": "1px solid rgba(255, 255, 255, 0.08)",
+        "border-radius": "2px",
+        "box-shadow": "none",
+        "color": "rgb(154, 154, 154)",
+        "font-size": "10px",
+        "line-height": "15px",
+        "display": "block"
+      }
+    },
+    {
+      "selector": ".adl-terminal-add-pane__btn.is-open",
+      "values": {
+        "width": "30px",
+        "height": "30px",
+        "left": "0px",
+        "top": "0px",
+        "padding": "0px",
+        "gap": "normal",
+        "background-color": "rgba(255, 255, 255, 0.08)",
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "border-radius": "0px",
+        "box-shadow": "none",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "16px",
+        "line-height": "24px",
+        "display": "flex"
+      }
+    }
+  ],
+  "screenshot": "E:\\AI-DIGITAL-LIFE\\SourceWorkspace-worktrees\\slot-1\\adlo\\docs\\parity\\oracle\\terminal-add-pane-menu-old-dark.png"
+}

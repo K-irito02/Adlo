@@ -36,6 +36,16 @@ stroke_icon!(
     "adlo-plus",
     r#"<path d="M12 5v14"/><path d="M5 12h14"/>"#
 );
+/// Legacy "add terminal" icon: a small center pane with four inward arrows.
+pub static ADD_TERMINAL: Icon = Icon::svg(
+    "adlo-add-terminal",
+    r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8.4" y="8.4" width="7.2" height="7.2" rx="1.6"/><path d="M12 2.4v3.2M10.4 4 12 5.6l1.6-1.6M12 21.6v-3.2M10.4 20 12 18.4l1.6 1.6M2.4 12h3.2M4 10.4 5.6 12 4 13.6M21.6 12h-3.2M20 10.4 18.4 12l1.6 1.6"/></svg>"#,
+);
+/// Legacy "restore automatic layout" icon: framing corners around a 2x2 grid.
+pub static AUTO_LAYOUT: Icon = Icon::svg(
+    "adlo-auto-layout",
+    r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V5a2 2 0 0 1 2-2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M21 16v3a2 2 0 0 1-2 2h-3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><rect x="7.2" y="7.2" width="4.2" height="4.2" rx="0.9"/><rect x="12.6" y="7.2" width="4.2" height="4.2" rx="0.9"/><rect x="7.2" y="12.6" width="4.2" height="4.2" rx="0.9"/><rect x="12.6" y="12.6" width="4.2" height="4.2" rx="0.9"/></svg>"#,
+);
 stroke_icon!(
     FOLDER_PLUS,
     "adlo-folder-plus",

@@ -782,6 +782,32 @@ pub fn scene_terminal_split_free(state: &mut AppState) {
     );
 }
 
+/// R4b add-pane keyboard menu fixture: the center terminal shows the four
+/// direction choices anchored under its toolbar button.
+pub fn scene_terminal_add_pane_menu(state: &mut AppState) {
+    scene_terminal_split(state);
+    state.terminal.close_more_menu();
+    state.terminal.close_tab_menu();
+    state.terminal.selector_menu_open = false;
+    state.terminal.add_pane_hover = None;
+    state.terminal.add_pane_menu_host = Some("center-terminal".into());
+}
+
+/// R4b add-pane hover fixture: hovering the left wedge of the center add
+/// button shows its directional tooltip while the split layout stays idle.
+pub fn scene_terminal_add_pane_tooltip(state: &mut AppState) {
+    scene_center_terminal(state);
+    state.terminal.close_more_menu();
+    state.terminal.close_tab_menu();
+    state.terminal.selector_menu_open = false;
+    state.terminal.add_pane_menu_host = None;
+    state.terminal.add_pane_hover = Some((
+        "center-terminal".into(),
+        "left".into(),
+        [0.0, 0.0, 28.0, 28.0],
+    ));
+}
+
 /// R1 left-bar fixture with real-shape clipboard and sysmon payloads. This is
 /// deterministic test data only; production entries come from the server.
 pub fn scene_leftbar(state: &mut AppState) {

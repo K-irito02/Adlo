@@ -319,6 +319,19 @@ pub enum Action {
     TerminalToggleMoreMenu {
         prefix: String,
     },
+    TerminalToggleAddPaneMenu {
+        prefix: String,
+    },
+    TerminalSetAddPaneHover {
+        prefix: String,
+        direction: Option<String>,
+        rect: Option<[f32; 4]>,
+    },
+    TerminalCloseAddPaneMenu,
+    TerminalAddPane {
+        prefix: String,
+        direction: String,
+    },
     TerminalOpenTabMenu {
         session_id: String,
         x: f32,
@@ -348,6 +361,10 @@ pub enum Action {
     TerminalCenterReturnToPanel(String),
     TerminalSplitSession {
         direction: String,
+    },
+    TerminalSplitSessionAt {
+        direction: String,
+        center: bool,
     },
     TerminalFocusPane {
         session_id: String,
@@ -756,12 +773,19 @@ fn terminal_host_tab_id(state: &AppState, host: &str) -> Option<String> {
 }
 
 fn begin_terminal_split(state: &mut AppState, direction: &str) -> Vec<Effect> {
-    if state.terminal.creating || !matches!(direction, "up" | "down" | "left" | "right") {
-        return Vec::new();
-    }
     let Some(host) = crate::features::terminal::view::active_host(state) else {
         return Vec::new();
     };
+    begin_terminal_split_at(state, host, direction)
+}
+
+fn begin_terminal_split_at(state: &mut AppState, host: &str, direction: &str) -> Vec<Effect> {
+    if state.terminal.creating || !matches!(direction, "up" | "down" | "left" | "right") {
+        return Vec::new();
+    }
+    if !matches!(host, "center-terminal" | "terminal") {
+        return Vec::new();
+    }
     let Some(session) = crate::features::terminal::view::host_session(state, host).cloned() else {
         return Vec::new();
     };
@@ -3727,6 +3751,8 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::TerminalToggleMoreMenu { prefix } => {
             finish_terminal_rename(state, true);
             state.terminal.selector_menu_open = false;
+            state.terminal.close_add_pane_menu();
+            state.terminal.add_pane_hover = None;
             state.terminal.close_tab_menu();
             if state.terminal.more_menu_open_for(&prefix) {
                 state.terminal.close_more_menu();
@@ -3736,6 +3762,65 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 state.terminal.more_menu_host = Some(prefix);
             }
             Vec::new()
+        }
+        Action::TerminalToggleAddPaneMenu { prefix } => {
+            finish_terminal_rename(state, true);
+            state.terminal.selector_menu_open = false;
+            state.terminal.close_more_menu();
+            state.terminal.close_tab_menu();
+            state.terminal.add_pane_hover = None;
+            if state.terminal.add_pane_menu_open_for(&prefix) {
+                state.terminal.close_add_pane_menu();
+            } else if crate::features::terminal::view::host_session(state, &prefix).is_some()
+                && !state.terminal.creating
+            {
+                state.terminal.add_pane_menu_host = Some(prefix);
+            }
+            Vec::new()
+        }
+        Action::TerminalSetAddPaneHover {
+            prefix,
+            direction,
+            rect,
+        } => {
+            let valid = matches!(direction.as_deref(), Some("up" | "down" | "left" | "right"));
+            if valid
+                && !state.terminal.add_pane_menu_open_for(&prefix)
+                && crate::features::terminal::view::host_session(state, &prefix).is_some()
+                && !state.terminal.creating
+            {
+                state.terminal.add_pane_hover = Some((
+                    prefix,
+                    direction.unwrap_or_default(),
+                    rect.unwrap_or([0.0; 4]),
+                ));
+            } else if state
+                .terminal
+                .add_pane_hover
+                .as_ref()
+                .is_some_and(|(host, _, _)| *host == prefix)
+            {
+                state.terminal.add_pane_hover = None;
+            }
+            Vec::new()
+        }
+        Action::TerminalCloseAddPaneMenu => {
+            state.terminal.close_add_pane_menu();
+            Vec::new()
+        }
+        Action::TerminalAddPane { prefix, direction } => {
+            state.terminal.close_add_pane_menu();
+            state.terminal.add_pane_hover = None;
+            let host = if prefix == "center-terminal" {
+                "center-terminal"
+            } else {
+                "terminal"
+            };
+            let effects = begin_terminal_split_at(state, host, &direction);
+            if state.terminal.split_pending.is_some() {
+                state.terminal.add_pane_focus_pending = Some(prefix);
+            }
+            effects
         }
         Action::TerminalOpenTabMenu { session_id, x, y } => {
             finish_terminal_rename(state, true);
@@ -4138,6 +4223,14 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             effects
         }
         Action::TerminalSplitSession { direction } => begin_terminal_split(state, &direction),
+        Action::TerminalSplitSessionAt { direction, center } => {
+            let host = if center {
+                "center-terminal"
+            } else {
+                "terminal"
+            };
+            begin_terminal_split_at(state, host, &direction)
+        }
         Action::TerminalFocusPane { session_id, center } => {
             let tab_root = state.terminal.tab_id_for_session(&session_id);
             let pane = session_id.clone();
@@ -5192,6 +5285,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.center_create_pending = false;
             state.terminal.center_create_tab_id = None;
             state.terminal.split_pending = None;
+            state.terminal.add_pane_focus_pending = None;
             recompute_center_chooser(state);
             state.terminal.error = Some(message.clone());
             toast(state, ToastKind::Error, message);
