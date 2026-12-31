@@ -289,6 +289,14 @@ pub enum Action {
     TerminalCloseTabMenu,
     TerminalTogglePaneBorders,
     TerminalToggleActiveHighlight,
+    TerminalToggleSearch {
+        prefix: Option<String>,
+    },
+    TerminalCloseSearch,
+    TerminalSearchQueryChanged,
+    TerminalSearchStep {
+        backwards: bool,
+    },
     TerminalFontIncrease,
     TerminalFontDecrease,
     TerminalFontReset,
@@ -581,6 +589,7 @@ fn begin_terminal_create_target(
     }
     state.terminal.selector_menu_open = false;
     state.terminal.close_more_menu();
+    state.terminal.close_search();
     state.terminal.auto_started = true;
     if state.base_url.is_none() {
         state.terminal.error = Some(i18n::t(state.language, "terminal.offline").to_string());
@@ -1158,6 +1167,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::CenterOpenTerminal => {
             state.terminal.close_more_menu();
+            state.terminal.close_search();
             state.terminal.center_chooser_open = true;
             let active_index = state
                 .shell
@@ -1212,6 +1222,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::CenterTabSelect(id) => {
             state.terminal.close_more_menu();
+            state.terminal.close_search();
             if state.shell.center_tabs.iter().any(|tab| tab.id == id) {
                 state.shell.center_active_tab_id = Some(id);
             }
@@ -1219,6 +1230,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::CenterTabClose(id) => {
             state.terminal.close_more_menu();
+            state.terminal.close_search();
             let Some(index) = state.shell.center_tabs.iter().position(|tab| tab.id == id) else {
                 return Vec::new();
             };
@@ -1241,6 +1253,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::CenterTabReorder { id, to_index } => {
             state.terminal.close_more_menu();
+            state.terminal.close_search();
             let Some(from) = state.shell.center_tabs.iter().position(|tab| tab.id == id) else {
                 return Vec::new();
             };
@@ -2641,6 +2654,57 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.display.show_pane_borders = !state.terminal.display.show_pane_borders;
             persist_ui(state)
         }
+        Action::TerminalToggleSearch { prefix } => {
+            let host = prefix
+                .or_else(|| crate::features::terminal::view::active_host(state).map(str::to_owned));
+            let Some(host) = host else {
+                return Vec::new();
+            };
+            finish_terminal_rename(state, true);
+            if state.terminal.search_open_for(&host) {
+                state.terminal.close_search();
+            } else {
+                state.terminal.selector_menu_open = false;
+                state.terminal.close_more_menu();
+                state.terminal.close_tab_menu();
+                state.terminal.search_open = true;
+                state.terminal.search_host = Some(host);
+                state.terminal.search_input = rune::TextEdit::default();
+                state.terminal.search_current = 0;
+                state.terminal.search_index_query.clear();
+            }
+            Vec::new()
+        }
+        Action::TerminalCloseSearch => {
+            state.terminal.close_search();
+            Vec::new()
+        }
+        Action::TerminalSearchQueryChanged => {
+            state.terminal.search_current = 0;
+            state.terminal.search_index_query = state.terminal.search_input.text.clone();
+            Vec::new()
+        }
+        Action::TerminalSearchStep { backwards } => {
+            if !state.terminal.search_open {
+                return Vec::new();
+            }
+            let query = state.terminal.search_input.text.clone();
+            let matches = state.terminal.search_matches();
+            if matches.is_empty() {
+                state.terminal.search_current = 0;
+                state.terminal.search_index_query = query;
+                return Vec::new();
+            }
+            let current = state.terminal.search_effective_current();
+            let next = if backwards {
+                (current + matches.len() - 1) % matches.len()
+            } else {
+                (current + 1) % matches.len()
+            };
+            state.terminal.search_current = next;
+            state.terminal.search_index_query = query;
+            Vec::new()
+        }
         Action::TerminalToggleActiveHighlight => {
             state.terminal.display.show_active_highlight =
                 !state.terminal.display.show_active_highlight;
@@ -2684,6 +2748,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             };
             state.terminal.close_more_menu();
             state.terminal.close_tab_menu();
+            state.terminal.close_search();
             state.terminal.selector_menu_open = false;
             if state.base_url.is_none() {
                 state.terminal.error =
@@ -2771,6 +2836,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::TerminalCloseAll => {
             state.terminal.close_more_menu();
             state.terminal.close_tab_menu();
+            state.terminal.close_search();
             if state.terminal.sessions.is_empty() {
                 state.terminal.selector_menu_open = false;
                 return Vec::new();
@@ -2849,6 +2915,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.center_chooser_open = false;
             state.terminal.selector_menu_open = false;
             state.terminal.close_more_menu();
+            state.terminal.close_search();
             state.terminal.next_poll_at = None;
             persist_ui(state)
         }
@@ -2933,6 +3000,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.selector_menu_open = false;
             state.terminal.close_more_menu();
             state.terminal.close_tab_menu();
+            state.terminal.close_search();
             let needs_snapshot = !state.terminal.snapshots.contains_key(&session_id);
             state.terminal.loading = needs_snapshot;
             if let Some(active) = state.shell.center_active_tab_id.clone()
@@ -3012,6 +3080,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.selector_menu_open = false;
             state.terminal.close_more_menu();
             state.terminal.close_tab_menu();
+            state.terminal.close_search();
             state.terminal.loading = state.terminal.active_session().is_some()
                 && state.terminal.active_snapshot().is_none()
                 && state.terminal.running();
@@ -3336,6 +3405,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::PersistShell => persist_ui(state),
         Action::SelectTool(tool) => {
             state.terminal.close_more_menu();
+            state.terminal.close_search();
             state.shell.active_tool = tool;
             state.shell.title_menu = None;
             persist_ui(state)

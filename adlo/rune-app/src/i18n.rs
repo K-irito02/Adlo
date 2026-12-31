@@ -936,6 +936,8 @@ const ENTRIES: &[(&str, &str, &str)] = &[
     ("terminal.fontDecrease", "减小字号", "Decrease font size"),
     ("terminal.fontReset", "重置字号", "Reset font size"),
     ("terminal.killProcess", "杀死进程", "Kill process"),
+    ("terminal.searchLabel", "在终端中查找", "Find in terminal"),
+    ("terminal.searchPlaceholder", "查找", "Find"),
     (
         "terminal.killProcessHintTitle",
         "结束鼠标最近一次所点击的终端窗口",

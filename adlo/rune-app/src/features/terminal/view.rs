@@ -38,6 +38,29 @@ fn controls_viewport(state: &AppState, prefix: &str) -> bool {
     }
 }
 
+/// The terminal host that currently owns keyboard/focus chrome (center terminal
+/// wins over the right panel when both are visible).
+pub fn active_host(state: &AppState) -> Option<&'static str> {
+    if controls_viewport(state, "center-terminal") {
+        Some("center-terminal")
+    } else if controls_viewport(state, "terminal") {
+        Some("terminal")
+    } else {
+        None
+    }
+}
+
+fn search_target_key(state: &AppState, prefix: &str) -> Option<String> {
+    if !state.terminal.search_open_for(prefix) {
+        return None;
+    }
+    let matches = state.terminal.search_matches();
+    let current = state.terminal.search_effective_current();
+    matches
+        .get(current)
+        .map(|matched| format!("{prefix}-line-{}", matched.line))
+}
+
 #[cfg(test)]
 pub(crate) fn grid_for_rect(rect: [f32; 4]) -> (u16, u16) {
     grid_for_rect_with_font(rect, TERMINAL_FONT_SIZE_DEFAULT)
@@ -1436,6 +1459,88 @@ fn region_actions(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         ))
 }
 
+fn search_bar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
+    let language = state.language;
+    let terminal = &state.terminal;
+    let matches = terminal.search_matches();
+    let count = if terminal.search_input.text.trim().is_empty() {
+        String::new()
+    } else if matches.is_empty() {
+        "0/0".to_string()
+    } else {
+        format!(
+            "{}/{}",
+            terminal.search_effective_current() + 1,
+            matches.len()
+        )
+    };
+    let input_key = format!("{prefix}-search-input");
+    let focus_key = input_key.clone();
+    let key_prefix = prefix.to_string();
+    let input = text_input(&terminal.search_input, TextStyle::new(11.5, 400.0).mono())
+        .key(input_key.clone())
+        .label(t(language, "terminal.searchLabel").to_string())
+        .w_full()
+        .grow(1.0)
+        .min_w(0.0)
+        .h(20.0)
+        .min_h(20.0)
+        .padding(2.0)
+        .radius(0.0)
+        .fill(rune::Color::TRANSPARENT)
+        .border(0.0, rune::Color::TRANSPARENT)
+        .color(tokens.text)
+        .placeholder(t(language, "terminal.searchPlaceholder"), tokens.text_muted)
+        .on_edit(|s: &mut AppState| &mut s.terminal.search_input)
+        .on_input_change(|s: &mut AppState, _tx: &mut rune::Tx| {
+            dispatch(s, Action::TerminalSearchQueryChanged);
+        })
+        .on_input_key(
+            move |s: &mut AppState, event: &rune::KeyEvent, tx: &mut rune::Tx| {
+                if event.key == rune::Key::Escape {
+                    dispatch(s, Action::TerminalCloseSearch);
+                    tx.focus(format!("{key_prefix}-input"), true);
+                    true
+                } else if event.key == rune::Key::Enter {
+                    dispatch(
+                        s,
+                        Action::TerminalSearchStep {
+                            backwards: event.mods.shift,
+                        },
+                    );
+                    if let Some(key) = search_target_key(s, &key_prefix) {
+                        tx.scroll_into_view(key);
+                    }
+                    true
+                } else {
+                    false
+                }
+            },
+        )
+        .on_mount(move |_s: &mut AppState, tx: &mut rune::Tx| {
+            tx.focus(focus_key.clone(), true);
+        });
+    row()
+        .key(format!("{prefix}-search"))
+        .role("search")
+        .label(t(language, "terminal.searchLabel").to_string())
+        .pin(Some(8.0), Some(8.0), Some(20.0), None)
+        .px(8.0)
+        .py(4.0)
+        .gap(6.0)
+        .items_center()
+        .radius(6.0)
+        .fill(tokens.surface)
+        .border(1.0, tokens.border)
+        .shadow(8.0, 12.0, rune::Color::BLACK.alpha(0.28))
+        .child(input)
+        .child(
+            txt(count, tokens.text_secondary, 11.0, 400.0)
+                .key(format!("{prefix}-search-count"))
+                .min_w(40.0),
+        )
+}
+
 fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     let language = state.language;
     let terminal = &state.terminal;
@@ -1508,6 +1613,17 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         body = body.child(empty);
     } else if let Some(snapshot) = terminal.active_snapshot() {
         let font_size = terminal.display.font_size;
+        let search_active = terminal.search_open_for(prefix);
+        let search_matches = if search_active {
+            terminal.search_matches()
+        } else {
+            Vec::new()
+        };
+        let search_current = if search_active {
+            terminal.search_effective_current()
+        } else {
+            0
+        };
         let mut lines = col()
             .key(format!("{prefix}-screen"))
             .w_full()
@@ -1527,14 +1643,40 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             } else {
                 line.clone()
             };
-            lines = lines.child(
-                rune::text(value)
-                    .key(format!("{prefix}-line-{index}"))
-                    .font(TextStyle::new(screen_font_size(font_size), 400.0).mono())
-                    .color(tokens.text)
-                    .w_full()
-                    .min_h(screen_line_height(font_size)),
-            );
+            let highlights: Vec<rune::TextHighlight> = search_matches
+                .iter()
+                .enumerate()
+                .filter(|(_, matched)| matched.line == index)
+                .map(|(match_index, matched)| {
+                    let start_byte: usize =
+                        line.chars().take(matched.start).map(char::len_utf8).sum();
+                    let end_byte: usize = line.chars().take(matched.end).map(char::len_utf8).sum();
+                    let current = match_index == search_current;
+                    let mut highlight = rune::TextHighlight::new(
+                        start_byte..end_byte,
+                        if current {
+                            tokens.warning.alpha(0.55)
+                        } else {
+                            tokens.warning_soft
+                        },
+                    )
+                    .mark(true);
+                    if current {
+                        highlight = highlight.ring(tokens.accent_orange, 1.0);
+                    }
+                    highlight
+                })
+                .collect();
+            let mut line_el = rune::text(value)
+                .key(format!("{prefix}-line-{index}"))
+                .font(TextStyle::new(screen_font_size(font_size), 400.0).mono())
+                .color(tokens.text)
+                .w_full()
+                .min_h(screen_line_height(font_size));
+            if !highlights.is_empty() {
+                line_el = line_el.text_highlights(highlights);
+            }
+            lines = lines.child(line_el);
         }
         if controls_viewport(state, prefix) {
             lines = lines.on_layout(|s: &mut AppState, rect| {
@@ -1542,6 +1684,9 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             });
         }
         body = body.child(lines);
+        if terminal.search_open_for(prefix) {
+            body = body.child(search_bar(state, tokens, prefix));
+        }
         if snapshot.running {
             body = body.child(input_row(state, tokens, prefix));
         } else {

@@ -127,6 +127,11 @@ const SCENES = {
     'terminal-shell-option-wsl:Ubuntu-26.04',
     'terminal-workspace-option-0', 'terminal-workspace-option-1',
   ],
+  'terminal-search': [
+    'shell-root', 'rightpanel', 'terminal-panel', 'terminal-toolbar',
+    'terminal-screen', 'terminal-line-0', 'terminal-line-41', 'terminal-input',
+    'terminal-search', 'terminal-search-input', 'terminal-search-count',
+  ],
   'terminal-more-menu': [
     'shell-root', 'rightpanel', 'rightpanel-nav', 'tool-tab-terminal', 'terminal-panel',
     'terminal-toolbar', 'terminal-shell-pill', 'terminal-new', 'terminal-shell-toggle',

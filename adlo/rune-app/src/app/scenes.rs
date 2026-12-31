@@ -556,6 +556,28 @@ pub fn scene_terminal_scrollback(state: &mut AppState) {
     }
 }
 
+/// R4b terminal search fixture: history rows plus the visible screen contain
+/// repeated case-sensitive terms; the current hit sits inside the visible area.
+pub fn scene_terminal_search(state: &mut AppState) {
+    scene_terminal_scrollback(state);
+    if let Some(snapshot) = state.terminal.snapshots.get_mut("term-fixture") {
+        for (index, line) in snapshot.scrollback.iter_mut().enumerate() {
+            if index % 8 == 5 {
+                *line = format!("history line {:02}  search target", index + 1);
+            }
+        }
+        if let Some(line) = snapshot.lines.get_mut(1) {
+            *line = "search target in the live screen".into();
+        }
+        snapshot.revision += 1;
+    }
+    state.terminal.search_open = true;
+    state.terminal.search_host = Some("terminal".into());
+    state.terminal.search_input = rune::TextEdit::new("search target");
+    state.terminal.search_index_query = "search target".into();
+    state.terminal.search_current = 4;
+}
+
 /// R4b tab context menu fixture: the first session's right-click menu is open.
 pub fn scene_terminal_tab_menu(state: &mut AppState) {
     scene_terminal(state);

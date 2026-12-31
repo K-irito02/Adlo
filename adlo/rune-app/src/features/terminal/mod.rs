@@ -87,6 +87,74 @@ pub struct TerminalTabMenu {
     pub y: f32,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerminalSearchMatch {
+    /// Index into `snapshot.scrollback` followed by `snapshot.lines`.
+    pub line: usize,
+    /// Inclusive/exclusive character offsets in the original line.
+    pub start: usize,
+    pub end: usize,
+}
+
+fn folded_with_origins(text: &str) -> (Vec<char>, Vec<usize>) {
+    let mut folded = Vec::new();
+    let mut origins = Vec::new();
+    for (index, ch) in text.chars().enumerate() {
+        for lower in ch.to_lowercase() {
+            folded.push(lower);
+            origins.push(index);
+        }
+    }
+    (folded, origins)
+}
+
+/// Case-insensitive, non-overlapping substring matches on one terminal line.
+/// Offsets refer to the original characters so callers can render highlights
+/// without changing the terminal text.
+pub fn find_line_matches(line: &str, query: &str) -> Vec<(usize, usize)> {
+    let folded_query: Vec<char> = query.chars().flat_map(char::to_lowercase).collect();
+    if folded_query.is_empty() || query.trim().is_empty() {
+        return Vec::new();
+    }
+    let (folded_line, origins) = folded_with_origins(line);
+    let mut matches = Vec::new();
+    let mut cursor = 0;
+    while cursor + folded_query.len() <= folded_line.len() {
+        if folded_line[cursor..cursor + folded_query.len()]
+            .iter()
+            .eq(folded_query.iter())
+        {
+            let start = origins[cursor];
+            let end = origins[cursor + folded_query.len() - 1] + 1;
+            matches.push((start, end));
+            cursor += folded_query.len();
+        } else {
+            cursor += 1;
+        }
+    }
+    matches
+}
+
+/// Search the cached scrollback history followed by the visible screen rows.
+pub fn search_snapshot(snapshot: &TerminalSnapshot, query: &str) -> Vec<TerminalSearchMatch> {
+    let mut matches = Vec::new();
+    for (line_index, line) in snapshot
+        .scrollback
+        .iter()
+        .chain(snapshot.lines.iter())
+        .enumerate()
+    {
+        for (start, end) in find_line_matches(line, query) {
+            matches.push(TerminalSearchMatch {
+                line: line_index,
+                start,
+                end,
+            });
+        }
+    }
+    matches
+}
+
 #[derive(Default)]
 pub struct TerminalUiState {
     pub sessions: Vec<TerminalSessionInfo>,
@@ -130,6 +198,14 @@ pub struct TerminalUiState {
     /// The last screen rect measured by the controlling host, used to reflow
     /// the PTY grid immediately when the font size changes.
     pub viewport_rect: Option<[f32; 4]>,
+    /// Renderer-side search over the cached snapshot (scrollback + screen).
+    pub search_open: bool,
+    pub search_host: Option<String>,
+    pub search_input: TextEdit,
+    /// Zero-based index into `search_snapshot` matches.
+    pub search_current: usize,
+    /// Query that `search_current` was computed against.
+    pub search_index_query: String,
 }
 
 pub fn shell_display_name(shell: &str) -> String {
@@ -315,6 +391,37 @@ impl TerminalUiState {
         self.tab_menu = None;
     }
 
+    pub fn search_open_for(&self, prefix: &str) -> bool {
+        self.search_open && self.search_host.as_deref() == Some(prefix)
+    }
+
+    pub fn search_matches(&self) -> Vec<TerminalSearchMatch> {
+        self.active_snapshot()
+            .map(|snapshot| search_snapshot(snapshot, &self.search_input.text))
+            .unwrap_or_default()
+    }
+
+    pub fn search_effective_current(&self) -> usize {
+        let matches = self.search_matches();
+        if matches.is_empty() {
+            return 0;
+        }
+        let current = if self.search_index_query == self.search_input.text {
+            self.search_current
+        } else {
+            0
+        };
+        current.min(matches.len() - 1)
+    }
+
+    pub fn close_search(&mut self) {
+        self.search_open = false;
+        self.search_host = None;
+        self.search_input = TextEdit::default();
+        self.search_current = 0;
+        self.search_index_query.clear();
+    }
+
     pub fn restore_preferences(&mut self, preferences: TerminalPreferences) {
         self.preferred_shell = preferences
             .preferred_shell
@@ -342,6 +449,7 @@ impl TerminalUiState {
         self.resize_pending = None;
         self.close_more_menu();
         self.close_tab_menu();
+        self.close_search();
         self.restarting = None;
         self.discard_next_create = false;
         self.next_poll_at = None;
