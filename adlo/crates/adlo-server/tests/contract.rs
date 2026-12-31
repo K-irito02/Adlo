@@ -1012,7 +1012,10 @@ async fn terminal_pty_profiles_endpoint_reports_available_shells() {
     assert!(!list.is_empty(), "no shell profile detected");
     for profile in &list {
         assert!(
-            ["powershell", "pwsh", "cmd", "bash", "sh"].contains(profile),
+            ["powershell", "pwsh", "cmd", "bash", "sh"].contains(profile)
+                || profile
+                    .strip_prefix("wsl:")
+                    .is_some_and(|distro| !distro.trim().is_empty()),
             "unexpected profile advertised: {profile}"
         );
     }

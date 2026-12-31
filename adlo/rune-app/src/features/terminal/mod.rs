@@ -63,6 +63,9 @@ pub struct TerminalUiState {
 }
 
 pub fn shell_display_name(shell: &str) -> String {
+    if let Some(distro) = wsl_distro_name(shell) {
+        return distro.to_string();
+    }
     match shell.to_ascii_lowercase().as_str() {
         "powershell" | "powershell.exe" => "PowerShell".to_string(),
         "pwsh" | "pwsh.exe" => "pwsh".to_string(),
@@ -83,6 +86,17 @@ pub fn shell_profiles() -> &'static [(&'static str, &'static str)] {
 
 pub fn supported_shell_ids() -> &'static [&'static str] {
     &["powershell", "pwsh", "cmd", "bash", "sh"]
+}
+
+pub fn wsl_distro_name(profile: &str) -> Option<&str> {
+    profile
+        .strip_prefix("wsl:")
+        .map(str::trim)
+        .filter(|distro| !distro.is_empty())
+}
+
+pub fn is_supported_profile(profile: &str) -> bool {
+    supported_shell_ids().contains(&profile) || wsl_distro_name(profile).is_some()
 }
 
 impl TerminalUiState {
@@ -220,7 +234,7 @@ impl TerminalUiState {
     pub fn restore_preferences(&mut self, preferences: TerminalPreferences) {
         self.preferred_shell = preferences
             .preferred_shell
-            .filter(|shell| supported_shell_ids().contains(&shell.as_str()));
+            .filter(|shell| is_supported_profile(shell));
         self.preferred_workspace = preferences.preferred_workspace;
         self.navigator_collapsed = preferences.navigator_collapsed;
         self.collapsed_groups = preferences.collapsed_groups.into_iter().collect();

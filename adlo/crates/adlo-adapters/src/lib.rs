@@ -10,3 +10,4 @@ pub mod workspace;
 pub mod workspace_files;
 pub mod workspace_git;
 pub mod workspace_watch;
+pub mod wsl;

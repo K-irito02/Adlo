@@ -124,6 +124,7 @@ const SCENES = {
     'shell-root', 'rightpanel', 'terminal-panel', 'terminal-toolbar',
     'terminal-shell-menu', 'terminal-shell-option-powershell',
     'terminal-shell-option-pwsh', 'terminal-shell-option-cmd',
+    'terminal-shell-option-wsl:Ubuntu-26.04',
     'terminal-workspace-option-0', 'terminal-workspace-option-1',
   ],
   'terminal-rename': [

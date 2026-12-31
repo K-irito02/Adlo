@@ -526,7 +526,12 @@ pub fn scene_terminal_profile_menu(state: &mut AppState) {
         ];
     }
     state.terminal.profiles_loaded = true;
-    state.terminal.available_profiles = vec!["powershell".into(), "pwsh".into(), "cmd".into()];
+    state.terminal.available_profiles = vec![
+        "powershell".into(),
+        "pwsh".into(),
+        "cmd".into(),
+        "wsl:Ubuntu-26.04".into(),
+    ];
     state.terminal.selector_menu_open = true;
 }
 

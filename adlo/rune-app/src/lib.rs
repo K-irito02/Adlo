@@ -3721,6 +3721,72 @@ mod tests {
     }
 
     #[test]
+    fn r4b_terminal_wsl_profiles_display_persist_and_create_session() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut state);
+        update(
+            &mut state,
+            Action::TerminalProfilesLoaded(vec![
+                "powershell".into(),
+                "wsl:Ubuntu-26.04".into(),
+                "bogus".into(),
+            ]),
+        );
+        assert!(state.terminal.profiles_loaded);
+        assert_eq!(
+            state.terminal.profile_choices(),
+            vec![
+                ("powershell".to_string(), "PowerShell".to_string()),
+                ("wsl:Ubuntu-26.04".to_string(), "Ubuntu-26.04".to_string()),
+            ]
+        );
+        let effects = update(
+            &mut state,
+            Action::TerminalSelectPreferredShell("wsl:Ubuntu-26.04".into()),
+        );
+        assert!(matches!(effects.as_slice(), [Effect::PersistUiState(_)]));
+        assert_eq!(
+            state.terminal.preferred_shell.as_deref(),
+            Some("wsl:Ubuntu-26.04")
+        );
+
+        let mut restored = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut restored);
+        restored
+            .terminal
+            .restore_preferences(crate::features::terminal::TerminalPreferences {
+                preferred_shell: Some("wsl:Ubuntu-26.04".into()),
+                ..Default::default()
+            });
+        assert_eq!(
+            restored.terminal.preferred_shell.as_deref(),
+            Some("wsl:Ubuntu-26.04")
+        );
+        let effects = update(&mut restored, Action::TerminalNewSession);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalCreate { shell: Some(shell), .. }]
+                if shell == "wsl:Ubuntu-26.04"
+        ));
+
+        let effects = update(
+            &mut state,
+            Action::TerminalProfilesLoaded(vec!["powershell".into()]),
+        );
+        assert!(
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::PersistUiState(_)))
+        );
+        assert!(state.terminal.preferred_shell.is_none());
+        assert!(!state.terminal.profile_available("wsl:Ubuntu-26.04"));
+        assert_eq!(
+            crate::features::terminal::shell_display_name("wsl:Ubuntu-26.04"),
+            "Ubuntu-26.04"
+        );
+    }
+
+    #[test]
     fn r4b_terminal_rename_commits_trims_cancels_and_cleans_closed_session() {
         let mut state = AppState::new(None, None);
         scenes::scene_terminal(&mut state);

@@ -2531,9 +2531,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::TerminalProfilesLoaded(profiles) => {
             let profiles: Vec<String> = profiles
                 .into_iter()
-                .filter(|profile| {
-                    crate::features::terminal::supported_shell_ids().contains(&profile.as_str())
-                })
+                .filter(|profile| crate::features::terminal::is_supported_profile(profile))
                 .collect();
             let reset = state.terminal.apply_detected_profiles(profiles);
             if state.terminal.available_profiles.is_empty() {

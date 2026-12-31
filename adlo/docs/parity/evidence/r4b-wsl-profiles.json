@@ -1,0 +1,6 @@
+[
+  "powershell",
+  "pwsh",
+  "cmd",
+  "wsl:Ubuntu-26.04"
+]

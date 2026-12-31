@@ -419,16 +419,31 @@ pub struct TerminalManager {
 }
 
 fn shell_spec(profile: Option<&str>) -> Result<(String, Vec<String>, String), String> {
-    let requested = profile
-        .map(|value| value.trim().to_ascii_lowercase())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| {
-            if cfg!(windows) {
-                "powershell".to_string()
-            } else {
-                "sh".to_string()
-            }
-        });
+    let raw = profile.map(str::trim).filter(|value| !value.is_empty());
+    if let Some(value) = raw
+        && let Some((prefix, distro)) = value.split_once(':')
+        && prefix.eq_ignore_ascii_case("wsl")
+    {
+        let distro = distro.trim();
+        if distro.is_empty() {
+            return Err("shell profile wsl is missing a distribution name".into());
+        }
+        if cfg!(windows) {
+            return Ok((
+                "wsl.exe".into(),
+                vec!["--distribution".into(), distro.into()],
+                format!("wsl:{distro}"),
+            ));
+        }
+        return Err("shell profile wsl is unavailable on this platform".into());
+    }
+    let requested = raw.map(str::to_ascii_lowercase).unwrap_or_else(|| {
+        if cfg!(windows) {
+            "powershell".to_string()
+        } else {
+            "sh".to_string()
+        }
+    });
     match requested.as_str() {
         "powershell" | "powershell.exe" => {
             if cfg!(windows) {
@@ -491,6 +506,9 @@ pub fn available_shell_profiles() -> Vec<String> {
         }
         if executable_in_path("cmd") {
             profiles.push("cmd".into());
+        }
+        for distro in crate::wsl::detect_wsl_distros() {
+            profiles.push(format!("wsl:{distro}"));
         }
     }
     #[cfg(not(windows))]
@@ -763,7 +781,8 @@ mod tests {
         for profile in &profiles {
             assert!(seen.insert(profile.clone()), "duplicate profile: {profile}");
             assert!(
-                ["powershell", "pwsh", "cmd", "bash", "sh"].contains(&profile.as_str()),
+                ["powershell", "pwsh", "cmd", "bash", "sh"].contains(&profile.as_str())
+                    || profile.starts_with("wsl:"),
                 "unsupported profile advertised: {profile}"
             );
             assert!(
@@ -771,6 +790,21 @@ mod tests {
                 "advertised profile cannot be launched: {profile}"
             );
         }
+    }
+
+    #[test]
+    fn wsl_profiles_preserve_distro_case_and_reject_empty_names() {
+        assert!(shell_spec(Some("wsl:")).is_err());
+        assert!(shell_spec(Some("wsl:   ")).is_err());
+        #[cfg(windows)]
+        {
+            let (program, args, id) = shell_spec(Some("wsl:Ubuntu-26.04")).unwrap();
+            assert_eq!(program, "wsl.exe");
+            assert_eq!(args, vec!["--distribution", "Ubuntu-26.04"]);
+            assert_eq!(id, "wsl:Ubuntu-26.04");
+        }
+        #[cfg(not(windows))]
+        assert!(shell_spec(Some("wsl:Ubuntu-26.04")).is_err());
     }
 
     #[tokio::test]

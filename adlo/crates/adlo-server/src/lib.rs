@@ -1184,7 +1184,11 @@ async fn pty_list(
 }
 
 async fn pty_profiles() -> Json<Vec<String>> {
-    Json(adlo_adapters::pty::available_shell_profiles())
+    Json(
+        tokio::task::spawn_blocking(adlo_adapters::pty::available_shell_profiles)
+            .await
+            .unwrap_or_default(),
+    )
 }
 
 async fn pty_snapshot(
