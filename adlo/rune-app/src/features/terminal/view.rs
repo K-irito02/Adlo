@@ -1784,8 +1784,10 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             t(language, "terminal.collapseGroup")
         };
         let new_label = t(language, "terminal.newInGroup");
+        let new_terminal_label = t(language, "terminal.newTerminal");
         let can_new_here = state.base_url.is_some() && (is_default || workspace_id.is_some());
         let group_workspace_id = workspace_id.clone();
+        let header_workspace_id = group_workspace_id.clone();
         let group_key = group.clone();
         let more_label = t(language, "terminal.moreActions");
         let more_key = format!("{prefix}-group-more-{group_index}");
@@ -1845,7 +1847,7 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             move |s: &mut AppState| {
                 dispatch(
                     s,
-                    Action::TerminalNewSessionInGroup(group_workspace_id.clone()),
+                    Action::TerminalNewSessionInGroup(header_workspace_id.clone()),
                 );
             },
         ));
@@ -1879,6 +1881,7 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         if collapsed {
             continue;
         }
+        let empty = indices.is_empty();
         for index in indices {
             let session = &terminal.sessions[index];
             let panel_index = panel_ordinals
@@ -2037,6 +2040,45 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                         }),
                 );
             }
+        }
+        if empty {
+            let create_workspace_id = group_workspace_id.clone();
+            list = list.child(
+                row()
+                    .key(format!("{prefix}-group-empty-{group_index}"))
+                    .role("button")
+                    .label(new_terminal_label.to_string())
+                    .focusable(can_new_here)
+                    .disabled(!can_new_here)
+                    .w_full()
+                    .h(28.0)
+                    .min_h(28.0)
+                    .pl(14.0)
+                    .pr(4.0)
+                    .py(2.0)
+                    .gap(4.0)
+                    .items_center()
+                    .fill(rune::Color::TRANSPARENT)
+                    .hover_fill(tokens.hover)
+                    .hover_group_pointer()
+                    .opacity(if can_new_here { 1.0 } else { 0.45 })
+                    .child(
+                        icon(&icons::PLUS, 12.0)
+                            .ml(6.0)
+                            .color(tokens.text_secondary)
+                            .group_color(tokens.text),
+                    )
+                    .child(
+                        txt(new_terminal_label, tokens.text_secondary, 12.0, 400.0)
+                            .group_color(tokens.text),
+                    )
+                    .on_press(move |s: &mut AppState| {
+                        dispatch(
+                            s,
+                            Action::TerminalNewSessionInGroup(create_workspace_id.clone()),
+                        );
+                    }),
+            );
         }
     }
 

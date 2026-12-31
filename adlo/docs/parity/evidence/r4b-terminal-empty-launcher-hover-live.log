@@ -1,0 +1,8 @@
+rune-mark hover 1.9
+
+rune: GPU "NVIDIA GeForce RTX 3050 Laptop GPU" (wgpu; Dx12, DiscreteGpu): the GPU a window would get (it drives the primary display)
+rune: a focusable button has no name a screen reader can say (give it El::label or El::labelled_by): rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-body/terminal-screen (debug builds only; RUNE_A11Y_WARN=0 silences)
+rune: 115 frames at 60 fps, gpu init 673.1 ms, first frame 161.90 ms, frame cpu mean 10.930 ms p50 11.865 p95 27.000 max 161.898, 343 instances
+rune: frame cpu p99 66.576 ms, over budget 35 of 114 frames after the first (16.67 ms a frame at 60 fps)
+rune: animating frames 59 (cpu p50 12.428 p95 28.030 ms), at-rest frames 55 (the window draws none; forced cpu p50 0.699 p95 19.393 ms), layout nodes 247, glyphs 243
+

@@ -5329,7 +5329,9 @@ mod tests {
         }
         let more_rect = rect(&rt, "terminal-group-more-1");
         let menu_rect = rect(&rt, "terminal-group-menu");
-        assert_eq!(more_rect, [1057.0, 206.0, 20.0, 20.0]);
+        // The empty default group now renders its launcher row above this
+        // workspace group's header.
+        assert_eq!(more_rect, [1057.0, 235.0, 20.0, 20.0]);
         assert_eq!(menu_rect[1], more_rect[1]);
         assert!(menu_rect[2] >= 200.0);
         assert!((more_rect[0] - (menu_rect[0] + menu_rect[2]) - 4.0).abs() < 0.01);
@@ -5371,7 +5373,11 @@ mod tests {
                 "profile row missing: {profile}"
             );
         }
-        click(&mut rt, "terminal-group-menu-scrim");
+        let scrim = rect(&rt, "terminal-group-menu-scrim");
+        let (scrim_x, scrim_y) = (scrim[0] + 4.0, scrim[1] + scrim[3] - 4.0);
+        rt.pointer_down(scrim_x, scrim_y);
+        rt.pointer_up(scrim_x, scrim_y);
+        rt.frame(0.0);
         assert!(rt.state.terminal.group_menu.is_none());
         assert!(rt.find("terminal-group-menu").is_none());
 
@@ -8016,5 +8022,82 @@ mod tests {
                 h: 0.75,
             }
         );
+    }
+
+    #[test]
+    fn r4b_empty_directory_group_launcher_creates_in_the_group_workspace() {
+        let mut offline = AppState::new(None, None);
+        scenes::scene_terminal(&mut offline);
+        let mut rt = runtime(offline, 1280.0, 800.0);
+        let launcher = rect(&rt, "terminal-group-empty-0");
+        let header = rect(&rt, "terminal-group-0");
+        let tree = rect(&rt, "terminal-tabs");
+        assert!((launcher[2] - tree[2]).abs() <= 1.0, "full-width launcher");
+        assert!(
+            (launcher[3] - 28.0).abs() <= 1.0,
+            "launcher height {launcher:?}"
+        );
+        assert!(
+            (launcher[1] - (header[1] + header[3])).abs() <= 1.0,
+            "launcher sits directly under its header: header {header:?}, launcher {launcher:?}"
+        );
+        click(&mut rt, "terminal-group-empty-0");
+        rt.frame(0.0);
+        assert!(
+            !rt.state.terminal.creating,
+            "offline fixtures keep the launcher disabled instead of faking a session"
+        );
+        assert!(rt.state.terminal.sessions.len() == 2);
+
+        let mut online = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut online);
+        let mut rt = runtime(online, 1280.0, 800.0);
+        click(&mut rt, "terminal-group-toggle-0");
+        rt.frame(0.0);
+        assert!(rt.state.terminal.collapsed_groups.contains("默认终端目录"));
+        assert!(rt.find("terminal-group-empty-0").is_none());
+        click(&mut rt, "terminal-group-toggle-0");
+        rt.frame(0.0);
+        assert!(rt.find("terminal-group-empty-0").is_some());
+
+        click(&mut rt, "terminal-group-empty-0");
+        rt.frame(0.0);
+        assert!(
+            rt.state.terminal.creating,
+            "clicking the empty default group starts a terminal in its directory"
+        );
+        assert!(rt.state.terminal.split_pending.is_none());
+        assert!(rt.state.terminal.preferred_workspace.is_none());
+        assert!(
+            !rt.state.terminal.collapsed_groups.contains("默认终端目录"),
+            "creating expands the default group"
+        );
+        assert!(rt.find("terminal-rename-input").is_none());
+
+        let second = WorkspaceMeta {
+            id: "workspace-second".into(),
+            path: "E:/workspaces/second".into(),
+            root_path: "E:/workspaces/second".into(),
+            name: "second".into(),
+            created_at: 1,
+            updated_at: 1,
+            last_opened_at: 1,
+        };
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut state);
+        let demo = state.files.current.clone().expect("demo workspace");
+        state.files.current = Some(second.clone());
+        state.files.workspaces = vec![demo, second];
+        let mut rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("terminal-group-empty-2").is_some());
+        click(&mut rt, "terminal-group-empty-2");
+        rt.frame(0.0);
+        assert!(rt.state.terminal.creating);
+        assert_eq!(
+            rt.state.terminal.preferred_workspace.as_deref(),
+            Some("workspace-second"),
+            "a workspace group launcher starts in that workspace's directory"
+        );
+        assert!(rt.state.terminal.split_pending.is_none());
     }
 }

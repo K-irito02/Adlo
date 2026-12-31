@@ -115,6 +115,7 @@ const SCENES = {
     'terminal-navigator', 'terminal-navigator-title', 'terminal-navigator-count',
     'terminal-group-0', 'terminal-group-toggle-0', 'terminal-group-toggle-1',
     'terminal-group-new-0', 'terminal-group-new-1',
+    'terminal-group-empty-0',
     'terminal-tabs', 'terminal-tab-0', 'terminal-tab-1', 'terminal-tab-close-0',
     'terminal-tab-rename-0', 'terminal-tab-rename-1',
     'terminal-clear-all', 'terminal-screen', 'terminal-line-0', 'terminal-region-actions',
