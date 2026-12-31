@@ -1,13 +1,15 @@
 # Adlo 设计系统与组件库基线
 
-> 状态：M0/M1 已实现并锁定基线（2026-12-31）。视觉允许新设计，起点沿用旧版亮暗中性灰气质；实现以 `rune-kit` 为基础。领域术语以 [GLOSSARY.md](../GLOSSARY.md) 为准。
+> 状态：M0/M1 已实现并锁定基线（2026-12-31）。旧版 UI/UX 是硬基线（ADR 0011）；大型核心组件优先复用 Rune 官方/rune-kit，组件实现以 `rune-kit` 为基础。领域术语以 [GLOSSARY.md](../GLOSSARY.md) 为准。
 
 ## 1. 基础策略
 
+- **大型组件优先官方**：Markdown、Diff、代码编辑器、Tree、Table、Dialog、Menu、Tooltip、Toast 等先评估并复用 `rune-kit` / `rune-kit-core` 官方组件与示例（例如 `markdown::Markdown`、`diff::DiffView`，以钉版源码为准）；只有官方能力缺口、与旧版硬基线冲突且无法通过主题/适配解决时，才在 `kit` 或 feature 内保留自研并在账本登记。
+- **小型 UI 对齐旧版**：搜索条、标签行、工具条、按钮、标签、菜单项等先运行 `slot-2` dev + CDP 采集截图、computed style、几何、文案与键位，再按旧版实现；不使用官方默认皮肤替代旧版硬基线。详见 [ADR 0013](../adr/0013-official-components-and-legacy-ui.md)。
 - **上游基础**：依赖钉版 Rune 的 `rune-kit` / `rune-kit-core`（当前 Rune rev `2327e704`；按需启用 features，避免默认全量 `studio` 造成编译膨胀）。
 - **隔离层**：`rune-app/src/kit/` 作为 Adlo 组件 facade，应用代码不直接散落调用上游 builder；上游升级只改 `kit/` 与适配处。
 - **主题层**：`rune-app/src/design/` 定义 Adlo `Kit` 主题与 `KitExt` 自定义 token（品牌色、亮暗中性灰、间距、圆角、字体、动效与布局尺寸）。
-- **自研范围**：Adlo 特有复杂组件（编辑器增强、CEF 浏览器画面、终端视图、Git 可视化、工作区树与变更等业务组合）在 features 或 kit 内自研；优先复用 rune-kit 的 Tree、Table、Markdown、Diff、Dialog、Menu、Tooltip、Toast 等。
+- **自研范围**：Adlo 特有复杂组件（CEF 浏览器画面、终端视图、Git 可视化、工作区树与变更等业务组合）在 features 或 kit 内实现；可复用官方 Markdown/Diff/编辑器/树表等内核时必须优先复用，不重复实现。
 
 ## 2. 初始视觉基线（来自旧版气质，可迭代）
 

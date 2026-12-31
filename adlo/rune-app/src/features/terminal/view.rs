@@ -1477,15 +1477,15 @@ fn search_bar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     let input_key = format!("{prefix}-search-input");
     let focus_key = input_key.clone();
     let key_prefix = prefix.to_string();
-    let input = text_input(&terminal.search_input, TextStyle::new(11.5, 400.0).mono())
+    let input = text_input(&terminal.search_input, TextStyle::new(12.0, 400.0))
         .key(input_key.clone())
         .label(t(language, "terminal.searchLabel").to_string())
         .w_full()
         .grow(1.0)
         .min_w(0.0)
-        .h(20.0)
-        .min_h(20.0)
-        .padding(2.0)
+        .h(18.0)
+        .min_h(18.0)
+        .padding(0.0)
         .radius(0.0)
         .fill(rune::Color::TRANSPARENT)
         .border(0.0, rune::Color::TRANSPARENT)
@@ -1525,19 +1525,22 @@ fn search_bar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         .role("search")
         .label(t(language, "terminal.searchLabel").to_string())
         .pin(Some(8.0), Some(8.0), Some(20.0), None)
-        .px(8.0)
-        .py(4.0)
+        // Rune lays out padding without adding the 1px CSS border; match the
+        // legacy content-box inset (border 1px + padding 8px/4px).
+        .px(9.0)
+        .py(5.0)
         .gap(6.0)
         .items_center()
         .radius(6.0)
-        .fill(tokens.surface)
+        .fill(tokens.bg)
         .border(1.0, tokens.border)
-        .shadow(8.0, 12.0, rune::Color::BLACK.alpha(0.28))
         .child(input)
         .child(
-            txt(count, tokens.text_secondary, 11.0, 400.0)
+            txt(count, tokens.text_muted, 11.0, 400.0)
                 .key(format!("{prefix}-search-count"))
-                .min_w(40.0),
+                .font_features([(*b"tnum", 1)])
+                .align(rune::Align::End)
+                .w(40.0),
         )
 }
 

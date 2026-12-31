@@ -1841,7 +1841,7 @@
       "rect": [
         48.0,
         761.25,
-        15.19,
+        18.81,
         4.0
       ],
       "opacity": 1.0,
@@ -1861,9 +1861,9 @@
       "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-cpu/#1/#1",
       "role": "group",
       "rect": [
-        63.19,
+        66.81,
         761.25,
-        72.81,
+        69.19,
         4.0
       ],
       "opacity": 1.0,
@@ -1900,7 +1900,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "text": "17%",
+      "text": "21%",
       "color": "#767676ff",
       "textStyle": {
         "size": 10.0,
@@ -1911,14 +1911,14 @@
         "family": "Inter"
       },
       "textSize": [
-        19.55,
+        19.98,
         12.5
       ],
       "baseline": 767.0,
       "inkBounds": [
-        152.45,
+        152.01,
         757.0,
-        19.55,
+        19.99,
         12.5
       ]
     },
@@ -2018,7 +2018,7 @@
       "rect": [
         48.0,
         777.75,
-        43.78,
+        37.89,
         4.0
       ],
       "opacity": 1.0,
@@ -2038,9 +2038,9 @@
       "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-memory/#1/#1",
       "role": "group",
       "rect": [
-        91.78,
+        85.89,
         777.75,
-        44.22,
+        50.11,
         4.0
       ],
       "opacity": 1.0,
@@ -2077,7 +2077,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "text": "50%",
+      "text": "43%",
       "color": "#767676ff",
       "textStyle": {
         "size": 10.0,
@@ -2088,14 +2088,14 @@
         "family": "Inter"
       },
       "textSize": [
-        22.06,
+        22.47,
         12.5
       ],
       "baseline": 783.5,
       "inkBounds": [
-        149.94,
+        149.54,
         773.5,
-        22.06,
+        22.46,
         12.5
       ]
     },
@@ -8379,30 +8379,20 @@
       "focusVisible": false,
       "inert": false,
       "loopPhase": null,
-      "fill": "#ffffffff",
+      "fill": "#f8f8f8ff",
       "key": "terminal-search",
       "label": "在终端中查找",
       "borderColor": "#22222224",
-      "baseline": 133.0,
-      "shadows": [
-        {
-          "x": 0.0,
-          "y": 8.0,
-          "blur": 12.0,
-          "spread": 0.0,
-          "color": "#00000047",
-          "inset": false
-        }
-      ]
+      "baseline": 133.0
     },
     {
       "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-body/terminal-search/terminal-search-input",
       "role": "textbox",
       "rect": [
-        1099.0,
-        120.0,
-        107.0,
-        20.0
+        1100.0,
+        121.0,
+        105.0,
+        18.0
       ],
       "opacity": 1.0,
       "layerOpacity": 1.0,
@@ -8421,29 +8411,29 @@
       "text": "adlo-search-5",
       "color": "#222222ff",
       "textStyle": {
-        "size": 11.5,
+        "size": 12.0,
         "weight": 400.0,
-        "lineHeight": 14.38,
+        "lineHeight": 15.0,
         "tracking": 0.0,
         "italic": false,
-        "family": "Cascadia Mono"
+        "family": "Inter"
       },
       "textSize": [
-        87.61,
-        14.38
+        80.81,
+        15.0
       ],
       "baseline": 133.0,
       "inkBounds": [
-        1101.0,
-        122.0,
-        87.6,
-        14.38
+        1100.0,
+        121.0,
+        80.8,
+        15.0
       ],
       "caret": [
-        1188.6,
-        122.0,
+        1180.8,
+        121.0,
         1.5,
-        14.0
+        15.0
       ],
       "selection": [
         13,
@@ -8454,7 +8444,7 @@
       "path": "rune-frame/shell-root/shell-body/rightpanel/rightpanel-content/rightpanel-main/terminal-panel/terminal-surface/terminal-body/terminal-search/terminal-search-count",
       "role": "text",
       "rect": [
-        1212.0,
+        1211.0,
         123.13,
         40.0,
         13.75
@@ -8473,7 +8463,7 @@
       "fill": "#00000000",
       "key": "terminal-search-count",
       "text": "3/11",
-      "color": "#767676ff",
+      "color": "#a0a0a0ff",
       "textStyle": {
         "size": 11.0,
         "weight": 400.0,
@@ -8483,14 +8473,14 @@
         "family": "Inter"
       },
       "textSize": [
-        19.72,
+        25.38,
         13.75
       ],
       "baseline": 133.13,
       "inkBounds": [
-        1212.0,
+        1225.64,
         123.13,
-        19.71,
+        25.36,
         13.75
       ]
     },
@@ -9188,10 +9178,10 @@
   ],
   "warnings": [],
   "imeArea": [
-    1188.6,
-    122.0,
+    1180.8,
+    121.0,
     2.0,
-    14.0
+    15.0
   ],
   "title": "Adlo",
   "pointer": {
@@ -9696,7 +9686,7 @@
                                       30.0,
                                       12.5
                                     ],
-                                    "name": "17%",
+                                    "name": "21%",
                                     "role": "label"
                                   }
                                 ],
@@ -9728,7 +9718,7 @@
                                       30.0,
                                       12.5
                                     ],
-                                    "name": "50%",
+                                    "name": "43%",
                                     "role": "label"
                                   }
                                 ],
@@ -11561,10 +11551,10 @@
                                                   "set-text-selection"
                                                 ],
                                                 "bounds": [
-                                                  1099.0,
-                                                  120.0,
-                                                  107.0,
-                                                  20.0
+                                                  1100.0,
+                                                  121.0,
+                                                  105.0,
+                                                  18.0
                                                 ],
                                                 "key": "terminal-search-input",
                                                 "name": "在终端中查找",
@@ -11583,7 +11573,7 @@
                                               },
                                               {
                                                 "bounds": [
-                                                  1212.0,
+                                                  1211.0,
                                                   123.1,
                                                   40.0,
                                                   13.8

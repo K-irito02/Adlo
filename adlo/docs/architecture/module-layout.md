@@ -14,7 +14,7 @@ slot-1/
   references/        # 上游参考仓库（本地，只读参考）
 ```
 
-根目录不恢复旧 `docs/`、旧治理用 `.agents/`、`.opencode/`、`.husky/`、旧 `scripts/` 等；`.agents/skills/` 与 `.skill-lock.json` 仅作为本机第三方技能工具产物，已被忽略、不入库。新规则与文档只写 `adlo/docs/` 与模块 `README.md`。
+根目录不恢复旧 `docs/`、旧治理用 `.agents/`、`.opencode/`、`.husky/`、旧 `scripts/` 等；`.agents/skills/` 与 `.skill-lock.json` 仅作为本机第三方技能工具产物，已被忽略、不入库。本工作树已安装 Rune 官方 `rune` 技能到 `.agents/skills/rune/SKILL.md`（来源 anomalyco/rune 的 `skills/rune`，lock 记录位于 `.agents/.skill-lock.json`），仅本机使用、不提交；React→Rune 迁移与官方组件审计见 [research/rune-react-migration.md](../research/rune-react-migration.md)，大型组件与旧版对齐分工见 [ADR 0013](../adr/0013-official-components-and-legacy-ui.md)。新规则与文档只写 `adlo/docs/` 与模块 `README.md`。
 
 ## 2. 后端 workspace（`adlo/crates/`）
 

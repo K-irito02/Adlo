@@ -42,6 +42,8 @@ pnpm run dev:status
 | `terminal-old-layout.json` | 上述右终端与中心终端的实测 DOM 几何、目录标签与工具栏控件（由 CDP `getBoundingClientRect` 输出） |
 | `center-terminal-old-light.png` / `center-terminal-old-dark.png` | R4b：旧版中心终端（由入口页“打开终端”转换，终端类型/工作区选择后新建）；1280×800 |
 | `center-terminal-old-styles-light.json` / `center-terminal-old-styles-dark.json` | 上述中心终端的 computed style 与几何 |
+| `terminal-search-old-light.png` / `terminal-search-old-dark.png` | R4b：旧版终端搜索条（真实 PowerShell、右终端、空查询）；1280×800 亮/暗 |
+| `terminal-search-old-styles-light.json` / `terminal-search-old-styles-dark.json` | 上述搜索条的 computed style 与几何；CDP 实测为输入框+计数、无上/下/关闭图标按钮 |
 
 ## 关键几何（1280×800，docked）
 
@@ -65,6 +67,7 @@ pnpm run dev:status
 - R4b 已采集旧版 TerminalPanel 与中心终端基线（slot-2 commit `5537c38cc`、1280×800、docked 380、Terminal 激活）。归一化：`activeRightTool=terminal`、`rightPanelWidth/LastRestorableWidth=380`、`rightPanelMode=docked`、左右均展开、`navigatorCollapsed.terminal=false`、`sysmonCollapsed=true`；右面板创建 2 个 PowerShell 标签（真实会话）、中心通过入口页“打开终端”创建第 3 个终端。采集后已还原备份的全部 93 个 localStorage 键并重载验证 `activeRightTool=changes`、`terminal.tabs=[]`、中心为 launcher，`dev:stop` 后 slot-2 干净、无本工作树终端/服务进程残留（`D:\Adlo` 安装版实例不属于测试实例）。
 - 旧版右 TerminalPanel 实测（1280×800，docked 380）：面板 `903,67,377,733`；上下文工具条 `903,67,377,41.3125`（padding `6px 8px`、gap 12px、亮 `rgb(248,248,248)`/暗 `rgb(20,20,20)`）；上下文下表面 `903,108.3125,377,691.6875`；终端目录导航 `903,108.3125,180,691.6875`（两行 34/33px 上下文头、12px/600 标题、标签行 `179×28`、左侧 14px 文本缩进）；终端主管 `1083,108.3125,200,691.6875`。上下文含目录折叠按钮、Shell/工作区 split pill `89×26`（主按钮 35.66、切换 53.34）、均分/自由分段控件 `83×30`（全圆角、亮/暗选中底 `rgba(34,34,34,0.04/0.06)`）、自动布局 `28×28`、增加终端 `28×28`、自定义布局 `28×28`、更多 `28×30`。区域动作浮层 `48×22` 位于 `1217,116.3125`，按钮 `22×22` 圆角 2px。
 - 旧版中心终端：入口页转换后先显示“入口页 / 终端类型 / 绑定工作区 / 新建终端”选择卡（`360×220`，`360,308`，创建按钮 `318×42`），创建后中心面板 `180,36,720,764`、工具条 `31px`、终端画布 `180,67,720,733`，不显示左侧终端目录；旧版把该标签记录为 `location:"center"`（标题 `PowerShell 3`），右侧目录仍只显示 2 个 `location` 缺省标签。新版中心终端渲染同一活动会话并已实现创建前选择卡（终端类型/绑定工作区/新建终端/返回入口页），选择卡期间不自动创建 PTY；仍无独立 center 标签，这是待 R4b 后续对齐的已登记差异。新版右终端已实现 180px 终端目录（含分组展开/折叠与组内新建）、41px 上下文工具条与 Shell/工作区选择、偏好持久化、真实 Shell 与 WSL 可用性检测动态菜单、“更多”菜单（字号重排/边界线与活动高亮偏好/杀死并重建会话）、标签右键菜单（重命名/禁用后的中心显示/删除，按指针定位），中心已实现 31px 工具条与标题栏活动会话名及互斥的“更多”菜单，有界滚动历史与终端内搜索（历史+屏幕高亮/计数/环绕导航）已落地；仍需按基线继续对齐独立中心标签、分屏布局控件（含边界线拖拽/自定义布局/最大化）与完整 VT/复制粘贴/主题。
+- 旧版终端搜索条（CDP，1280×800）：终端宿主 `180,67,720,733`，搜索条 `188,75,692,28`，输入 `197,80,628,18`；容器 absolute `top8/left8/right20`、padding `4px 8px`、gap `6px`、radius `6px`、1px 边框、无阴影，背景亮 `rgb(248,248,248)`/暗 `rgb(20,20,20)`；输入 `12px` UI 字体、行高 `18px`、透明无边框；计数 `min-width:40px`、`11px`、右对齐、`tabular-nums`、亮 `rgb(160,160,160)`/暗 `rgb(112,112,112)`。CDP 复核它**只有输入框与计数**，没有上/下/关闭图标按钮。Rune 搜索条已按此对齐：UI 字体 `12px`、输入高 `18px`、计数 `11px` 右对齐等宽数字（`tnum`）、`tokens.bg` 背景、无阴影，并以 `px9/py5` 补偿 Rune 1px 边框不参与布局盒的语义；右终端实测 `terminal-search` 高 `28px`、输入高 `18px`。旧版搜索结果的渲染器高亮颜色/选区细节尚未逐像素对齐，归完整 VT 残差。
 
 ## 说明
 

@@ -1,0 +1,60 @@
+{
+  "theme": "dark",
+  "open": true,
+  "rect": {
+    "x": 188,
+    "y": 75,
+    "w": 692,
+    "h": 28
+  },
+  "inputRect": {
+    "x": 197,
+    "y": 80,
+    "w": 628,
+    "h": 18
+  },
+  "countRect": {
+    "x": 831,
+    "y": 89,
+    "w": 40,
+    "h": 0
+  },
+  "countText": "",
+  "style": {
+    "position": "absolute",
+    "top": "8px",
+    "left": "8px",
+    "right": "20px",
+    "zIndex": "4",
+    "display": "flex",
+    "alignItems": "center",
+    "gap": "6px",
+    "padding": "4px 8px",
+    "borderRadius": "6px",
+    "border": "1px solid rgba(255, 255, 255, 0.14)",
+    "backgroundColor": "rgb(20, 20, 20)",
+    "color": "rgb(216, 216, 216)",
+    "fontSize": "12px",
+    "fontFamily": "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans SC\", \"Helvetica Neue\", Arial, sans-serif"
+  },
+  "inputStyle": {
+    "flexGrow": "1",
+    "minWidth": "0px",
+    "padding": "0px",
+    "border": "0px none rgb(216, 216, 216)",
+    "backgroundColor": "rgba(0, 0, 0, 0)",
+    "color": "rgb(216, 216, 216)",
+    "fontFamily": "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans SC\", \"Helvetica Neue\", Arial, sans-serif",
+    "fontSize": "12px",
+    "fontWeight": "400",
+    "lineHeight": "18px"
+  },
+  "countStyle": {
+    "minWidth": "40px",
+    "textAlign": "right",
+    "fontSize": "11px",
+    "color": "rgb(112, 112, 112)",
+    "fontVariantNumeric": "tabular-nums",
+    "lineHeight": "16.5px"
+  }
+}

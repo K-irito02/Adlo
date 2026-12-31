@@ -1,5 +1,7 @@
 # 旧版 slot-2 UI/UX 作为后续切片的硬基线
 
+> 2026-12-31 补充：大型核心组件优先复用 Rune 官方/rune-kit 实现、小型 UI 继续按本 ADR 对齐的分工见 [ADR 0013](./0013-official-components-and-legacy-ui.md)。
+
 自后续切片（R0 起）开始，Adlo 的新 Rune UI/UX 以旧桌面 `slot-2` 分支的冻结 commit `5537c38cc` 为硬基线。后续 UI 的布局几何、颜色、字体/图标、文案、键位以及鼠标/键盘/焦点流程必须与旧版等价；不再允许未登记的“新设计”偏离。React DOM/CSS 结构、WebView2 渲染与 Rune 渲染的抗锯齿不要求逐字节或逐像素一致。验收以同尺寸、同主题、同数据状态下的旧版截图 + DOM/computed style + 交互脚本对照，以及新 Rune 无头场景/截图为证。
 
 旧版 dev 实例通过 `dev:tauri` / `dev:preview` 启动，使用 CDP `ui-probe` / `cdp-eval` 采集；当前映射为 Vite 5175、CDP 9335（以 `dev:status` 归属为准）。旧版视为只读 Oracle，只允许复用 design token/CSS 变量、图标 SVG、字体、静态资源和文案表，不整段复制 React/Tauri 业务源码。

@@ -28,12 +28,14 @@
 5. **文档口径**：术语、ADR、架构、对等账本、功能规格与工单只写在 `adlo/docs/`（`GLOSSARY.md`、`adr/NNNN-slug.md`、`features/<slug>/spec.md` 与 `issues/NN-slug.md`）；模块级规则就近放模块 `README.md`；不要再创建历史型文档堆。
 6. **参考仓库更新**：`references/rune` 与 `references/opencode` 只作参考，更新 pin 需经用户确认并同步 `adlo/Cargo.lock` 与测试。
 7. **文档/工具勿凭空扩写**：实现前先读对应规格与工单；目录、命名、依赖方向以 `adlo/docs/architecture/module-layout.md` 为准。
+8. **组件复用与旧版对齐**：大型核心组件（Markdown、Diff、代码编辑器、Tree/Table、Dialog/Menu 等）优先评估并复用 Rune 官方/rune-kit 组件或示例；小型 UI（搜索条、标签行、工具条、按钮等）按 ADR 0011 用 `slot-2` dev + CDP 实测基线对齐，不采用官方默认皮肤替代旧版。取舍与适配见 [ADR 0013](adlo/docs/adr/0013-official-components-and-legacy-ui.md)。
 
 ## 文档地图
 
 - `adlo/docs/README.md` — 文档总索引
 - `adlo/docs/GLOSSARY.md` — 领域术语与 `_Avoid_` 规范用词
 - `adlo/docs/adr/` — 架构决策记录（一决策一文）
+- `adlo/docs/adr/0013-official-components-and-legacy-ui.md` — 大型组件优先 Rune 官方、小型 UI 对齐旧版的分工
 - `adlo/docs/architecture/overview.md` — 目标架构与分层
 - `adlo/docs/architecture/module-layout.md` — 目录/模块/依赖规则
 - `adlo/docs/design-system/README.md` — 设计系统与组件库基线
@@ -45,6 +47,9 @@
 - `adlo/docs/features/m2-legacy-ui-parity/r3-changes-panel-spec.md` — R3 变更面板规格；工单 `issues/13`–`15`，延后项 `issues/16`
 - `adlo/docs/features/m2-legacy-ui-parity/r4-terminal-spec.md` — R4 终端规格；`issues/17` 已完成，`issues/18` 当前前沿
 - `adlo/docs/parity/oracle/README.md` — 旧版 slot-2 dev/CDP 证据链与 R0 对照图
+- `adlo/docs/research/rune-react-migration.md` — Rune 官方 React→Rune 迁移指引与 Markdown/Diff 官方组件复用调研
+
+本机已安装 Rune 官方技能 `.agents/skills/rune/SKILL.md`（来自 anomalyco/rune `skills/rune`，记录于 `.agents/.skill-lock.json`；`skills/` 与 lock 按仓库约定不入库）。
 
 ## 常用命令（新骨架建立后生效）
 
