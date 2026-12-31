@@ -978,6 +978,17 @@ const ENTRIES: &[(&str, &str, &str)] = &[
     ),
     ("terminal.layoutEqual", "均分", "Equal"),
     ("terminal.layoutFree", "自由", "Free"),
+    (
+        "terminal.layoutModeLabel",
+        "终端布局模式",
+        "Terminal layout mode",
+    ),
+    ("terminal.resizeDivider", "调整窗格大小", "Resize panes"),
+    (
+        "terminal.freePaneHandle",
+        "移动或调整终端窗格",
+        "Move or resize terminal pane",
+    ),
     ("terminal.autoLayout", "恢复自动布局", "Restore auto layout"),
     ("terminal.addPane", "增加终端", "Add terminal"),
     ("terminal.customLayout", "自定义布局", "Custom layout"),

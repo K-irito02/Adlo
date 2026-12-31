@@ -16,8 +16,8 @@ use crate::icons;
 use crate::kit::widgets::{hint, txt};
 
 use super::{
-    PaneNode, PaneOrientation, TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX,
-    TERMINAL_FONT_SIZE_MIN, center_session_id, shell_display_name,
+    PaneDivider, PaneLayoutMode, PaneNode, PaneOrientation, PaneRect, TERMINAL_FONT_SIZE_DEFAULT,
+    TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN, center_session_id, shell_display_name,
 };
 
 const TERMINAL_PADDING: f32 = 8.0;
@@ -288,16 +288,17 @@ fn text_toggle(
     key: &str,
     label: &str,
     active: bool,
+    enabled: bool,
     height: f32,
-    reason: &str,
+    handler: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    row()
+    let mut toggle = row()
         .key(key)
         .role("button")
         .label(label.to_string())
-        .help(reason.to_string())
-        .focusable(false)
-        .disabled(true)
+        .help(label.to_string())
+        .focusable(enabled)
+        .disabled(!enabled)
         .h(height)
         .min_h(height)
         .px(8.0)
@@ -309,8 +310,12 @@ fn text_toggle(
         } else {
             rune::Color::TRANSPARENT
         })
-        .layer_opacity(0.55)
-        .child(txt(label, tokens.text, 11.0, 500.0))
+        .layer_opacity(if enabled { 1.0 } else { 0.55 })
+        .child(txt(label, tokens.text, 11.0, 500.0));
+    if enabled {
+        toggle = toggle.on_press(move |s: &mut AppState| handler(s));
+    }
+    toggle
 }
 
 fn normalized_path(path: &str) -> String {
@@ -460,17 +465,46 @@ fn input_row(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         ))
 }
 
-fn layout_toggle(
-    tokens: AdloTokens,
-    language: adlo_protocol::Language,
-    prefix: &str,
-    height: f32,
-) -> El {
-    let reason = t(language, "terminal.splitPending");
+fn layout_toggle(state: &AppState, tokens: AdloTokens, prefix: &str, height: f32) -> El {
+    let language = state.language;
+    let tab_id = host_tab_id(state, prefix);
+    let mode = tab_id
+        .as_deref()
+        .map(|tab| state.terminal.layout_mode(tab))
+        .unwrap_or(PaneLayoutMode::Equal);
+    let enabled = host_session(state, prefix).is_some();
+    let equal_handler = {
+        let tab_id = tab_id.clone();
+        move |s: &mut AppState| {
+            if let Some(tab_id) = tab_id.clone() {
+                dispatch(
+                    s,
+                    Action::TerminalSetLayoutMode {
+                        tab_id,
+                        mode: PaneLayoutMode::Equal,
+                    },
+                );
+            }
+        }
+    };
+    let free_handler = {
+        let tab_id = tab_id.clone();
+        move |s: &mut AppState| {
+            if let Some(tab_id) = tab_id.clone() {
+                dispatch(
+                    s,
+                    Action::TerminalSetLayoutMode {
+                        tab_id,
+                        mode: PaneLayoutMode::Free,
+                    },
+                );
+            }
+        }
+    };
     row()
         .key(format!("{prefix}-layout-toggle"))
         .role("group")
-        .label(t(language, "terminal.layoutEqual").to_string())
+        .label(t(language, "terminal.layoutModeLabel").to_string())
         .h(height)
         .min_h(height)
         .px(1.0)
@@ -482,17 +516,19 @@ fn layout_toggle(
             tokens,
             &format!("{prefix}-layout-equal"),
             t(language, "terminal.layoutEqual"),
-            true,
+            mode == PaneLayoutMode::Equal,
+            enabled,
             height - 2.0,
-            reason,
+            equal_handler,
         ))
         .child(text_toggle(
             tokens,
             &format!("{prefix}-layout-free"),
             t(language, "terminal.layoutFree"),
-            false,
+            mode == PaneLayoutMode::Free,
+            enabled,
             height - 2.0,
-            reason,
+            free_handler,
         ))
 }
 
@@ -582,6 +618,7 @@ fn right_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     let auto_label = t(language, "terminal.autoLayout");
     let add_label = t(language, "terminal.addPane");
     let custom_label = t(language, "terminal.customLayout");
+    let host_tab = host_tab_id(state, prefix);
     row()
         .key(format!("{prefix}-toolbar"))
         .role("toolbar")
@@ -613,19 +650,26 @@ fn right_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         ))
         .child(el().w(1.0).h(18.0).fill(tokens.border))
         .child(shell_pill(state, tokens, prefix))
-        .child(layout_toggle(tokens, language, prefix, 30.0))
+        .child(layout_toggle(state, tokens, prefix, 30.0))
         .child(icon_button(
             tokens,
             IconButton {
                 key: &format!("{prefix}-auto-layout"),
                 glyph: &icons::PANELS_EXPAND,
                 label: auto_label,
-                help: split_pending,
-                enabled: false,
+                help: auto_label,
+                enabled: host_tab.is_some(),
                 active: false,
                 size: 28.0,
             },
-            |_s: &mut AppState| {},
+            {
+                let tab_id = host_tab.clone();
+                move |s: &mut AppState| {
+                    if let Some(tab_id) = tab_id.clone() {
+                        dispatch(s, Action::TerminalAutoLayout { tab_id });
+                    }
+                }
+            },
         ))
         .child(icon_button(
             tokens,
@@ -692,6 +736,7 @@ fn center_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     let auto_label = t(language, "terminal.autoLayout");
     let add_label = t(language, "terminal.addPane");
     let custom_label = t(language, "terminal.customLayout");
+    let host_tab = host_tab_id(state, prefix);
     row()
         .key(format!("{prefix}-toolbar"))
         .role("toolbar")
@@ -704,19 +749,26 @@ fn center_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         .items_center()
         .border_sides([0.0, 0.0, 1.0, 0.0], tokens.border_subtle)
         .fill(tokens.bg)
-        .child(layout_toggle(tokens, language, prefix, 28.0))
+        .child(layout_toggle(state, tokens, prefix, 28.0))
         .child(icon_button(
             tokens,
             IconButton {
                 key: &format!("{prefix}-auto-layout"),
                 glyph: &icons::PANELS_EXPAND,
                 label: auto_label,
-                help: split_pending,
-                enabled: false,
+                help: auto_label,
+                enabled: host_tab.is_some(),
                 active: false,
                 size: 28.0,
             },
-            |_s: &mut AppState| {},
+            {
+                let tab_id = host_tab.clone();
+                move |s: &mut AppState| {
+                    if let Some(tab_id) = tab_id.clone() {
+                        dispatch(s, Action::TerminalAutoLayout { tab_id });
+                    }
+                }
+            },
         ))
         .child(icon_button(
             tokens,
@@ -2118,7 +2170,8 @@ fn split_pane_view(
                     center,
                 },
             );
-        });
+        })
+        .hover_group();
     let maximize_id = session_id.to_string();
     let is_maximized = terminal.maximized_pane.as_deref() == Some(session_id);
     let maximize_label = if is_maximized {
@@ -2312,6 +2365,264 @@ fn split_pane_view(
     pane
 }
 
+fn split_dividers_overlay(
+    state: &AppState,
+    tokens: AdloTokens,
+    prefix: &str,
+    tab_id: &str,
+    layout: &PaneNode,
+    host_w: f32,
+    host_h: f32,
+) -> El {
+    let mut dividers: Vec<PaneDivider> = Vec::new();
+    layout.dividers(PaneRect::FULL, String::new(), &mut dividers);
+    let label = t(state.language, "terminal.resizeDivider").to_string();
+    let mut overlay = el()
+        .key(format!("{prefix}-split-dividers"))
+        .absolute(0.0, 0.0)
+        .w(host_w)
+        .h(host_h);
+    for divider in dividers {
+        let start_ratio = layout.ratio_at(&divider.path).unwrap_or(divider.ratio);
+        let vertical = divider.orientation == PaneOrientation::Row;
+        let (left, top, width, height) = if vertical {
+            (
+                (divider.rect.x + divider.rect.w * divider.ratio).clamp(0.1, 0.9) * host_w - 3.5,
+                divider.rect.y * host_h,
+                7.0,
+                divider.rect.h * host_h,
+            )
+        } else {
+            (
+                divider.rect.x * host_w,
+                (divider.rect.y + divider.rect.h * divider.ratio).clamp(0.1, 0.9) * host_h - 3.5,
+                divider.rect.w * host_w,
+                7.0,
+            )
+        };
+        let region_px = if vertical {
+            divider.rect.w * host_w
+        } else {
+            divider.rect.h * host_h
+        }
+        .max(1.0);
+        let path = divider.path.clone();
+        let key_path = if path.is_empty() {
+            "root".to_string()
+        } else {
+            path.clone()
+        };
+        let drag_tab = tab_id.to_string();
+        let line = if vertical {
+            el().w(1.0).h(height).fill(tokens.border_subtle)
+        } else {
+            el().w(width).h(1.0).fill(tokens.border_subtle)
+        };
+        let hover_line = if vertical {
+            el().absolute(3.0, 0.0)
+                .w(1.0)
+                .h(height)
+                .fill(tokens.text_secondary)
+                .group_opacity(0.0, 1.0)
+        } else {
+            el().absolute(0.0, 3.0)
+                .w(width)
+                .h(1.0)
+                .fill(tokens.text_secondary)
+                .group_opacity(0.0, 1.0)
+        };
+        let mut strip = if vertical { row() } else { col() };
+        strip = strip
+            .key(format!("{prefix}-divider-{key_path}"))
+            .role("separator")
+            .label(label.clone())
+            .absolute(left, top)
+            .w(width)
+            .h(height)
+            .items_center()
+            .justify_center()
+            .hover_group()
+            .child(line)
+            .child(hover_line)
+            .cursor(if vertical {
+                rune::Cursor::ResizeEw
+            } else {
+                rune::Cursor::ResizeNs
+            })
+            .on_drag(
+                move |s: &mut AppState, drag: &mut rune::Drag, _tx: &mut rune::Tx| match drag.phase
+                {
+                    rune::Phase::Down => drag.data = start_ratio,
+                    rune::Phase::Move => {
+                        let delta = if vertical { drag.dx } else { drag.dy };
+                        let ratio = drag.data + delta / region_px;
+                        dispatch(
+                            s,
+                            Action::TerminalSetSplitRatio {
+                                tab_id: drag_tab.clone(),
+                                path: path.clone(),
+                                ratio,
+                            },
+                        );
+                    }
+                    rune::Phase::Up => {}
+                },
+            );
+        overlay = overlay.child(strip);
+    }
+    overlay
+}
+
+fn free_drag_handler(
+    tab_id: String,
+    pane_id: String,
+    edge: &'static str,
+) -> impl Fn(&mut AppState, &mut rune::Drag, &mut rune::Tx) + 'static {
+    move |s: &mut AppState, drag: &mut rune::Drag, _tx: &mut rune::Tx| match drag.phase {
+        rune::Phase::Down => dispatch(
+            s,
+            Action::TerminalFreeDragStart {
+                tab_id: tab_id.clone(),
+                pane_id: pane_id.clone(),
+                edge: edge.to_string(),
+            },
+        ),
+        rune::Phase::Move => dispatch(
+            s,
+            Action::TerminalFreeDragMove {
+                dx: drag.dx,
+                dy: drag.dy,
+            },
+        ),
+        rune::Phase::Up => dispatch(s, Action::TerminalFreeDragEnd),
+    }
+}
+
+fn free_pane_handles(
+    state: &AppState,
+    tokens: AdloTokens,
+    prefix: &str,
+    tab_id: &str,
+    pane_id: &str,
+    pane_w: f32,
+    pane_h: f32,
+) -> El {
+    let label = t(state.language, "terminal.freePaneHandle").to_string();
+    let mut layer = el()
+        .key(format!("{prefix}-pane-{pane_id}-handles"))
+        .absolute(0.0, 0.0)
+        .w(pane_w)
+        .h(pane_h);
+    let specs: [(&'static str, f32, f32, f32, f32, rune::Cursor); 8] = [
+        (
+            "n",
+            10.0,
+            0.0,
+            (pane_w - 20.0).max(0.0),
+            5.0,
+            rune::Cursor::ResizeNs,
+        ),
+        (
+            "s",
+            10.0,
+            pane_h - 5.0,
+            (pane_w - 20.0).max(0.0),
+            5.0,
+            rune::Cursor::ResizeNs,
+        ),
+        (
+            "w",
+            0.0,
+            10.0,
+            5.0,
+            (pane_h - 20.0).max(0.0),
+            rune::Cursor::ResizeEw,
+        ),
+        (
+            "e",
+            pane_w - 5.0,
+            10.0,
+            5.0,
+            (pane_h - 20.0).max(0.0),
+            rune::Cursor::ResizeEw,
+        ),
+        ("nw", 0.0, 0.0, 10.0, 10.0, rune::Cursor::ResizeNwse),
+        (
+            "ne",
+            pane_w - 10.0,
+            0.0,
+            10.0,
+            10.0,
+            rune::Cursor::ResizeNesw,
+        ),
+        (
+            "sw",
+            0.0,
+            pane_h - 10.0,
+            10.0,
+            10.0,
+            rune::Cursor::ResizeNesw,
+        ),
+        (
+            "se",
+            pane_w - 10.0,
+            pane_h - 10.0,
+            10.0,
+            10.0,
+            rune::Cursor::ResizeNwse,
+        ),
+    ];
+    for (edge, left, top, width, height, cursor) in specs {
+        if width <= 0.0 || height <= 0.0 {
+            continue;
+        }
+        layer = layer.child(
+            el().key(format!("{prefix}-pane-{pane_id}-resize-{edge}"))
+                .role("separator")
+                .label(label.clone())
+                .absolute(left, top)
+                .w(width)
+                .h(height)
+                .fill(rune::Color::TRANSPARENT)
+                .cursor(cursor)
+                .on_drag(free_drag_handler(
+                    tab_id.to_string(),
+                    pane_id.to_string(),
+                    edge,
+                )),
+        );
+    }
+    let move_left = ((pane_w - 28.0) / 2.0).max(0.0);
+    layer = layer.child(
+        row()
+            .key(format!("{prefix}-pane-{pane_id}-move-handle"))
+            .role("button")
+            .label(label.clone())
+            .help(label)
+            .absolute(move_left, 4.0)
+            .w(28.0)
+            .h(12.0)
+            .radius(999.0)
+            .fill(rune::Color::TRANSPARENT)
+            .hover_fill(tokens.text_muted.alpha(0.7))
+            .cursor(rune::Cursor::Grab)
+            .group_opacity(0.0, 1.0)
+            .child(
+                el().absolute(4.0, 0.0)
+                    .w(20.0)
+                    .h(4.0)
+                    .radius(999.0)
+                    .fill(tokens.text_muted.alpha(0.45)),
+            )
+            .on_drag(free_drag_handler(
+                tab_id.to_string(),
+                pane_id.to_string(),
+                "move",
+            )),
+    );
+    layer
+}
+
 fn split_body(
     state: &AppState,
     tokens: AdloTokens,
@@ -2324,8 +2635,8 @@ fn split_body(
         .maximized_pane
         .clone()
         .filter(|pane| panes.contains(pane));
-    let layout = if let Some(pane) = maximized {
-        PaneNode::Leaf(pane)
+    let layout = if let Some(pane) = maximized.as_ref() {
+        PaneNode::Leaf(pane.clone())
     } else {
         state
             .terminal
@@ -2334,6 +2645,70 @@ fn split_body(
             .cloned()
             .unwrap_or_else(|| PaneNode::Leaf(panes[0].clone()))
     };
+    let mode = state.terminal.layout_mode(tab_id);
+    let measured = state.terminal.split_rects.get(tab_id).copied();
+    let measured_tab = tab_id.to_string();
+    let mut root = col()
+        .key(format!("{prefix}-split-root"))
+        .w_full()
+        .h_full()
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .gap(0.0)
+        .on_layout(move |s: &mut AppState, rect| {
+            dispatch(
+                s,
+                Action::TerminalSplitLayoutMeasured {
+                    tab_id: measured_tab.clone(),
+                    rect,
+                },
+            );
+        });
+    if maximized.is_none() && mode == PaneLayoutMode::Free {
+        let rects = state.terminal.free_rects_for_tab(tab_id);
+        let host_w = measured.map(|rect| rect[2]).unwrap_or(600.0).max(1.0);
+        let host_h = measured.map(|rect| rect[3]).unwrap_or(400.0).max(1.0);
+        for pane in panes {
+            let rect = rects.get(pane).copied().unwrap_or(PaneRect::FULL);
+            let left = rect.x * host_w;
+            let top = rect.y * host_h;
+            let width = (rect.w * host_w).max(0.0);
+            let height = (rect.h * host_h).max(0.0);
+            let mut pane_el = split_pane_view(state, tokens, prefix, tab_id, pane)
+                .w_full()
+                .h_full();
+            pane_el = pane_el.child(free_pane_handles(
+                state, tokens, prefix, tab_id, pane, width, height,
+            ));
+            // Keep the slot key stable across drag frames so the pointer drag
+            // target survives re-rendering. The slot stays anchored at (0,0)
+            // and offsets with margins: Rune does not re-apply changed
+            // absolute insets to a reused element in place.
+            root = root.child(
+                el().key(format!("{prefix}-free-slot-{pane}"))
+                    .absolute(0.0, 0.0)
+                    .ml(left)
+                    .mt(top)
+                    .w(width)
+                    .h(height)
+                    .child(pane_el),
+            );
+        }
+    } else {
+        root = root.child(split_layout_el(state, tokens, prefix, tab_id, &layout, 1.0));
+        if maximized.is_none()
+            && mode == PaneLayoutMode::Equal
+            && state.terminal.display.show_pane_borders
+            && let Some(rect) = measured
+            && rect[2] > 1.0
+            && rect[3] > 1.0
+        {
+            root = root.child(split_dividers_overlay(
+                state, tokens, prefix, tab_id, &layout, rect[2], rect[3],
+            ));
+        }
+    }
     let mut body = col()
         .key(format!("{prefix}-split-body"))
         .grow(1.0)
@@ -2341,7 +2716,7 @@ fn split_body(
         .min_h(0.0)
         .gap(0.0)
         .fill(tokens.input_bg)
-        .child(split_layout_el(state, tokens, prefix, tab_id, &layout, 1.0));
+        .child(root);
     if state.terminal.search_open_for(prefix) {
         body = body.child(search_bar(state, tokens, prefix));
     }

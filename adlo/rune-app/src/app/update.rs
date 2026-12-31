@@ -21,10 +21,10 @@ use crate::features::files::{
     FileEditor, FileOpKind, FilesNavigatorMode, FilesSearchMode, WorkspaceMutation,
 };
 use crate::features::terminal::{
-    PaneNode, TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN,
-    TerminalGroupMenu, TerminalResizePending, TerminalRestartPending, TerminalSplitPending,
-    TerminalTabMenu, WslProbeContext, WslProbeIntent, WslProbePending, WslProfileStatus,
-    wsl_distro_name,
+    PaneLayoutMode, PaneNode, PaneRect, TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX,
+    TERMINAL_FONT_SIZE_MIN, TerminalFreeDrag, TerminalGroupMenu, TerminalResizePending,
+    TerminalRestartPending, TerminalSplitPending, TerminalTabMenu, WslProbeContext, WslProbeIntent,
+    WslProbePending, WslProfileStatus, wsl_distro_name,
 };
 use crate::i18n;
 
@@ -359,6 +359,32 @@ pub enum Action {
         session_id: String,
         rect: [f32; 4],
     },
+    TerminalSetLayoutMode {
+        tab_id: String,
+        mode: PaneLayoutMode,
+    },
+    TerminalAutoLayout {
+        tab_id: String,
+    },
+    TerminalSetSplitRatio {
+        tab_id: String,
+        path: String,
+        ratio: f32,
+    },
+    TerminalSplitLayoutMeasured {
+        tab_id: String,
+        rect: [f32; 4],
+    },
+    TerminalFreeDragStart {
+        tab_id: String,
+        pane_id: String,
+        edge: String,
+    },
+    TerminalFreeDragMove {
+        dx: f32,
+        dy: f32,
+    },
+    TerminalFreeDragEnd,
     TerminalCloseAll,
     TerminalCenterCreate,
     TerminalCenterReturnEntry,
@@ -884,6 +910,59 @@ fn fallback_panel_active(state: &mut AppState) {
         .last()
         .map(|session| session.session_id.clone());
     state.terminal.active_session_id = next;
+}
+
+fn drag_free_rect(
+    start: PaneRect,
+    edge: &str,
+    dx: f32,
+    dy: f32,
+    min_w: f32,
+    min_h: f32,
+) -> PaneRect {
+    let mut x = start.x;
+    let mut y = start.y;
+    let mut w = start.w;
+    let mut h = start.h;
+    if edge == "move" {
+        x += dx;
+        y += dy;
+    } else {
+        if edge.contains('e') {
+            w += dx;
+        }
+        if edge.contains('w') {
+            x += dx;
+            w -= dx;
+        }
+        if edge.contains('s') {
+            h += dy;
+        }
+        if edge.contains('n') {
+            y += dy;
+            h -= dy;
+        }
+        if w < min_w {
+            if edge.contains('w') {
+                x = start.x + start.w - min_w;
+            }
+            w = min_w;
+        }
+        if h < min_h {
+            if edge.contains('n') {
+                y = start.y + start.h - min_h;
+            }
+            h = min_h;
+        }
+    }
+    w = w.clamp(min_w, 1.0);
+    h = h.clamp(min_h, 1.0);
+    PaneRect {
+        x: x.clamp(0.0, 1.0 - w),
+        y: y.clamp(0.0, 1.0 - h),
+        w,
+        h,
+    }
 }
 
 fn cancel_wsl_probe(state: &mut AppState) {
@@ -4269,6 +4348,142 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 .insert(session_id.clone(), (cols, rows));
             queue_pane_resize(state, &session_id, cols, rows)
         }
+        Action::TerminalSetLayoutMode { tab_id, mode } => {
+            let tab_id = state.terminal.tab_id_for_session(&tab_id);
+            if !state.terminal.pane_ids(&tab_id).iter().any(|pane| {
+                state
+                    .terminal
+                    .sessions
+                    .iter()
+                    .any(|session| session.session_id == *pane)
+            }) {
+                return Vec::new();
+            }
+            state.terminal.set_layout_mode(&tab_id, mode);
+            state.terminal.free_drag = None;
+            Vec::new()
+        }
+        Action::TerminalAutoLayout { tab_id } => {
+            let tab_id = state.terminal.tab_id_for_session(&tab_id);
+            if state.terminal.pane_ids(&tab_id).len() <= 1 {
+                return Vec::new();
+            }
+            state.terminal.reset_auto_layout(&tab_id);
+            state.terminal.free_drag = None;
+            Vec::new()
+        }
+        Action::TerminalSetSplitRatio {
+            tab_id,
+            path,
+            ratio,
+        } => {
+            let tab_id = state.terminal.tab_id_for_session(&tab_id);
+            if state.terminal.layout_mode(&tab_id) != PaneLayoutMode::Equal {
+                return Vec::new();
+            }
+            let host = state
+                .terminal
+                .split_rects
+                .get(&tab_id)
+                .map(|rect| (rect[2], rect[3]))
+                .or_else(|| {
+                    state
+                        .terminal
+                        .pane_rects
+                        .get(&tab_id)
+                        .map(|rect| (rect[2], rect[3]))
+                })
+                .unwrap_or((800.0, 500.0));
+            let Some(layout) = state.terminal.tab_layouts.get_mut(&tab_id) else {
+                return Vec::new();
+            };
+            if layout.set_ratio_clamped(&path, ratio, host, (200.0, 120.0)) {
+                state.terminal.free_drag = None;
+            }
+            Vec::new()
+        }
+        Action::TerminalSplitLayoutMeasured { tab_id, rect } => {
+            let tab_id = state.terminal.tab_id_for_session(&tab_id);
+            if !state.terminal.pane_ids(&tab_id).iter().any(|pane| {
+                state
+                    .terminal
+                    .sessions
+                    .iter()
+                    .any(|session| session.session_id == *pane)
+            }) {
+                return Vec::new();
+            }
+            state.terminal.split_rects.insert(tab_id, rect);
+            Vec::new()
+        }
+        Action::TerminalFreeDragStart {
+            tab_id,
+            pane_id,
+            edge,
+        } => {
+            let tab_id = state.terminal.tab_id_for_session(&tab_id);
+            if state.terminal.layout_mode(&tab_id) != PaneLayoutMode::Free {
+                return Vec::new();
+            }
+            let valid_edge = matches!(
+                edge.as_str(),
+                "move" | "n" | "s" | "e" | "w" | "nw" | "ne" | "sw" | "se"
+            );
+            if !valid_edge || !state.terminal.pane_ids(&tab_id).contains(&pane_id) {
+                return Vec::new();
+            }
+            let Some(rect) = state.terminal.split_rects.get(&tab_id).copied() else {
+                return Vec::new();
+            };
+            if rect[2] <= 1.0 || rect[3] <= 1.0 {
+                return Vec::new();
+            }
+            let Some(start) = state
+                .terminal
+                .free_rects_for_tab(&tab_id)
+                .get(&pane_id)
+                .copied()
+            else {
+                return Vec::new();
+            };
+            state.terminal.free_drag = Some(TerminalFreeDrag {
+                tab_id,
+                pane_id,
+                edge,
+                start,
+                host: (rect[2], rect[3]),
+            });
+            Vec::new()
+        }
+        Action::TerminalFreeDragMove { dx, dy } => {
+            let Some(drag) = state.terminal.free_drag.clone() else {
+                return Vec::new();
+            };
+            if drag.host.0 <= 1.0 || drag.host.1 <= 1.0 {
+                return Vec::new();
+            }
+            let min_w = (200.0 / drag.host.0).min(0.45);
+            let min_h = (120.0 / drag.host.1).min(0.45);
+            let next = drag_free_rect(
+                drag.start,
+                &drag.edge,
+                dx / drag.host.0,
+                dy / drag.host.1,
+                min_w,
+                min_h,
+            );
+            let mut rects = state.terminal.free_rects_for_tab(&drag.tab_id);
+            rects.insert(drag.pane_id.clone(), next);
+            state
+                .terminal
+                .free_pane_rects
+                .insert(drag.tab_id.clone(), rects);
+            Vec::new()
+        }
+        Action::TerminalFreeDragEnd => {
+            state.terminal.free_drag = None;
+            Vec::new()
+        }
         Action::TerminalCenterReturnEntry => {
             finish_terminal_rename(state, true);
             let Some(active) = state.shell.center_active_tab_id.clone() else {
@@ -4723,6 +4938,14 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 let (layout, _) =
                     layout.split_leaf(&pending.active_pane, &pending.direction, &info.session_id);
                 state.terminal.tab_layouts.insert(tab.clone(), layout);
+                if state.terminal.layout_mode(&tab) == PaneLayoutMode::Free {
+                    state.terminal.split_free_pane(
+                        &tab,
+                        &pending.active_pane,
+                        &pending.direction,
+                        &info.session_id,
+                    );
+                }
                 if was_center {
                     state
                         .terminal

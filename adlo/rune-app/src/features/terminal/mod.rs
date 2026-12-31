@@ -186,6 +186,57 @@ pub enum PaneOrientation {
     Column,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaneLayoutMode {
+    Equal,
+    Free,
+}
+
+/// Normalized pane geometry inside a terminal host (0..1 on both axes).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaneRect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl PaneRect {
+    pub const FULL: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        w: 1.0,
+        h: 1.0,
+    };
+
+    pub fn split(&self, orientation: PaneOrientation, ratio: f32) -> (Self, Self) {
+        match orientation {
+            PaneOrientation::Row => (
+                Self {
+                    w: self.w * ratio,
+                    ..*self
+                },
+                Self {
+                    x: self.x + self.w * ratio,
+                    w: self.w * (1.0 - ratio),
+                    ..*self
+                },
+            ),
+            PaneOrientation::Column => (
+                Self {
+                    h: self.h * ratio,
+                    ..*self
+                },
+                Self {
+                    y: self.y + self.h * ratio,
+                    h: self.h * (1.0 - ratio),
+                    ..*self
+                },
+            ),
+        }
+    }
+}
+
 impl PaneNode {
     pub fn leaf(id: impl Into<String>) -> Self {
         Self::Leaf(id.into())
@@ -297,6 +348,146 @@ impl PaneNode {
             Self::Split { first, second, .. } => first.contains(target) || second.contains(target),
         }
     }
+
+    pub fn equalize(&mut self) {
+        match self {
+            Self::Leaf(_) => {}
+            Self::Split {
+                ratio,
+                first,
+                second,
+                ..
+            } => {
+                *ratio = 0.5;
+                first.equalize();
+                second.equalize();
+            }
+        }
+    }
+
+    pub fn rects(&self, rect: PaneRect, out: &mut Vec<(String, PaneRect)>) {
+        match self {
+            Self::Leaf(id) => out.push((id.clone(), rect)),
+            Self::Split {
+                orientation,
+                ratio,
+                first,
+                second,
+            } => {
+                let ratio = ratio.clamp(0.1, 0.9);
+                let (a, b) = rect.split(*orientation, ratio);
+                first.rects(a, out);
+                second.rects(b, out);
+            }
+        }
+    }
+
+    /// Collect every split divider geometry in normalized host coordinates.
+    pub fn dividers(&self, rect: PaneRect, path: String, out: &mut Vec<PaneDivider>) {
+        if let Self::Split {
+            orientation,
+            ratio,
+            first,
+            second,
+        } = self
+        {
+            let ratio = ratio.clamp(0.1, 0.9);
+            out.push(PaneDivider {
+                path: path.clone(),
+                orientation: *orientation,
+                ratio,
+                rect,
+            });
+            let (a, b) = rect.split(*orientation, ratio);
+            first.dividers(a, format!("{path}0"), out);
+            second.dividers(b, format!("{path}1"), out);
+        }
+    }
+
+    pub fn ratio_at(&self, path: &str) -> Option<f32> {
+        let mut node = self;
+        for ch in path.chars() {
+            match node {
+                Self::Leaf(_) => return None,
+                Self::Split { first, second, .. } => match ch {
+                    '0' => node = first,
+                    '1' => node = second,
+                    _ => return None,
+                },
+            }
+        }
+        match node {
+            Self::Split { ratio, .. } => Some(*ratio),
+            Self::Leaf(_) => None,
+        }
+    }
+
+    /// Update one split ratio, clamping both children to the minimum useful
+    /// pane size and the legacy 14%/12% split limits.
+    pub fn set_ratio_clamped(
+        &mut self,
+        path: &str,
+        desired: f32,
+        host: (f32, f32),
+        min_px: (f32, f32),
+    ) -> bool {
+        self.set_ratio_clamped_at(path, desired, host, min_px, PaneRect::FULL)
+    }
+
+    fn set_ratio_clamped_at(
+        &mut self,
+        path: &str,
+        desired: f32,
+        host: (f32, f32),
+        min_px: (f32, f32),
+        rect: PaneRect,
+    ) -> bool {
+        let Self::Split {
+            orientation,
+            ratio,
+            first,
+            second,
+        } = self
+        else {
+            return false;
+        };
+        if path.is_empty() {
+            let (region_px, min_px, floor) = match orientation {
+                PaneOrientation::Row => (rect.w * host.0, min_px.0, 0.14),
+                PaneOrientation::Column => (rect.h * host.1, min_px.1, 0.12),
+            };
+            if region_px <= 0.0 {
+                return false;
+            }
+            let min_ratio = (min_px / region_px).max(floor).min(0.45);
+            let low = min_ratio;
+            let high = 1.0 - min_ratio;
+            if low >= high {
+                return false;
+            }
+            *ratio = desired.clamp(low, high);
+            return true;
+        }
+        let Some(head) = path.chars().next() else {
+            return false;
+        };
+        let rest = &path[head.len_utf8()..];
+        let current = *ratio;
+        let (a, b) = rect.split(*orientation, current.clamp(0.1, 0.9));
+        match head {
+            '0' => first.set_ratio_clamped_at(rest, desired, host, min_px, a),
+            '1' => second.set_ratio_clamped_at(rest, desired, host, min_px, b),
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaneDivider {
+    pub path: String,
+    pub orientation: PaneOrientation,
+    pub ratio: f32,
+    pub rect: PaneRect,
 }
 
 #[derive(Clone, Debug)]
@@ -305,6 +496,15 @@ pub struct TerminalSplitPending {
     pub host: String,
     pub active_pane: String,
     pub direction: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TerminalFreeDrag {
+    pub tab_id: String,
+    pub pane_id: String,
+    pub edge: String,
+    pub start: PaneRect,
+    pub host: (f32, f32),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -449,6 +649,15 @@ pub struct TerminalUiState {
     pub pane_active: BTreeMap<String, String>,
     /// Equal-mode split tree for each split tab.
     pub tab_layouts: BTreeMap<String, PaneNode>,
+    /// Equal (automatic tree) vs free (arbitrary rects) layout per tab.
+    pub tab_layout_modes: BTreeMap<String, PaneLayoutMode>,
+    /// Free-mode normalized rectangles per tab. Missing entries fall back to
+    /// rectangles derived from the equal-mode tree.
+    pub free_pane_rects: BTreeMap<String, BTreeMap<String, PaneRect>>,
+    /// Last measured host rect for each split tab (w/h drive divider drags).
+    pub split_rects: BTreeMap<String, [f32; 4]>,
+    /// In-flight free pane move/resize gesture.
+    pub free_drag: Option<TerminalFreeDrag>,
     /// In-flight split/tab-create panes. `TerminalSessionCreated` appends the
     /// new PTY to this tab instead of creating a new tab.
     pub split_pending: Option<TerminalSplitPending>,
@@ -602,12 +811,113 @@ impl TerminalUiState {
             .unwrap_or_else(|| tab_id.to_string())
     }
 
+    pub fn layout_mode(&self, tab_id: &str) -> PaneLayoutMode {
+        self.tab_layout_modes
+            .get(tab_id)
+            .copied()
+            .unwrap_or(PaneLayoutMode::Equal)
+    }
+
+    fn derive_layout_rects(&self, tab_id: &str) -> BTreeMap<String, PaneRect> {
+        let mut out = BTreeMap::new();
+        if let Some(layout) = self.tab_layouts.get(tab_id) {
+            let mut rects = Vec::new();
+            layout.rects(PaneRect::FULL, &mut rects);
+            for (id, rect) in rects {
+                out.insert(id, rect);
+            }
+        } else {
+            out.insert(tab_id.to_string(), PaneRect::FULL);
+        }
+        out
+    }
+
+    pub fn free_rects_for_tab(&self, tab_id: &str) -> BTreeMap<String, PaneRect> {
+        let panes = self.pane_ids(tab_id);
+        let mut rects = self.derive_layout_rects(tab_id);
+        if let Some(saved) = self.free_pane_rects.get(tab_id) {
+            for (id, rect) in saved {
+                if panes.iter().any(|pane| pane == id) {
+                    rects.insert(id.clone(), *rect);
+                }
+            }
+        }
+        for pane in panes {
+            rects.entry(pane).or_insert(PaneRect::FULL);
+        }
+        rects
+    }
+
+    pub fn set_layout_mode(&mut self, tab_id: &str, mode: PaneLayoutMode) {
+        match mode {
+            PaneLayoutMode::Free => {
+                let rects = self.free_rects_for_tab(tab_id);
+                self.free_pane_rects.insert(tab_id.to_string(), rects);
+            }
+            PaneLayoutMode::Equal => {
+                self.free_pane_rects.remove(tab_id);
+            }
+        }
+        self.tab_layout_modes.insert(tab_id.to_string(), mode);
+    }
+
+    pub fn reset_auto_layout(&mut self, tab_id: &str) {
+        if let Some(layout) = self.tab_layouts.get_mut(tab_id) {
+            layout.equalize();
+        }
+        self.free_pane_rects.remove(tab_id);
+        self.tab_layout_modes
+            .insert(tab_id.to_string(), PaneLayoutMode::Equal);
+    }
+
+    /// In free mode a new split takes half of the focused pane's rectangle
+    /// while every other pane keeps its own geometry.
+    pub fn split_free_pane(
+        &mut self,
+        tab_id: &str,
+        active_pane: &str,
+        direction: &str,
+        new_id: &str,
+    ) {
+        let mut rects = self.free_rects_for_tab(tab_id);
+        let Some(rect) = rects.get(active_pane).copied() else {
+            return;
+        };
+        let horizontal = matches!(direction, "left" | "right");
+        let (a, b) = rect.split(
+            if horizontal {
+                PaneOrientation::Row
+            } else {
+                PaneOrientation::Column
+            },
+            0.5,
+        );
+        let (old, new) = if matches!(direction, "left" | "up") {
+            (b, a)
+        } else {
+            (a, b)
+        };
+        rects.insert(active_pane.to_string(), old);
+        rects.insert(new_id.to_string(), new);
+        self.free_pane_rects.insert(tab_id.to_string(), rects);
+    }
+
     /// Drop all split bookkeeping for a tab without touching its PTY sessions.
     pub fn forget_tab_group(&mut self, tab_id: &str) {
         let panes = self.pane_ids(tab_id);
         self.tab_panes.remove(tab_id);
         self.pane_active.remove(tab_id);
         self.tab_layouts.remove(tab_id);
+        self.tab_layout_modes.remove(tab_id);
+        self.free_pane_rects.remove(tab_id);
+        self.split_rects.remove(tab_id);
+        if self
+            .free_drag
+            .as_ref()
+            .is_some_and(|drag| drag.tab_id == tab_id)
+        {
+            self.free_drag = None;
+        }
         for pane in &panes {
             self.pane_rects.remove(pane);
             self.pane_viewports.remove(pane);
@@ -649,6 +959,9 @@ impl TerminalUiState {
                 self.tab_layouts.insert(tab_id.to_string(), layout);
             }
         }
+        if let Some(rects) = self.free_pane_rects.get_mut(tab_id) {
+            rects.remove(pane_id);
+        }
         self.pane_rects.remove(pane_id);
         self.pane_viewports.remove(pane_id);
         self.pane_resize_pending.remove(pane_id);
@@ -666,6 +979,16 @@ impl TerminalUiState {
             self.tab_panes.remove(tab_id);
             self.pane_active.remove(tab_id);
             self.tab_layouts.remove(tab_id);
+            self.tab_layout_modes.remove(tab_id);
+            self.free_pane_rects.remove(tab_id);
+            self.split_rects.remove(tab_id);
+            if self
+                .free_drag
+                .as_ref()
+                .is_some_and(|drag| drag.tab_id == tab_id)
+            {
+                self.free_drag = None;
+            }
             remaining.first().cloned()
         }
     }
@@ -1130,6 +1453,10 @@ impl TerminalUiState {
         self.tab_panes.clear();
         self.pane_active.clear();
         self.tab_layouts.clear();
+        self.tab_layout_modes.clear();
+        self.free_pane_rects.clear();
+        self.split_rects.clear();
+        self.free_drag = None;
         self.split_pending = None;
         self.pane_rects.clear();
         self.pane_viewports.clear();

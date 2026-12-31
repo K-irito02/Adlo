@@ -762,6 +762,24 @@ pub fn scene_terminal_split(state: &mut AppState) {
             second: Box::new(PaneNode::Leaf("term-split-fixture-2".into())),
         },
     );
+    // Deterministic measurement for the 1280x800 fixture: the center terminal
+    // body spans x=180..900 and y=67..800. Headless scene/golden rendering
+    // settles in one frame, while live hosts receive the same rect from
+    // on_layout.
+    state
+        .terminal
+        .split_rects
+        .insert("term-center-fixture".into(), [0.0, 0.0, 720.0, 733.0]);
+}
+
+/// R4b free-layout fixture: the split center terminal has switched to free
+/// mode, with the two equal-derived pane rectangles and eight resize handles.
+pub fn scene_terminal_split_free(state: &mut AppState) {
+    scene_terminal_split(state);
+    state.terminal.set_layout_mode(
+        "term-center-fixture",
+        crate::features::terminal::PaneLayoutMode::Free,
+    );
 }
 
 /// R1 left-bar fixture with real-shape clipboard and sysmon payloads. This is

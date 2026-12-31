@@ -1,0 +1,159 @@
+{
+  "url": "http://127.0.0.1:5175/",
+  "theme": "light",
+  "reducedMotion": false,
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "results": [
+    {
+      "selector": ".adl-center-terminal",
+      "values": {
+        "width": "558px",
+        "height": "764px",
+        "position": "relative",
+        "padding": "0px",
+        "gap": "normal",
+        "background-color": "rgba(0, 0, 0, 0)",
+        "color": "rgb(34, 34, 34)",
+        "border": "0px solid rgb(34, 34, 34)",
+        "border-radius": "0px",
+        "box-shadow": "none",
+        "opacity": "1",
+        "font-size": "16px",
+        "font-weight": "400",
+        "line-height": "24px",
+        "right": "0px",
+        "top": "0px"
+      }
+    },
+    {
+      "selector": ".adl-terminal-pane-grid",
+      "values": {
+        "width": "558px",
+        "height": "733px",
+        "position": "relative",
+        "padding": "0px",
+        "gap": "normal",
+        "background-color": "rgb(248, 248, 248)",
+        "color": "rgb(34, 34, 34)",
+        "border": "0px solid rgb(34, 34, 34)",
+        "border-radius": "0px",
+        "box-shadow": "none",
+        "opacity": "1",
+        "font-size": "16px",
+        "font-weight": "400",
+        "line-height": "24px",
+        "right": "0px",
+        "top": "0px"
+      }
+    },
+    {
+      "selector": ".adl-terminal-pane",
+      "values": {
+        "width": "279px",
+        "height": "733px",
+        "position": "absolute",
+        "padding": "0px",
+        "gap": "normal",
+        "background-color": "rgba(0, 0, 0, 0)",
+        "color": "rgb(34, 34, 34)",
+        "border": "0px solid rgb(34, 34, 34)",
+        "border-radius": "0px",
+        "box-shadow": "none",
+        "opacity": "1",
+        "font-size": "16px",
+        "font-weight": "400",
+        "line-height": "24px",
+        "right": "279px",
+        "top": "0px"
+      }
+    },
+    {
+      "selector": ".adl-terminal-pane.is-active",
+      "values": {
+        "width": "279px",
+        "height": "733px",
+        "position": "absolute",
+        "padding": "0px",
+        "gap": "normal",
+        "background-color": "rgba(0, 0, 0, 0)",
+        "color": "rgb(34, 34, 34)",
+        "border": "0px solid rgb(34, 34, 34)",
+        "border-radius": "0px",
+        "box-shadow": "none",
+        "opacity": "1",
+        "font-size": "16px",
+        "font-weight": "400",
+        "line-height": "24px",
+        "right": "0px",
+        "top": "0px"
+      }
+    },
+    {
+      "selector": ".adl-terminal-col-divider",
+      "values": {
+        "width": "1px",
+        "height": "733px",
+        "position": "absolute",
+        "padding": "0px",
+        "gap": "normal",
+        "background-color": "rgba(34, 34, 34, 0.08)",
+        "color": "rgb(34, 34, 34)",
+        "border": "0px solid rgb(34, 34, 34)",
+        "border-radius": "0px",
+        "box-shadow": "none",
+        "opacity": "1",
+        "font-size": "16px",
+        "font-weight": "400",
+        "line-height": "24px",
+        "right": "278px",
+        "top": "0px"
+      }
+    },
+    {
+      "selector": ".adl-terminal-pane.is-active .adl-terminal-region-actions",
+      "values": {
+        "width": "48px",
+        "height": "22px",
+        "position": "absolute",
+        "padding": "0px",
+        "gap": "4px",
+        "background-color": "rgba(0, 0, 0, 0)",
+        "color": "rgb(34, 34, 34)",
+        "border": "0px solid rgb(34, 34, 34)",
+        "border-radius": "0px",
+        "box-shadow": "none",
+        "opacity": "0",
+        "font-size": "16px",
+        "font-weight": "400",
+        "line-height": "24px",
+        "right": "18px",
+        "top": "8px"
+      }
+    },
+    {
+      "selector": ".adl-terminal-pane.is-active .adl-terminal-region-actions__btn",
+      "values": {
+        "width": "22px",
+        "height": "22px",
+        "position": "static",
+        "padding": "0px",
+        "gap": "normal",
+        "background-color": "rgba(34, 34, 34, 0.04)",
+        "color": "rgb(118, 118, 118)",
+        "border": "0px none rgb(118, 118, 118)",
+        "border-radius": "2px",
+        "box-shadow": "none",
+        "opacity": "1",
+        "font-size": "16px",
+        "font-weight": "400",
+        "line-height": "24px",
+        "right": "auto",
+        "top": "auto"
+      }
+    }
+  ],
+  "screenshot": "E:\\AI-DIGITAL-LIFE\\SourceWorkspace-worktrees\\slot-1\\adlo\\docs\\parity\\oracle\\terminal-split-equal-old-light.png"
+}

@@ -1,0 +1,20 @@
+[
+  {
+    "sessionId": "term-13164-1798746891714570000-1",
+    "shell": "powershell",
+    "cwd": "E:\\AI-DIGITAL-LIFE\\SourceWorkspace-worktrees\\slot-1\\adlo",
+    "cols": 49,
+    "rows": 43,
+    "running": true,
+    "exitCode": null
+  },
+  {
+    "sessionId": "term-13164-1798746892443570000-2",
+    "shell": "powershell",
+    "cwd": "E:\\AI-DIGITAL-LIFE\\SourceWorkspace-worktrees\\slot-1\\adlo",
+    "cols": 49,
+    "rows": 38,
+    "running": true,
+    "exitCode": null
+  }
+]

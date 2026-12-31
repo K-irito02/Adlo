@@ -248,6 +248,10 @@ pub fn start() {
             app::scenes::scene_center_terminal_chooser,
         ),
         ("terminal-split", app::scenes::scene_terminal_split),
+        (
+            "terminal-split-free",
+            app::scenes::scene_terminal_split_free,
+        ),
         ("settings-general", app::scenes::scene_settings_general),
         (
             "settings-environment",
@@ -292,7 +296,8 @@ mod tests {
     use crate::features::changes::{ChangeState, ChangesMode, DiffLayout, GitAction};
     use crate::features::files::{FileEditor, FileOpKind, FilesSearchMode, WorkspaceMutation};
     use crate::features::terminal::{
-        InjectedWslProfile, TerminalPreferences, WslProbeContext, WslProbeIntent, WslProfileStatus,
+        InjectedWslProfile, PaneLayoutMode, PaneNode, PaneOrientation, TerminalPreferences,
+        WslProbeContext, WslProbeIntent, WslProfileStatus,
     };
     use adlo_protocol::{
         ClipboardKind, GitSnapshot, Language, SourceMode, TerminalSessionInfo, TerminalSnapshot,
@@ -6691,5 +6696,303 @@ mod tests {
                 .contains_key("term-split-fixture-2")
         );
         assert!(rt.state.terminal.pane_viewports["term-center-fixture"].0 != 48);
+    }
+
+    #[test]
+    fn r4b_terminal_free_layout_drag_clamps_and_preserves_other_panes_on_split() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal_split(&mut state);
+        let tab = "term-center-fixture";
+        update(
+            &mut state,
+            Action::TerminalSetLayoutMode {
+                tab_id: tab.into(),
+                mode: PaneLayoutMode::Free,
+            },
+        );
+        assert_eq!(state.terminal.layout_mode(tab), PaneLayoutMode::Free);
+        let rects = state.terminal.free_rects_for_tab(tab);
+        assert!((rects["term-center-fixture"].w - 0.5).abs() < 0.001);
+        assert!((rects["term-split-fixture-2"].x - 0.5).abs() < 0.001);
+        update(
+            &mut state,
+            Action::TerminalSplitLayoutMeasured {
+                tab_id: tab.into(),
+                rect: [0.0, 0.0, 800.0, 400.0],
+            },
+        );
+        // Move the right pane left: clamped inside the host, left pane untouched.
+        update(
+            &mut state,
+            Action::TerminalFreeDragStart {
+                tab_id: tab.into(),
+                pane_id: "term-split-fixture-2".into(),
+                edge: "move".into(),
+            },
+        );
+        update(
+            &mut state,
+            Action::TerminalFreeDragMove { dx: -80.0, dy: 0.0 },
+        );
+        update(&mut state, Action::TerminalFreeDragEnd);
+        let rects = state.terminal.free_rects_for_tab(tab);
+        assert!((rects["term-split-fixture-2"].x - 0.4).abs() < 0.001);
+        assert!((rects["term-center-fixture"].x).abs() < 0.001);
+        // West edge + east overflow clamps width to the 200px minimum and keeps
+        // the right edge anchored while the left edge moves with the pointer.
+        update(
+            &mut state,
+            Action::TerminalFreeDragStart {
+                tab_id: tab.into(),
+                pane_id: "term-split-fixture-2".into(),
+                edge: "w".into(),
+            },
+        );
+        update(
+            &mut state,
+            Action::TerminalFreeDragMove { dx: 400.0, dy: 0.0 },
+        );
+        let rects = state.terminal.free_rects_for_tab(tab);
+        let right = rects["term-split-fixture-2"];
+        assert!((right.w - 0.25).abs() < 0.001, "{right:?}");
+        assert!((right.x - 0.65).abs() < 0.001, "{right:?}");
+        // North edge clamps height to 120px and cannot leave the host.
+        update(
+            &mut state,
+            Action::TerminalFreeDragStart {
+                tab_id: tab.into(),
+                pane_id: "term-split-fixture-2".into(),
+                edge: "n".into(),
+            },
+        );
+        update(
+            &mut state,
+            Action::TerminalFreeDragMove {
+                dx: 0.0,
+                dy: 1000.0,
+            },
+        );
+        let rects = state.terminal.free_rects_for_tab(tab);
+        let right = rects["term-split-fixture-2"];
+        assert!((right.h - 0.3).abs() < 0.001, "{right:?}");
+        assert!((right.y - 0.7).abs() < 0.001, "{right:?}");
+        update(&mut state, Action::TerminalFreeDragEnd);
+        // Free-mode split only halves the focused pane; its neighbor keeps its
+        // geometry and the new PTY session becomes the focused center pane.
+        update(
+            &mut state,
+            Action::TerminalAutoLayout { tab_id: tab.into() },
+        );
+        update(
+            &mut state,
+            Action::TerminalSetLayoutMode {
+                tab_id: tab.into(),
+                mode: PaneLayoutMode::Free,
+            },
+        );
+        update(
+            &mut state,
+            Action::TerminalSplitSession {
+                direction: "right".into(),
+            },
+        );
+        update(
+            &mut state,
+            Action::TerminalSessionCreated(TerminalSessionInfo {
+                session_id: "term-free-new".into(),
+                shell: "powershell".into(),
+                cwd: "E:/workspaces/adlo-demo".into(),
+                cols: 48,
+                rows: 32,
+                running: true,
+                exit_code: None,
+            }),
+        );
+        assert_eq!(state.terminal.active_pane_for_tab(tab), "term-free-new");
+        let rects = state.terminal.free_rects_for_tab(tab);
+        assert!(
+            (rects["term-center-fixture"].x).abs() < 0.001
+                && (rects["term-center-fixture"].w - 0.5).abs() < 0.001
+        );
+        assert!((rects["term-split-fixture-2"].x - 0.5).abs() < 0.001);
+        assert!((rects["term-split-fixture-2"].w - 0.25).abs() < 0.001);
+        assert!((rects["term-free-new"].x - 0.75).abs() < 0.001);
+        assert!((rects["term-free-new"].w - 0.25).abs() < 0.001);
+    }
+
+    #[test]
+    fn r4b_terminal_equal_divider_drag_clamps_nested_ratios_and_auto_resets() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal_split(&mut state);
+        let tab = "term-center-fixture";
+        update(
+            &mut state,
+            Action::TerminalSplitLayoutMeasured {
+                tab_id: tab.into(),
+                rect: [0.0, 0.0, 800.0, 400.0],
+            },
+        );
+        update(
+            &mut state,
+            Action::TerminalSetSplitRatio {
+                tab_id: tab.into(),
+                path: String::new(),
+                ratio: 0.9,
+            },
+        );
+        let PaneNode::Split { ratio, .. } = state.terminal.tab_layouts[tab].clone() else {
+            panic!("expected split layout");
+        };
+        assert!((ratio - 0.75).abs() < 0.001, "clamped to max {ratio}");
+        update(
+            &mut state,
+            Action::TerminalSetSplitRatio {
+                tab_id: tab.into(),
+                path: String::new(),
+                ratio: 0.01,
+            },
+        );
+        let PaneNode::Split { ratio, .. } = state.terminal.tab_layouts[tab].clone() else {
+            panic!("expected split layout");
+        };
+        assert!((ratio - 0.25).abs() < 0.001, "clamped to min {ratio}");
+
+        let nested = PaneNode::Split {
+            orientation: PaneOrientation::Row,
+            ratio: 0.4,
+            first: Box::new(PaneNode::Leaf("term-center-fixture".into())),
+            second: Box::new(PaneNode::Split {
+                orientation: PaneOrientation::Column,
+                ratio: 0.5,
+                first: Box::new(PaneNode::Leaf("nested-a".into())),
+                second: Box::new(PaneNode::Leaf("nested-b".into())),
+            }),
+        };
+        state.terminal.tab_layouts.insert(tab.into(), nested);
+        update(
+            &mut state,
+            Action::TerminalSetSplitRatio {
+                tab_id: tab.into(),
+                path: "1".into(),
+                ratio: 0.99,
+            },
+        );
+        let Some(PaneNode::Split { second, .. }) = state.terminal.tab_layouts.get(tab) else {
+            panic!("expected split layout");
+        };
+        let PaneNode::Split { ratio, .. } = **second else {
+            panic!("expected nested split");
+        };
+        assert!((ratio - 0.7).abs() < 0.001, "column clamp {ratio}");
+        // Free rect edits disappear when auto layout restores an even tree.
+        update(
+            &mut state,
+            Action::TerminalSetLayoutMode {
+                tab_id: tab.into(),
+                mode: PaneLayoutMode::Free,
+            },
+        );
+        assert!(state.terminal.free_pane_rects.contains_key(tab));
+        update(
+            &mut state,
+            Action::TerminalAutoLayout { tab_id: tab.into() },
+        );
+        assert_eq!(state.terminal.layout_mode(tab), PaneLayoutMode::Equal);
+        assert!(!state.terminal.free_pane_rects.contains_key(tab));
+        let Some(PaneNode::Split { ratio, second, .. }) = state.terminal.tab_layouts.get(tab)
+        else {
+            panic!("expected split layout");
+        };
+        assert!((*ratio - 0.5).abs() < 0.001);
+        let PaneNode::Split { ratio, .. } = **second else {
+            panic!("expected nested split");
+        };
+        assert!((ratio - 0.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn r4b_terminal_layout_controls_switch_modes_and_drag_real_dividers_and_handles() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_terminal_split(&mut state);
+        let tab = "term-center-fixture";
+        let mut rt = runtime(state, 1280.0, 800.0);
+        rt.frame(0.0);
+        assert!(rt.find("center-terminal-layout-free").is_some());
+        assert!(rt.find("center-terminal-auto-layout").is_some());
+        assert!(rt.find("center-terminal-divider-root").is_some());
+        let (x, y) = rt
+            .find("center-terminal-divider-root")
+            .expect("root divider");
+        let before = rt.state.terminal.tab_layouts[tab].clone();
+        rt.pointer_down(x, y);
+        rt.pointer_move(x + 48.0, y);
+        rt.pointer_up(x + 48.0, y);
+        rt.frame(0.0);
+        let PaneNode::Split { ratio, .. } = rt.state.terminal.tab_layouts[tab].clone() else {
+            panic!("expected split layout");
+        };
+        assert!(ratio > 0.5, "divider drag changed ratio: {before:?}");
+        click(&mut rt, "center-terminal-layout-free");
+        rt.frame(0.0);
+        assert_eq!(rt.state.terminal.layout_mode(tab), PaneLayoutMode::Free);
+        assert!(rt.find("center-terminal-split-dividers").is_none());
+        for suffix in [
+            "move-handle",
+            "resize-n",
+            "resize-s",
+            "resize-e",
+            "resize-w",
+            "resize-nw",
+            "resize-ne",
+            "resize-sw",
+            "resize-se",
+        ] {
+            assert!(
+                rt.find(&format!(
+                    "center-terminal-pane-term-split-fixture-2-{suffix}"
+                ))
+                .is_some(),
+                "free handle missing: {suffix}"
+            );
+        }
+        assert!(
+            rt.state
+                .terminal
+                .split_rects
+                .get(tab)
+                .is_some_and(|rect| rect[2] > 100.0 && rect[3] > 100.0)
+        );
+        let before = rect(&rt, "center-terminal-pane-term-split-fixture-2");
+        let (hx, hy) = rt
+            .find("center-terminal-pane-term-split-fixture-2-move-handle")
+            .expect("move handle");
+        rt.pointer_down(hx, hy);
+        rt.pointer_move(hx - 100.0, hy);
+        rt.pointer_up(hx - 100.0, hy);
+        rt.frame(0.0);
+        let after = rect(&rt, "center-terminal-pane-term-split-fixture-2");
+        assert!(
+            (after[0] - (before[0] - 100.0)).abs() < 2.0,
+            "pane moved in free layout: {before:?} -> {after:?}"
+        );
+        click(&mut rt, "center-terminal-auto-layout");
+        rt.frame(0.0);
+        assert_eq!(rt.state.terminal.layout_mode(tab), PaneLayoutMode::Equal);
+        assert!(rt.find("center-terminal-divider-root").is_some());
+        assert!(
+            rt.find("center-terminal-pane-term-split-fixture-2-move-handle")
+                .is_none()
+        );
+        click(&mut rt, "center-terminal-more");
+        rt.frame(0.0);
+        assert!(rt.find("center-terminal-more-menu").is_some());
+        click(&mut rt, "center-terminal-more-pane-borders");
+        rt.frame(0.0);
+        assert!(!rt.state.terminal.display.show_pane_borders);
+        assert!(rt.find("center-terminal-divider-root").is_none());
+        click(&mut rt, "center-terminal-more-pane-borders");
+        rt.frame(0.0);
+        assert!(rt.state.terminal.display.show_pane_borders);
+        assert!(rt.find("center-terminal-divider-root").is_some());
     }
 }

@@ -198,6 +198,17 @@ const SCENES = {
     'center-terminal-pane-term-split-fixture-2', 'center-terminal-pane-term-split-fixture-2-screen',
     'center-terminal-pane-term-split-fixture-2-line-1', 'center-terminal-input', 'center-terminal-send',
   ],
+  'terminal-split-free': [
+    'center-pane', 'center-tab-center-terminal', 'center-terminal-toolbar',
+    'center-terminal-add-pane', 'center-terminal-split-body',
+    'center-terminal-pane-term-center-fixture', 'center-terminal-pane-term-center-fixture-screen',
+    'center-terminal-pane-term-center-fixture-line-0',
+    'center-terminal-pane-term-center-fixture-resize-n', 'center-terminal-pane-term-center-fixture-resize-nw',
+    'center-terminal-pane-term-center-fixture-move-handle',
+    'center-terminal-pane-term-split-fixture-2', 'center-terminal-pane-term-split-fixture-2-screen',
+    'center-terminal-pane-term-split-fixture-2-line-1', 'center-terminal-pane-term-split-fixture-2-move-handle',
+    'center-terminal-input', 'center-terminal-send',
+  ],
   'settings-general': [
     'settings-general', 'theme-system', 'theme-light', 'theme-dark', 'language-zh-CN',
     'language-en-US', 'settings-reset', ...['general', 'workspace', 'storage', 'shortcuts', 'terminal',

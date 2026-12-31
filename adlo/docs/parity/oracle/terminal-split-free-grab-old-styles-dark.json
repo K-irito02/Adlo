@@ -1,0 +1,27 @@
+{
+  "url": "http://127.0.0.1:5175/",
+  "theme": "dark",
+  "reducedMotion": false,
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "results": [
+    {
+      "selector": ".adl-terminal-free-handle--move",
+      "values": {
+        "width": "28px",
+        "height": "12px",
+        "top": "3px",
+        "left": "138.5px",
+        "opacity": "0",
+        "background-color": "color(srgb 0.439216 0.439216 0.439216 / 0.7)",
+        "border-radius": "9999px",
+        "transform": "matrix(1, 0, 0, 1, -14, 0)",
+        "z-index": "4",
+        "cursor": "move"
+      }
+    }
+  ],
+  "screenshot": "E:\\AI-DIGITAL-LIFE\\SourceWorkspace-worktrees\\slot-1\\adlo\\docs\\parity\\oracle\\terminal-split-free-grab-old-dark.png"
+}

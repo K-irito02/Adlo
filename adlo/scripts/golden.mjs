@@ -77,6 +77,8 @@ export const goldenCases = [
   { scene: 'center-terminal-chooser', theme: 'dark', width: 1280, height: 800, name: 'center-terminal-chooser-dark.png' },
   { scene: 'terminal-split', theme: 'light', width: 1280, height: 800, name: 'terminal-split-light.png' },
   { scene: 'terminal-split', theme: 'dark', width: 1280, height: 800, name: 'terminal-split-dark.png' },
+  { scene: 'terminal-split-free', theme: 'light', width: 1280, height: 800, name: 'terminal-split-free-light.png' },
+  { scene: 'terminal-split-free', theme: 'dark', width: 1280, height: 800, name: 'terminal-split-free-dark.png' },
   { scene: 'settings-general', theme: 'light', width: 1280, height: 800 },
   { scene: 'settings-general', theme: 'dark', width: 1280, height: 800 },
   { scene: 'settings-environment', theme: 'light', width: 1280, height: 800 },

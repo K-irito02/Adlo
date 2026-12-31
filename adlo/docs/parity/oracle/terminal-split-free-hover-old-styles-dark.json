@@ -1,0 +1,38 @@
+{
+  "url": "http://127.0.0.1:5175/",
+  "theme": "dark",
+  "reducedMotion": false,
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "results": [
+    {
+      "selector": ".adl-terminal-pane.is-active",
+      "values": {
+        "width": "279px",
+        "height": "733px",
+        "top": "0px",
+        "left": "279px",
+        "opacity": "1",
+        "background-color": "rgba(0, 0, 0, 0)",
+        "border-radius": "0px",
+        "transform": "none"
+      }
+    },
+    {
+      "selector": ".adl-terminal-free-handle--move",
+      "values": {
+        "width": "20px",
+        "height": "4px",
+        "top": "4px",
+        "left": "138.5px",
+        "opacity": "0",
+        "background-color": "color(srgb 0.439216 0.439216 0.439216 / 0.45)",
+        "border-radius": "9999px",
+        "transform": "matrix(1, 0, 0, 1, -10, 0)"
+      }
+    }
+  ],
+  "screenshot": "E:\\AI-DIGITAL-LIFE\\SourceWorkspace-worktrees\\slot-1\\adlo\\docs\\parity\\oracle\\terminal-split-free-hover-old-dark.png"
+}
