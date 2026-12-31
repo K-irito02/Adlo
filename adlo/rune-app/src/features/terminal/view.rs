@@ -3383,7 +3383,9 @@ fn split_dividers_overlay(
                             },
                         );
                     }
-                    rune::Phase::Up => {}
+                    rune::Phase::Up => {
+                        dispatch(s, Action::TerminalPersistPaneLayout);
+                    }
                 },
             );
         overlay = overlay.child(strip);

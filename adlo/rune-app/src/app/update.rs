@@ -388,6 +388,9 @@ pub enum Action {
         path: String,
         ratio: f32,
     },
+    /// Commit an interactive layout gesture (divider/pointer release) through
+    /// the same persisted UI-state channel as the other terminal preferences.
+    TerminalPersistPaneLayout,
     TerminalSplitLayoutMeasured {
         tab_id: String,
         rect: [f32; 4],
@@ -4240,7 +4243,9 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.next_poll_at = None;
             state.terminal.resize_pending = None;
             state.terminal.selector_menu_open = false;
-            kills
+            let mut effects = kills;
+            effects.extend(persist_ui(state));
+            effects
         }
         Action::TerminalCenterCreate => {
             if state.terminal.creating {
@@ -4595,7 +4600,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.set_layout_mode(&tab_id, mode);
             state.terminal.free_drag = None;
             state.terminal.layout_card.close_all();
-            Vec::new()
+            persist_ui(state)
         }
         Action::TerminalAutoLayout { tab_id } => {
             let tab_id = state.terminal.tab_id_for_session(&tab_id);
@@ -4604,7 +4609,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             state.terminal.reset_auto_layout(&tab_id);
             state.terminal.free_drag = None;
-            Vec::new()
+            persist_ui(state)
         }
         Action::TerminalSetSplitRatio {
             tab_id,
@@ -4636,6 +4641,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             Vec::new()
         }
+        Action::TerminalPersistPaneLayout => persist_ui(state),
         Action::TerminalSplitLayoutMeasured { tab_id, rect } => {
             let tab_id = state.terminal.tab_id_for_session(&tab_id);
             if !state.terminal.pane_ids(&tab_id).iter().any(|pane| {
@@ -4715,8 +4721,11 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             Vec::new()
         }
         Action::TerminalFreeDragEnd => {
-            state.terminal.free_drag = None;
-            Vec::new()
+            if state.terminal.free_drag.take().is_some() {
+                persist_ui(state)
+            } else {
+                Vec::new()
+            }
         }
         Action::TerminalToggleLayoutCard { prefix } => {
             let host = if prefix == "center-terminal" {
@@ -4850,11 +4859,16 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             let a = card.selected[0].clone();
             let b = card.selected[1].clone();
-            if swap_card_panes(state, &tab_id, &a, &b) {
+            let swapped = swap_card_panes(state, &tab_id, &a, &b);
+            if swapped {
                 state.terminal.layout_card.selected.clear();
                 state.terminal.layout_card.suppress_click = false;
             }
-            Vec::new()
+            if swapped {
+                persist_ui(state)
+            } else {
+                Vec::new()
+            }
         }
         Action::TerminalLayoutCardRevertSwap => {
             let Some((host, tab_id)) = layout_card_active(state) else {
@@ -4870,13 +4884,18 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             let Some((a, b)) = card.history.last().cloned() else {
                 return Vec::new();
             };
-            if state.terminal.swap_panes(&tab_id, &a, &b) {
+            let swapped = state.terminal.swap_panes(&tab_id, &a, &b);
+            if swapped {
                 let card = &mut state.terminal.layout_card;
                 card.history.pop();
                 card.selected.clear();
                 card.suppress_click = false;
             }
-            Vec::new()
+            if swapped {
+                persist_ui(state)
+            } else {
+                Vec::new()
+            }
         }
         Action::TerminalLayoutCardBeginLabel { pane_id } => {
             let Some((host, tab_id)) = layout_card_active(state) else {
@@ -4995,6 +5014,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 return Vec::new();
             };
             card.drop_target = None;
+            let mut swapped = false;
             if drag.tab_id == tab_id
                 && drag.active
                 && state.terminal.layout_mode(&tab_id) == PaneLayoutMode::Equal
@@ -5002,11 +5022,15 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 if let Some(target) =
                     layout_card_target(state, &tab_id, [x, y], Some(&drag.pane_id))
                 {
-                    swap_card_panes(state, &tab_id, &drag.pane_id, &target);
+                    swapped = swap_card_panes(state, &tab_id, &drag.pane_id, &target);
                 }
                 state.terminal.layout_card.suppress_click = true;
             }
-            Vec::new()
+            if swapped {
+                persist_ui(state)
+            } else {
+                Vec::new()
+            }
         }
         Action::TerminalCenterReturnEntry => {
             finish_terminal_rename(state, true);
@@ -5408,6 +5432,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 effects.push(Effect::TerminalKill { session_id });
             }
             effects.extend(terminal_resize_effect(state));
+            effects.extend(persist_ui(state));
             effects
         }
         Action::TerminalSessionCreated(info) => {
@@ -5495,6 +5520,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                     session_id: info.session_id,
                 }];
                 effects.extend(terminal_resize_effect(state));
+                effects.extend(persist_ui(state));
                 return effects;
             }
             let restart = state.terminal.restarting.take();
@@ -5706,6 +5732,8 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                     state.terminal.active_session_id = Some(info.session_id.clone());
                 }
             }
+            let created_root = state.terminal.tab_id_for_session(&info.session_id);
+            state.terminal.hydrate_pane_layout(&created_root);
             state.terminal.loading = state.terminal.active_session().is_some()
                 && state.terminal.active_snapshot().is_none()
                 && state.terminal.running();
@@ -5715,6 +5743,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 session_id: info.session_id,
             }];
             effects.extend(terminal_resize_effect(state));
+            effects.extend(persist_ui(state));
             effects
         }
         Action::TerminalCreateFailed(message) => {
