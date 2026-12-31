@@ -4,7 +4,7 @@
 
 pub mod view;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::app::state::{CenterTabKind, ShellState};
 use adlo_protocol::{TerminalSessionInfo, TerminalSnapshot, WslDetectionResult, WslDistroInfo};
@@ -92,6 +92,15 @@ pub struct TerminalPreferences {
     /// the same normalized shape inside the server-owned UI-state snapshot.
     #[serde(default, deserialize_with = "deserialize_saved_pane_layouts")]
     pub pane_layouts: BTreeMap<String, SavedPaneLayout>,
+    /// Live terminal tab descriptors. Rune stores these in the same server-owned
+    /// UI-state snapshot as the layouts, then creates fresh PTY sessions for them
+    /// after a complete restart (the legacy app also never reattached sessions).
+    #[serde(default, deserialize_with = "deserialize_saved_terminal_tabs")]
+    pub saved_tabs: Vec<SavedTerminalTab>,
+    #[serde(default)]
+    pub active_panel_root: Option<String>,
+    #[serde(default)]
+    pub active_center_root: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -407,12 +416,107 @@ where
         .collect())
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedTerminalLocation {
+    #[default]
+    Panel,
+    Center,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedTerminalPane {
+    pub id: String,
+    pub shell: String,
+    #[serde(default)]
+    pub cwd: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub color: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedTerminalTab {
+    pub root_id: String,
+    #[serde(default)]
+    pub location: SavedTerminalLocation,
+    pub panes: Vec<SavedTerminalPane>,
+    #[serde(default)]
+    pub active_pane: Option<String>,
+}
+
+impl SavedTerminalTab {
+    fn sanitized(mut self) -> Option<Self> {
+        if self.root_id.trim().is_empty()
+            || self.panes.is_empty()
+            || self.panes.len() > 32
+            || self.panes[0].id != self.root_id
+        {
+            return None;
+        }
+        let mut ids = BTreeSet::new();
+        for pane in &self.panes {
+            if pane.id.trim().is_empty() || pane.shell.trim().is_empty() {
+                return None;
+            }
+            if !ids.insert(pane.id.clone()) {
+                return None;
+            }
+            if pane.color.is_some_and(|color| color >= 8) {
+                return None;
+            }
+        }
+        if self
+            .active_pane
+            .as_deref()
+            .is_some_and(|active| !ids.contains(active))
+        {
+            self.active_pane = None;
+        }
+        Some(self)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct TerminalRestoreActive {
+    pub tab: SavedTerminalTab,
+    pub created: Vec<String>,
+    pub next: usize,
+}
+
+fn deserialize_saved_terminal_tabs<'de, D>(
+    deserializer: D,
+) -> Result<Vec<SavedTerminalTab>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = serde_json::Value::deserialize(deserializer)?;
+    let Some(items) = raw.as_array() else {
+        return Ok(Vec::new());
+    };
+    let mut roots = BTreeSet::new();
+    Ok(items
+        .iter()
+        .filter_map(|item| {
+            serde_json::from_value::<SavedTerminalTab>(item.clone())
+                .ok()
+                .and_then(SavedTerminalTab::sanitized)
+        })
+        .filter(|tab| roots.insert(tab.root_id.clone()))
+        .collect())
+}
+
 fn auto_grid_cols(n: usize) -> usize {
     let safe = n.max(1) as f64;
     safe.sqrt().ceil().max(1.0) as usize
 }
 
-fn auto_rect_for_index(index: usize, n: usize) -> PaneRect {
+pub(crate) fn auto_rect_for_index(index: usize, n: usize) -> PaneRect {
     let cols = auto_grid_cols(n);
     let rows = n.max(1).div_ceil(cols);
     PaneRect {
@@ -447,7 +551,7 @@ fn weighted_nodes(nodes: Vec<PaneNode>, orientation: PaneOrientation) -> Option<
     Some(acc)
 }
 
-fn auto_grid_tree(panes: &[String]) -> Option<PaneNode> {
+pub(crate) fn auto_grid_tree(panes: &[String]) -> Option<PaneNode> {
     if panes.is_empty() {
         return None;
     }
@@ -568,6 +672,20 @@ impl PaneNode {
             Self::Split { first, second, .. } => {
                 first.rename_leaf(old_id, new_id);
                 second.rename_leaf(old_id, new_id);
+            }
+        }
+    }
+
+    pub fn remap_leaves(&mut self, mapping: &BTreeMap<String, String>) {
+        match self {
+            Self::Leaf(id) => {
+                if let Some(new_id) = mapping.get(id) {
+                    *id = new_id.clone();
+                }
+            }
+            Self::Split { first, second, .. } => {
+                first.remap_leaves(mapping);
+                second.remap_leaves(mapping);
             }
         }
     }
@@ -992,6 +1110,15 @@ pub struct TerminalUiState {
     /// Restored per-tab layouts waiting for their live pane identities to be
     /// available again. Active tabs override these on the next UI-state write.
     pub saved_pane_layouts: BTreeMap<String, SavedPaneLayout>,
+    /// Saved tab descriptors from the last complete session, plus the queue that
+    /// is recreated with fresh PTY identities after bootstrap.
+    pub saved_tabs: Vec<SavedTerminalTab>,
+    pub saved_active_panel_root: Option<String>,
+    pub saved_active_center_root: Option<String>,
+    pub restore_queue: VecDeque<SavedTerminalTab>,
+    pub restore_active: Option<TerminalRestoreActive>,
+    pub restore_target_panel: Option<String>,
+    pub restore_target_center: Option<String>,
     /// Last measured host rect for each split tab (w/h drive divider drags).
     pub split_rects: BTreeMap<String, [f32; 4]>,
     /// In-flight free pane move/resize gesture.
@@ -1557,7 +1684,7 @@ impl TerminalUiState {
             .unwrap_or_else(|| shell_profiles()[0].0.to_string())
     }
 
-    fn saved_profile_available(&self, shell: &str) -> bool {
+    pub(crate) fn saved_profile_available(&self, shell: &str) -> bool {
         if shell.starts_with("wsl:") {
             self.profile_available(shell)
         } else {
@@ -1654,6 +1781,85 @@ impl TerminalUiState {
         self.session_id().and_then(|id| self.session_label(id))
     }
 
+    fn live_saved_tabs(&self) -> Vec<SavedTerminalTab> {
+        let mut roots = Vec::new();
+        let mut seen = BTreeSet::new();
+        for session in &self.sessions {
+            let root = self.tab_id_for_session(&session.session_id);
+            if seen.insert(root.clone()) {
+                roots.push(root);
+            }
+        }
+        for root in self.tab_panes.keys() {
+            if seen.insert(root.clone()) {
+                roots.push(root.clone());
+            }
+        }
+        for session_id in &self.center_sessions {
+            let root = self.tab_id_for_session(session_id);
+            if seen.insert(root.clone()) {
+                roots.push(root);
+            }
+        }
+        roots
+            .into_iter()
+            .filter_map(|root| {
+                let mut pane_ids = self.pane_ids(&root);
+                let root_at = pane_ids.iter().position(|pane| pane == &root)?;
+                if root_at != 0 {
+                    let root_id = pane_ids.remove(root_at);
+                    pane_ids.insert(0, root_id);
+                }
+                let mut panes = Vec::with_capacity(pane_ids.len());
+                for pane_id in &pane_ids {
+                    let session = self
+                        .sessions
+                        .iter()
+                        .find(|session| &session.session_id == pane_id)?;
+                    panes.push(SavedTerminalPane {
+                        id: pane_id.clone(),
+                        shell: session.shell.clone(),
+                        cwd: session.cwd.clone(),
+                        title: self
+                            .session_titles
+                            .get(pane_id)
+                            .cloned()
+                            .or_else(|| self.session_label(pane_id)),
+                        label: self
+                            .pane_labels
+                            .get(pane_id)
+                            .cloned()
+                            .filter(|label| !label.is_empty()),
+                        color: self.pane_colors.get(pane_id).copied(),
+                    });
+                }
+                Some(SavedTerminalTab {
+                    root_id: root.clone(),
+                    location: if self.is_center_session(&root) {
+                        SavedTerminalLocation::Center
+                    } else {
+                        SavedTerminalLocation::Panel
+                    },
+                    active_pane: self
+                        .pane_active
+                        .get(&root)
+                        .filter(|active| pane_ids.contains(active))
+                        .cloned()
+                        .or(Some(root)),
+                    panes,
+                })
+            })
+            .collect()
+    }
+
+    fn live_active_panel_root(&self) -> Option<String> {
+        let root = self
+            .active_session_id
+            .as_deref()
+            .map(|session_id| self.tab_id_for_session(session_id))?;
+        (!self.is_center_session(&root)).then_some(root)
+    }
+
     pub fn preferences(&self) -> TerminalPreferences {
         let mut pane_layouts = self.saved_pane_layouts.clone();
         let roots = self.terminal_layout_roots();
@@ -1663,6 +1869,22 @@ impl TerminalUiState {
                 pane_layouts.insert(tab_id.clone(), self.layout_snapshot(tab_id));
             }
         }
+        let restoring = self.restore_active.is_some() || !self.restore_queue.is_empty();
+        let saved_tabs = if restoring {
+            self.saved_tabs.clone()
+        } else {
+            self.live_saved_tabs()
+        };
+        let active_panel_root = if restoring {
+            self.saved_active_panel_root.clone()
+        } else {
+            self.live_active_panel_root()
+        };
+        let active_center_root = if restoring {
+            self.saved_active_center_root.clone()
+        } else {
+            None
+        };
         TerminalPreferences {
             preferred_shell: self.preferred_shell.clone(),
             preferred_workspace: self.preferred_workspace.clone(),
@@ -1676,6 +1898,9 @@ impl TerminalUiState {
             injected_wsl_profiles: self.wsl_injected_profiles.clone(),
             wsl_detection_result: self.wsl_detection_result.clone(),
             pane_layouts,
+            saved_tabs,
+            active_panel_root,
+            active_center_root,
         }
     }
 
@@ -2055,12 +2280,26 @@ impl TerminalUiState {
         self.collapsed_groups = preferences.collapsed_groups.into_iter().collect();
         self.display = preferences.display.normalized();
         self.saved_pane_layouts = preferences.pane_layouts;
+        self.saved_tabs = preferences.saved_tabs;
+        self.saved_active_panel_root = preferences.active_panel_root;
+        self.saved_active_center_root = preferences.active_center_root;
+        self.restore_queue = self.saved_tabs.iter().cloned().collect();
+        self.restore_active = None;
+        self.restore_target_panel = self.saved_active_panel_root.clone();
+        self.restore_target_center = self.saved_active_center_root.clone();
         self.hydrate_saved_pane_layouts();
     }
 
     pub fn clear_session(&mut self) {
         self.sessions.clear();
         self.center_sessions.clear();
+        self.saved_tabs.clear();
+        self.restore_queue.clear();
+        self.restore_active = None;
+        self.saved_active_panel_root = None;
+        self.saved_active_center_root = None;
+        self.restore_target_panel = None;
+        self.restore_target_center = None;
         self.tab_panes.clear();
         self.pane_active.clear();
         self.tab_layouts.clear();

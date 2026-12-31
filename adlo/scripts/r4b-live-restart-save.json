@@ -1,0 +1,32 @@
+{
+  "events": [
+    { "t": 0.1, "type": "tap", "key": "wizard-close" },
+    { "t": 0.4, "type": "tap", "key": "entry-open-terminal" },
+    { "t": 0.6, "type": "wait", "key": "center-terminal-chooser-card", "wait_s": 5.0 },
+    { "t": 0.9, "type": "tap", "key": "center-terminal-create" },
+    { "t": 1.2, "type": "wait", "key": "center-terminal-input", "wait_s": 20.0 },
+    { "t": 1.6, "type": "tap", "key": "center-terminal-add-pane" },
+    { "t": 2.0, "type": "wait", "key": "center-terminal-split-body", "wait_s": 20.0 },
+    { "t": 2.3, "type": "wait", "key": "center-terminal-divider-root", "wait_s": 10.0 },
+    { "t": 2.7, "type": "drag", "key": "center-terminal-divider-root", "dx": -80, "dur": 0.6 },
+    { "t": 3.6, "type": "tap", "key": "tool-tab-terminal" },
+    { "t": 3.9, "type": "wait", "key": "terminal-group-empty-0", "wait_s": 10.0 },
+    { "t": 4.1, "type": "tap", "key": "terminal-group-empty-0" },
+    { "t": 4.3, "type": "wait", "key": "terminal-input", "wait_s": 25.0 },
+    { "t": 4.5, "type": "wait", "key": "terminal-tab-0", "wait_s": 20.0 },
+    { "t": 4.8, "type": "tap", "key": "terminal-new" },
+    { "t": 5.0, "type": "wait", "key": "terminal-tab-1", "wait_s": 20.0 },
+    { "t": 5.7, "type": "tap", "key": "terminal-tab-rename-1" },
+    { "t": 5.9, "type": "wait", "key": "terminal-rename-input", "wait_s": 5.0 },
+    { "t": 6.1, "type": "key", "name": "a", "cmd": true },
+    { "t": 6.2, "type": "type", "text": "Build Tab", "every": 0.005 },
+    { "t": 6.7, "type": "tap", "key": "terminal-tab-0" },
+    { "t": 7.3, "type": "tap", "key": "terminal-tab-1" },
+    { "t": 7.5, "type": "wait", "key": "terminal-input", "wait_s": 10.0 },
+    { "t": 7.7, "type": "tap", "key": "terminal-input" },
+    { "t": 7.8, "type": "type", "text": "Write-Output \"adlo-seed-before-restart\"", "every": 0.004 },
+    { "t": 8.5, "type": "tap", "key": "terminal-send" },
+    { "t": 11.3, "type": "move", "x": 700, "y": 250 },
+    { "t": 11.8, "type": "mark", "name": "saved" }
+  ]
+}

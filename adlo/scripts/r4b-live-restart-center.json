@@ -1,0 +1,11 @@
+{
+  "events": [
+    { "t": 0.8, "type": "wait", "key": "terminal-tab-1", "wait_s": 35.0 },
+    { "t": 2.0, "type": "wait", "key": "terminal-input", "wait_s": 5.0 },
+    { "t": 2.2, "type": "tap", "key": "tool-tab-files" },
+    { "t": 2.6, "type": "wait", "key": "center-terminal-split-body", "wait_s": 10.0 },
+    { "t": 2.9, "type": "wait", "key": "center-terminal-divider-root", "wait_s": 10.0 },
+    { "t": 3.6, "type": "move", "x": 700, "y": 250 },
+    { "t": 4.2, "type": "mark", "name": "center" }
+  ]
+}
