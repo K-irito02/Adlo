@@ -526,9 +526,6 @@ pub fn available_shell_profiles() -> Vec<String> {
         if executable_in_path("cmd") {
             profiles.push("cmd".into());
         }
-        for distro in crate::wsl::detect_wsl_distros() {
-            profiles.push(format!("wsl:{distro}"));
-        }
     }
     #[cfg(not(windows))]
     {

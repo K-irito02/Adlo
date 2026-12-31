@@ -258,6 +258,7 @@ pub fn view(state: &AppState, tokens: AdloTokens) -> El {
         match active {
             SettingsGroup::General => general(state, tokens),
             SettingsGroup::Environment => crate::features::environment::view::view(state, tokens),
+            SettingsGroup::Terminal => crate::features::settings::wsl::view(state, tokens),
             other => placeholder(state, tokens, other),
         }
     };

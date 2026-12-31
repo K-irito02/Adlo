@@ -16,6 +16,15 @@ pub fn t(lang: Language, key: &'static str) -> &'static str {
     key
 }
 
+/// Translate a key containing `{name}`-style placeholders.
+pub fn format_t(lang: Language, key: &'static str, args: &[(&str, &str)]) -> String {
+    let mut text = t(lang, key).to_string();
+    for (name, value) in args {
+        text = text.replace(&format!("{{{name}}}"), value);
+    }
+    text
+}
+
 /// Detect the UI language from `ADLO_LANG`, `LC_ALL` / `LANG`, then default
 /// to Simplified Chinese. Both supported locales are explicit.
 pub fn detect_system_language() -> Language {
@@ -248,6 +257,7 @@ const ENTRIES: &[(&str, &str, &str)] = &[
     ("toast.success", "成功", "Success"),
     ("toast.error", "失败", "Failed"),
     ("toast.info", "提示", "Info"),
+    ("toast.warning", "警告", "Warning"),
     ("center.tab.launcher", "新建标签页", "New tab page"),
     ("center.tab.browser", "浏览器", "Browser"),
     ("center.tab.terminal", "终端", "Terminal"),
@@ -973,6 +983,128 @@ const ENTRIES: &[(&str, &str, &str)] = &[
         "terminal.expandPending",
         "目录展开/折叠将在后续切片接入",
         "Directory expand/collapse arrives in a later slice",
+    ),
+    ("terminal.wsl.title", "WSL 发行版", "WSL distributions"),
+    (
+        "terminal.wsl.detectTitle",
+        "检测 WSL 发行版",
+        "Detect WSL distributions",
+    ),
+    (
+        "terminal.wsl.detectDesc",
+        "读取本机已安装的 WSL 发行版。",
+        "Read the WSL distributions installed on this machine.",
+    ),
+    ("terminal.wsl.detect", "检测", "Detect"),
+    (
+        "terminal.wsl.detectFoundToast",
+        "检测完成，发现 {count} 个 WSL 发行版。",
+        "Detection complete: {count} WSL distributions found.",
+    ),
+    (
+        "terminal.wsl.detectEmptyToast",
+        "检测完成，未发现 WSL 发行版。",
+        "Detection complete: no WSL distributions found.",
+    ),
+    (
+        "terminal.wsl.detectUnsupportedToast",
+        "当前环境不支持 WSL 检测。",
+        "WSL detection is not supported here.",
+    ),
+    (
+        "terminal.wsl.detectErrorToast",
+        "检测 WSL 失败，请稍后重试。",
+        "WSL detection failed. Please try again.",
+    ),
+    (
+        "terminal.wsl.resultsTitle",
+        "检测到的发行版",
+        "Detected distributions",
+    ),
+    (
+        "terminal.wsl.resultsDesc",
+        "开启右侧开关后，该发行版会出现在终端菜单和新建终端选择器中。",
+        "Turn on the switch to show this distribution in terminal menus and the new-terminal picker.",
+    ),
+    (
+        "terminal.wsl.notDetectedTitle",
+        "尚未检测 WSL 发行版",
+        "WSL distributions not detected yet",
+    ),
+    (
+        "terminal.wsl.notDetectedDesc",
+        "点击「检测」读取本机已安装的 WSL 发行版。",
+        "Click \"Detect\" to read the WSL distributions installed on this machine.",
+    ),
+    (
+        "terminal.wsl.unsupportedTitle",
+        "当前环境不支持 WSL 检测",
+        "WSL detection is not supported here",
+    ),
+    (
+        "terminal.wsl.unsupportedDesc",
+        "WSL 检测仅在 Windows 桌面版 Adlo 可用。",
+        "WSL detection is only available in Adlo desktop on Windows.",
+    ),
+    (
+        "terminal.wsl.emptyTitle",
+        "未检测到 WSL 发行版",
+        "No WSL distributions found",
+    ),
+    (
+        "terminal.wsl.emptyDesc",
+        "本机没有可用的 WSL 发行版。可在 Windows 中安装后点击「检测」。",
+        "No WSL distributions are available. Install one in Windows and click \"Detect\".",
+    ),
+    ("terminal.wsl.errorTitle", "检测失败", "Detection failed"),
+    (
+        "terminal.wsl.errorDesc",
+        "请稍后重试。",
+        "Please try again.",
+    ),
+    ("terminal.wsl.injectToggle", "注入 {name}", "Inject {name}"),
+    ("terminal.wsl.remove", "移出", "Remove"),
+    ("terminal.wsl.removeLabel", "移出 {name}", "Remove {name}"),
+    ("terminal.wsl.deleted", "已删除", "Deleted"),
+    ("terminal.wsl.invalid", "已失效", "Unavailable"),
+    ("terminal.wsl.default", "WSL默认", "WSL default"),
+    ("terminal.wsl.duplicateBadge", "x{count}", "x{count}"),
+    ("terminal.wsl.version", "WSL {version}", "WSL {version}"),
+    (
+        "terminal.wsl.selectGoneTitle",
+        "「{name}」已从终端菜单移出",
+        "“{name}” removed from terminal menus",
+    ),
+    (
+        "terminal.wsl.selectGoneDetail",
+        "该 WSL 发行版{reason}，已从右侧终端工具栏、侧栏「默认为终端」菜单和新建终端选择器三处同步移出。它仍保留在「终端」设置中，可前往查看或手动移出。",
+        "This WSL distribution {reason} and has been removed from the right terminal toolbar, the sidebar default-terminal menu, and the new-terminal picker at the same time. It remains in Terminal settings, where you can review or remove it.",
+    ),
+    (
+        "terminal.wsl.openGoneTitle",
+        "无法打开终端：「{name}」{reason}",
+        "Cannot open terminal: “{name}” {reason}",
+    ),
+    (
+        "terminal.wsl.openGoneDetail",
+        "该 WSL 发行版{reason}，未回退到 PowerShell 打开终端。已将它从右侧终端工具栏、侧栏「默认为终端」菜单和新建终端选择器三处同步移出；它仍保留在「终端」设置中，可前往查看或手动移出。",
+        "This WSL distribution {reason}. The terminal did not fall back to PowerShell. It has been removed from the right terminal toolbar, the sidebar default-terminal menu, and the new-terminal picker at the same time; it remains in Terminal settings, where you can review or remove it.",
+    ),
+    ("terminal.wsl.reasonDeleted", "已被删除", "has been deleted"),
+    (
+        "terminal.wsl.reasonInvalid",
+        "已失效",
+        "is no longer available",
+    ),
+    (
+        "terminal.wsl.probeFailed",
+        "无法验证 WSL 发行版，请稍后重试。",
+        "Could not verify the WSL distribution. Please try again.",
+    ),
+    (
+        "terminal.wsl.resetGroupToDefault",
+        "恢复 WSL 发行版 全部默认",
+        "Reset WSL distributions to defaults",
     ),
 ];
 

@@ -183,6 +183,7 @@ fn toasts_overlay(state: &AppState, tokens: AdloTokens, width: f32) -> El {
             ToastKind::Info => ("toast.info", tokens.accent),
             ToastKind::Success => ("toast.success", tokens.success),
             ToastKind::Error => ("toast.error", tokens.danger),
+            ToastKind::Warning => ("toast.warning", tokens.warning),
         };
         let id = toast.id;
         list = list.child(

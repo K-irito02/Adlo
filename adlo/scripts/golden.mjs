@@ -75,6 +75,10 @@ export const goldenCases = [
   { scene: 'settings-general', theme: 'dark', width: 1280, height: 800 },
   { scene: 'settings-environment', theme: 'light', width: 1280, height: 800 },
   { scene: 'settings-environment', theme: 'dark', width: 1280, height: 800 },
+  { scene: 'settings-terminal-wsl', theme: 'light', width: 1280, height: 800 },
+  { scene: 'settings-terminal-wsl', theme: 'dark', width: 1280, height: 800 },
+  { scene: 'settings-terminal-wsl-empty', theme: 'light', width: 1280, height: 800 },
+  { scene: 'settings-terminal-wsl-empty', theme: 'dark', width: 1280, height: 800 },
   { scene: 'wizard', theme: 'light', width: 1280, height: 800 },
   { scene: 'wizard', theme: 'dark', width: 1280, height: 800 },
 ];

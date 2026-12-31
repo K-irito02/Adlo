@@ -643,6 +643,25 @@ pub struct TerminalSnapshotQuery {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WslDistroInfo {
+    pub name: String,
+    pub version: u32,
+    pub is_default: bool,
+    pub duplicate_count: u32,
+}
+
+/// Result of an explicit WSL discovery pass. WSL profiles are never injected
+/// into terminal menus automatically; the UI reconciles saved profiles with
+/// this snapshot and lets the user choose which entries stay in menus.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WslDetectionResult {
+    pub supported: bool,
+    pub distros: Vec<WslDistroInfo>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TerminalSnapshot {
     pub session_id: String,
     pub revision: u64,

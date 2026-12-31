@@ -431,6 +431,7 @@ pub enum ToastKind {
     Info,
     Success,
     Error,
+    Warning,
 }
 
 /// One transient operation feedback entry.

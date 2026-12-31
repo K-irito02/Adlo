@@ -53,7 +53,7 @@ use adlo_protocol::{
     WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest, WorkspaceGitRequest,
     WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest,
     WorkspacePathRequest, WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery,
-    WorkspaceTreeResponse, WorkspaceUpdateFileRequest,
+    WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
@@ -1191,6 +1191,20 @@ async fn pty_profiles() -> Json<Vec<String>> {
     )
 }
 
+async fn pty_wsl_detect() -> Result<Json<WslDetectionResult>, ServerError> {
+    match tokio::task::spawn_blocking(adlo_adapters::wsl::detect_wsl).await {
+        Ok(Ok(result)) => Ok(Json(result)),
+        Ok(Err(message)) => Err(ServerError::new(
+            ErrorCode::Internal,
+            format!("wsl detection failed: {message}"),
+        )),
+        Err(error) => Err(ServerError::new(
+            ErrorCode::Internal,
+            format!("wsl detection failed: {error}"),
+        )),
+    }
+}
+
 async fn pty_snapshot(
     State(state): State<ServerState>,
     Query(query): Query<TerminalSnapshotQuery>,
@@ -1795,6 +1809,7 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/api/v1/pty/kill", post(pty_kill))
         .route("/api/v1/pty/list", get(pty_list))
         .route("/api/v1/pty/profiles", get(pty_profiles))
+        .route("/api/v1/pty/wsl-detect", post(pty_wsl_detect))
         .route("/api/v1/pty/snapshot", get(pty_snapshot))
         .route(
             "/api/v1/workspace/search-file-names",

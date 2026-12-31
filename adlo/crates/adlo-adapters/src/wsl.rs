@@ -1,16 +1,41 @@
 //! WSL distribution discovery. Profiles use the `wsl:<distro>` id so the
 //! profile itself is self-describing even before the shell menu is built.
+//! Discovery is explicit: the server endpoint returns this structured result
+//! and the Rune client owns which distributions appear in terminal menus.
 
-use std::sync::mpsc;
+use adlo_protocol::{WslDetectionResult, WslDistroInfo};
 use std::time::Duration;
 
-/// Detect installed WSL distributions without blocking the caller for longer
-/// than five seconds. Missing WSL or a failing command simply yields no WSL
-/// profiles; built-in shell profiles remain available.
+#[cfg(windows)]
+use std::sync::mpsc;
+
+const WSL_DETECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Name-only helper for adapters that report which shells exist. It never
+/// injects WSL profiles into menus; explicit settings/guard flows call
+/// [`detect_wsl`] and surface its structured errors instead.
 pub fn detect_wsl_distros() -> Vec<String> {
+    detect_wsl()
+        .map(|result| {
+            result
+                .distros
+                .into_iter()
+                .map(|distro| distro.name)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Run `wsl.exe --list --verbose` off the UI thread's critical path and keep
+/// its typed outcome. Missing WSL reports `supported: false`; timeout, I/O
+/// failures and non-zero exits are returned as errors for the UI to display.
+pub fn detect_wsl() -> Result<WslDetectionResult, String> {
     #[cfg(not(windows))]
     {
-        Vec::new()
+        Ok(WslDetectionResult {
+            supported: false,
+            distros: Vec::new(),
+        })
     }
     #[cfg(windows)]
     {
@@ -27,20 +52,32 @@ pub fn detect_wsl_distros() -> Vec<String> {
                 .output();
             let _ = sender.send(output);
         });
-        match receiver.recv_timeout(Duration::from_secs(5)) {
-            Ok(Ok(output)) => {
-                let mut text = decode_wsl_output(&output.stdout);
-                let stderr = decode_wsl_output(&output.stderr);
-                if !stderr.trim().is_empty() {
-                    if !text.is_empty() {
-                        text.push('\n');
-                    }
-                    text.push_str(&stderr);
-                }
-                parse_wsl_distros(&text)
+        let output = match receiver.recv_timeout(WSL_DETECT_TIMEOUT) {
+            Ok(Ok(output)) => output,
+            Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(WslDetectionResult {
+                    supported: false,
+                    distros: Vec::new(),
+                });
             }
-            _ => Vec::new(),
+            Ok(Err(error)) => return Err(format!("failed to run wsl.exe: {error}")),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                return Err(format!(
+                    "wsl.exe detection timed out after {}s",
+                    WSL_DETECT_TIMEOUT.as_secs()
+                ));
+            }
+            Err(error) => return Err(format!("failed to run wsl.exe: {error}")),
+        };
+        let mut text = decode_wsl_output(&output.stdout);
+        let stderr = decode_wsl_output(&output.stderr);
+        if !stderr.trim().is_empty() {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&stderr);
         }
+        parse_detect_output(output.status.success(), output.status.code(), &text)
     }
 }
 
@@ -70,33 +107,84 @@ fn decode_wsl_output(bytes: &[u8]) -> String {
     }
 }
 
-/// Parse `wsl.exe --list --verbose` text. Header and message lines whose last
-/// token is not a version number are ignored; distribution names may contain
-/// spaces, and the leading `*` marks the default distribution.
-fn parse_wsl_distros(text: &str) -> Vec<String> {
+fn is_no_distributions_notice(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    lower.contains("has no installed distributions")
+        || text.contains("没有已安装的分发版")
+        || text.contains("沒有已安裝的分發版")
+}
+
+/// Map a finished `wsl.exe` invocation into a result. The known localized
+/// "no distributions" notice is an empty successful discovery, not an error.
+fn parse_detect_output(
+    success: bool,
+    exit_code: Option<i32>,
+    text: &str,
+) -> Result<WslDetectionResult, String> {
+    let distros = parse_wsl_distros_detailed(text);
+    if success || is_no_distributions_notice(text) {
+        return Ok(WslDetectionResult {
+            supported: true,
+            distros,
+        });
+    }
+    let code = exit_code
+        .map(|value| format!(" (exit code {value})"))
+        .unwrap_or_default();
+    let detail = text.trim();
+    if detail.is_empty() {
+        Err(format!("wsl.exe failed{code}"))
+    } else {
+        Err(format!("wsl.exe failed{code}: {detail}"))
+    }
+}
+
+/// Parse `wsl.exe --list --verbose` text into grouped entries. Repeated names
+/// increment `duplicate_count` while preserving the first version and order.
+fn parse_wsl_distros_detailed(text: &str) -> Vec<WslDistroInfo> {
     let cleaned = text.replace('\0', "");
-    let mut seen = std::collections::BTreeSet::new();
-    let mut distros = Vec::new();
+    let mut distros: Vec<WslDistroInfo> = Vec::new();
     for raw_line in cleaned.lines() {
         let trimmed = raw_line.trim();
         if trimmed.is_empty() {
             continue;
         }
-        let rest = trimmed.strip_prefix('*').unwrap_or(trimmed).trim_start();
+        let (is_default, rest) = match trimmed.strip_prefix('*') {
+            Some(rest) => (true, rest.trim_start()),
+            None => (false, trimmed),
+        };
         let tokens: Vec<&str> = rest.split_whitespace().collect();
         if tokens.len() < 3 {
             continue;
         }
-        if tokens[tokens.len() - 1].parse::<u32>().is_err() {
+        let Ok(version) = tokens[tokens.len() - 1].parse::<u32>() else {
             continue;
-        }
+        };
         let name = tokens[..tokens.len() - 2].join(" ");
-        if name.is_empty() || !seen.insert(name.clone()) {
+        if name.is_empty() {
             continue;
         }
-        distros.push(name);
+        if let Some(existing) = distros.iter_mut().find(|distro| distro.name == name) {
+            existing.duplicate_count += 1;
+            existing.is_default |= is_default;
+            continue;
+        }
+        distros.push(WslDistroInfo {
+            name,
+            version,
+            is_default,
+            duplicate_count: 1,
+        });
     }
     distros
+}
+
+/// Legacy name-only view kept for adapter callers and diagnostics.
+pub fn parse_wsl_distros(text: &str) -> Vec<String> {
+    parse_wsl_distros_detailed(text)
+        .into_iter()
+        .map(|distro| distro.name)
+        .collect()
 }
 
 #[cfg(test)]
@@ -135,11 +223,33 @@ mod tests {
             parse_wsl_distros(&text),
             vec!["Ubuntu-26.04", "Debian", "My Linux Distro"]
         );
+        let detailed = parse_wsl_distros_detailed(&text);
+        assert_eq!(detailed.len(), 3);
+        assert_eq!(detailed[0].version, 2);
+        assert!(detailed[0].is_default);
+        assert_eq!(detailed[0].duplicate_count, 2);
+        assert_eq!(detailed[1].duplicate_count, 1);
     }
 
     #[test]
     fn empty_or_error_output_yields_no_distros() {
         assert!(parse_wsl_distros("").is_empty());
         assert!(parse_wsl_distros("Windows Subsystem for Linux is not installed.\r\n").is_empty());
+    }
+
+    #[test]
+    fn detect_output_handles_empty_localized_notice_and_failures() {
+        let empty = parse_detect_output(
+            false,
+            Some(-1),
+            "Windows Subsystem for Linux has no installed distributions.\r\n",
+        )
+        .expect("no distributions is an empty discovery");
+        assert!(empty.supported);
+        assert!(empty.distros.is_empty());
+        let chinese = parse_detect_output(false, Some(1), "没有已安装的分发版").unwrap();
+        assert!(chinese.supported);
+        let error = parse_detect_output(false, Some(5), "access denied").unwrap_err();
+        assert_eq!(error, "wsl.exe failed (exit code 5): access denied");
     }
 }

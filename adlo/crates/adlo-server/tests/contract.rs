@@ -996,6 +996,32 @@ async fn terminal_pty_create_input_resize_snapshot_kill_work_against_real_proces
 }
 
 #[tokio::test]
+async fn terminal_wsl_detection_returns_structured_result() {
+    let temp = tempfile::tempdir().unwrap();
+    let client = Client::new();
+    let server = spawn_server(&temp.path().join("data"), vec![]);
+    let (status, result) = post_json(
+        &client,
+        &format!("{}/api/v1/pty/wsl-detect", server.base),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(result["supported"].is_boolean());
+    assert!(result["distros"].is_array());
+    if let Some(distro) = result["distros"].as_array().and_then(|items| items.first()) {
+        assert!(distro["name"].is_string());
+        assert!(distro["version"].is_u64());
+        assert!(distro["isDefault"].is_boolean());
+        assert!(
+            distro["duplicateCount"]
+                .as_u64()
+                .is_some_and(|count| count >= 1)
+        );
+    }
+}
+
+#[tokio::test]
 async fn terminal_pty_profiles_endpoint_reports_available_shells() {
     let temp = tempfile::tempdir().unwrap();
     let client = Client::new();

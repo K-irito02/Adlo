@@ -7,6 +7,7 @@ use adlo_protocol::{
     TerminalSnapshot, ThemeMode, UiState, WizardDoneAction, WizardState, WorkspaceChangePreview,
     WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
     WorkspaceMeta, WorkspaceOutlineItem, WorkspaceSearchResponse, WorkspaceTreeResponse,
+    WslDetectionResult,
 };
 
 use crate::app::ops;
@@ -21,7 +22,8 @@ use crate::features::files::{
 };
 use crate::features::terminal::{
     TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN,
-    TerminalResizePending, TerminalRestartPending, TerminalTabMenu,
+    TerminalResizePending, TerminalRestartPending, TerminalTabMenu, WslProbeContext,
+    WslProbeIntent, WslProbePending, WslProfileStatus, wsl_distro_name,
 };
 use crate::i18n;
 
@@ -275,6 +277,30 @@ pub enum Action {
     TerminalProfilesRequest,
     TerminalProfilesLoaded(Vec<String>),
     TerminalProfilesFailed(String),
+    TerminalWslDetectRequested,
+    TerminalWslDetected {
+        generation: u64,
+        result: WslDetectionResult,
+    },
+    TerminalWslDetectFailed {
+        generation: u64,
+        message: String,
+    },
+    TerminalWslProbeLoaded {
+        request_id: u64,
+        name: String,
+        result: WslDetectionResult,
+    },
+    TerminalWslProbeFailed {
+        request_id: u64,
+        message: String,
+    },
+    TerminalWslToggleInjected {
+        name: String,
+        version: Option<u32>,
+    },
+    TerminalWslRemoveInjected(String),
+    TerminalWslReset,
     TerminalNewSession,
     TerminalToggleNavigator,
     TerminalToggleSelectorMenu,
@@ -424,6 +450,13 @@ pub enum Effect {
         generation: u64,
     },
     TerminalProfiles,
+    TerminalWslDetect {
+        generation: u64,
+    },
+    TerminalWslProbe {
+        request_id: u64,
+        name: String,
+    },
     TerminalCreate {
         shell: Option<String>,
         cwd: Option<String>,
@@ -572,29 +605,77 @@ fn finish_terminal_rename(state: &mut AppState, commit: bool) {
     state.terminal.rename_input = rune::TextEdit::default();
 }
 
-fn begin_terminal_create(state: &mut AppState) -> Vec<Effect> {
-    finish_terminal_rename(state, true);
-    let preferred_workspace = state.terminal.preferred_workspace.clone();
-    begin_terminal_create_target(state, preferred_workspace.as_deref(), true)
+fn cancel_wsl_probe(state: &mut AppState) {
+    state.terminal.wsl_probe = None;
+    state.terminal.wsl_probe_serial = state.terminal.wsl_probe_serial.wrapping_add(1);
 }
 
-fn begin_terminal_create_target(
+fn start_wsl_probe(
+    state: &mut AppState,
+    name: &str,
+    context: WslProbeContext,
+    intent: WslProbeIntent,
+) -> Vec<Effect> {
+    if state.base_url.is_none() {
+        toast(
+            state,
+            ToastKind::Error,
+            i18n::t(state.language, "terminal.wsl.probeFailed").to_string(),
+        );
+        return Vec::new();
+    }
+    state.terminal.wsl_probe_serial = state.terminal.wsl_probe_serial.wrapping_add(1);
+    let request_id = state.terminal.wsl_probe_serial;
+    state.terminal.wsl_probe = Some(WslProbePending {
+        request_id,
+        profile: format!("wsl:{name}"),
+        name: name.to_string(),
+        context,
+        intent,
+    });
+    vec![Effect::TerminalWslProbe {
+        request_id,
+        name: name.to_string(),
+    }]
+}
+
+fn report_wsl_missing(state: &mut AppState, name: &str, context: WslProbeContext) -> Vec<Effect> {
+    let status = state
+        .terminal
+        .wsl_entry(name)
+        .map(|entry| entry.status)
+        .filter(|status| *status != WslProfileStatus::Active)
+        .unwrap_or(match context {
+            WslProbeContext::Select => WslProfileStatus::Deleted,
+            WslProbeContext::Open => WslProfileStatus::Invalid,
+        });
+    state.terminal.mark_wsl_profile_unavailable(name, status);
+    let language = state.language;
+    let reason = i18n::t(
+        language,
+        match status {
+            WslProfileStatus::Deleted => "terminal.wsl.reasonDeleted",
+            _ => "terminal.wsl.reasonInvalid",
+        },
+    );
+    let (title_key, detail_key) = match context {
+        WslProbeContext::Select => (
+            "terminal.wsl.selectGoneTitle",
+            "terminal.wsl.selectGoneDetail",
+        ),
+        WslProbeContext::Open => ("terminal.wsl.openGoneTitle", "terminal.wsl.openGoneDetail"),
+    };
+    let title = i18n::format_t(language, title_key, &[("name", name), ("reason", reason)]);
+    let detail = i18n::format_t(language, detail_key, &[("name", name), ("reason", reason)]);
+    toast(state, ToastKind::Warning, format!("{title}\n{detail}"));
+    persist_ui(state)
+}
+
+fn commit_terminal_create(
     state: &mut AppState,
     workspace_id: Option<&str>,
     fallback_current: bool,
 ) -> Vec<Effect> {
-    finish_terminal_rename(state, true);
-    if state.terminal.creating {
-        return Vec::new();
-    }
-    state.terminal.selector_menu_open = false;
-    state.terminal.close_more_menu();
-    state.terminal.close_search();
-    state.terminal.auto_started = true;
-    if state.base_url.is_none() {
-        state.terminal.error = Some(i18n::t(state.language, "terminal.offline").to_string());
-        return Vec::new();
-    }
     state.terminal.creating = true;
     state.terminal.loading = true;
     state.terminal.error = None;
@@ -622,6 +703,182 @@ fn begin_terminal_create_target(
         cols: 48,
         rows: 32,
     }]
+}
+
+fn begin_terminal_create(state: &mut AppState) -> Vec<Effect> {
+    finish_terminal_rename(state, true);
+    let preferred_workspace = state.terminal.preferred_workspace.clone();
+    begin_terminal_create_target(state, preferred_workspace.as_deref(), true)
+}
+
+fn begin_terminal_create_target(
+    state: &mut AppState,
+    workspace_id: Option<&str>,
+    fallback_current: bool,
+) -> Vec<Effect> {
+    finish_terminal_rename(state, true);
+    if state.terminal.creating {
+        return Vec::new();
+    }
+    state.terminal.selector_menu_open = false;
+    state.terminal.close_more_menu();
+    state.terminal.close_search();
+    state.terminal.auto_started = true;
+    if state.base_url.is_none() {
+        state.terminal.error = Some(i18n::t(state.language, "terminal.offline").to_string());
+        return Vec::new();
+    }
+    let shell = state.terminal.preferred_shell.clone();
+    if let Some(name) = shell
+        .as_deref()
+        .and_then(wsl_distro_name)
+        .map(str::to_owned)
+    {
+        if !state.terminal.wsl_entry_is_active(&name) {
+            return report_wsl_missing(state, &name, WslProbeContext::Open);
+        }
+        return start_wsl_probe(
+            state,
+            &name,
+            WslProbeContext::Open,
+            WslProbeIntent::Create {
+                workspace_id: workspace_id.map(str::to_owned),
+                fallback_current,
+            },
+        );
+    }
+    cancel_wsl_probe(state);
+    commit_terminal_create(state, workspace_id, fallback_current)
+}
+
+fn restart_terminal_session_now(state: &mut AppState, session_id: &str) -> Vec<Effect> {
+    if state.terminal.creating || state.base_url.is_none() {
+        return Vec::new();
+    }
+    let Some(active) = state
+        .terminal
+        .sessions
+        .iter()
+        .find(|session| session.session_id == session_id)
+        .cloned()
+    else {
+        return Vec::new();
+    };
+    let was_running = state
+        .terminal
+        .snapshots
+        .get(&active.session_id)
+        .map(|snapshot| snapshot.running)
+        .unwrap_or(active.running);
+    let title = state
+        .terminal
+        .session_titles
+        .get(&active.session_id)
+        .cloned();
+    state.terminal.restarting = Some(TerminalRestartPending {
+        old_session_id: active.session_id.clone(),
+        title,
+    });
+    state.terminal.discard_next_create = false;
+    state.terminal.snapshots.remove(&active.session_id);
+    if let Some(session) = state
+        .terminal
+        .sessions
+        .iter_mut()
+        .find(|session| session.session_id == active.session_id)
+    {
+        session.running = false;
+        session.exit_code = None;
+    }
+    if state
+        .terminal
+        .resize_pending
+        .as_ref()
+        .is_some_and(|pending| pending.session_id == active.session_id)
+    {
+        state.terminal.resize_pending = None;
+    }
+    state.terminal.creating = true;
+    state.terminal.loading = true;
+    state.terminal.error = None;
+    state.terminal.input = rune::TextEdit::default();
+    state.terminal.pending_input = None;
+    state.terminal.sending = false;
+    state.terminal.next_poll_at = None;
+    let mut effects = Vec::new();
+    if was_running {
+        effects.push(Effect::TerminalKill {
+            session_id: active.session_id.clone(),
+        });
+    }
+    effects.push(Effect::TerminalCreate {
+        shell: Some(active.shell),
+        cwd: Some(active.cwd),
+        cols: 48,
+        rows: 32,
+    });
+    effects
+}
+
+fn handle_wsl_probe_result(
+    state: &mut AppState,
+    request_id: u64,
+    name: &str,
+    result: Result<WslDetectionResult, String>,
+) -> Vec<Effect> {
+    let pending = state.terminal.wsl_probe.as_ref();
+    if pending.is_none_or(|pending| pending.request_id != request_id || pending.name != name) {
+        return Vec::new();
+    }
+    let Some(pending) = state.terminal.wsl_probe.take() else {
+        return Vec::new();
+    };
+    let language = state.language;
+    let result = match result {
+        Ok(result) => result,
+        Err(_) => {
+            toast(
+                state,
+                ToastKind::Error,
+                i18n::t(language, "terminal.wsl.probeFailed").to_string(),
+            );
+            return Vec::new();
+        }
+    };
+    if !result.supported {
+        toast(
+            state,
+            ToastKind::Error,
+            i18n::t(language, "terminal.wsl.probeFailed").to_string(),
+        );
+        return Vec::new();
+    }
+    if !state.terminal.wsl_entry_is_active(name) {
+        return Vec::new();
+    }
+    if !result.distros.iter().any(|distro| distro.name == name) {
+        return report_wsl_missing(state, name, pending.context);
+    }
+    match pending.intent {
+        WslProbeIntent::SelectPreferred { shell } => {
+            if !state.terminal.profile_available(&shell) {
+                return Vec::new();
+            }
+            state.terminal.preferred_shell = Some(shell);
+            state.terminal.selector_menu_open = false;
+            persist_ui(state)
+        }
+        WslProbeIntent::Create {
+            workspace_id,
+            fallback_current,
+        } => {
+            if state.terminal.creating {
+                return Vec::new();
+            }
+            commit_terminal_create(state, workspace_id.as_deref(), fallback_current)
+        }
+        WslProbeIntent::Restart { session_id } => restart_terminal_session_now(state, &session_id),
+    }
 }
 
 /// Request a resize for the active session when the visible terminal host has
@@ -2584,7 +2841,10 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::TerminalProfilesLoaded(profiles) => {
             let profiles: Vec<String> = profiles
                 .into_iter()
-                .filter(|profile| crate::features::terminal::is_supported_profile(profile))
+                .filter(|profile| {
+                    !profile.starts_with("wsl:")
+                        && crate::features::terminal::is_supported_profile(profile)
+                })
                 .collect();
             let reset = state.terminal.apply_detected_profiles(profiles);
             if state.terminal.available_profiles.is_empty() {
@@ -2597,6 +2857,145 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.profiles_loading = false;
             state.terminal.profiles_error = Some(message);
             Vec::new()
+        }
+        Action::TerminalWslDetectRequested => {
+            if state.terminal.wsl_detecting {
+                return Vec::new();
+            }
+            if state.base_url.is_none() {
+                state.terminal.wsl_detecting = false;
+                state.terminal.wsl_detection_failed = true;
+                state.terminal.wsl_detection_error =
+                    Some(i18n::t(state.language, "workspace.offline").to_string());
+                toast(
+                    state,
+                    ToastKind::Error,
+                    i18n::t(state.language, "terminal.wsl.detectErrorToast").to_string(),
+                );
+                return Vec::new();
+            }
+            state.terminal.wsl_detection_generation =
+                state.terminal.wsl_detection_generation.wrapping_add(1);
+            state.terminal.wsl_detecting = true;
+            state.terminal.wsl_detection_failed = false;
+            state.terminal.wsl_detection_error = None;
+            vec![Effect::TerminalWslDetect {
+                generation: state.terminal.wsl_detection_generation,
+            }]
+        }
+        Action::TerminalWslDetected { generation, result } => {
+            if !state.terminal.wsl_detecting
+                || generation != state.terminal.wsl_detection_generation
+            {
+                return Vec::new();
+            }
+            state.terminal.wsl_detecting = false;
+            state.terminal.wsl_detection_failed = false;
+            state.terminal.wsl_detection_error = None;
+            if result.supported {
+                state
+                    .terminal
+                    .reconcile_wsl_after_detection(&result.distros);
+            }
+            let language = state.language;
+            if !result.supported {
+                toast(
+                    state,
+                    ToastKind::Warning,
+                    i18n::t(language, "terminal.wsl.detectUnsupportedToast").to_string(),
+                );
+            } else if result.distros.is_empty() {
+                toast(
+                    state,
+                    ToastKind::Warning,
+                    i18n::t(language, "terminal.wsl.detectEmptyToast").to_string(),
+                );
+            } else {
+                let count = result.distros.len().to_string();
+                toast(
+                    state,
+                    ToastKind::Success,
+                    i18n::format_t(
+                        language,
+                        "terminal.wsl.detectFoundToast",
+                        &[("count", &count)],
+                    ),
+                );
+            }
+            state.terminal.wsl_detection_result = Some(result);
+            persist_ui(state)
+        }
+        Action::TerminalWslDetectFailed {
+            generation,
+            message,
+        } => {
+            if !state.terminal.wsl_detecting
+                || generation != state.terminal.wsl_detection_generation
+            {
+                return Vec::new();
+            }
+            state.terminal.wsl_detecting = false;
+            state.terminal.wsl_detection_failed = true;
+            state.terminal.wsl_detection_error = Some(message);
+            toast(
+                state,
+                ToastKind::Error,
+                i18n::t(state.language, "terminal.wsl.detectErrorToast").to_string(),
+            );
+            Vec::new()
+        }
+        Action::TerminalWslProbeLoaded {
+            request_id,
+            name,
+            result,
+        } => handle_wsl_probe_result(state, request_id, &name, Ok(result)),
+        Action::TerminalWslProbeFailed {
+            request_id,
+            message,
+        } => {
+            let name = state
+                .terminal
+                .wsl_probe
+                .as_ref()
+                .filter(|pending| pending.request_id == request_id)
+                .map(|pending| pending.name.clone())
+                .unwrap_or_default();
+            handle_wsl_probe_result(state, request_id, &name, Err(message))
+        }
+        Action::TerminalWslToggleInjected { name, version } => {
+            let was_injected = state
+                .terminal
+                .wsl_entry(&name)
+                .is_some_and(|entry| entry.status == WslProfileStatus::Active && entry.in_menus);
+            state
+                .terminal
+                .set_wsl_profile_injected(&name, version, !was_injected);
+            if was_injected
+                && state
+                    .terminal
+                    .wsl_probe
+                    .as_ref()
+                    .is_some_and(|pending| pending.name == name)
+            {
+                cancel_wsl_probe(state);
+            }
+            persist_ui(state)
+        }
+        Action::TerminalWslRemoveInjected(name) => {
+            state.terminal.remove_wsl_profile(&name);
+            if state
+                .terminal
+                .wsl_probe
+                .as_ref()
+                .is_some_and(|pending| pending.name == name)
+            {
+                cancel_wsl_probe(state);
+            }
+            persist_ui(state)
+        }
+        Action::TerminalWslReset => {
+            state.terminal.reset_wsl_group();
+            persist_ui(state)
         }
         Action::TerminalNewSession => {
             if state.terminal.creating {
@@ -2755,68 +3154,41 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                     Some(i18n::t(state.language, "workspace.offline").to_string());
                 return Vec::new();
             }
-            let was_running = state
-                .terminal
-                .snapshots
-                .get(&active.session_id)
-                .map(|snapshot| snapshot.running)
-                .unwrap_or(active.running);
-            let title = state
-                .terminal
-                .session_titles
-                .get(&active.session_id)
-                .cloned();
-            state.terminal.restarting = Some(TerminalRestartPending {
-                old_session_id: active.session_id.clone(),
-                title,
-            });
-            state.terminal.discard_next_create = false;
-            state.terminal.snapshots.remove(&active.session_id);
-            if let Some(session) = state
-                .terminal
-                .sessions
-                .iter_mut()
-                .find(|session| session.session_id == active.session_id)
-            {
-                session.running = false;
-                session.exit_code = None;
+            if let Some(name) = wsl_distro_name(&active.shell).map(str::to_owned) {
+                if !state.terminal.wsl_entry_is_active(&name) {
+                    return report_wsl_missing(state, &name, WslProbeContext::Open);
+                }
+                return start_wsl_probe(
+                    state,
+                    &name,
+                    WslProbeContext::Open,
+                    WslProbeIntent::Restart {
+                        session_id: active.session_id,
+                    },
+                );
             }
-            if state
-                .terminal
-                .resize_pending
-                .as_ref()
-                .is_some_and(|pending| pending.session_id == active.session_id)
-            {
-                state.terminal.resize_pending = None;
-            }
-            state.terminal.creating = true;
-            state.terminal.loading = true;
-            state.terminal.error = None;
-            state.terminal.input = rune::TextEdit::default();
-            state.terminal.pending_input = None;
-            state.terminal.sending = false;
-            state.terminal.next_poll_at = None;
-            let mut effects = Vec::new();
-            if was_running {
-                effects.push(Effect::TerminalKill {
-                    session_id: active.session_id.clone(),
-                });
-            }
-            effects.push(Effect::TerminalCreate {
-                shell: Some(active.shell),
-                cwd: Some(active.cwd),
-                cols: 48,
-                rows: 32,
-            });
-            effects
+            cancel_wsl_probe(state);
+            restart_terminal_session_now(state, &active.session_id)
         }
         Action::TerminalSelectPreferredShell(shell) => {
             if !state.terminal.profile_available(&shell) {
                 return Vec::new();
             }
             finish_terminal_rename(state, true);
-            state.terminal.preferred_shell = Some(shell);
             state.terminal.selector_menu_open = false;
+            if let Some(name) = wsl_distro_name(&shell).map(str::to_owned) {
+                if !state.terminal.wsl_entry_is_active(&name) {
+                    return report_wsl_missing(state, &name, WslProbeContext::Select);
+                }
+                return start_wsl_probe(
+                    state,
+                    &name,
+                    WslProbeContext::Select,
+                    WslProbeIntent::SelectPreferred { shell },
+                );
+            }
+            cancel_wsl_probe(state);
+            state.terminal.preferred_shell = Some(shell);
             persist_ui(state)
         }
         Action::TerminalSelectPreferredWorkspace(workspace_id) => {
@@ -2837,6 +3209,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.close_more_menu();
             state.terminal.close_tab_menu();
             state.terminal.close_search();
+            cancel_wsl_probe(state);
             if state.terminal.sessions.is_empty() {
                 state.terminal.selector_menu_open = false;
                 return Vec::new();
@@ -2894,7 +3267,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 return Vec::new();
             }
             let effects = begin_terminal_create(state);
-            if state.terminal.creating {
+            if state.terminal.creating || state.terminal.wsl_probe.is_some() {
                 state.terminal.center_chooser_open = false;
             }
             effects
@@ -3035,6 +3408,14 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 .get(&session_id)
                 .map(|snapshot| snapshot.running)
                 .unwrap_or(state.terminal.sessions[index].running);
+            if state.terminal.wsl_probe.as_ref().is_some_and(|pending| {
+                matches!(
+                    &pending.intent,
+                    WslProbeIntent::Restart { session_id: id } if id == &session_id
+                )
+            }) {
+                cancel_wsl_probe(state);
+            }
             if state
                 .terminal
                 .restarting

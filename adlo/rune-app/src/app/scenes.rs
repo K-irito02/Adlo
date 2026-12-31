@@ -9,7 +9,7 @@ use adlo_protocol::{
     GitSnapshot, NetStat, ProcessStat, SourceMode, SystemSnapshot, TaskAction, TaskStatus,
     TerminalSessionInfo, TerminalSnapshot, WizardState, WorkspaceChangePreview,
     WorkspaceFileDocument, WorkspaceMeta, WorkspaceOutlineItem, WorkspaceSearchHit,
-    WorkspaceSearchResponse, WorkspaceTreeNode,
+    WorkspaceSearchResponse, WorkspaceTreeNode, WslDetectionResult, WslDistroInfo,
 };
 
 use crate::app::state::{
@@ -17,6 +17,7 @@ use crate::app::state::{
     SettingsGroup, ToolId, WizardRunState,
 };
 use crate::features::files::{FileEditor, FilesNavigatorMode, FilesSearchMode};
+use crate::features::terminal::{InjectedWslProfile, WslProfileStatus};
 
 fn fixture_connected(state: &mut AppState) {
     state.connection = ConnectionState::Connected(HealthInfo {
@@ -534,6 +535,12 @@ pub fn scene_terminal_profile_menu(state: &mut AppState) {
         "cmd".into(),
         "wsl:Ubuntu-26.04".into(),
     ];
+    state.terminal.wsl_injected_profiles = vec![InjectedWslProfile {
+        name: "Ubuntu-26.04".into(),
+        version: Some(2),
+        status: WslProfileStatus::Active,
+        in_menus: true,
+    }];
     state.terminal.selector_menu_open = true;
 }
 
@@ -727,6 +734,66 @@ pub fn scene_settings_environment(state: &mut AppState) {
     if let Some(draft) = state.environment.drafts.get_mut("cef") {
         draft.text = "D:/tools/cef-158.1.0".to_string();
     }
+}
+
+/// Settings · Terminal · WSL distributions with detected, injected, duplicate
+/// and stale entries so the complete row/badge/control states are smoke-tested.
+pub fn scene_settings_terminal_wsl(state: &mut AppState) {
+    state.screen = Screen::Shell;
+    fixture_connected(state);
+    state.shell.active_tool = ToolId::Settings;
+    state.shell.settings_group = SettingsGroup::Terminal;
+    state.terminal.wsl_detection_result = Some(WslDetectionResult {
+        supported: true,
+        distros: vec![
+            WslDistroInfo {
+                name: "Ubuntu 24.04".to_string(),
+                version: 2,
+                is_default: true,
+                duplicate_count: 1,
+            },
+            WslDistroInfo {
+                name: "Ubuntu-22.04".to_string(),
+                version: 2,
+                is_default: false,
+                duplicate_count: 1,
+            },
+            WslDistroInfo {
+                name: "Legacy".to_string(),
+                version: 1,
+                is_default: false,
+                duplicate_count: 2,
+            },
+        ],
+    });
+    state.terminal.wsl_injected_profiles = vec![
+        InjectedWslProfile {
+            name: "Ubuntu 24.04".to_string(),
+            version: Some(2),
+            status: WslProfileStatus::Active,
+            in_menus: true,
+        },
+        InjectedWslProfile {
+            name: "Legacy".to_string(),
+            version: Some(1),
+            status: WslProfileStatus::Active,
+            in_menus: false,
+        },
+        InjectedWslProfile {
+            name: "Debian".to_string(),
+            version: Some(2),
+            status: WslProfileStatus::Deleted,
+            in_menus: false,
+        },
+    ];
+}
+
+/// Settings · Terminal · WSL before the user has requested detection.
+pub fn scene_settings_terminal_wsl_empty(state: &mut AppState) {
+    state.screen = Screen::Shell;
+    fixture_connected(state);
+    state.shell.active_tool = ToolId::Settings;
+    state.shell.settings_group = SettingsGroup::Terminal;
 }
 
 /// First-run wizard scene (fresh data root semantics, mixed statuses and

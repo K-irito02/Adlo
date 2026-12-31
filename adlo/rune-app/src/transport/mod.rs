@@ -54,6 +54,14 @@ fn failure_action(effect: &Effect, message: String) -> Action {
             generation: *generation,
         },
         Effect::TerminalProfiles => Action::TerminalProfilesFailed(message),
+        Effect::TerminalWslDetect { generation } => Action::TerminalWslDetectFailed {
+            generation: *generation,
+            message,
+        },
+        Effect::TerminalWslProbe { request_id, .. } => Action::TerminalWslProbeFailed {
+            request_id: *request_id,
+            message,
+        },
         Effect::TerminalCreate { .. } => Action::TerminalCreateFailed(message),
         Effect::TerminalInput { .. } => Action::TerminalInputFailed(message),
         Effect::TerminalSnapshot { .. } => Action::TerminalSnapshotFailed(message),
@@ -129,7 +137,7 @@ mod native {
         WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceMediaQuery, WorkspaceMeta,
         WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
         WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
-        WorkspaceUpdateFileRequest,
+        WorkspaceUpdateFileRequest, WslDetectionResult,
     };
     use futures::{SinkExt, StreamExt};
     use reqwest::Method;
@@ -692,6 +700,31 @@ mod native {
             Effect::TerminalProfiles => {
                 let profiles: Vec<String> = get(base, "/pty/profiles")?;
                 Ok(vec![Action::TerminalProfilesLoaded(profiles)])
+            }
+            Effect::TerminalWslDetect { generation } => {
+                let result: WslDetectionResult = send(
+                    base,
+                    Method::POST,
+                    "/pty/wsl-detect",
+                    &serde_json::json!({}),
+                )?;
+                Ok(vec![Action::TerminalWslDetected {
+                    generation: *generation,
+                    result,
+                }])
+            }
+            Effect::TerminalWslProbe { request_id, name } => {
+                let result: WslDetectionResult = send(
+                    base,
+                    Method::POST,
+                    "/pty/wsl-detect",
+                    &serde_json::json!({}),
+                )?;
+                Ok(vec![Action::TerminalWslProbeLoaded {
+                    request_id: *request_id,
+                    name: name.clone(),
+                    result,
+                }])
             }
             Effect::TerminalCreate {
                 shell,

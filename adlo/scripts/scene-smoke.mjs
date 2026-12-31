@@ -182,6 +182,25 @@ const SCENES = {
     'settings-environment', 'env-recheck-all', 'env-open-wizard',
     ...KEYS.flatMap((dep) => ['env-row-', 'env-status-', 'env-source-', 'env-recheck-', 'env-install-', 'env-uninstall-'].map((p) => `${p}${dep}`)),
   ],
+  'settings-terminal-wsl': [
+    'settings-terminal-wsl', 'terminal-wsl-header', 'terminal-wsl-reset',
+    'terminal-wsl-title', 'terminal-wsl-card', 'terminal-wsl-detect-row',
+    'terminal-wsl-detect-title', 'terminal-wsl-detect-desc', 'terminal-wsl-detect',
+    'terminal-wsl-results-header', 'terminal-wsl-table',
+    'terminal-wsl-row-Ubuntu 24.04', 'terminal-wsl-name-Ubuntu 24.04',
+    'terminal-wsl-badge-version-Ubuntu 24.04', 'terminal-wsl-badge-default-Ubuntu 24.04',
+    'terminal-wsl-toggle-Ubuntu 24.04',
+    'terminal-wsl-row-Ubuntu-22.04', 'terminal-wsl-toggle-Ubuntu-22.04',
+    'terminal-wsl-row-Legacy', 'terminal-wsl-badge-duplicate-Legacy',
+    'terminal-wsl-toggle-Legacy',
+    'terminal-wsl-row-Debian', 'terminal-wsl-badge-version-Debian',
+    'terminal-wsl-badge-deleted-Debian', 'terminal-wsl-remove-Debian',
+  ],
+  'settings-terminal-wsl-empty': [
+    'settings-terminal-wsl', 'terminal-wsl-header', 'terminal-wsl-title',
+    'terminal-wsl-card', 'terminal-wsl-detect-title', 'terminal-wsl-detect-desc',
+    'terminal-wsl-detect', 'terminal-wsl-not-detected',
+  ],
   wizard: [
     'wizard-root', 'wizard-start', 'wizard-close', 'wizard-complete',
     ...KEYS.flatMap((dep) => [`wizard-step-${dep}`, `wizard-status-${dep}`]),
@@ -241,6 +260,26 @@ export function validateScene(scene, tree) {
     for (const key of ['env-dep-error-cef', 'env-custom-input-cef', 'env-progress-dsh', 'env-cancel-dsh']) {
       if (!byKey.has(key)) errors.push(`missing CEF/task evidence key ${key}`);
     }
+  }
+  if (scene === 'settings-terminal-wsl') {
+    const rows = elements.filter((e) => /^terminal-wsl-row-/.test(e.key || ''));
+    if (rows.length !== 4) errors.push(`expected four WSL rows, found ${rows.length}`);
+    for (const name of ['Ubuntu 24.04', 'Ubuntu-22.04', 'Legacy']) {
+      const toggle = findA11y(tree.accessibility, `terminal-wsl-toggle-${name}`);
+      if (!toggle || toggle.role !== 'switch') errors.push(`${name} toggle lacks switch semantics`);
+      const wantChecked = name === 'Ubuntu 24.04';
+      if (Boolean((toggle?.states || []).includes('checked')) !== wantChecked) {
+        errors.push(`${name} toggle checked state drifted`);
+      }
+    }
+    if (!byKey.has('terminal-wsl-remove-Debian')) errors.push('stale WSL remove action missing');
+    if (!byKey.has('terminal-wsl-badge-deleted-Debian')) errors.push('stale WSL badge missing');
+  }
+  if (scene === 'settings-terminal-wsl-empty') {
+    if (elements.some((e) => (/^terminal-wsl-row-/.test(e.key || '')) || e.key === 'terminal-wsl-table')) {
+      errors.push('pre-detection scene fabricated WSL rows');
+    }
+    if (byKey.get('terminal-wsl-reset')?.focusable !== false) errors.push('empty reset is focusable');
   }
   if (scene === 'wizard') {
     const steps = elements.filter((e) => (e.key || '').startsWith('wizard-step-'));

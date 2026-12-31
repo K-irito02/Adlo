@@ -1,0 +1,11 @@
+{
+  "supported": true,
+  "distros": [
+    {
+      "name": "Ubuntu-26.04",
+      "version": 2,
+      "isDefault": true,
+      "duplicateCount": 1
+    }
+  ]
+}
