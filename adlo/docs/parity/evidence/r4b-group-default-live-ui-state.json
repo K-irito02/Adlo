@@ -1,0 +1,40 @@
+{
+  "revision": 3,
+  "shell": {
+    "activeTool": "terminal",
+    "centerActiveTabId": "center-1",
+    "centerTabs": [
+      {
+        "id": "center-1",
+        "kind": "launcher",
+        "refId": null
+      }
+    ],
+    "clipboardScrollY": 0.0,
+    "leftCollapsed": false,
+    "leftWidth": 180.0,
+    "nextCenterTab": 2,
+    "rightCollapsed": false,
+    "rightMaximized": false,
+    "rightWidth": 380.0,
+    "settingsGroup": "general",
+    "settingsNavCollapsed": false,
+    "sysmonCollapsed": true,
+    "terminal": {
+      "collapsedGroups": [],
+      "defaultTerminalProfile": null,
+      "fontSize": 13,
+      "injectedWslProfiles": [],
+      "navigatorCollapsed": false,
+      "preferredShell": null,
+      "preferredWorkspace": "workspace-35346929c75354ec",
+      "showActiveHighlight": false,
+      "showPaneBorders": true,
+      "workspaceDefaultProfiles": {
+        "workspace-35346929c75354ec": "pwsh"
+      },
+      "wslDetectionResult": null
+    },
+    "toolbarCollapsed": {}
+  }
+}

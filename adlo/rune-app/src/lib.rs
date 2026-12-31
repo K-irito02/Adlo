@@ -233,6 +233,10 @@ pub fn start() {
         ),
         ("terminal-search", app::scenes::scene_terminal_search),
         ("terminal-tab-menu", app::scenes::scene_terminal_tab_menu),
+        (
+            "terminal-group-menu",
+            app::scenes::scene_terminal_group_menu,
+        ),
         ("terminal-rename", app::scenes::scene_terminal_rename),
         ("center-terminal", app::scenes::scene_center_terminal),
         (
@@ -5210,6 +5214,379 @@ mod tests {
             [Effect::TerminalCreate { cwd: None, .. }]
         ));
         assert!(!state.terminal.collapsed_groups.contains(&default_group));
+    }
+
+    #[test]
+    fn r4b_terminal_group_menu_opens_profiles_and_clears_workspace_sessions() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut state);
+        update(
+            &mut state,
+            Action::TerminalProfilesLoaded(vec!["powershell".into(), "pwsh".into(), "cmd".into()]),
+        );
+        let mut rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("terminal-group-more-0").is_some());
+        click(&mut rt, "terminal-group-more-1");
+        let menu = rt.state.terminal.group_menu.clone().expect("group menu");
+        assert_eq!(menu.group, "adlo-demo");
+        assert_eq!(menu.workspace_id.as_deref(), Some("workspace-demo"));
+        assert_eq!(menu.anchor, "terminal-group-more-1");
+        for key in [
+            "terminal-group-menu",
+            "terminal-group-menu-scrim",
+            "terminal-group-menu-remove",
+            "terminal-group-menu-clear",
+            "terminal-group-menu-new",
+            "terminal-group-menu-default",
+        ] {
+            assert!(rt.find(key).is_some(), "group menu key missing: {key}");
+        }
+        let more_rect = rect(&rt, "terminal-group-more-1");
+        let menu_rect = rect(&rt, "terminal-group-menu");
+        assert_eq!(more_rect, [1057.0, 206.0, 20.0, 20.0]);
+        assert_eq!(menu_rect[1], more_rect[1]);
+        assert!(menu_rect[2] >= 200.0);
+        assert!((more_rect[0] - (menu_rect[0] + menu_rect[2]) - 4.0).abs() < 0.01);
+        assert_eq!(menu_rect[3], 137.0);
+        assert!(rt.find("terminal-group-menu-profiles").is_none());
+
+        // Removing a workspace-owned terminal folder has no legacy entry point
+        // until independent center tabs exist; the disabled row absorbs clicks.
+        click(&mut rt, "terminal-group-menu-remove");
+        assert!(rt.find("terminal-group-menu").is_some());
+        assert_eq!(rt.state.terminal.sessions.len(), 2);
+
+        click(&mut rt, "terminal-group-menu-default");
+        let menu = rt
+            .state
+            .terminal
+            .group_menu
+            .as_ref()
+            .expect("group menu stays open");
+        assert!(menu.default_submenu_open);
+        assert!(rt.find("terminal-group-menu-profiles").is_some());
+        let submenu = rect(&rt, "terminal-group-menu-profiles");
+        let default_row = rect(&rt, "terminal-group-menu-default");
+        assert_eq!(default_row[3], 30.0);
+        assert_eq!(submenu[1], default_row[1]);
+        assert_eq!(submenu[0], default_row[0] + default_row[2] + 6.0);
+        assert_eq!(submenu[2], 120.0);
+        assert_eq!(submenu[3], 98.0);
+        for profile in ["powershell", "pwsh", "cmd"] {
+            assert!(
+                rt.find(&format!("terminal-group-menu-profile-{profile}"))
+                    .is_some(),
+                "profile row missing: {profile}"
+            );
+        }
+        click(&mut rt, "terminal-group-menu-scrim");
+        assert!(rt.state.terminal.group_menu.is_none());
+        assert!(rt.find("terminal-group-menu").is_none());
+
+        click(&mut rt, "terminal-group-more-1");
+        click(&mut rt, "terminal-group-menu-clear");
+        assert!(rt.state.terminal.group_menu.is_none());
+        assert!(rt.state.terminal.sessions.is_empty());
+        assert!(rt.state.terminal.active_session_id.is_none());
+        assert!(rt.find("terminal-group-menu").is_none());
+    }
+
+    #[test]
+    fn r4b_terminal_group_menu_scene_uses_legacy_metrics_and_flips_at_viewport_edge() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal_group_menu(&mut state);
+        let rt = runtime(state, 1280.0, 800.0);
+        let more = rect(&rt, "terminal-group-more-1");
+        let menu = rect(&rt, "terminal-group-menu");
+        let default_row = rect(&rt, "terminal-group-menu-default");
+        let submenu = rect(&rt, "terminal-group-menu-profiles");
+        // The long localized default label grows the 176px minimum content width,
+        // so the side menu flips left of the trigger while the submenu still fits right.
+        assert!(
+            menu[2] >= 200.0,
+            "menu should fit the full default label: {menu:?}"
+        );
+        assert_eq!(menu[1], more[1]);
+        assert!((more[0] - (menu[0] + menu[2]) - 4.0).abs() < 0.01);
+        assert_eq!(default_row[3], 30.0);
+        assert_eq!(submenu[1], default_row[1]);
+        assert!((submenu[0] - (default_row[0] + default_row[2] + 6.0)).abs() < 0.01);
+        assert_eq!(submenu[2], 120.0);
+        assert_eq!(submenu[3], 128.0);
+        assert!(submenu[0] + submenu[2] <= 1272.0);
+        assert!(menu[0] + menu[2] <= 1272.0);
+    }
+
+    #[test]
+    fn r4b_terminal_group_default_profiles_persist_and_drive_group_creation() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut state);
+        let current = state.files.current.clone().expect("workspace fixture");
+        state.files.workspaces = vec![current];
+        update(
+            &mut state,
+            Action::TerminalProfilesLoaded(vec!["powershell".into(), "pwsh".into(), "cmd".into()]),
+        );
+
+        let effects = update(
+            &mut state,
+            Action::TerminalSelectGroupDefaultProfile {
+                workspace_id: None,
+                profile: "pwsh".into(),
+            },
+        );
+        let ui_state = effects
+            .iter()
+            .find_map(|effect| match effect {
+                Effect::PersistUiState(ui) => Some(ui.clone()),
+                _ => None,
+            })
+            .expect("global default persists");
+        assert_eq!(
+            ui_state.shell.as_ref().unwrap()["terminal"]["defaultTerminalProfile"],
+            "pwsh"
+        );
+        let effects = update(
+            &mut state,
+            Action::TerminalSelectGroupDefaultProfile {
+                workspace_id: Some("workspace-demo".into()),
+                profile: "cmd".into(),
+            },
+        );
+        let ui_state = effects
+            .iter()
+            .find_map(|effect| match effect {
+                Effect::PersistUiState(ui) => Some(ui.clone()),
+                _ => None,
+            })
+            .expect("workspace default persists");
+        assert_eq!(
+            ui_state.shell.as_ref().unwrap()["terminal"]["workspaceDefaultProfiles"]["workspace-demo"],
+            "cmd"
+        );
+        assert_eq!(state.terminal.group_menu, None);
+
+        let mut restored = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        let data = crate::app::state::BootstrapData {
+            health: adlo_protocol::HealthResponse {
+                ok: true,
+                protocol_version: adlo_protocol::PROTOCOL_VERSION,
+                version: "test".into(),
+                port: 9,
+                data_dir: "fixture".into(),
+            },
+            preferences: adlo_protocol::Preferences::default(),
+            env: adlo_protocol::EnvStatusResponse {
+                deps: Vec::new(),
+                tasks: Vec::new(),
+                wizard: Default::default(),
+            },
+            ui_state,
+        };
+        update(&mut restored, Action::BootstrapLoaded(data));
+        assert_eq!(
+            restored.terminal.default_terminal_profile.as_deref(),
+            Some("pwsh")
+        );
+        assert_eq!(
+            restored
+                .terminal
+                .workspace_default_profiles
+                .get("workspace-demo")
+                .map(String::as_str),
+            Some("cmd")
+        );
+
+        let effects = update(
+            &mut state,
+            Action::TerminalNewSessionInGroup(Some("workspace-demo".into())),
+        );
+        assert!(
+            effects.iter().any(|effect| matches!(
+                effect,
+                Effect::TerminalCreate {
+                    shell: Some(shell),
+                    cwd: Some(cwd),
+                    ..
+                } if shell == "cmd" && cwd == "E:/workspaces/adlo-demo"
+            )),
+            "workspace group uses its own default profile: {effects:?}"
+        );
+        assert_eq!(state.terminal.preferred_shell, None);
+        state.terminal.creating = false;
+        let effects = update(&mut state, Action::TerminalNewSessionInGroup(None));
+        assert!(
+            effects.iter().any(|effect| matches!(
+                effect,
+                Effect::TerminalCreate {
+                    shell: Some(shell),
+                    cwd: None,
+                    ..
+                } if shell == "pwsh"
+            )),
+            "default group inherits the global default profile: {effects:?}"
+        );
+        state.terminal.creating = false;
+        update(
+            &mut state,
+            Action::TerminalSelectPreferredShell("cmd".into()),
+        );
+        let effects = update(&mut state, Action::TerminalNewSession);
+        assert!(
+            effects.iter().any(|effect| matches!(
+                effect,
+                Effect::TerminalCreate {
+                    shell: Some(shell),
+                    ..
+                } if shell == "cmd"
+            )),
+            "the toolbar shell selector stays independent of group defaults: {effects:?}"
+        );
+    }
+
+    #[test]
+    fn r4b_terminal_group_default_wsl_requires_probe_and_blocks_stale_without_fallback() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut state);
+        let current = state.files.current.clone().expect("workspace fixture");
+        state.files.workspaces = vec![current];
+        update(
+            &mut state,
+            Action::TerminalProfilesLoaded(vec!["powershell".into()]),
+        );
+        update(
+            &mut state,
+            Action::TerminalWslToggleInjected {
+                name: "Ubuntu-26.04".into(),
+                version: Some(2),
+            },
+        );
+        let effects = update(
+            &mut state,
+            Action::TerminalSelectGroupDefaultProfile {
+                workspace_id: Some("workspace-demo".into()),
+                profile: "wsl:Ubuntu-26.04".into(),
+            },
+        );
+        let request_id = match effects.as_slice() {
+            [Effect::TerminalWslProbe { request_id, name }] if name == "Ubuntu-26.04" => {
+                *request_id
+            }
+            other => panic!("expected a WSL probe before saving the default, got {other:?}"),
+        };
+        assert!(
+            !state
+                .terminal
+                .workspace_default_profiles
+                .contains_key("workspace-demo")
+        );
+        assert!(state.terminal.group_menu.is_none());
+        let effects = update(
+            &mut state,
+            Action::TerminalWslProbeLoaded {
+                request_id,
+                name: "Ubuntu-26.04".into(),
+                result: WslDetectionResult {
+                    supported: true,
+                    distros: vec![wsl_distro("Ubuntu-26.04", 2, false, 1)],
+                },
+            },
+        );
+        assert!(matches!(effects.as_slice(), [Effect::PersistUiState(_)]));
+        assert_eq!(
+            state
+                .terminal
+                .workspace_default_profiles
+                .get("workspace-demo")
+                .map(String::as_str),
+            Some("wsl:Ubuntu-26.04")
+        );
+
+        let effects = update(
+            &mut state,
+            Action::TerminalNewSessionInGroup(Some("workspace-demo".into())),
+        );
+        let request_id = effects
+            .iter()
+            .find_map(|effect| match effect {
+                Effect::TerminalWslProbe { request_id, name } if name == "Ubuntu-26.04" => {
+                    Some(*request_id)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("expected a group-create WSL probe, got {effects:?}"));
+        assert!(
+            !effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::TerminalCreate { .. }))
+        );
+        let effects = update(
+            &mut state,
+            Action::TerminalWslProbeLoaded {
+                request_id,
+                name: "Ubuntu-26.04".into(),
+                result: WslDetectionResult {
+                    supported: true,
+                    distros: vec![wsl_distro("Ubuntu-26.04", 2, false, 1)],
+                },
+            },
+        );
+        assert!(
+            effects.iter().any(|effect| matches!(
+                effect,
+                Effect::TerminalCreate {
+                    shell: Some(shell),
+                    cwd: Some(cwd),
+                    ..
+                } if shell == "wsl:Ubuntu-26.04" && cwd == "E:/workspaces/adlo-demo"
+            )),
+            "group default WSL session uses the verified distro: {effects:?}"
+        );
+
+        state.terminal.creating = false;
+        if let Some(entry) = state
+            .terminal
+            .wsl_injected_profiles
+            .iter_mut()
+            .find(|entry| entry.name == "Ubuntu-26.04")
+        {
+            entry.status = crate::features::terminal::WslProfileStatus::Deleted;
+            entry.in_menus = true;
+        }
+        let effects = update(
+            &mut state,
+            Action::TerminalNewSessionInGroup(Some("workspace-demo".into())),
+        );
+        assert!(
+            !effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::TerminalCreate { .. })),
+            "stale group default must not fall back to another shell: {effects:?}"
+        );
+        assert!(!state.terminal.creating);
+        assert_eq!(
+            state.toasts.last().map(|toast| toast.kind),
+            Some(crate::app::state::ToastKind::Warning)
+        );
+        assert!(
+            state
+                .toasts
+                .last()
+                .expect("missing-distro warning")
+                .text
+                .contains("Ubuntu-26.04")
+        );
+
+        update(
+            &mut state,
+            Action::TerminalWslRemoveInjected("Ubuntu-26.04".into()),
+        );
+        assert!(
+            !state
+                .terminal
+                .workspace_default_profiles
+                .contains_key("workspace-demo")
+        );
     }
 
     #[test]

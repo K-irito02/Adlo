@@ -207,6 +207,11 @@ stroke_icon!(
     r#"<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>"#
 );
 stroke_icon!(
+    EYE_OFF,
+    "adlo-eye-off",
+    r#"<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="m3 3 18 18"/>"#
+);
+stroke_icon!(
     MORE_VERTICAL,
     "adlo-more-vertical",
     r#"<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>"#

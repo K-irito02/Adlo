@@ -41,6 +41,8 @@ pub const RADIUS_STEPS: [f32; 6] = [2.0, 4.0, 6.0, 8.0, 12.0, 16.0];
 pub struct AdloTokens {
     pub dark: bool,
     pub bg: Color,
+    /// Popover/card surface (`--bg-card` in the legacy theme).
+    pub card: Color,
     pub surface: Color,
     pub surface_raised: Color,
     pub text: Color,
@@ -76,6 +78,7 @@ impl AdloTokens {
             Self {
                 dark: true,
                 bg: Color::srgb(0x141414),
+                card: Color::srgb(0x1a1a1a),
                 surface: Color::srgb(0x1c1c1c),
                 surface_raised: Color::srgb(0x202020),
                 text: Color::srgb(0xd8d8d8),
@@ -106,6 +109,7 @@ impl AdloTokens {
             Self {
                 dark: false,
                 bg: Color::srgb(0xf8f8f8),
+                card: Color::srgb(0xfbfbfb),
                 surface: Color::srgb(0xffffff),
                 surface_raised: Color::srgb(0xffffff),
                 text: Color::srgb(0x222222),

@@ -1,0 +1,175 @@
+[
+  {
+    "cls": "adl-menu-scroll-host adl-multitree-entry__menu",
+    "role": "menu",
+    "rect": {
+      "x": 736,
+      "y": 216.3125,
+      "width": 200.265625,
+      "height": 139,
+      "top": 216.3125,
+      "right": 936.265625,
+      "bottom": 355.3125,
+      "left": 736
+    },
+    "style": {
+      "position": "fixed",
+      "minWidth": "176px",
+      "width": "200.266px",
+      "padding": "4px",
+      "radius": "6px",
+      "bg": "rgb(26, 26, 26)",
+      "border": "1px solid rgba(255, 255, 255, 0.14)",
+      "shadow": "rgba(0, 0, 0, 0.35) 0px 10px 15px -3px, rgba(0, 0, 0, 0.2) 0px 4px 6px -4px",
+      "gap": "normal"
+    },
+    "items": [
+      {
+        "role": "menuitem",
+        "checked": null,
+        "text": "移出该工作区\n!",
+        "rect": {
+          "x": 741,
+          "y": 221.3125,
+          "w": 190.265625,
+          "h": 30
+        },
+        "fontSize": "12px",
+        "color": "rgb(216, 216, 216)",
+        "padding": "6px 12px",
+        "radius": "2px",
+        "gap": "8px",
+        "justify": "normal"
+      },
+      {
+        "role": null,
+        "checked": null,
+        "text": "清空终端",
+        "rect": {
+          "x": 741,
+          "y": 260.3125,
+          "w": 190.265625,
+          "h": 30
+        },
+        "fontSize": "12px",
+        "color": "rgb(216, 216, 216)",
+        "padding": "6px 12px",
+        "radius": "2px",
+        "gap": "8px",
+        "justify": "normal"
+      },
+      {
+        "role": null,
+        "checked": null,
+        "text": "新建终端",
+        "rect": {
+          "x": 741,
+          "y": 290.3125,
+          "w": 190.265625,
+          "h": 30
+        },
+        "fontSize": "12px",
+        "color": "rgb(216, 216, 216)",
+        "padding": "6px 12px",
+        "radius": "2px",
+        "gap": "8px",
+        "justify": "normal"
+      },
+      {
+        "role": null,
+        "checked": null,
+        "text": "默认为 PowerShell 终端",
+        "rect": {
+          "x": 741,
+          "y": 320.3125,
+          "w": 190.265625,
+          "h": 30
+        },
+        "fontSize": "12px",
+        "color": "rgb(216, 216, 216)",
+        "padding": "6px 12px",
+        "radius": "2px",
+        "gap": "8px",
+        "justify": "normal"
+      }
+    ]
+  },
+  {
+    "cls": "adl-menu-scroll-host adl-multitree-entry__menu adl-multitree-entry__menu--sub",
+    "role": "menu",
+    "rect": {
+      "x": 937.265625,
+      "y": 320.3125,
+      "width": 120,
+      "height": 100,
+      "top": 320.3125,
+      "right": 1057.265625,
+      "bottom": 420.3125,
+      "left": 937.265625
+    },
+    "style": {
+      "position": "fixed",
+      "minWidth": "120px",
+      "width": "120px",
+      "padding": "4px",
+      "radius": "6px",
+      "bg": "rgb(26, 26, 26)",
+      "border": "1px solid rgba(255, 255, 255, 0.14)",
+      "shadow": "rgba(0, 0, 0, 0.3) 0px 4px 20px 0px",
+      "gap": "normal"
+    },
+    "items": [
+      {
+        "role": "menuitemradio",
+        "checked": "true",
+        "text": "PowerShell",
+        "rect": {
+          "x": 942.265625,
+          "y": 325.3125,
+          "w": 110,
+          "h": 30
+        },
+        "fontSize": "12px",
+        "color": "rgb(216, 216, 216)",
+        "padding": "6px 12px",
+        "radius": "2px",
+        "gap": "8px",
+        "justify": "normal"
+      },
+      {
+        "role": "menuitemradio",
+        "checked": "false",
+        "text": "Bash",
+        "rect": {
+          "x": 942.265625,
+          "y": 355.3125,
+          "w": 110,
+          "h": 30
+        },
+        "fontSize": "12px",
+        "color": "rgb(216, 216, 216)",
+        "padding": "6px 12px",
+        "radius": "2px",
+        "gap": "8px",
+        "justify": "normal"
+      },
+      {
+        "role": "menuitemradio",
+        "checked": "false",
+        "text": "CMD",
+        "rect": {
+          "x": 942.265625,
+          "y": 385.3125,
+          "w": 110,
+          "h": 30
+        },
+        "fontSize": "12px",
+        "color": "rgb(216, 216, 216)",
+        "padding": "6px 12px",
+        "radius": "2px",
+        "gap": "8px",
+        "justify": "normal"
+      }
+    ]
+  }
+]

@@ -595,6 +595,35 @@ pub fn scene_terminal_tab_menu(state: &mut AppState) {
     });
 }
 
+/// R4b terminal directory group menu fixture: the workspace group exposes its
+/// actions and the default-profile submenu with the workspace default checked.
+pub fn scene_terminal_group_menu(state: &mut AppState) {
+    scene_terminal(state);
+    state.terminal.profiles_loaded = true;
+    state.terminal.available_profiles = vec![
+        "powershell".into(),
+        "pwsh".into(),
+        "cmd".into(),
+        "wsl:Ubuntu-26.04".into(),
+    ];
+    state.terminal.wsl_injected_profiles = vec![InjectedWslProfile {
+        name: "Ubuntu-26.04".into(),
+        version: Some(2),
+        status: WslProfileStatus::Active,
+        in_menus: true,
+    }];
+    state
+        .terminal
+        .workspace_default_profiles
+        .insert("workspace-demo".into(), "powershell".into());
+    state.terminal.group_menu = Some(crate::features::terminal::TerminalGroupMenu {
+        group: "adlo-demo".into(),
+        workspace_id: Some("workspace-demo".into()),
+        anchor: "terminal-group-more-1".into(),
+        default_submenu_open: true,
+    });
+}
+
 /// R4b inline rename fixture: the first session directory row is in edit mode.
 pub fn scene_terminal_rename(state: &mut AppState) {
     scene_terminal(state);

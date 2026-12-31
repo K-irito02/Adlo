@@ -59,6 +59,13 @@ pub struct TerminalPreferences {
     pub preferred_shell: Option<String>,
     #[serde(default)]
     pub preferred_workspace: Option<String>,
+    /// Legacy default profile for the independent terminal group.
+    #[serde(default)]
+    pub default_terminal_profile: Option<String>,
+    /// Legacy per-workspace default profiles; workspace ids not present here
+    /// inherit `default_terminal_profile`.
+    #[serde(default)]
+    pub workspace_default_profiles: BTreeMap<String, String>,
     #[serde(default)]
     pub navigator_collapsed: bool,
     #[serde(default)]
@@ -118,9 +125,14 @@ pub enum WslProbeIntent {
     SelectPreferred {
         shell: String,
     },
+    SetDefaultProfile {
+        workspace_id: Option<String>,
+        shell: String,
+    },
     Create {
         workspace_id: Option<String>,
         fallback_current: bool,
+        shell: Option<String>,
     },
     Restart {
         session_id: String,
@@ -154,6 +166,17 @@ pub struct TerminalTabMenu {
     pub session_id: String,
     pub x: f32,
     pub y: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TerminalGroupMenu {
+    /// Displayed group name (workspace name or the localized independent group).
+    pub group: String,
+    /// `None` for the independent/default directory group.
+    pub workspace_id: Option<String>,
+    /// Element key of the group's more button, used to anchor the menu.
+    pub anchor: String,
+    pub default_submenu_open: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -239,11 +262,14 @@ pub struct TerminalUiState {
     pub next_poll_at: Option<f64>,
     pub preferred_shell: Option<String>,
     pub preferred_workspace: Option<String>,
+    pub default_terminal_profile: Option<String>,
+    pub workspace_default_profiles: BTreeMap<String, String>,
     pub selector_menu_open: bool,
     pub more_menu_open: bool,
     pub more_menu_host: Option<String>,
     /// Legacy tab context menu anchored at the secondary-click position.
     pub tab_menu: Option<TerminalTabMenu>,
+    pub group_menu: Option<TerminalGroupMenu>,
     pub navigator_collapsed: bool,
     pub collapsed_groups: BTreeSet<String>,
     pub center_chooser_open: bool,
@@ -379,6 +405,24 @@ impl TerminalUiState {
             })
     }
 
+    /// Profile used when the legacy navigator creates a terminal in a group.
+    /// Unlike `preferred_shell` (the toolbar selector), this follows the old
+    /// workspace-specific fallback chain and finally the platform default.
+    pub fn effective_group_profile(&self, workspace_id: Option<&str>) -> String {
+        workspace_id
+            .and_then(|id| self.workspace_default_profiles.get(id).cloned())
+            .or_else(|| self.default_terminal_profile.clone())
+            .unwrap_or_else(|| shell_profiles()[0].0.to_string())
+    }
+
+    fn saved_profile_available(&self, shell: &str) -> bool {
+        if shell.starts_with("wsl:") {
+            self.profile_available(shell)
+        } else {
+            is_supported_profile(shell)
+        }
+    }
+
     pub fn profile_ids(&self) -> Vec<String> {
         let base = if self.profiles_loaded {
             self.available_profiles.clone()
@@ -472,6 +516,8 @@ impl TerminalUiState {
         TerminalPreferences {
             preferred_shell: self.preferred_shell.clone(),
             preferred_workspace: self.preferred_workspace.clone(),
+            default_terminal_profile: self.default_terminal_profile.clone(),
+            workspace_default_profiles: self.workspace_default_profiles.clone(),
             navigator_collapsed: self.navigator_collapsed,
             collapsed_groups: self.collapsed_groups.iter().cloned().collect(),
             display: self.display.clone().normalized(),
@@ -496,6 +542,11 @@ impl TerminalUiState {
         if self.preferred_shell.as_deref() == Some(profile.as_str()) {
             self.preferred_shell = None;
         }
+        if self.default_terminal_profile.as_deref() == Some(profile.as_str()) {
+            self.default_terminal_profile = None;
+        }
+        self.workspace_default_profiles
+            .retain(|_, shell| shell != &profile);
     }
 
     pub fn set_wsl_profile_injected(&mut self, name: &str, version: Option<u32>, injected: bool) {
@@ -581,6 +632,15 @@ impl TerminalUiState {
         if was_wsl {
             self.preferred_shell = None;
         }
+        if self
+            .default_terminal_profile
+            .as_deref()
+            .is_some_and(|shell| shell.starts_with("wsl:"))
+        {
+            self.default_terminal_profile = None;
+        }
+        self.workspace_default_profiles
+            .retain(|_, shell| !shell.starts_with("wsl:"));
     }
 
     pub fn wsl_settings_rows(&self) -> Vec<WslSettingsRow> {
@@ -645,6 +705,10 @@ impl TerminalUiState {
         self.tab_menu = None;
     }
 
+    pub fn close_group_menu(&mut self) {
+        self.group_menu = None;
+    }
+
     pub fn search_open_for(&self, prefix: &str) -> bool {
         self.search_open && self.search_host.as_deref() == Some(prefix)
     }
@@ -683,14 +747,18 @@ impl TerminalUiState {
         self.wsl_detection_failed = false;
         self.wsl_detection_error = None;
         self.wsl_probe = None;
-        self.preferred_shell = preferences.preferred_shell.filter(|shell| {
-            if shell.starts_with("wsl:") {
-                self.profile_available(shell)
-            } else {
-                is_supported_profile(shell)
-            }
-        });
+        self.preferred_shell = preferences
+            .preferred_shell
+            .filter(|shell| self.saved_profile_available(shell));
         self.preferred_workspace = preferences.preferred_workspace;
+        self.default_terminal_profile = preferences
+            .default_terminal_profile
+            .filter(|shell| self.saved_profile_available(shell));
+        self.workspace_default_profiles = preferences
+            .workspace_default_profiles
+            .into_iter()
+            .filter(|(_, shell)| self.saved_profile_available(shell))
+            .collect();
         self.navigator_collapsed = preferences.navigator_collapsed;
         self.collapsed_groups = preferences.collapsed_groups.into_iter().collect();
         self.display = preferences.display.normalized();
@@ -713,6 +781,7 @@ impl TerminalUiState {
         self.resize_pending = None;
         self.close_more_menu();
         self.close_tab_menu();
+        self.close_group_menu();
         self.close_search();
         self.wsl_probe = None;
         self.wsl_probe_serial = self.wsl_probe_serial.wrapping_add(1);

@@ -908,6 +908,27 @@ const ENTRIES: &[(&str, &str, &str)] = &[
     ("terminal.expandGroup", "展开分组", "Expand group"),
     ("terminal.collapseGroup", "折叠分组", "Collapse group"),
     ("terminal.newInGroup", "在此新建终端", "New terminal here"),
+    ("terminal.newTerminal", "新建终端", "New terminal"),
+    (
+        "terminal.clearGroupTerminals",
+        "清空终端",
+        "Clear terminals",
+    ),
+    (
+        "terminal.removeFromWorkspace",
+        "移出该工作区",
+        "Remove workspace",
+    ),
+    (
+        "terminal.removeFromWorkspaceHint",
+        "右侧每个面板都将同步移出该工作区，后续需要你重新添加该工作区。这也会彻底清理相关数据（例如：浏览器面板该工作区下收藏的书签等）。",
+        "This workspace will be removed from every right panel simultaneously, and you will need to re-add it later. This also permanently clears related data (e.g., bookmarks saved under this workspace in the browser panel).",
+    ),
+    (
+        "terminal.defaultProfile",
+        "默认为 {profile} 终端",
+        "Default {profile} terminal",
+    ),
     ("terminal.rename", "重命名", "Rename"),
     ("terminal.delete", "删除", "Delete"),
     (

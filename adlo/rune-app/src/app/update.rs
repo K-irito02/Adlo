@@ -21,7 +21,7 @@ use crate::features::files::{
     FileEditor, FileOpKind, FilesNavigatorMode, FilesSearchMode, WorkspaceMutation,
 };
 use crate::features::terminal::{
-    TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN,
+    TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN, TerminalGroupMenu,
     TerminalResizePending, TerminalRestartPending, TerminalTabMenu, WslProbeContext,
     WslProbeIntent, WslProbePending, WslProfileStatus, wsl_distro_name,
 };
@@ -334,6 +334,18 @@ pub enum Action {
     TerminalCenterReturnEntry,
     TerminalToggleGroup(String),
     TerminalNewSessionInGroup(Option<String>),
+    TerminalOpenGroupMenu {
+        group: String,
+        workspace_id: Option<String>,
+        anchor: String,
+    },
+    TerminalCloseGroupMenu,
+    TerminalGroupMenuDefaultHover(bool),
+    TerminalSelectGroupDefaultProfile {
+        workspace_id: Option<String>,
+        profile: String,
+    },
+    TerminalCloseGroup(Option<String>),
     TerminalBeginRename(String),
     TerminalRenameSubmit,
     TerminalRenameCancel,
@@ -671,16 +683,16 @@ fn report_wsl_missing(state: &mut AppState, name: &str, context: WslProbeContext
     persist_ui(state)
 }
 
-fn commit_terminal_create(
+fn commit_terminal_create_with_shell(
     state: &mut AppState,
     workspace_id: Option<&str>,
     fallback_current: bool,
+    shell: Option<String>,
 ) -> Vec<Effect> {
     state.terminal.creating = true;
     state.terminal.loading = true;
     state.terminal.error = None;
     state.terminal.next_poll_at = None;
-    let shell = state.terminal.preferred_shell.clone();
     let cwd = workspace_id
         .and_then(|id| {
             state
@@ -716,19 +728,29 @@ fn begin_terminal_create_target(
     workspace_id: Option<&str>,
     fallback_current: bool,
 ) -> Vec<Effect> {
+    let shell = state.terminal.preferred_shell.clone();
+    begin_terminal_create_target_with_shell(state, workspace_id, fallback_current, shell)
+}
+
+fn begin_terminal_create_target_with_shell(
+    state: &mut AppState,
+    workspace_id: Option<&str>,
+    fallback_current: bool,
+    shell: Option<String>,
+) -> Vec<Effect> {
     finish_terminal_rename(state, true);
     if state.terminal.creating {
         return Vec::new();
     }
     state.terminal.selector_menu_open = false;
     state.terminal.close_more_menu();
+    state.terminal.close_group_menu();
     state.terminal.close_search();
     state.terminal.auto_started = true;
     if state.base_url.is_none() {
         state.terminal.error = Some(i18n::t(state.language, "terminal.offline").to_string());
         return Vec::new();
     }
-    let shell = state.terminal.preferred_shell.clone();
     if let Some(name) = shell
         .as_deref()
         .and_then(wsl_distro_name)
@@ -744,11 +766,12 @@ fn begin_terminal_create_target(
             WslProbeIntent::Create {
                 workspace_id: workspace_id.map(str::to_owned),
                 fallback_current,
+                shell: shell.clone(),
             },
         );
     }
     cancel_wsl_probe(state);
-    commit_terminal_create(state, workspace_id, fallback_current)
+    commit_terminal_create_with_shell(state, workspace_id, fallback_current, shell)
 }
 
 fn restart_terminal_session_now(state: &mut AppState, session_id: &str) -> Vec<Effect> {
@@ -820,6 +843,32 @@ fn restart_terminal_session_now(state: &mut AppState, session_id: &str) -> Vec<E
     effects
 }
 
+fn apply_group_default_profile(
+    state: &mut AppState,
+    workspace_id: Option<&str>,
+    shell: &str,
+) -> Vec<Effect> {
+    if let Some(id) = workspace_id {
+        if crate::features::terminal::view::workspace_by_id(state, id).is_none() {
+            return Vec::new();
+        }
+    }
+    if !state.terminal.profile_available(shell) {
+        return Vec::new();
+    }
+    match workspace_id {
+        Some(id) => {
+            state
+                .terminal
+                .workspace_default_profiles
+                .insert(id.to_string(), shell.to_string());
+        }
+        None => state.terminal.default_terminal_profile = Some(shell.to_string()),
+    }
+    state.terminal.close_group_menu();
+    persist_ui(state)
+}
+
 fn handle_wsl_probe_result(
     state: &mut AppState,
     request_id: u64,
@@ -871,12 +920,22 @@ fn handle_wsl_probe_result(
         WslProbeIntent::Create {
             workspace_id,
             fallback_current,
+            shell,
         } => {
             if state.terminal.creating {
                 return Vec::new();
             }
-            commit_terminal_create(state, workspace_id.as_deref(), fallback_current)
+            commit_terminal_create_with_shell(
+                state,
+                workspace_id.as_deref(),
+                fallback_current,
+                shell,
+            )
         }
+        WslProbeIntent::SetDefaultProfile {
+            workspace_id,
+            shell,
+        } => apply_group_default_profile(state, workspace_id.as_deref(), &shell),
         WslProbeIntent::Restart { session_id } => restart_terminal_session_now(state, &session_id),
     }
 }
@@ -1424,6 +1483,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::CenterOpenTerminal => {
             state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
             state.terminal.close_search();
             state.terminal.center_chooser_open = true;
             let active_index = state
@@ -1479,6 +1539,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::CenterTabSelect(id) => {
             state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
             state.terminal.close_search();
             if state.shell.center_tabs.iter().any(|tab| tab.id == id) {
                 state.shell.center_active_tab_id = Some(id);
@@ -1487,6 +1548,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::CenterTabClose(id) => {
             state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
             state.terminal.close_search();
             let Some(index) = state.shell.center_tabs.iter().position(|tab| tab.id == id) else {
                 return Vec::new();
@@ -1510,6 +1572,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::CenterTabReorder { id, to_index } => {
             state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
             state.terminal.close_search();
             let Some(from) = state.shell.center_tabs.iter().position(|tab| tab.id == id) else {
                 return Vec::new();
@@ -3008,6 +3071,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.navigator_collapsed = !state.terminal.navigator_collapsed;
             state.terminal.selector_menu_open = false;
             state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
             state.terminal.close_tab_menu();
             persist_ui(state)
         }
@@ -3015,6 +3079,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             finish_terminal_rename(state, true);
             state.terminal.selector_menu_open = !state.terminal.selector_menu_open;
             state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
             state.terminal.close_tab_menu();
             Vec::new()
         }
@@ -3024,6 +3089,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.close_tab_menu();
             if state.terminal.more_menu_open_for(&prefix) {
                 state.terminal.close_more_menu();
+                state.terminal.close_group_menu();
             } else {
                 state.terminal.more_menu_open = true;
                 state.terminal.more_menu_host = Some(prefix);
@@ -3042,6 +3108,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             state.terminal.selector_menu_open = false;
             state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
             state.terminal.tab_menu = Some(TerminalTabMenu { session_id, x, y });
             Vec::new()
         }
@@ -3065,6 +3132,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             } else {
                 state.terminal.selector_menu_open = false;
                 state.terminal.close_more_menu();
+                state.terminal.close_group_menu();
                 state.terminal.close_tab_menu();
                 state.terminal.search_open = true;
                 state.terminal.search_host = Some(host);
@@ -3146,6 +3214,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 return Vec::new();
             };
             state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
             state.terminal.close_tab_menu();
             state.terminal.close_search();
             state.terminal.selector_menu_open = false;
@@ -3203,10 +3272,12 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             finish_terminal_rename(state, true);
             state.terminal.preferred_workspace = Some(workspace_id);
             state.terminal.selector_menu_open = false;
+            state.terminal.close_group_menu();
             persist_ui(state)
         }
         Action::TerminalCloseAll => {
             state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
             state.terminal.close_tab_menu();
             state.terminal.close_search();
             cancel_wsl_probe(state);
@@ -3288,12 +3359,14 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.center_chooser_open = false;
             state.terminal.selector_menu_open = false;
             state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
             state.terminal.close_search();
             state.terminal.next_poll_at = None;
             persist_ui(state)
         }
         Action::TerminalToggleGroup(group) => {
             finish_terminal_rename(state, true);
+            state.terminal.close_group_menu();
             if !state.terminal.collapsed_groups.remove(&group) {
                 state.terminal.collapsed_groups.insert(group);
             }
@@ -3313,7 +3386,9 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 finish_terminal_rename(state, true);
                 state.terminal.preferred_workspace = Some(id.clone());
                 state.terminal.collapsed_groups.remove(&name);
-                let mut effects = begin_terminal_create_target(state, Some(&id), false);
+                let shell = state.terminal.effective_group_profile(Some(&id));
+                let mut effects =
+                    begin_terminal_create_target_with_shell(state, Some(&id), false, Some(shell));
                 effects.extend(persist_ui(state));
                 effects
             }
@@ -3322,9 +3397,110 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 let default_group =
                     i18n::t(state.language, "terminal.defaultDirectory").to_string();
                 state.terminal.collapsed_groups.remove(&default_group);
-                begin_terminal_create_target(state, None, false)
+                let shell = state.terminal.effective_group_profile(None);
+                begin_terminal_create_target_with_shell(state, None, false, Some(shell))
             }
         },
+        Action::TerminalOpenGroupMenu {
+            group,
+            workspace_id,
+            anchor,
+        } => {
+            finish_terminal_rename(state, true);
+            if workspace_id.as_ref().is_some_and(|id| {
+                crate::features::terminal::view::workspace_by_id(state, id).is_none()
+            }) {
+                return Vec::new();
+            }
+            state.terminal.selector_menu_open = false;
+            state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
+            state.terminal.close_tab_menu();
+            state.terminal.group_menu = Some(TerminalGroupMenu {
+                group,
+                workspace_id,
+                anchor,
+                default_submenu_open: false,
+            });
+            Vec::new()
+        }
+        Action::TerminalCloseGroupMenu => {
+            state.terminal.close_group_menu();
+            Vec::new()
+        }
+        Action::TerminalGroupMenuDefaultHover(open) => {
+            if let Some(menu) = state.terminal.group_menu.as_mut() {
+                menu.default_submenu_open = open;
+            }
+            Vec::new()
+        }
+        Action::TerminalSelectGroupDefaultProfile {
+            workspace_id,
+            profile,
+        } => {
+            if !state.terminal.profile_available(&profile) {
+                return Vec::new();
+            }
+            if workspace_id.as_ref().is_some_and(|id| {
+                crate::features::terminal::view::workspace_by_id(state, id).is_none()
+            }) {
+                return Vec::new();
+            }
+            finish_terminal_rename(state, true);
+            state.terminal.close_group_menu();
+            if let Some(name) = wsl_distro_name(&profile).map(str::to_owned) {
+                if !state.terminal.wsl_entry_is_active(&name) {
+                    return report_wsl_missing(state, &name, WslProbeContext::Select);
+                }
+                return start_wsl_probe(
+                    state,
+                    &name,
+                    WslProbeContext::Select,
+                    WslProbeIntent::SetDefaultProfile {
+                        workspace_id,
+                        shell: profile,
+                    },
+                );
+            }
+            cancel_wsl_probe(state);
+            apply_group_default_profile(state, workspace_id.as_deref(), &profile)
+        }
+        Action::TerminalCloseGroup(workspace_id) => {
+            finish_terminal_rename(state, true);
+            state.terminal.close_group_menu();
+            let group_name = match workspace_id.as_deref() {
+                Some(id) => {
+                    let Some(name) = crate::features::terminal::view::workspace_by_id(state, id)
+                        .map(|workspace| workspace.name.clone())
+                    else {
+                        return Vec::new();
+                    };
+                    Some(name)
+                }
+                None => None,
+            };
+            let ids: Vec<String> = state
+                .terminal
+                .sessions
+                .iter()
+                .filter(|session| {
+                    let name = crate::features::terminal::view::workspace_name_for_cwd(
+                        state,
+                        &session.cwd,
+                    );
+                    match group_name.as_deref() {
+                        Some(group) => name.as_deref() == Some(group),
+                        None => name.is_none(),
+                    }
+                })
+                .map(|session| session.session_id.clone())
+                .collect();
+            let mut effects = Vec::new();
+            for session_id in ids {
+                effects.extend(update(state, Action::TerminalCloseSession(session_id)));
+            }
+            effects
+        }
         Action::TerminalBeginRename(session_id) => {
             if !state
                 .terminal
@@ -3343,6 +3519,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.rename_input = rune::TextEdit::new(title);
             state.terminal.selector_menu_open = false;
             state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
             state.terminal.close_tab_menu();
             Vec::new()
         }
@@ -3372,6 +3549,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.next_poll_at = None;
             state.terminal.selector_menu_open = false;
             state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
             state.terminal.close_tab_menu();
             state.terminal.close_search();
             let needs_snapshot = !state.terminal.snapshots.contains_key(&session_id);
@@ -3460,6 +3638,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             state.terminal.selector_menu_open = false;
             state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
             state.terminal.close_tab_menu();
             state.terminal.close_search();
             state.terminal.loading = state.terminal.active_session().is_some()
@@ -3786,6 +3965,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::PersistShell => persist_ui(state),
         Action::SelectTool(tool) => {
             state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
             state.terminal.close_search();
             state.shell.active_tool = tool;
             state.shell.title_menu = None;

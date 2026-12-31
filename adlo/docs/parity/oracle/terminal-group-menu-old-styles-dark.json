@@ -1,0 +1,136 @@
+{
+  "menu": {
+    "rect": {
+      "x": 736,
+      "y": 216.3125,
+      "width": 200.265625,
+      "height": 139,
+      "top": 216.3125,
+      "right": 936.265625,
+      "bottom": 355.3125,
+      "left": 736
+    },
+    "position": "fixed",
+    "minWidth": "176px",
+    "width": "200.266px",
+    "padding": "4px",
+    "radius": "6px",
+    "bg": "rgb(26, 26, 26)",
+    "border": "1px solid rgba(255, 255, 255, 0.14)",
+    "shadow": "rgba(0, 0, 0, 0.35) 0px 10px 15px -3px, rgba(0, 0, 0, 0.2) 0px 4px 6px -4px",
+    "gap": "normal",
+    "zIndex": "20"
+  },
+  "items": [
+    {
+      "role": "menuitem",
+      "cls": "adl-multitree-entry__menu-item",
+      "text": "移出该工作区\n!",
+      "rect": {
+        "x": 741,
+        "y": 221.3125,
+        "w": 190.265625,
+        "h": 30
+      },
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "lineHeight": "18px",
+      "color": "rgb(216, 216, 216)",
+      "padding": "6px 12px",
+      "radius": "2px",
+      "gap": "8px"
+    },
+    {
+      "role": null,
+      "cls": "adl-multitree-entry__menu-item",
+      "text": "清空终端",
+      "rect": {
+        "x": 741,
+        "y": 260.3125,
+        "w": 190.265625,
+        "h": 30
+      },
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "lineHeight": "18px",
+      "color": "rgb(216, 216, 216)",
+      "padding": "6px 12px",
+      "radius": "2px",
+      "gap": "8px"
+    },
+    {
+      "role": null,
+      "cls": "adl-multitree-entry__menu-item",
+      "text": "新建终端",
+      "rect": {
+        "x": 741,
+        "y": 290.3125,
+        "w": 190.265625,
+        "h": 30
+      },
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "lineHeight": "18px",
+      "color": "rgb(216, 216, 216)",
+      "padding": "6px 12px",
+      "radius": "2px",
+      "gap": "8px"
+    },
+    {
+      "role": null,
+      "cls": "adl-multitree-entry__menu-item adl-multitree-entry__menu-item--with-sub",
+      "text": "默认为 PowerShell 终端",
+      "rect": {
+        "x": 741,
+        "y": 320.3125,
+        "w": 190.265625,
+        "h": 30
+      },
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "lineHeight": "18px",
+      "color": "rgb(216, 216, 216)",
+      "padding": "6px 12px",
+      "radius": "2px",
+      "gap": "8px"
+    }
+  ],
+  "sep": {
+    "rect": {
+      "x": 745,
+      "y": 255.3125,
+      "width": 182.265625,
+      "height": 1,
+      "top": 255.3125,
+      "right": 927.265625,
+      "bottom": 256.3125,
+      "left": 745
+    },
+    "style": {
+      "height": "1px",
+      "margin": "4px",
+      "bg": "rgba(255, 255, 255, 0.08)"
+    }
+  },
+  "hint": [
+    {
+      "text": "!",
+      "rect": {
+        "x": 911.265625,
+        "y": 228.3125,
+        "width": 16,
+        "height": 16,
+        "top": 228.3125,
+        "right": 927.265625,
+        "bottom": 244.3125,
+        "left": 911.265625
+      },
+      "style": {
+        "fontSize": "11px",
+        "color": "rgb(112, 112, 112)",
+        "width": "16px",
+        "height": "16px"
+      }
+    }
+  ]
+}

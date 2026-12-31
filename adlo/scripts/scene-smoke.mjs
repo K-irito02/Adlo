@@ -155,6 +155,16 @@ const SCENES = {
     'terminal-tab-menu', 'terminal-tab-menu-scrim', 'terminal-tab-menu-rename',
     'terminal-tab-menu-center', 'terminal-tab-menu-delete',
   ],
+  'terminal-group-menu': [
+    'shell-root', 'rightpanel', 'terminal-panel', 'terminal-toolbar', 'terminal-navigator',
+    'terminal-group-1', 'terminal-group-more-0', 'terminal-group-more-1',
+    'terminal-tabs', 'terminal-tab-0', 'terminal-tab-1', 'terminal-screen', 'terminal-input',
+    'terminal-group-menu', 'terminal-group-menu-scrim', 'terminal-group-menu-remove',
+    'terminal-group-menu-clear', 'terminal-group-menu-new', 'terminal-group-menu-default',
+    'terminal-group-menu-profiles', 'terminal-group-menu-profile-powershell',
+    'terminal-group-menu-profile-pwsh', 'terminal-group-menu-profile-cmd',
+    'terminal-group-menu-profile-wsl:Ubuntu-26.04',
+  ],
   'terminal-rename': [
     'shell-root', 'rightpanel', 'terminal-panel', 'terminal-navigator',
     'terminal-tabs', 'terminal-tab-0', 'terminal-rename-input', 'terminal-tab-1',

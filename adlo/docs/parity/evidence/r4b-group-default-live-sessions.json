@@ -1,0 +1,20 @@
+[
+  {
+    "sessionId": "term-23176-1798737303303443700-1",
+    "shell": "powershell",
+    "cwd": "E:\\AI-DIGITAL-LIFE\\SourceWorkspace-worktrees\\slot-1\\adlo\\target\\live-group-ws-2d7c8eb7522d4c068079781c48c69204",
+    "cols": 26,
+    "rows": 39,
+    "running": true,
+    "exitCode": null
+  },
+  {
+    "sessionId": "term-23176-1798737305899214300-2",
+    "shell": "pwsh",
+    "cwd": "E:\\AI-DIGITAL-LIFE\\SourceWorkspace-worktrees\\slot-1\\adlo\\target\\live-group-ws-2d7c8eb7522d4c068079781c48c69204",
+    "cols": 26,
+    "rows": 39,
+    "running": true,
+    "exitCode": null
+  }
+]
