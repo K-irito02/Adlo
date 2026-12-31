@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use adlo_protocol::{TerminalSessionInfo, TerminalSnapshot};
 use rune::{El, ScrollSpec, TextStyle, col, el, icon, row, text_input};
 
 use crate::app::state::{AppState, CenterTabKind, Screen, ToolId};
@@ -15,7 +16,8 @@ use crate::icons;
 use crate::kit::widgets::{hint, txt};
 
 use super::{
-    TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN, shell_display_name,
+    TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN, center_session_id,
+    shell_display_name,
 };
 
 const TERMINAL_PADDING: f32 = 8.0;
@@ -50,12 +52,72 @@ pub fn active_host(state: &AppState) -> Option<&'static str> {
     }
 }
 
+pub(crate) fn host_session<'a>(
+    state: &'a AppState,
+    prefix: &str,
+) -> Option<&'a TerminalSessionInfo> {
+    if prefix == "center-terminal" {
+        center_session_id(&state.shell).and_then(|id| {
+            state
+                .terminal
+                .sessions
+                .iter()
+                .find(|session| session.session_id == id)
+        })
+    } else {
+        state.terminal.active_session()
+    }
+}
+
+pub(crate) fn host_snapshot<'a>(state: &'a AppState, prefix: &str) -> Option<&'a TerminalSnapshot> {
+    host_session(state, prefix)
+        .and_then(|session| state.terminal.snapshots.get(&session.session_id))
+}
+
+pub(crate) fn host_running(state: &AppState, prefix: &str) -> bool {
+    host_session(state, prefix)
+        .map(|session| {
+            state
+                .terminal
+                .snapshots
+                .get(&session.session_id)
+                .map(|snapshot| snapshot.running)
+                .unwrap_or(session.running)
+        })
+        .unwrap_or(false)
+}
+
+pub(crate) fn host_input<'a>(state: &'a AppState, prefix: &str) -> &'a rune::TextEdit {
+    if prefix == "center-terminal" {
+        &state.terminal.center_input
+    } else {
+        &state.terminal.input
+    }
+}
+
+fn host_input_mut<'a>(state: &'a mut AppState, prefix: &str) -> &'a mut rune::TextEdit {
+    if prefix == "center-terminal" {
+        &mut state.terminal.center_input
+    } else {
+        &mut state.terminal.input
+    }
+}
+
+pub(crate) fn host_search_matches(
+    state: &AppState,
+    prefix: &str,
+) -> Vec<super::TerminalSearchMatch> {
+    state
+        .terminal
+        .search_matches_with(host_snapshot(state, prefix))
+}
+
 fn search_target_key(state: &AppState, prefix: &str) -> Option<String> {
     if !state.terminal.search_open_for(prefix) {
         return None;
     }
-    let matches = state.terminal.search_matches();
-    let current = state.terminal.search_effective_current();
+    let matches = host_search_matches(state, prefix);
+    let current = state.terminal.search_effective_current_for(&matches);
     matches
         .get(current)
         .map(|matched| format!("{prefix}-line-{}", matched.line))
@@ -318,25 +380,38 @@ pub(crate) fn workspace_name_for_cwd(state: &AppState, cwd: &str) -> Option<Stri
 fn input_row(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     let language = state.language;
     let terminal = &state.terminal;
-    let input = text_input(&terminal.input, TextStyle::new(12.0, 400.0).mono())
-        .key(format!("{prefix}-input"))
-        .label(t(language, "terminal.inputPlaceholder").to_string())
-        .w_full()
-        .grow(1.0)
-        .min_w(0.0)
-        .h(30.0)
-        .min_h(30.0)
-        .padding(6.0)
-        .radius(2.0)
-        .fill(tokens.surface)
-        .border(1.0, tokens.border)
-        .color(tokens.text)
-        .placeholder(t(language, "terminal.inputCompact"), tokens.text_muted)
-        .on_edit(|s: &mut AppState| &mut s.terminal.input)
-        .on_submit(|s: &mut AppState, _tx: &mut rune::Tx| {
-            dispatch(s, Action::TerminalInputSubmit);
-        });
-    let can_send = terminal.running() && !terminal.sending;
+    let edit_prefix = prefix.to_string();
+    let submit_prefix = prefix.to_string();
+    let send_prefix = prefix.to_string();
+    let input = text_input(
+        host_input(state, prefix),
+        TextStyle::new(12.0, 400.0).mono(),
+    )
+    .key(format!("{prefix}-input"))
+    .label(t(language, "terminal.inputPlaceholder").to_string())
+    .w_full()
+    .grow(1.0)
+    .min_w(0.0)
+    .h(30.0)
+    .min_h(30.0)
+    .padding(6.0)
+    .radius(2.0)
+    .fill(tokens.surface)
+    .border(1.0, tokens.border)
+    .color(tokens.text)
+    .placeholder(t(language, "terminal.inputCompact"), tokens.text_muted)
+    .on_edit(move |s: &mut AppState| host_input_mut(s, &edit_prefix))
+    .on_submit(move |s: &mut AppState, _tx: &mut rune::Tx| {
+        dispatch(
+            s,
+            if submit_prefix == "center-terminal" {
+                Action::TerminalCenterInputSubmit
+            } else {
+                Action::TerminalInputSubmit
+            },
+        );
+    });
+    let can_send = host_running(state, prefix) && !terminal.sending;
     row()
         .key(format!("{prefix}-input-row"))
         .w_full()
@@ -360,7 +435,16 @@ fn input_row(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             ),
             true,
             can_send,
-            |s: &mut AppState| dispatch(s, Action::TerminalInputSubmit),
+            move |s: &mut AppState| {
+                dispatch(
+                    s,
+                    if send_prefix == "center-terminal" {
+                        Action::TerminalCenterInputSubmit
+                    } else {
+                        Action::TerminalInputSubmit
+                    },
+                );
+            },
         ))
 }
 
@@ -672,11 +756,19 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     let terminal = &state.terminal;
     let default_group = t(language, "terminal.defaultDirectory").to_string();
     let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let panel_ordinals: BTreeMap<String, usize> = terminal
+        .panel_sessions()
+        .enumerate()
+        .map(|(ordinal, session)| (session.session_id.clone(), ordinal))
+        .collect();
     groups.entry(default_group.clone()).or_default();
     if let Some(name) = selected_workspace_name(state) {
         groups.entry(name).or_default();
     }
     for (index, session) in terminal.sessions.iter().enumerate() {
+        if terminal.is_center_session(&session.session_id) {
+            continue;
+        }
         let group =
             workspace_name_for_cwd(state, &session.cwd).unwrap_or_else(|| default_group.clone());
         groups.entry(group).or_default().push(index);
@@ -814,6 +906,10 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         }
         for index in indices {
             let session = &terminal.sessions[index];
+            let panel_index = panel_ordinals
+                .get(&session.session_id)
+                .copied()
+                .unwrap_or(index);
             let active = active_id.as_deref() == Some(session.session_id.as_str());
             let label = terminal
                 .session_label(&session.session_id)
@@ -856,7 +952,7 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                         );
                 list = list.child(
                     row()
-                        .key(format!("{prefix}-tab-{index}"))
+                        .key(format!("{prefix}-tab-{panel_index}"))
                         .role("tab")
                         .label(t(language, "terminal.rename").to_string())
                         .a11y_selected(active)
@@ -878,7 +974,7 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             } else {
                 list = list.child(
                     row()
-                        .key(format!("{prefix}-tab-{index}"))
+                        .key(format!("{prefix}-tab-{panel_index}"))
                         .role("tab")
                         .label(label.clone())
                         .help(t(language, "terminal.renameHint").to_string())
@@ -905,7 +1001,7 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                         )
                         .child(
                             row()
-                                .key(format!("{prefix}-tab-rename-{index}"))
+                                .key(format!("{prefix}-tab-rename-{panel_index}"))
                                 .role("button")
                                 .label(t(language, "terminal.rename").to_string())
                                 .help(t(language, "terminal.renameHint").to_string())
@@ -927,7 +1023,7 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                         )
                         .child(
                             row()
-                                .key(format!("{prefix}-tab-close-{index}"))
+                                .key(format!("{prefix}-tab-close-{panel_index}"))
                                 .role("button")
                                 .label(t(language, "workspace.close").to_string())
                                 .focusable(true)
@@ -1013,7 +1109,7 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 .child(el().grow(1.0))
                 .child(
                     txt(
-                        terminal.sessions.len().to_string(),
+                        terminal.panel_sessions().count().to_string(),
                         tokens.text_secondary,
                         11.0,
                         400.0,
@@ -1051,7 +1147,7 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                         glyph: &icons::TRASH,
                         label: clear_label,
                         help: clear_label,
-                        enabled: !terminal.sessions.is_empty(),
+                        enabled: terminal.has_panel_sessions(),
                         active: false,
                         size: 24.0,
                     },
@@ -1394,7 +1490,7 @@ fn more_menu_item(
 fn more_menu(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     let language = state.language;
     let display = &state.terminal.display;
-    let can_restart = state.terminal.active_session().is_some() && !state.terminal.creating;
+    let can_restart = host_session(state, prefix).is_some() && !state.terminal.creating;
     let kill_hint = format!(
         "# {}\n{}",
         t(language, "terminal.killProcessHintTitle"),
@@ -1478,7 +1574,7 @@ fn more_menu(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             Some("!"),
             can_restart,
             Some(kill_hint),
-            Action::TerminalRestartSession,
+            Action::TerminalRestartSessionAt(prefix.to_string()),
         ));
     menu
 }
@@ -1580,9 +1676,9 @@ fn tab_menu(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             format!("{prefix}-tab-menu-center"),
             t(language, "terminal.centerTabShow").to_string(),
             &icons::ARROW_UP_LEFT,
-            false,
-            Some(t(language, "terminal.centerPending").to_string()),
-            Action::TerminalCloseTabMenu,
+            true,
+            None,
+            Action::TerminalMoveSessionToCenter(session_id.clone()),
             None,
             false,
         ))
@@ -1603,18 +1699,33 @@ fn tab_menu(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
 fn selector_menu(state: &AppState, tokens: AdloTokens, prefix: &str, x: f32, y: f32) -> El {
     let language = state.language;
     let default_shell = if cfg!(windows) { "powershell" } else { "sh" };
-    let selected_shell = state
-        .terminal
-        .preferred_shell
-        .as_deref()
-        .unwrap_or(default_shell);
-    let selected_workspace = state.terminal.preferred_workspace.as_deref().or_else(|| {
+    let center = prefix == "center-terminal";
+    let selected_shell = if center {
+        state.terminal.center_effective_profile()
+    } else {
         state
-            .files
-            .current
-            .as_ref()
-            .map(|workspace| workspace.id.as_str())
-    });
+            .terminal
+            .preferred_shell
+            .clone()
+            .unwrap_or_else(|| default_shell.to_string())
+    };
+    let selected_workspace = if center {
+        state.terminal.center_workspace_id.as_deref().filter(|id| {
+            state
+                .files
+                .workspaces
+                .iter()
+                .any(|workspace| workspace.id == *id)
+        })
+    } else {
+        state.terminal.preferred_workspace.as_deref().or_else(|| {
+            state
+                .files
+                .current
+                .as_ref()
+                .map(|workspace| workspace.id.as_str())
+        })
+    };
     let mut menu = col()
         .key(format!("{prefix}-shell-menu"))
         .role("menu")
@@ -1645,6 +1756,11 @@ fn selector_menu(state: &AppState, tokens: AdloTokens, prefix: &str, x: f32, y: 
     for (profile, label) in state.terminal.profile_choices() {
         let selected = profile == selected_shell;
         let profile_id = profile.clone();
+        let action = if center {
+            Action::TerminalSelectCenterShell(profile_id)
+        } else {
+            Action::TerminalSelectPreferredShell(profile_id)
+        };
         menu = menu.child(
             row()
                 .key(format!("{prefix}-shell-option-{profile}"))
@@ -1677,9 +1793,7 @@ fn selector_menu(state: &AppState, tokens: AdloTokens, prefix: &str, x: f32, y: 
                     12.0,
                     600.0,
                 ))
-                .on_press(move |s: &mut AppState| {
-                    dispatch(s, Action::TerminalSelectPreferredShell(profile_id.clone()));
-                }),
+                .on_press(move |s: &mut AppState| dispatch(s, action.clone())),
         );
     }
     menu = menu
@@ -1703,6 +1817,11 @@ fn selector_menu(state: &AppState, tokens: AdloTokens, prefix: &str, x: f32, y: 
         for (index, workspace) in state.files.workspaces.iter().enumerate() {
             let selected = selected_workspace == Some(workspace.id.as_str());
             let workspace_id = workspace.id.clone();
+            let action = if center {
+                Action::TerminalSelectCenterWorkspace(workspace_id)
+            } else {
+                Action::TerminalSelectPreferredWorkspace(workspace_id)
+            };
             menu = menu.child(
                 row()
                     .key(format!("{prefix}-workspace-option-{index}"))
@@ -1739,12 +1858,7 @@ fn selector_menu(state: &AppState, tokens: AdloTokens, prefix: &str, x: f32, y: 
                         12.0,
                         600.0,
                     ))
-                    .on_press(move |s: &mut AppState| {
-                        dispatch(
-                            s,
-                            Action::TerminalSelectPreferredWorkspace(workspace_id.clone()),
-                        );
-                    }),
+                    .on_press(move |s: &mut AppState| dispatch(s, action.clone())),
             );
         }
     }
@@ -1756,6 +1870,7 @@ fn region_actions(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     let maximize_label = t(language, "terminal.maximize");
     let maximize_pending = t(language, "terminal.maximizePending");
     let kill_label = t(language, "terminal.kill");
+    let kill_prefix = prefix.to_string();
     row()
         .key(format!("{prefix}-region-actions"))
         .absolute(0.0, 8.0)
@@ -1784,18 +1899,18 @@ fn region_actions(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 glyph: &icons::CLOSE,
                 label: kill_label,
                 help: kill_label,
-                enabled: state.terminal.running() && state.terminal.active_session().is_some(),
+                enabled: host_running(state, prefix) && host_session(state, prefix).is_some(),
                 active: false,
                 size: 22.0,
             },
-            |s: &mut AppState| dispatch(s, Action::TerminalKill),
+            move |s: &mut AppState| dispatch(s, Action::TerminalKillAt(kill_prefix.clone())),
         ))
 }
 
 fn search_bar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     let language = state.language;
     let terminal = &state.terminal;
-    let matches = terminal.search_matches();
+    let matches = host_search_matches(state, prefix);
     let count = if terminal.search_input.text.trim().is_empty() {
         String::new()
     } else if matches.is_empty() {
@@ -1803,7 +1918,7 @@ fn search_bar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     } else {
         format!(
             "{}/{}",
-            terminal.search_effective_current() + 1,
+            terminal.search_effective_current_for(&matches) + 1,
             matches.len()
         )
     };
@@ -1880,6 +1995,7 @@ fn search_bar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
 fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     let language = state.language;
     let terminal = &state.terminal;
+    let active_session = host_session(state, prefix);
     let mut body = col()
         .key(format!("{prefix}-body"))
         .grow(1.0)
@@ -1909,7 +2025,7 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 ),
         );
     }
-    if terminal.creating && terminal.active_session().is_none() {
+    if terminal.creating && active_session.is_none() {
         body = body.child(
             row()
                 .key(format!("{prefix}-loading"))
@@ -1917,7 +2033,7 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 .padding(12.0)
                 .child(hint(tokens, t(language, "terminal.starting"))),
         );
-    } else if terminal.active_session().is_none() {
+    } else if active_session.is_none() {
         let mut empty = col()
             .key(format!("{prefix}-empty"))
             .w_full()
@@ -1943,20 +2059,20 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 t(language, "terminal.new"),
                 true,
                 !terminal.creating && state.base_url.is_some(),
-                |s: &mut AppState| dispatch(s, Action::TerminalNewSession),
+                |s: &mut AppState| dispatch(s, Action::TerminalCenterCreate),
             ));
         }
         body = body.child(empty);
-    } else if let Some(snapshot) = terminal.active_snapshot() {
+    } else if let Some(snapshot) = host_snapshot(state, prefix) {
         let font_size = terminal.display.font_size;
         let search_active = terminal.search_open_for(prefix);
         let search_matches = if search_active {
-            terminal.search_matches()
+            host_search_matches(state, prefix)
         } else {
             Vec::new()
         };
         let search_current = if search_active {
-            terminal.search_effective_current()
+            terminal.search_effective_current_for(&search_matches)
         } else {
             0
         };
@@ -2045,14 +2161,14 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 .padding(12.0)
                 .child(hint(tokens, t(language, "terminal.loading"))),
         );
-        if terminal.running() {
+        if host_running(state, prefix) {
             body = body.child(input_row(state, tokens, prefix));
         }
     }
-    if terminal.active_session().is_some() {
+    if active_session.is_some() {
         body = body.child(region_actions(state, tokens, prefix));
     }
-    if terminal.display.show_active_highlight && terminal.active_session().is_some() {
+    if terminal.display.show_active_highlight && active_session.is_some() {
         // The old active-pane frame is an overlay that does not change pane
         // geometry or intercept input; a negative-offset outline matches that.
         body = col()
@@ -2144,8 +2260,19 @@ pub fn view(state: &AppState, tokens: AdloTokens) -> El {
 
 fn center_chooser(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     let language = state.language;
-    let shell_label = state.terminal.preferred_shell_label();
-    let workspace_label = selected_workspace_name(state)
+    let shell_label = shell_display_name(&state.terminal.center_effective_profile());
+    let workspace_label = state
+        .terminal
+        .center_workspace_id
+        .as_deref()
+        .and_then(|id| {
+            state
+                .files
+                .workspaces
+                .iter()
+                .find(|workspace| workspace.id == id)
+        })
+        .map(|workspace| workspace.name.clone())
         .unwrap_or_else(|| t(language, "terminal.defaultDirectory").to_string());
     let can_create = state.base_url.is_some() && !state.terminal.creating;
     let return_button = terminal_button(

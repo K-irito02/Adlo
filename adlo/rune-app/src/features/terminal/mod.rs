@@ -6,6 +6,7 @@ pub mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::app::state::{CenterTabKind, ShellState};
 use adlo_protocol::{TerminalSessionInfo, TerminalSnapshot, WslDetectionResult, WslDistroInfo};
 use rune::TextEdit;
 use serde::{Deserialize, Serialize};
@@ -59,6 +60,12 @@ pub struct TerminalPreferences {
     pub preferred_shell: Option<String>,
     #[serde(default)]
     pub preferred_workspace: Option<String>,
+    /// Shell and workspace selected by the center terminal chooser. They are
+    /// independent from the right panel's shell/workspace preferences.
+    #[serde(default)]
+    pub center_terminal_profile: Option<String>,
+    #[serde(default)]
+    pub center_workspace_id: Option<String>,
     /// Legacy default profile for the independent terminal group.
     #[serde(default)]
     pub default_terminal_profile: Option<String>,
@@ -125,6 +132,9 @@ pub enum WslProbeIntent {
     SelectPreferred {
         shell: String,
     },
+    SelectCenterPreferred {
+        shell: String,
+    },
     SetDefaultProfile {
         workspace_id: Option<String>,
         shell: String,
@@ -133,9 +143,11 @@ pub enum WslProbeIntent {
         workspace_id: Option<String>,
         fallback_current: bool,
         shell: Option<String>,
+        center: bool,
     },
     Restart {
         session_id: String,
+        center: bool,
     },
 }
 
@@ -159,6 +171,8 @@ pub struct TerminalResizePending {
 pub struct TerminalRestartPending {
     pub old_session_id: String,
     pub title: Option<String>,
+    /// The replacement session belongs to an independent center tab.
+    pub center: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -250,6 +264,10 @@ pub fn search_snapshot(snapshot: &TerminalSnapshot, query: &str) -> Vec<Terminal
 #[derive(Default)]
 pub struct TerminalUiState {
     pub sessions: Vec<TerminalSessionInfo>,
+    /// Sessions whose owning tab lives in the center strip. The legacy data
+    /// model keeps one terminal tab list with a location per tab; the Rune
+    /// snapshot keeps the sessions shared and tracks center ownership here.
+    pub center_sessions: BTreeSet<String>,
     pub snapshots: BTreeMap<String, TerminalSnapshot>,
     pub active_session_id: Option<String>,
     pub creating: bool,
@@ -258,10 +276,16 @@ pub struct TerminalUiState {
     pub input: TextEdit,
     pub sending: bool,
     pub pending_input: Option<String>,
+    /// Whether the in-flight input belongs to the center host draft.
+    pub pending_input_center: bool,
+    /// Center terminal input draft, independent from the right panel draft.
+    pub center_input: TextEdit,
     pub auto_started: bool,
     pub next_poll_at: Option<f64>,
     pub preferred_shell: Option<String>,
     pub preferred_workspace: Option<String>,
+    pub center_terminal_profile: Option<String>,
+    pub center_workspace_id: Option<String>,
     pub default_terminal_profile: Option<String>,
     pub workspace_default_profiles: BTreeMap<String, String>,
     pub selector_menu_open: bool,
@@ -273,6 +297,11 @@ pub struct TerminalUiState {
     pub navigator_collapsed: bool,
     pub collapsed_groups: BTreeSet<String>,
     pub center_chooser_open: bool,
+    /// The in-flight create belongs to the center terminal chooser.
+    pub center_create_pending: bool,
+    /// Center tab selected when the in-flight create was submitted, so a later
+    /// tab switch while the PTY is starting cannot redirect the new session.
+    pub center_create_tab_id: Option<String>,
     pub available_profiles: Vec<String>,
     pub profiles_loaded: bool,
     pub profiles_loading: bool,
@@ -326,6 +355,15 @@ pub fn shell_display_name(shell: &str) -> String {
     }
 }
 
+/// Session owned by the active center terminal tab. `None` covers the center
+/// chooser, a non-terminal center tab, and a detached terminal tab.
+pub fn center_session_id(shell: &ShellState) -> Option<&str> {
+    let tab = shell.active_center_tab()?;
+    (tab.kind == CenterTabKind::Terminal)
+        .then_some(tab.ref_id.as_deref())
+        .flatten()
+}
+
 pub fn shell_profiles() -> &'static [(&'static str, &'static str)] {
     if cfg!(windows) {
         &[("powershell", "PowerShell"), ("cmd", "cmd")]
@@ -350,25 +388,35 @@ pub fn is_supported_profile(profile: &str) -> bool {
 }
 
 impl TerminalUiState {
+    pub fn panel_sessions(&self) -> impl Iterator<Item = &TerminalSessionInfo> {
+        self.sessions
+            .iter()
+            .filter(|session| !self.center_sessions.contains(&session.session_id))
+    }
+
+    pub fn has_panel_sessions(&self) -> bool {
+        self.panel_sessions().next().is_some()
+    }
+
+    pub fn is_center_session(&self, session_id: &str) -> bool {
+        self.center_sessions.contains(session_id)
+    }
+
     pub fn active_session(&self) -> Option<&TerminalSessionInfo> {
         self.active_session_id
             .as_deref()
+            .filter(|id| !self.center_sessions.contains(*id))
             .and_then(|id| {
                 self.sessions
                     .iter()
                     .find(|session| session.session_id == id)
             })
-            .or_else(|| self.sessions.first())
+            .or_else(|| self.panel_sessions().next())
     }
 
     pub fn active_snapshot(&self) -> Option<&TerminalSnapshot> {
-        self.active_session_id
-            .as_deref()
-            .and_then(|id| self.snapshots.get(id))
-            .or_else(|| {
-                self.active_session()
-                    .and_then(|session| self.snapshots.get(&session.session_id))
-            })
+        self.active_session()
+            .and_then(|session| self.snapshots.get(&session.session_id))
     }
 
     pub fn running(&self) -> bool {
@@ -411,6 +459,15 @@ impl TerminalUiState {
     pub fn effective_group_profile(&self, workspace_id: Option<&str>) -> String {
         workspace_id
             .and_then(|id| self.workspace_default_profiles.get(id).cloned())
+            .or_else(|| self.default_terminal_profile.clone())
+            .unwrap_or_else(|| shell_profiles()[0].0.to_string())
+    }
+
+    /// Profile used by the center terminal chooser. It is independent from the
+    /// right panel selector and from per-workspace navigator defaults.
+    pub fn center_effective_profile(&self) -> String {
+        self.center_terminal_profile
+            .clone()
             .or_else(|| self.default_terminal_profile.clone())
             .unwrap_or_else(|| shell_profiles()[0].0.to_string())
     }
@@ -516,6 +573,8 @@ impl TerminalUiState {
         TerminalPreferences {
             preferred_shell: self.preferred_shell.clone(),
             preferred_workspace: self.preferred_workspace.clone(),
+            center_terminal_profile: self.center_terminal_profile.clone(),
+            center_workspace_id: self.center_workspace_id.clone(),
             default_terminal_profile: self.default_terminal_profile.clone(),
             workspace_default_profiles: self.workspace_default_profiles.clone(),
             navigator_collapsed: self.navigator_collapsed,
@@ -541,6 +600,9 @@ impl TerminalUiState {
         let profile = format!("wsl:{name}");
         if self.preferred_shell.as_deref() == Some(profile.as_str()) {
             self.preferred_shell = None;
+        }
+        if self.center_terminal_profile.as_deref() == Some(profile.as_str()) {
+            self.center_terminal_profile = None;
         }
         if self.default_terminal_profile.as_deref() == Some(profile.as_str()) {
             self.default_terminal_profile = None;
@@ -633,6 +695,13 @@ impl TerminalUiState {
             self.preferred_shell = None;
         }
         if self
+            .center_terminal_profile
+            .as_deref()
+            .is_some_and(|shell| shell.starts_with("wsl:"))
+        {
+            self.center_terminal_profile = None;
+        }
+        if self
             .default_terminal_profile
             .as_deref()
             .is_some_and(|shell| shell.starts_with("wsl:"))
@@ -714,13 +783,23 @@ impl TerminalUiState {
     }
 
     pub fn search_matches(&self) -> Vec<TerminalSearchMatch> {
-        self.active_snapshot()
+        self.search_matches_with(self.active_snapshot())
+    }
+
+    pub fn search_matches_with(
+        &self,
+        snapshot: Option<&TerminalSnapshot>,
+    ) -> Vec<TerminalSearchMatch> {
+        snapshot
             .map(|snapshot| search_snapshot(snapshot, &self.search_input.text))
             .unwrap_or_default()
     }
 
     pub fn search_effective_current(&self) -> usize {
-        let matches = self.search_matches();
+        self.search_effective_current_for(&self.search_matches())
+    }
+
+    pub fn search_effective_current_for(&self, matches: &[TerminalSearchMatch]) -> usize {
         if matches.is_empty() {
             return 0;
         }
@@ -751,6 +830,10 @@ impl TerminalUiState {
             .preferred_shell
             .filter(|shell| self.saved_profile_available(shell));
         self.preferred_workspace = preferences.preferred_workspace;
+        self.center_terminal_profile = preferences
+            .center_terminal_profile
+            .filter(|shell| self.saved_profile_available(shell));
+        self.center_workspace_id = preferences.center_workspace_id;
         self.default_terminal_profile = preferences
             .default_terminal_profile
             .filter(|shell| self.saved_profile_available(shell));
@@ -766,6 +849,7 @@ impl TerminalUiState {
 
     pub fn clear_session(&mut self) {
         self.sessions.clear();
+        self.center_sessions.clear();
         self.snapshots.clear();
         self.session_titles.clear();
         self.active_session_id = None;
@@ -774,6 +858,7 @@ impl TerminalUiState {
         self.pending_input = None;
         self.sending = false;
         self.input = TextEdit::default();
+        self.center_input = TextEdit::default();
         self.renaming_session_id = None;
         self.rename_input = TextEdit::default();
         self.viewport = None;
@@ -787,6 +872,8 @@ impl TerminalUiState {
         self.wsl_probe_serial = self.wsl_probe_serial.wrapping_add(1);
         self.restarting = None;
         self.discard_next_create = false;
+        self.center_create_pending = false;
+        self.center_create_tab_id = None;
         self.next_poll_at = None;
     }
 }

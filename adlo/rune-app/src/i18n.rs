@@ -261,6 +261,11 @@ const ENTRIES: &[(&str, &str, &str)] = &[
     ("center.tab.launcher", "新建标签页", "New tab page"),
     ("center.tab.browser", "浏览器", "Browser"),
     ("center.tab.terminal", "终端", "Terminal"),
+    (
+        "center.tab.showInRightPanel",
+        "在右侧面板显示",
+        "Show in right panel",
+    ),
     ("center.newTab", "新建入口页", "New entry page"),
     ("center.entry.label", "中心入口页", "Center entry page"),
     (

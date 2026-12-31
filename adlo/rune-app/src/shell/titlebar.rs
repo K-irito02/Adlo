@@ -108,7 +108,6 @@ fn tab_title(state: &AppState, tab: &CenterTab) -> String {
                 tab.ref_id
                     .as_deref()
                     .and_then(|id| state.terminal.session_label(id))
-                    .or_else(|| state.terminal.active_session_label())
                     .unwrap_or_else(|| t(state.language, "center.tab.terminal").to_string())
             }
         }
@@ -133,8 +132,10 @@ fn center_tab(
     let id = tab.id.clone();
     let close_id = tab.id.clone();
     let drag_id = tab.id.clone();
+    let return_id = tab.id.clone();
+    let show_return = tab.kind == CenterTabKind::Terminal && tab.ref_id.is_some();
     let title = tab_title(state, tab);
-    row()
+    let tab_row = row()
         .key(format!("center-tab-{}", tab.id))
         .role("tab")
         .label(title.clone())
@@ -171,12 +172,17 @@ fn center_tab(
             .grow(1.0)
             .shrink()
             .truncate(),
-        )
-        .child(
+        );
+    // The legacy strip overlays its 46px action cluster on the tab's right
+    // edge (22px buttons with a 2px gap, extending 2px past the 8px padding).
+    let mut actions = row().gap(2.0).items_center().mr(-2.0);
+    if show_return {
+        actions = actions.child(
             row()
-                .key(format!("center-tab-close-{}", tab.id))
+                .key(format!("center-tab-return-{}", tab.id))
                 .role("button")
-                .label(t(state.language, "common.close").to_string())
+                .label(t(state.language, "center.tab.showInRightPanel").to_string())
+                .help(t(state.language, "center.tab.showInRightPanel"))
                 .focusable(true)
                 .focus_group_item(false)
                 .size(22.0, 22.0)
@@ -185,11 +191,32 @@ fn center_tab(
                 .radius(2.0)
                 .hover_fill(tokens.hover)
                 .group_opacity(0.0, 1.0)
-                .child(icon(&icons::CLOSE, 12.0).color(tokens.text_secondary))
+                .child(icon(&icons::ARROW_DOWN_RIGHT, 12.0).color(tokens.text_secondary))
                 .on_press(move |s: &mut AppState| {
-                    dispatch(s, Action::CenterTabClose(close_id.clone()));
+                    dispatch(s, Action::TerminalCenterReturnToPanel(return_id.clone()));
                 }),
-        )
+        );
+    }
+    actions = actions.child(
+        row()
+            .key(format!("center-tab-close-{}", tab.id))
+            .role("button")
+            .label(t(state.language, "common.close").to_string())
+            .focusable(true)
+            .focus_group_item(false)
+            .size(22.0, 22.0)
+            .items_center()
+            .justify_center()
+            .radius(2.0)
+            .hover_fill(tokens.hover)
+            .group_opacity(0.0, 1.0)
+            .child(icon(&icons::CLOSE, 12.0).color(tokens.text_secondary))
+            .on_press(move |s: &mut AppState| {
+                dispatch(s, Action::CenterTabClose(close_id.clone()));
+            }),
+    );
+    tab_row
+        .child(actions)
         .hover_group()
         .on_press(move |s: &mut AppState| {
             dispatch(s, Action::CenterTabSelect(id.clone()));

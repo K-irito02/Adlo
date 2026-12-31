@@ -176,7 +176,8 @@ const SCENES = {
     'terminal-tab-rename-1',
   ],
   'center-terminal': [
-    'center-pane', 'center-tab-center-terminal', 'center-terminal-panel',
+    'center-pane', 'center-tab-center-terminal', 'center-tab-return-center-terminal',
+    'center-terminal-panel',
     'center-terminal-toolbar', 'center-terminal-layout-toggle', 'center-terminal-layout-equal',
     'center-terminal-layout-free', 'center-terminal-auto-layout', 'center-terminal-add-pane',
     'center-terminal-custom-layout', 'center-terminal-more', 'center-terminal-screen',

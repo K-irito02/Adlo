@@ -1,0 +1,54 @@
+{
+  "url": "http://127.0.0.1:5175/",
+  "theme": "light",
+  "reducedMotion": false,
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "results": [
+    {
+      "selector": ".adl-center-tab.is-active",
+      "values": {
+        "opacity": "1",
+        "background-color": "rgba(34, 34, 34, 0.1)",
+        "color": "rgb(34, 34, 34)",
+        "width": "180px",
+        "height": "26px",
+        "display": "flex",
+        "align-items": "center",
+        "border-radius": "6px",
+        "box-shadow": "none"
+      }
+    },
+    {
+      "selector": ".adl-center-tab.is-active .adl-center-tab__actions",
+      "values": {
+        "opacity": "1",
+        "background-color": "rgba(0, 0, 0, 0)",
+        "color": "rgb(34, 34, 34)",
+        "width": "46px",
+        "height": "22px",
+        "display": "flex",
+        "align-items": "center",
+        "border-radius": "0px",
+        "box-shadow": "none"
+      }
+    },
+    {
+      "selector": ".adl-center-tab.is-active .adl-center-tab__actions button:first-child",
+      "values": {
+        "opacity": "1",
+        "background-color": "rgba(0, 0, 0, 0)",
+        "color": "rgb(118, 118, 118)",
+        "width": "22px",
+        "height": "22px",
+        "display": "flex",
+        "align-items": "center",
+        "border-radius": "2px",
+        "box-shadow": "none"
+      }
+    }
+  ],
+  "screenshot": "E:\\AI-DIGITAL-LIFE\\SourceWorkspace-worktrees\\slot-1\\adlo\\docs\\parity\\oracle\\center-terminal-tabs-old-hover-light.png"
+}

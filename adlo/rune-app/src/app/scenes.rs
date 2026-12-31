@@ -639,14 +639,51 @@ pub fn scene_terminal_rename(state: &mut AppState) {
 }
 
 /// R4b center-terminal fixture: right panel remains on Files while the active
-/// center tab hosts the same shared PTY fixture.
+/// center tab hosts its own PTY tab, independent from the two panel sessions.
 pub fn scene_center_terminal(state: &mut AppState) {
     scene_terminal(state);
+    state.terminal.sessions.push(TerminalSessionInfo {
+        session_id: "term-center-fixture".into(),
+        shell: "powershell".into(),
+        cwd: "E:/workspaces/adlo-demo".into(),
+        cols: 48,
+        rows: 32,
+        running: true,
+        exit_code: None,
+    });
+    let mut center_lines = vec![
+        "Adlo Center Terminal".to_string(),
+        "PS E:\\workspaces\\adlo-demo> echo center session".to_string(),
+        "center session".to_string(),
+        "PS E:\\workspaces\\adlo-demo> ".to_string(),
+    ];
+    while center_lines.len() < 32 {
+        center_lines.push(String::new());
+    }
+    state.terminal.snapshots.insert(
+        "term-center-fixture".into(),
+        TerminalSnapshot {
+            session_id: "term-center-fixture".into(),
+            revision: 1,
+            running: true,
+            exit_code: None,
+            cols: 48,
+            rows: 32,
+            lines: center_lines,
+            scrollback: Vec::new(),
+            cursor_row: 3,
+            cursor_col: 25,
+        },
+    );
+    state
+        .terminal
+        .center_sessions
+        .insert("term-center-fixture".into());
     state.shell.active_tool = ToolId::Files;
     state.shell.center_tabs = vec![CenterTab {
         id: "center-terminal".into(),
         kind: CenterTabKind::Terminal,
-        ref_id: Some("term-fixture".into()),
+        ref_id: Some("term-center-fixture".into()),
     }];
     state.shell.center_active_tab_id = Some("center-terminal".into());
 }

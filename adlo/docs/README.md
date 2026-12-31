@@ -16,7 +16,7 @@
 | 规格 | [features/m1-shell-settings-environment/spec.md](./features/m1-shell-settings-environment/spec.md) | M1 壳框架态、设置基础与环境首启 |
 | 工单 | `features/m1-shell-settings-environment/issues/` | M1 逐票垂直切片（`01`–`07`） |
 | 规格 | [features/m2-legacy-ui-parity/spec.md](./features/m2-legacy-ui-parity/spec.md) | M2 旧版 UI/UX 对等：R0 旧壳 → R1–R8 按可见区域切片 |
-| 工单 | `features/m2-legacy-ui-parity/issues/` | R0a/R0b、R1、R2a/R2b/R2c1/R2c2a/R2c2b1/R2c2b2/R2c2c1/R2c2d、R3a/R3b/R3c、R4a 已落地；R4b（`issues/18`）进行中（中心终端、右侧多标签、终端目录与分组“更多”/独立默认终端策略、移出工作区确认与真实移除、标签右键菜单、重命名与批量关闭、窗口尺寸动态同步、WSL 检测/设置手动注入/失效 guard 已完成）；延后项 `issues/12`/`issues/16` |
+| 工单 | `features/m2-legacy-ui-parity/issues/` | R0a/R0b、R1、R2a/R2b/R2c1/R2c2a/R2c2b1/R2c2b2/R2c2c1/R2c2d、R3a/R3b/R3c、R4a 已落地；R4b（`issues/18`）进行中（中心终端与独立中心标签、右侧多标签、终端目录与分组“更多”/独立默认终端策略、移出工作区确认与真实移除、标签右键菜单、重命名与批量关闭、窗口尺寸动态同步、WSL 检测/设置手动注入/失效 guard 已完成）；延后项 `issues/12`/`issues/16` |
 | 规格 | [features/m2-legacy-ui-parity/r2-workspace-files-spec.md](./features/m2-legacy-ui-parity/r2-workspace-files-spec.md) | R2 工作区/文件面板八票规格（`issues/04`–`11` 已落地，高级平台延后项见 `issues/12`） |
 | 规格 | [features/m2-legacy-ui-parity/r3-changes-panel-spec.md](./features/m2-legacy-ui-parity/r3-changes-panel-spec.md) | R3 变更面板规格：`issues/13`–`15` 已完成；patch review/高级 Git 交互延后至 `issues/16`（blocked by R6/R8） |
 | 规格 | [features/m2-legacy-ui-parity/r4-terminal-spec.md](./features/m2-legacy-ui-parity/r4-terminal-spec.md) | R4 终端规格：`issues/17`（真实 PTY/右侧单终端，已完成）、`issues/18`（多标签/分屏/目录/profile/中心终端，当前前沿） |
@@ -26,7 +26,7 @@
 ## 规划状态
 
 - 已拍板：平台优先级、重写形态、分层 crate 与 UI 模块、状态与异步模型、设计系统基线、命名前缀、协议与移动端连接、数据策略、旧源码归档策略、M1 范围，以及 [旧版 UI/UX 硬基线 ADR 0011](./adr/0011-legacy-ui-ux-hard-baseline.md) 与 R0–R8 顺序。
-- 工作树现状（2027-01-01）：旧 Rune/后端源码已归档到备份（600 个文件）并移出实现目录；M0 `01`–`05`、M1 `01`–`07` 已完成并回归通过。M2 R0 旧壳、R1 左栏、R2 文件面板、R3 变更面板、R4a 真实 PTY/右侧单终端、R4b 中心终端共享会话/创建前选择卡/右侧多标签/标签右键菜单/会话重命名与批量关闭/180px 终端目录（分组折叠与组内新建、分组“更多”菜单与独立默认终端策略、移出工作区确认与真实移除）/Shell 与工作区选择/偏好持久化/真实 Shell 可用性检测动态菜单/WSL 显式检测、终端设置页手动注入与失效发行版 guard/中心 31px 工具条/窗口尺寸动态同步/终端“更多”菜单（字号重排、显示偏好、杀死并重建会话）/有界滚动历史与贴底滚轮查看/终端内搜索均已落地并留下契约/场景/golden/端到端证据（Rune 111 项测试、70 张 golden、19 项真实服务契约、41 项适配器测试）；旧版 TerminalPanel、中心终端、WSL 设置、分组“更多”菜单与移除工作区确认框亮暗 CDP 基线也已采集到 `docs/parity/oracle/`。R2 平台残差延后到 `issues/12`，R3 patch review/高级 Git 延后到 `issues/16`；R4b（`issues/18`）继续独立 center 标签、分屏与焦点、完整 VT、侧栏“默认为终端”launcher 入口与其余视觉对齐，见 `features/m2-legacy-ui-parity/r4-terminal-spec.md`。
+- 工作树现状（2027-01-01）：旧 Rune/后端源码已归档到备份（600 个文件）并移出实现目录；M0 `01`–`05`、M1 `01`–`07` 已完成并回归通过。M2 R0 旧壳、R1 左栏、R2 文件面板、R3 变更面板、R4a 真实 PTY/右侧单终端、R4b 中心终端共享会话/创建前选择卡/独立中心终端标签与标题栏返回/右侧多标签/标签右键菜单/会话重命名与批量关闭/180px 终端目录（分组折叠与组内新建、分组“更多”菜单与独立默认终端策略、移出工作区确认与真实移除）/Shell 与工作区选择/偏好持久化/真实 Shell 可用性检测动态菜单/WSL 显式检测、终端设置页手动注入与失效发行版 guard/中心 31px 工具条/窗口尺寸动态同步/终端“更多”菜单（字号重排、显示偏好、杀死并重建会话）/有界滚动历史与贴底滚轮查看/终端内搜索均已落地并留下契约/场景/golden/端到端证据（Rune 113 项测试、70 张 golden、19 项真实服务契约、41 项适配器测试）；旧版 TerminalPanel、中心终端、中心标签亮暗与悬停态、WSL 设置、分组“更多”菜单与移除工作区确认框 CDP 基线也已采集到 `docs/parity/oracle/`。R2 平台残差延后到 `issues/12`，R3 patch review/高级 Git 延后到 `issues/16`；R4b（`issues/18`）继续分屏与焦点、完整 VT、侧栏“默认为终端”launcher 入口与其余视觉对齐，见 `features/m2-legacy-ui-parity/r4-terminal-spec.md`。
 
 ## Agent 技能与迁移调研
 
