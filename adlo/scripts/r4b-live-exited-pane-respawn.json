@@ -1,0 +1,22 @@
+{
+  "events": [
+    { "t": 0.1, "type": "tap", "key": "wizard-close" },
+    { "t": 0.4, "type": "tap", "key": "entry-open-terminal" },
+    { "t": 0.6, "type": "wait", "key": "center-terminal-chooser-card", "wait_s": 5.0 },
+    { "t": 0.9, "type": "tap", "key": "center-terminal-create" },
+    { "t": 1.2, "type": "wait", "key": "center-terminal-input", "wait_s": 20.0 },
+    { "t": 1.8, "type": "tap", "key": "center-terminal-add-pane" },
+    { "t": 2.2, "type": "wait", "key": "center-terminal-split-body", "wait_s": 20.0 },
+    { "t": 5.0, "type": "wait", "key": "center-terminal-divider-root", "wait_s": 10.0 },
+    { "t": 5.4, "type": "tap", "key": "center-terminal-input" },
+    { "t": 5.6, "type": "type", "text": "exit", "every": 0.02 },
+    { "t": 6.0, "type": "tap", "key": "center-terminal-send" },
+    { "t": 8.5, "type": "tap", "x": 700, "y": 250 },
+    { "t": 10.0, "type": "wait", "key": "center-terminal-input", "wait_s": 20.0 },
+    { "t": 10.4, "type": "tap", "key": "center-terminal-input" },
+    { "t": 10.6, "type": "type", "text": "Write-Output \"adlo-exited-respawn-right\"", "every": 0.003 },
+    { "t": 11.2, "type": "tap", "key": "center-terminal-send" },
+    { "t": 13.8, "type": "move", "x": 300, "y": 200 },
+    { "t": 14.3, "type": "mark", "name": "respawn" }
+  ]
+}

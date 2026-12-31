@@ -1,0 +1,39 @@
+Round 19 legacy slot-2 dev + CDP behavioral probe (2027-01-01, dark)
+
+Source of truth: slot-2 Tauri debug app at http://127.0.0.1:5175/, CDP 9335
+
+1. Initial state: center tab "PowerShell 3" had one pane
+   pane-cb03bd3c-1133-4825-8c33-afa096e36cd5 at x=180 y=67 w=720 h=733.
+   Right tool terminal pane pane-9abafcb1-882d-4d5b-845a-48f2423fa09b at
+   x=1083 y=108.3125 w=200 h=691.6875.
+
+2. Pointer right quadrant on center add-pane button (rect x=305 y=36 w=30 h=30):
+   legacy created pane-e0c320ef-29fb-463e-a35a-81f3368ae5f4 at
+   x=540 y=67 w=360 h=733. Left pane left rect x=180 y=67 w=360 h=733.
+   New right pane was is-active; persisted activeTabId stayed the center tab.
+
+3. Dispatch pointerdown+pointerup at (300, 267) on the left
+   [data-pane-id] pane:
+   - before: activePaneId = pane-e0c320ef-29fb-463e-a35a-81f3368ae5f4,
+     panes = [pane-cb03bd3c..., pane-e0c320ef...]
+   - after:  activePaneId = pane-cb03bd3c-1133-4825-8c33-afa096e36cd5
+   - classes after: left "adl-terminal-live is-active", right
+     "adl-terminal-live".
+
+4. Click right pane at (660, 267), then dispatch pointerdown+pointerup on the
+   left pane's .adl-terminal-region-actions overlay (rect x=474 y=75 w=48 h=22):
+   - before: activePaneId = pane-e0c320ef-29fb-463e-a35a-81f3368ae5f4
+   - after:  activePaneId = pane-e0c320ef-29fb-463e-a35a-81f3368ae5f4
+   - right pane id = pane-e0c320ef-29fb-463e-a35a-81f3368ae5f4
+   The action overlay is excluded from activation, matching
+   TerminalPaneView's pointerdown capture guard.
+
+Legacy source confirmation: useTerminalMenus.ts killTarget uses activePaneOf;
+terminalPtyRuntime.handleKillPane ends the session and marks the pane
+terminated, then handleKillActivePane activates the same pane again.
+handleSelectPane calls terminalSetActivePane first and, when the pane has no
+live session, activatePane(tabId, paneId) respawns in that same pane.
+
+Cleanup: restored the 93-key pre-probe slot-2 localStorage snapshot; after
+reload 92 keys matched, with only adl:opencode.versionSourceMode pruned by
+legacy app init. slot-2 dev stopped; no source files modified.

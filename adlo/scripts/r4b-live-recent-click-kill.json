@@ -1,0 +1,22 @@
+{
+  "events": [
+    { "t": 0.1, "type": "tap", "key": "wizard-close" },
+    { "t": 0.4, "type": "tap", "key": "entry-open-terminal" },
+    { "t": 0.6, "type": "wait", "key": "center-terminal-chooser-card", "wait_s": 5.0 },
+    { "t": 0.9, "type": "tap", "key": "center-terminal-create" },
+    { "t": 1.2, "type": "wait", "key": "center-terminal-input", "wait_s": 20.0 },
+    { "t": 1.8, "type": "tap", "key": "center-terminal-add-pane" },
+    { "t": 2.2, "type": "wait", "key": "center-terminal-split-body", "wait_s": 20.0 },
+    { "t": 5.0, "type": "wait", "key": "center-terminal-divider-root", "wait_s": 10.0 },
+    { "t": 5.5, "type": "tap", "x": 300, "y": 250 },
+    { "t": 6.0, "type": "tap", "key": "center-terminal-more" },
+    { "t": 6.4, "type": "wait", "key": "center-terminal-more-menu", "wait_s": 5.0 },
+    { "t": 6.8, "type": "tap", "key": "center-terminal-more-kill" },
+    { "t": 8.5, "type": "wait", "key": "center-terminal-input", "wait_s": 20.0 },
+    { "t": 9.0, "type": "tap", "key": "center-terminal-input" },
+    { "t": 9.2, "type": "type", "text": "Write-Output \"adlo-recent-kill-left\"", "every": 0.003 },
+    { "t": 9.8, "type": "tap", "key": "center-terminal-send" },
+    { "t": 12.5, "type": "move", "x": 700, "y": 200 },
+    { "t": 13.0, "type": "mark", "name": "kill-left" }
+  ]
+}

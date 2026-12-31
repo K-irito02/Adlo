@@ -1388,6 +1388,26 @@ fn restart_terminal_host(state: &mut AppState, host: &str) -> Vec<Effect> {
         state.terminal.error = Some(i18n::t(state.language, "workspace.offline").to_string());
         return Vec::new();
     }
+    restart_terminal_session_at(state, &active.session_id, center)
+}
+
+fn restart_terminal_session_at(
+    state: &mut AppState,
+    session_id: &str,
+    center: bool,
+) -> Vec<Effect> {
+    if state.terminal.creating || state.base_url.is_none() {
+        return Vec::new();
+    }
+    let Some(active) = state
+        .terminal
+        .sessions
+        .iter()
+        .find(|session| session.session_id == session_id)
+        .cloned()
+    else {
+        return Vec::new();
+    };
     if let Some(name) = wsl_distro_name(&active.shell).map(str::to_owned) {
         if !state.terminal.wsl_entry_is_active(&name) {
             return report_wsl_missing(state, &name, WslProbeContext::Open);
@@ -1403,7 +1423,7 @@ fn restart_terminal_host(state: &mut AppState, host: &str) -> Vec<Effect> {
         );
     }
     cancel_wsl_probe(state);
-    restart_terminal_session_now(state, &active.session_id, center)
+    restart_terminal_session_now(state, session_id, center)
 }
 
 fn apply_group_default_profile(
@@ -4384,6 +4404,20 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             {
                 return Vec::new();
             }
+            let running = state
+                .terminal
+                .snapshots
+                .get(&pane)
+                .map(|snapshot| snapshot.running)
+                .or_else(|| {
+                    state
+                        .terminal
+                        .sessions
+                        .iter()
+                        .find(|session| session.session_id == pane)
+                        .map(|session| session.running)
+                })
+                .unwrap_or(false);
             finish_terminal_rename(state, true);
             state.terminal.selector_menu_open = false;
             state.terminal.close_more_menu();
@@ -4412,25 +4446,16 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 state.terminal.error = None;
                 state.terminal.next_poll_at = None;
                 let needs_snapshot = !state.terminal.snapshots.contains_key(&pane);
-                let running = state
-                    .terminal
-                    .snapshots
-                    .get(&pane)
-                    .map(|snapshot| snapshot.running)
-                    .or_else(|| {
-                        state
-                            .terminal
-                            .sessions
-                            .iter()
-                            .find(|session| session.session_id == pane)
-                            .map(|session| session.running)
-                    })
-                    .unwrap_or(false);
                 let mut effects = persist_ui(state);
                 if needs_snapshot && running && state.base_url.is_some() {
-                    effects.push(Effect::TerminalSnapshot { session_id: pane });
+                    effects.push(Effect::TerminalSnapshot {
+                        session_id: pane.clone(),
+                    });
                 }
                 effects.extend(terminal_resize_effect(state));
+                if !running {
+                    effects.extend(restart_terminal_session_at(state, &pane, true));
+                }
                 effects
             } else {
                 if state.terminal.is_center_session(&tab_root) {
@@ -4446,10 +4471,15 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 let needs_snapshot = !state.terminal.snapshots.contains_key(&pane);
                 state.terminal.loading = needs_snapshot;
                 let mut effects = Vec::new();
-                if needs_snapshot && state.terminal.running() && state.base_url.is_some() {
-                    effects.push(Effect::TerminalSnapshot { session_id: pane });
+                if needs_snapshot && running && state.base_url.is_some() {
+                    effects.push(Effect::TerminalSnapshot {
+                        session_id: pane.clone(),
+                    });
                 }
                 effects.extend(terminal_resize_effect(state));
+                if !running {
+                    effects.extend(restart_terminal_session_at(state, &pane, false));
+                }
                 effects
             }
         }

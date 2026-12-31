@@ -3128,6 +3128,7 @@ fn split_pane_view(
         .px(4.0)
         .items_center()
         .justify_end()
+        .on_press(|_s: &mut AppState| {})
         .child(icon_button(
             tokens,
             IconButton {
