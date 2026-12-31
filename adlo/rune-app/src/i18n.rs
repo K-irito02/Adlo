@@ -920,6 +920,26 @@ const ENTRIES: &[(&str, &str, &str)] = &[
     ("terminal.addPane", "增加终端", "Add terminal"),
     ("terminal.customLayout", "自定义布局", "Custom layout"),
     ("terminal.moreActions", "更多操作", "More actions"),
+    ("terminal.paneBorders", "边界线", "Pane borders"),
+    (
+        "terminal.activeHighlight",
+        "活动窗口高亮",
+        "Active pane highlight",
+    ),
+    ("terminal.fontIncrease", "增大字号", "Increase font size"),
+    ("terminal.fontDecrease", "减小字号", "Decrease font size"),
+    ("terminal.fontReset", "重置字号", "Reset font size"),
+    ("terminal.killProcess", "杀死进程", "Kill process"),
+    (
+        "terminal.killProcessHintTitle",
+        "结束鼠标最近一次所点击的终端窗口",
+        "Stop the program in the most recently clicked terminal window",
+    ),
+    (
+        "terminal.killProcessHintBody",
+        "· 只会结束这一格终端窗口里的程序，其它窗口、其它终端标签都不会受到影响。\n· 结束后窗口还在，但是之前的内容会清空，因为会自动起一个新的。\n· 如果想把整个窗口关掉，请点窗口右上角的关闭按钮。",
+        "· Only the program in this terminal window is stopped; other windows and terminal tabs are unaffected.\n· The window stays open, but its previous content is cleared because a new session starts automatically.\n· To close the entire window, use the close button in its upper-right corner.",
+    ),
     ("terminal.maximize", "最大化", "Maximize"),
     (
         "terminal.splitPending",

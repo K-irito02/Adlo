@@ -127,6 +127,18 @@ const SCENES = {
     'terminal-shell-option-wsl:Ubuntu-26.04',
     'terminal-workspace-option-0', 'terminal-workspace-option-1',
   ],
+  'terminal-more-menu': [
+    'shell-root', 'rightpanel', 'rightpanel-nav', 'tool-tab-terminal', 'terminal-panel',
+    'terminal-toolbar', 'terminal-shell-pill', 'terminal-new', 'terminal-shell-toggle',
+    'terminal-layout-toggle', 'terminal-layout-equal', 'terminal-layout-free',
+    'terminal-auto-layout', 'terminal-add-pane', 'terminal-custom-layout', 'terminal-more',
+    'terminal-navigator', 'terminal-group-0', 'terminal-tabs', 'terminal-tab-0',
+    'terminal-tab-1', 'terminal-screen', 'terminal-line-0', 'terminal-region-actions',
+    'terminal-kill', 'terminal-input', 'terminal-send', 'terminal-more-menu',
+    'terminal-more-menu-scrim', 'terminal-more-pane-borders',
+    'terminal-more-active-highlight', 'terminal-more-font-increase',
+    'terminal-more-font-decrease', 'terminal-more-font-reset', 'terminal-more-kill',
+  ],
   'terminal-rename': [
     'shell-root', 'rightpanel', 'terminal-panel', 'terminal-navigator',
     'terminal-tabs', 'terminal-tab-0', 'terminal-rename-input', 'terminal-tab-1',

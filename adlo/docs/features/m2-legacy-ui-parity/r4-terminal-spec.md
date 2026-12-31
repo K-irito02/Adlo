@@ -39,6 +39,7 @@
 - 已交付会话重命名与批量关闭：`TerminalUiState.session_titles`/`renaming_session_id`/`rename_input` 保存标题与编辑态；双击目录行或点击 `{prefix}-tab-rename-{i}` 进入内联编辑并通过 `tx.focus`/`tx.select_all_text` 聚焦全选，Enter/失焦提交 trim 后的非空标题，空值/Escape 取消；清空全部关闭全部会话并清理标题。新增 `terminal-rename` 场景与 `terminal-rename-{light,dark}.png`（54→56），Rune 83→85 项测试，全量 `r4b-rename-check.log` 通过（85 Rune、34 适配器、17 真实契约、56 golden）；真实端到端 `r4b-terminal-rename-live.*` 重命名为 `Build shell live` 且保留两个真实会话。
 - 已交付窗口动态尺寸同步：终端屏幕使用 Rune `on_layout` rect，扣除 8px 内边距后按 6.9×16px 单元计算 cols/rows 并夹紧 20..300/4..120；中心终端可视且在选择卡之外时优先采用中心屏幕，否则在右侧 Terminal 工具激活时采用右侧屏幕。`TerminalViewportResized` 在 reducer 中与活动会话当前尺寸及 pending 请求去重，发送 `Effect::TerminalResize` 调用既有 `/api/v1/pty/resize`；成功更新会话与快照尺寸并立即刷新，失败保留旧尺寸并显示 `terminal.resizeFailed`，切换/关闭/新建会话时重新同步活动会话。中心终端与右面板的测量断言覆盖优先级；Rune 85→86 项测试，golden 保持 56（静态布局不变），真实端到端 `r4b-terminal-resize-live.*` 显示 PowerShell 尺寸 `26x39`→`52x39` 且 `/pty/list` 的 PTY 尺寸为 `52x39`。
 - 已交付 WSL 发行版/profile：`adlo-adapters::wsl::detect_wsl_distros` 执行 `wsl.exe --list --verbose`（5 秒超时、隐藏窗口、UTF-16LE/BOM/UTF-8 解码、`*` 默认、含空格名称、版本 u32、去重）；Windows 的 `available_shell_profiles` 在 PATH 内置 profile 后追加 `wsl:<distro>`，`shell_spec` 保留大小写并以 `wsl.exe --distribution <distro>` 启动；`/api/v1/pty/profiles` 经 `spawn_blocking` 返回真实检测结果，Rune 接受/显示/持久化 WSL 选择，菜单显示发行版名。新增 `wsl.rs` 3 项测试、PTY WSL profile 测试与 Rune WSL 测试；适配器 34→38、Rune 86→87、契约保持 17、golden 更新 `terminal-profile-menu-{light,dark}.png` 但保持 56；真实端到端 `r4b-wsl-profile-live.*` 检测 `wsl:Ubuntu-26.04` 并创建真实 WSL 会话输出 `adlo-wsl-profile-ok`。旧版手动注入设置、托管 launcher、失效发行版 guard 与配置名称本地化未实现，自动纳入菜单登记为有意差异。
+- 已交付终端“更多”菜单：`TerminalDisplayPreferences`（字号默认 13/范围 10..24、窗格边界线默认开、活动高亮默认关）持久化到 `UiState.shell.terminal`；右侧与中心工具条打开互斥的 `{prefix}-more-menu`（边界线/活动高亮 toggle、增大/减小/重置字号、杀死进程），toggle 保持打开，遮罩/其它动作关闭。字号按 13 档既有的 11.5px 字体/6.9×16 单元格等比映射并立即重算网格同步真实 `/pty/resize`；活动高亮以终端主体 1px 内描边呈现，不参与布局；边界线当前单窗格无分割线，仅保留偏好并登记残差。杀死进程在在线时结束旧会话、清旧快照并立即以原 Shell/工作目录创建新 PTY，保留自定义标题与原位置，清空/关闭时的迟到创建会被丢弃并结束。Rune 87→92 项测试、适配器 38 项、真实契约 17 项、golden 56→58（新增 `terminal-more-menu-{light,dark}.png`，更多按钮启用刷新 10 张终端相关 golden）；真实端到端 `r4b-more-menu-live.*` 与 `r4b-more-menu-pty.json` 验证 `adlo-font-24x36`→`adlo-reset-26x39` 及新会话 `adlo-restart-ok`，全量 `r4b-more-check.log` 通过。
 
 ## 状态与边界
 
@@ -50,5 +51,5 @@
 
 - 适配器：VT 子集解析、真实 PTY echo/resize/kill、无效 profile/不存在会话。
 - 服务端契约：真实 `adlo-server` 进程、真实 shell、输入→快照轮询→resize→list→kill；无伪造成功。
-- Rune：reducer/Effect 状态机、输入失败恢复、忙碌/结束/新建/清空、Shell 与工作区偏好、目录折叠、会话重命名/批量关闭、窗口尺寸测量/去重/失败恢复、UI 状态持久化/恢复、场景 smoke 与亮暗 golden；真实端到端脚本验证实际 PTY 输出与动态 resize。
+- Rune：reducer/Effect 状态机、输入失败恢复、忙碌/结束/新建/清空、Shell 与工作区偏好、目录折叠、会话重命名/批量关闭、窗口尺寸测量/去重/失败恢复、更多菜单字号/显示偏好/重启与竞态、UI 状态持久化/恢复、场景 smoke 与亮暗 golden；真实端到端脚本验证实际 PTY 输出、动态 resize 与更多菜单。
 - 旧版基线：R4b 已采集 TerminalPanel/中心终端 CDP 亮暗截图、computed style 与 DOM 几何，见 `docs/parity/oracle/README.md`；新版已按基线实现右侧终端目录/上下文工具条/Shell 与工作区选择、分组折叠/组内新建、偏好持久化、Shell 可用性检测与动态菜单、WSL 发行版/profile、中心 31px 工具条与创建前选择卡，但独立中心标签、分屏等仍未对齐，不声称已收口。

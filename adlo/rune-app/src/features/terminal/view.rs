@@ -14,7 +14,9 @@ use crate::i18n::t;
 use crate::icons;
 use crate::kit::widgets::{hint, txt};
 
-use super::shell_display_name;
+use super::{
+    TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN, shell_display_name,
+};
 
 const TERMINAL_PADDING: f32 = 8.0;
 const TERMINAL_CELL_WIDTH: f32 = 6.9;
@@ -36,12 +38,34 @@ fn controls_viewport(state: &AppState, prefix: &str) -> bool {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn grid_for_rect(rect: [f32; 4]) -> (u16, u16) {
+    grid_for_rect_with_font(rect, TERMINAL_FONT_SIZE_DEFAULT)
+}
+
+/// The legacy default font size is 13; the Rune screen renders that default as
+/// 11.5px with 6.9x16 cells. Other steps scale those cells proportionally so
+/// the PTY grid reflows immediately with the same measured screen rect.
+pub(crate) fn grid_for_rect_with_font(rect: [f32; 4], font_size: u16) -> (u16, u16) {
+    let font_size = font_size.clamp(TERMINAL_FONT_SIZE_MIN, TERMINAL_FONT_SIZE_MAX) as f32;
+    let scale = font_size / TERMINAL_FONT_SIZE_DEFAULT as f32;
     let usable_width = (rect[2] - TERMINAL_PADDING * 2.0).max(0.0);
     let usable_height = (rect[3] - TERMINAL_PADDING * 2.0).max(0.0);
-    let cols = ((usable_width / TERMINAL_CELL_WIDTH).floor() as i64).clamp(20, 300) as u16;
-    let rows = ((usable_height / TERMINAL_CELL_HEIGHT).floor() as i64).clamp(4, 120) as u16;
+    let cols =
+        ((usable_width / (TERMINAL_CELL_WIDTH * scale)).floor() as i64).clamp(20, 300) as u16;
+    let rows =
+        ((usable_height / (TERMINAL_CELL_HEIGHT * scale)).floor() as i64).clamp(4, 120) as u16;
     (cols, rows)
+}
+
+fn screen_font_size(font_size: u16) -> f32 {
+    11.5 * font_size.clamp(TERMINAL_FONT_SIZE_MIN, TERMINAL_FONT_SIZE_MAX) as f32
+        / TERMINAL_FONT_SIZE_DEFAULT as f32
+}
+
+fn screen_line_height(font_size: u16) -> f32 {
+    TERMINAL_CELL_HEIGHT * font_size.clamp(TERMINAL_FONT_SIZE_MIN, TERMINAL_FONT_SIZE_MAX) as f32
+        / TERMINAL_FONT_SIZE_DEFAULT as f32
 }
 
 fn terminal_button(
@@ -401,7 +425,6 @@ fn shell_pill(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
 fn right_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     let language = state.language;
     let split_pending = t(language, "terminal.splitPending");
-    let more_pending = t(language, "terminal.morePending");
     let nav_label = t(language, "terminal.navigatorToggle");
     let auto_label = t(language, "terminal.autoLayout");
     let add_label = t(language, "terminal.addPane");
@@ -484,19 +507,28 @@ fn right_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 key: &format!("{prefix}-more"),
                 glyph: &icons::MORE_VERTICAL,
                 label: t(language, "terminal.moreActions"),
-                help: more_pending,
-                enabled: false,
-                active: false,
+                help: t(language, "terminal.moreActions"),
+                enabled: true,
+                active: state.terminal.more_menu_open_for(prefix),
                 size: 28.0,
             },
-            |_s: &mut AppState| {},
+            {
+                let host = prefix.to_string();
+                move |s: &mut AppState| {
+                    dispatch(
+                        s,
+                        Action::TerminalToggleMoreMenu {
+                            prefix: host.clone(),
+                        },
+                    );
+                }
+            },
         ))
 }
 
 fn center_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     let language = state.language;
     let split_pending = t(language, "terminal.splitPending");
-    let more_pending = t(language, "terminal.morePending");
     let auto_label = t(language, "terminal.autoLayout");
     let add_label = t(language, "terminal.addPane");
     let custom_label = t(language, "terminal.customLayout");
@@ -559,12 +591,22 @@ fn center_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 key: &format!("{prefix}-more"),
                 glyph: &icons::MORE_VERTICAL,
                 label: t(language, "terminal.moreActions"),
-                help: more_pending,
-                enabled: false,
-                active: false,
+                help: t(language, "terminal.moreActions"),
+                enabled: true,
+                active: state.terminal.more_menu_open_for(prefix),
                 size: 30.0,
             },
-            |_s: &mut AppState| {},
+            {
+                let host = prefix.to_string();
+                move |s: &mut AppState| {
+                    dispatch(
+                        s,
+                        Action::TerminalToggleMoreMenu {
+                            prefix: host.clone(),
+                        },
+                    );
+                }
+            },
         ))
 }
 
@@ -921,6 +963,155 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         .child(list)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn more_menu_item(
+    tokens: AdloTokens,
+    key: String,
+    label: String,
+    checked: Option<bool>,
+    trailing: Option<&str>,
+    enabled: bool,
+    help: Option<String>,
+    action: Action,
+) -> El {
+    let mut item = row()
+        .key(key)
+        .role(if checked.is_some() {
+            "menuitemcheckbox"
+        } else {
+            "menuitem"
+        })
+        .label(label.clone())
+        .focusable(enabled)
+        .aria_disabled(!enabled)
+        .w_full()
+        .h(28.0)
+        .min_h(28.0)
+        .px(8.0)
+        .gap(6.0)
+        .items_center()
+        .radius(4.0)
+        .fill(rune::Color::TRANSPARENT)
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .layer_opacity(if enabled { 1.0 } else { 0.5 })
+        .child(txt(label, tokens.text, 12.0, 400.0).grow(1.0).truncate());
+    if let Some(help) = help {
+        item = item.help(help);
+    }
+    if let Some(checked) = checked {
+        item = item.a11y_selected(checked).child(txt(
+            if checked { "✓" } else { "" },
+            tokens.text_secondary,
+            12.0,
+            600.0,
+        ));
+    }
+    if let Some(marker) = trailing {
+        item = item.child(txt(marker, tokens.text_secondary, 12.0, 600.0));
+    }
+    if enabled {
+        item.on_press(move |s: &mut AppState| dispatch(s, action.clone()))
+    } else {
+        // Keep disabled menu rows as pointer hit targets so a click on a
+        // disabled font action does not fall through to the close scrim.
+        item.aria_disabled_pressable(true)
+            .on_press(|_s: &mut AppState| {})
+    }
+}
+
+fn more_menu(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
+    let language = state.language;
+    let display = &state.terminal.display;
+    let can_restart = state.terminal.active_session().is_some() && !state.terminal.creating;
+    let kill_hint = format!(
+        "# {}\n{}",
+        t(language, "terminal.killProcessHintTitle"),
+        t(language, "terminal.killProcessHintBody")
+    );
+    let mut menu = col()
+        .key(format!("{prefix}-more-menu"))
+        .role("menu")
+        .label(t(language, "terminal.moreActions").to_string())
+        .anchored(
+            format!("{prefix}-more"),
+            rune::Side::Bottom,
+            rune::Align::End,
+            2.0,
+        )
+        .w(200.0)
+        .padding(5.0)
+        .gap(2.0)
+        .radius(6.0)
+        .fill(tokens.surface)
+        .border(1.0, tokens.border)
+        .shadow(10.0, 15.0, rune::Color::BLACK.alpha(0.35));
+    menu = menu
+        .child(more_menu_item(
+            tokens,
+            format!("{prefix}-more-pane-borders"),
+            t(language, "terminal.paneBorders").to_string(),
+            Some(display.show_pane_borders),
+            None,
+            true,
+            None,
+            Action::TerminalTogglePaneBorders,
+        ))
+        .child(more_menu_item(
+            tokens,
+            format!("{prefix}-more-active-highlight"),
+            t(language, "terminal.activeHighlight").to_string(),
+            Some(display.show_active_highlight),
+            None,
+            true,
+            None,
+            Action::TerminalToggleActiveHighlight,
+        ))
+        .child(row().w_full().h(1.0).my(4.0).fill(tokens.border_subtle))
+        .child(more_menu_item(
+            tokens,
+            format!("{prefix}-more-font-increase"),
+            t(language, "terminal.fontIncrease").to_string(),
+            None,
+            None,
+            display.font_size < TERMINAL_FONT_SIZE_MAX,
+            None,
+            Action::TerminalFontIncrease,
+        ))
+        .child(more_menu_item(
+            tokens,
+            format!("{prefix}-more-font-decrease"),
+            t(language, "terminal.fontDecrease").to_string(),
+            None,
+            None,
+            display.font_size > TERMINAL_FONT_SIZE_MIN,
+            None,
+            Action::TerminalFontDecrease,
+        ))
+        .child(more_menu_item(
+            tokens,
+            format!("{prefix}-more-font-reset"),
+            t(language, "terminal.fontReset").to_string(),
+            None,
+            None,
+            display.font_size != TERMINAL_FONT_SIZE_DEFAULT,
+            None,
+            Action::TerminalFontReset,
+        ))
+        .child(row().w_full().h(1.0).my(4.0).fill(tokens.border_subtle))
+        .child(more_menu_item(
+            tokens,
+            format!("{prefix}-more-kill"),
+            t(language, "terminal.killProcess").to_string(),
+            None,
+            Some("!"),
+            can_restart,
+            Some(kill_hint),
+            Action::TerminalRestartSession,
+        ));
+    menu
+}
+
 fn selector_menu(state: &AppState, tokens: AdloTokens, prefix: &str, x: f32, y: f32) -> El {
     let language = state.language;
     let default_shell = if cfg!(windows) { "powershell" } else { "sh" };
@@ -1184,6 +1375,7 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         }
         body = body.child(empty);
     } else if let Some(snapshot) = terminal.active_snapshot() {
+        let font_size = terminal.display.font_size;
         let mut lines = col()
             .key(format!("{prefix}-screen"))
             .w_full()
@@ -1201,16 +1393,15 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             lines = lines.child(
                 rune::text(value)
                     .key(format!("{prefix}-line-{index}"))
-                    .font(TextStyle::new(11.5, 400.0).mono())
+                    .font(TextStyle::new(screen_font_size(font_size), 400.0).mono())
                     .color(tokens.text)
                     .w_full()
-                    .min_h(16.0),
+                    .min_h(screen_line_height(font_size)),
             );
         }
         if controls_viewport(state, prefix) {
             lines = lines.on_layout(|s: &mut AppState, rect| {
-                let (cols, rows) = grid_for_rect(rect);
-                dispatch(s, Action::TerminalViewportResized { cols, rows });
+                dispatch(s, Action::TerminalLayoutMeasured { rect });
             });
         }
         body = body.child(lines);
@@ -1242,6 +1433,19 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     }
     if terminal.active_session().is_some() {
         body = body.child(region_actions(state, tokens, prefix));
+    }
+    if terminal.display.show_active_highlight && terminal.active_session().is_some() {
+        // The old active-pane frame is an overlay that does not change pane
+        // geometry or intercept input; a negative-offset outline matches that.
+        body = col()
+            .key(format!("{prefix}-active-frame"))
+            .w_full()
+            .grow(1.0)
+            .min_w(0.0)
+            .min_h(0.0)
+            .gap(0.0)
+            .outline(1.0, -1.0, tokens.text)
+            .child(body);
     }
     body
 }
@@ -1278,6 +1482,24 @@ pub fn view(state: &AppState, tokens: AdloTokens) -> El {
                 .on_press(|s: &mut AppState| dispatch(s, Action::TerminalToggleSelectorMenu)),
         );
         root = root.child(selector_menu(state, tokens, prefix, 45.0, 36.0));
+    }
+    if state.terminal.more_menu_open_for(prefix) {
+        let host = prefix.to_string();
+        root = root.child(
+            el().key(format!("{prefix}-more-menu-scrim"))
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .on_press(move |s: &mut AppState| {
+                    dispatch(
+                        s,
+                        Action::TerminalToggleMoreMenu {
+                            prefix: host.clone(),
+                        },
+                    );
+                }),
+        );
+        root = root.child(more_menu(state, tokens, prefix));
     }
     root
 }
@@ -1452,7 +1674,7 @@ pub fn center_view(state: &AppState, tokens: AdloTokens) -> El {
     if state.terminal.center_chooser_open {
         return center_chooser(state, tokens, prefix);
     }
-    col()
+    let mut root = col()
         .key(format!("{prefix}-panel"))
         .w_full()
         .h_full()
@@ -1460,5 +1682,24 @@ pub fn center_view(state: &AppState, tokens: AdloTokens) -> El {
         .gap(0.0)
         .fill(tokens.bg)
         .child(center_toolbar(state, tokens, prefix))
-        .child(body(state, tokens, prefix))
+        .child(body(state, tokens, prefix));
+    if state.terminal.more_menu_open_for(prefix) {
+        let host = prefix.to_string();
+        root = root.child(
+            el().key(format!("{prefix}-more-menu-scrim"))
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .on_press(move |s: &mut AppState| {
+                    dispatch(
+                        s,
+                        Action::TerminalToggleMoreMenu {
+                            prefix: host.clone(),
+                        },
+                    );
+                }),
+        );
+        root = root.child(more_menu(state, tokens, prefix));
+    }
+    root
 }

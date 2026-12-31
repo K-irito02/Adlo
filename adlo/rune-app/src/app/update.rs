@@ -19,7 +19,10 @@ use crate::features::changes::{ChangeState, ChangesMode, DiffLayout, GitAction};
 use crate::features::files::{
     FileEditor, FileOpKind, FilesNavigatorMode, FilesSearchMode, WorkspaceMutation,
 };
-use crate::features::terminal::TerminalResizePending;
+use crate::features::terminal::{
+    TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN,
+    TerminalResizePending, TerminalRestartPending,
+};
 use crate::i18n;
 
 /// Every user/system input is reduced through this enum.
@@ -275,6 +278,15 @@ pub enum Action {
     TerminalNewSession,
     TerminalToggleNavigator,
     TerminalToggleSelectorMenu,
+    TerminalToggleMoreMenu {
+        prefix: String,
+    },
+    TerminalTogglePaneBorders,
+    TerminalToggleActiveHighlight,
+    TerminalFontIncrease,
+    TerminalFontDecrease,
+    TerminalFontReset,
+    TerminalRestartSession,
     TerminalSelectPreferredShell(String),
     TerminalSelectPreferredWorkspace(String),
     TerminalCloseAll,
@@ -307,6 +319,9 @@ pub enum Action {
     TerminalViewportResized {
         cols: u16,
         rows: u16,
+    },
+    TerminalLayoutMeasured {
+        rect: [f32; 4],
     },
     TerminalResizeResult {
         session_id: String,
@@ -559,6 +574,7 @@ fn begin_terminal_create_target(
         return Vec::new();
     }
     state.terminal.selector_menu_open = false;
+    state.terminal.close_more_menu();
     state.terminal.auto_started = true;
     if state.base_url.is_none() {
         state.terminal.error = Some(i18n::t(state.language, "terminal.offline").to_string());
@@ -640,6 +656,20 @@ fn terminal_resize_effect(state: &mut AppState) -> Vec<Effect> {
         cols,
         rows,
     }]
+}
+
+/// Recompute the measured grid after a font-size change and sync the active
+/// PTY when the visible host is already known. The layout rect stays fixed;
+/// only the cell metrics change.
+fn reflow_terminal_after_font_change(state: &mut AppState) -> Vec<Effect> {
+    if let Some(rect) = state.terminal.viewport_rect {
+        let (cols, rows) = crate::features::terminal::view::grid_for_rect_with_font(
+            rect,
+            state.terminal.display.font_size,
+        );
+        state.terminal.viewport = Some((cols, rows));
+    }
+    terminal_resize_effect(state)
 }
 
 fn clipboard_thumb_effects(state: &mut AppState) -> Vec<Effect> {
@@ -1121,6 +1151,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             persist_ui(state)
         }
         Action::CenterOpenTerminal => {
+            state.terminal.close_more_menu();
             state.terminal.center_chooser_open = true;
             let active_index = state
                 .shell
@@ -1174,12 +1205,14 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             persist_ui(state)
         }
         Action::CenterTabSelect(id) => {
+            state.terminal.close_more_menu();
             if state.shell.center_tabs.iter().any(|tab| tab.id == id) {
                 state.shell.center_active_tab_id = Some(id);
             }
             persist_ui(state)
         }
         Action::CenterTabClose(id) => {
+            state.terminal.close_more_menu();
             let Some(index) = state.shell.center_tabs.iter().position(|tab| tab.id == id) else {
                 return Vec::new();
             };
@@ -1201,6 +1234,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             persist_ui(state)
         }
         Action::CenterTabReorder { id, to_index } => {
+            state.terminal.close_more_menu();
             let Some(from) = state.shell.center_tabs.iter().position(|tab| tab.id == id) else {
                 return Vec::new();
             };
@@ -2555,12 +2589,132 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             finish_terminal_rename(state, true);
             state.terminal.navigator_collapsed = !state.terminal.navigator_collapsed;
             state.terminal.selector_menu_open = false;
+            state.terminal.close_more_menu();
             persist_ui(state)
         }
         Action::TerminalToggleSelectorMenu => {
             finish_terminal_rename(state, true);
             state.terminal.selector_menu_open = !state.terminal.selector_menu_open;
+            state.terminal.close_more_menu();
             Vec::new()
+        }
+        Action::TerminalToggleMoreMenu { prefix } => {
+            finish_terminal_rename(state, true);
+            state.terminal.selector_menu_open = false;
+            if state.terminal.more_menu_open_for(&prefix) {
+                state.terminal.close_more_menu();
+            } else {
+                state.terminal.more_menu_open = true;
+                state.terminal.more_menu_host = Some(prefix);
+            }
+            Vec::new()
+        }
+        Action::TerminalTogglePaneBorders => {
+            state.terminal.display.show_pane_borders = !state.terminal.display.show_pane_borders;
+            persist_ui(state)
+        }
+        Action::TerminalToggleActiveHighlight => {
+            state.terminal.display.show_active_highlight =
+                !state.terminal.display.show_active_highlight;
+            persist_ui(state)
+        }
+        Action::TerminalFontIncrease => {
+            if state.terminal.display.font_size >= TERMINAL_FONT_SIZE_MAX {
+                return Vec::new();
+            }
+            state.terminal.display.font_size = (state.terminal.display.font_size + 1)
+                .clamp(TERMINAL_FONT_SIZE_MIN, TERMINAL_FONT_SIZE_MAX);
+            let mut effects = persist_ui(state);
+            effects.extend(reflow_terminal_after_font_change(state));
+            effects
+        }
+        Action::TerminalFontDecrease => {
+            if state.terminal.display.font_size <= TERMINAL_FONT_SIZE_MIN {
+                return Vec::new();
+            }
+            state.terminal.display.font_size = state.terminal.display.font_size.saturating_sub(1);
+            let mut effects = persist_ui(state);
+            effects.extend(reflow_terminal_after_font_change(state));
+            effects
+        }
+        Action::TerminalFontReset => {
+            if state.terminal.display.font_size == TERMINAL_FONT_SIZE_DEFAULT {
+                return Vec::new();
+            }
+            state.terminal.display.font_size = TERMINAL_FONT_SIZE_DEFAULT;
+            let mut effects = persist_ui(state);
+            effects.extend(reflow_terminal_after_font_change(state));
+            effects
+        }
+        Action::TerminalRestartSession => {
+            finish_terminal_rename(state, true);
+            if state.terminal.creating {
+                return Vec::new();
+            }
+            let Some(active) = state.terminal.active_session().cloned() else {
+                return Vec::new();
+            };
+            state.terminal.close_more_menu();
+            state.terminal.selector_menu_open = false;
+            if state.base_url.is_none() {
+                state.terminal.error =
+                    Some(i18n::t(state.language, "workspace.offline").to_string());
+                return Vec::new();
+            }
+            let was_running = state
+                .terminal
+                .snapshots
+                .get(&active.session_id)
+                .map(|snapshot| snapshot.running)
+                .unwrap_or(active.running);
+            let title = state
+                .terminal
+                .session_titles
+                .get(&active.session_id)
+                .cloned();
+            state.terminal.restarting = Some(TerminalRestartPending {
+                old_session_id: active.session_id.clone(),
+                title,
+            });
+            state.terminal.discard_next_create = false;
+            state.terminal.snapshots.remove(&active.session_id);
+            if let Some(session) = state
+                .terminal
+                .sessions
+                .iter_mut()
+                .find(|session| session.session_id == active.session_id)
+            {
+                session.running = false;
+                session.exit_code = None;
+            }
+            if state
+                .terminal
+                .resize_pending
+                .as_ref()
+                .is_some_and(|pending| pending.session_id == active.session_id)
+            {
+                state.terminal.resize_pending = None;
+            }
+            state.terminal.creating = true;
+            state.terminal.loading = true;
+            state.terminal.error = None;
+            state.terminal.input = rune::TextEdit::default();
+            state.terminal.pending_input = None;
+            state.terminal.sending = false;
+            state.terminal.next_poll_at = None;
+            let mut effects = Vec::new();
+            if was_running {
+                effects.push(Effect::TerminalKill {
+                    session_id: active.session_id.clone(),
+                });
+            }
+            effects.push(Effect::TerminalCreate {
+                shell: Some(active.shell),
+                cwd: Some(active.cwd),
+                cols: 48,
+                rows: 32,
+            });
+            effects
         }
         Action::TerminalSelectPreferredShell(shell) => {
             if !state.terminal.profile_available(&shell) {
@@ -2586,9 +2740,13 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             persist_ui(state)
         }
         Action::TerminalCloseAll => {
+            state.terminal.close_more_menu();
             if state.terminal.sessions.is_empty() {
                 state.terminal.selector_menu_open = false;
                 return Vec::new();
+            }
+            if state.terminal.restarting.take().is_some() {
+                state.terminal.discard_next_create = true;
             }
             let kills = if state.base_url.is_some() {
                 state
@@ -2660,6 +2818,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             state.terminal.center_chooser_open = false;
             state.terminal.selector_menu_open = false;
+            state.terminal.close_more_menu();
             state.terminal.next_poll_at = None;
             persist_ui(state)
         }
@@ -2713,6 +2872,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.renaming_session_id = Some(session_id);
             state.terminal.rename_input = rune::TextEdit::new(title);
             state.terminal.selector_menu_open = false;
+            state.terminal.close_more_menu();
             Vec::new()
         }
         Action::TerminalRenameSubmit => {
@@ -2740,6 +2900,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.sending = false;
             state.terminal.next_poll_at = None;
             state.terminal.selector_menu_open = false;
+            state.terminal.close_more_menu();
             let needs_snapshot = !state.terminal.snapshots.contains_key(&session_id);
             state.terminal.loading = needs_snapshot;
             if let Some(active) = state.shell.center_active_tab_id.clone()
@@ -2774,6 +2935,15 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 .get(&session_id)
                 .map(|snapshot| snapshot.running)
                 .unwrap_or(state.terminal.sessions[index].running);
+            if state
+                .terminal
+                .restarting
+                .as_ref()
+                .is_some_and(|pending| pending.old_session_id == session_id)
+            {
+                state.terminal.restarting = None;
+                state.terminal.discard_next_create = true;
+            }
             state.terminal.sessions.remove(index);
             state.terminal.snapshots.remove(&session_id);
             state.terminal.session_titles.remove(&session_id);
@@ -2808,6 +2978,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 state.terminal.resize_pending = None;
             }
             state.terminal.selector_menu_open = false;
+            state.terminal.close_more_menu();
             state.terminal.loading = state.terminal.active_session().is_some()
                 && state.terminal.active_snapshot().is_none()
                 && state.terminal.running();
@@ -2819,9 +2990,44 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             effects
         }
         Action::TerminalSessionCreated(info) => {
+            if state.terminal.discard_next_create {
+                state.terminal.discard_next_create = false;
+                state.terminal.creating = false;
+                state.terminal.loading = false;
+                state.terminal.restarting = None;
+                return if state.base_url.is_some() {
+                    vec![Effect::TerminalKill {
+                        session_id: info.session_id,
+                    }]
+                } else {
+                    Vec::new()
+                };
+            }
             state.terminal.creating = false;
             state.terminal.loading = true;
-            if let Some(existing) = state
+            let restart = state.terminal.restarting.take();
+            let replaced = restart.and_then(|pending| {
+                let index = state
+                    .terminal
+                    .sessions
+                    .iter()
+                    .position(|session| session.session_id == pending.old_session_id)?;
+                state.terminal.snapshots.remove(&pending.old_session_id);
+                state
+                    .terminal
+                    .session_titles
+                    .remove(&pending.old_session_id);
+                if let Some(title) = pending.title {
+                    state
+                        .terminal
+                        .session_titles
+                        .insert(info.session_id.clone(), title);
+                }
+                Some(index)
+            });
+            if let Some(index) = replaced {
+                state.terminal.sessions[index] = info.clone();
+            } else if let Some(existing) = state
                 .terminal
                 .sessions
                 .iter_mut()
@@ -2853,6 +3059,8 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::TerminalCreateFailed(message) => {
             state.terminal.creating = false;
             state.terminal.loading = false;
+            state.terminal.restarting = None;
+            state.terminal.discard_next_create = false;
             state.terminal.error = Some(message.clone());
             toast(state, ToastKind::Error, message);
             Vec::new()
@@ -3003,6 +3211,20 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.viewport = Some((cols, rows));
             terminal_resize_effect(state)
         }
+        Action::TerminalLayoutMeasured { rect } => {
+            let (cols, rows) = crate::features::terminal::view::grid_for_rect_with_font(
+                rect,
+                state.terminal.display.font_size,
+            );
+            let cols = cols.clamp(20, 300);
+            let rows = rows.clamp(4, 120);
+            state.terminal.viewport_rect = Some(rect);
+            if state.terminal.viewport == Some((cols, rows)) {
+                return Vec::new();
+            }
+            state.terminal.viewport = Some((cols, rows));
+            terminal_resize_effect(state)
+        }
         Action::TerminalResizeResult {
             session_id,
             cols,
@@ -3016,6 +3238,16 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 .is_some_and(|pending| {
                     pending.session_id == session_id && pending.cols == cols && pending.rows == rows
                 });
+            if !matches_pending
+                && state
+                    .terminal
+                    .resize_pending
+                    .as_ref()
+                    .is_some_and(|pending| pending.session_id == session_id)
+            {
+                // A newer geometry superseded this in-flight request.
+                return Vec::new();
+            }
             if matches_pending {
                 state.terminal.resize_pending = None;
             }
@@ -3070,6 +3302,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::PersistShell => persist_ui(state),
         Action::SelectTool(tool) => {
+            state.terminal.close_more_menu();
             state.shell.active_tool = tool;
             state.shell.title_menu = None;
             persist_ui(state)

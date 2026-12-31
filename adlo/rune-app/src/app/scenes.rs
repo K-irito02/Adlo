@@ -535,6 +535,14 @@ pub fn scene_terminal_profile_menu(state: &mut AppState) {
     state.terminal.selector_menu_open = true;
 }
 
+/// R4b terminal more menu fixture: display toggles, font controls and the
+/// kill/restart action are shown above a real active session.
+pub fn scene_terminal_more_menu(state: &mut AppState) {
+    scene_terminal(state);
+    state.terminal.more_menu_open = true;
+    state.terminal.more_menu_host = Some("terminal".into());
+}
+
 /// R4b inline rename fixture: the first session directory row is in edit mode.
 pub fn scene_terminal_rename(state: &mut AppState) {
     scene_terminal(state);

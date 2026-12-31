@@ -1,0 +1,33 @@
+{
+  "events": [
+    {"t": 0.1, "type": "tap", "key": "wizard-close"},
+    {"t": 0.4, "type": "tap", "key": "tool-tab-terminal"},
+    {"t": 0.5, "type": "wait", "key": "terminal-input", "wait_s": 20.0},
+    {"t": 3.0, "type": "tap", "key": "terminal-more"},
+    {"t": 3.5, "type": "wait", "key": "terminal-more-menu", "wait_s": 5.0},
+    {"t": 3.8, "type": "tap", "key": "terminal-more-active-highlight"},
+    {"t": 4.1, "type": "tap", "key": "terminal-more-font-increase"},
+    {"t": 4.5, "type": "tap", "key": "terminal-more-menu-scrim"},
+    {"t": 5.0, "type": "tap", "key": "terminal-input"},
+    {"t": 5.2, "type": "type", "text": "Write-Output \"adlo-font-$([Console]::WindowWidth)x$([Console]::WindowHeight)\"", "every": 0.003},
+    {"t": 5.8, "type": "tap", "key": "terminal-send"},
+    {"t": 9.0, "type": "tap", "key": "terminal-more"},
+    {"t": 9.5, "type": "wait", "key": "terminal-more-menu", "wait_s": 5.0},
+    {"t": 9.8, "type": "tap", "key": "terminal-more-font-reset"},
+    {"t": 10.1, "type": "tap", "key": "terminal-more-menu-scrim"},
+    {"t": 10.6, "type": "tap", "key": "terminal-input"},
+    {"t": 10.8, "type": "type", "text": "Write-Output \"adlo-reset-$([Console]::WindowWidth)x$([Console]::WindowHeight)\"", "every": 0.003},
+    {"t": 11.4, "type": "tap", "key": "terminal-send"},
+    {"t": 15.0, "type": "tap", "key": "terminal-more"},
+    {"t": 15.5, "type": "wait", "key": "terminal-more-menu", "wait_s": 5.0},
+    {"t": 15.8, "type": "tap", "key": "terminal-more-kill"},
+    {"t": 16.0, "type": "wait", "key": "terminal-input", "wait_s": 20.0},
+    {"t": 18.0, "type": "tap", "key": "terminal-input"},
+    {"t": 18.2, "type": "type", "text": "echo adlo-restart-ok", "every": 0.005},
+    {"t": 18.7, "type": "tap", "key": "terminal-send"},
+    {"t": 21.0, "type": "mark", "name": "restart-output"},
+    {"t": 23.0, "type": "tap", "key": "terminal-more"},
+    {"t": 23.3, "type": "wait", "key": "terminal-more-menu", "wait_s": 5.0},
+    {"t": 24.0, "type": "mark", "name": "end"}
+  ]
+}

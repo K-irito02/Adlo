@@ -10,6 +10,48 @@ use adlo_protocol::{TerminalSessionInfo, TerminalSnapshot};
 use rune::TextEdit;
 use serde::{Deserialize, Serialize};
 
+pub const TERMINAL_FONT_SIZE_DEFAULT: u16 = 13;
+pub const TERMINAL_FONT_SIZE_MIN: u16 = 10;
+pub const TERMINAL_FONT_SIZE_MAX: u16 = 24;
+
+fn default_terminal_font_size() -> u16 {
+    TERMINAL_FONT_SIZE_DEFAULT
+}
+
+fn default_pane_borders() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalDisplayPreferences {
+    #[serde(default = "default_terminal_font_size")]
+    pub font_size: u16,
+    #[serde(default = "default_pane_borders")]
+    pub show_pane_borders: bool,
+    #[serde(default)]
+    pub show_active_highlight: bool,
+}
+
+impl Default for TerminalDisplayPreferences {
+    fn default() -> Self {
+        Self {
+            font_size: TERMINAL_FONT_SIZE_DEFAULT,
+            show_pane_borders: true,
+            show_active_highlight: false,
+        }
+    }
+}
+
+impl TerminalDisplayPreferences {
+    pub fn normalized(mut self) -> Self {
+        self.font_size = self
+            .font_size
+            .clamp(TERMINAL_FONT_SIZE_MIN, TERMINAL_FONT_SIZE_MAX);
+        self
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalPreferences {
@@ -21,6 +63,8 @@ pub struct TerminalPreferences {
     pub navigator_collapsed: bool,
     #[serde(default)]
     pub collapsed_groups: Vec<String>,
+    #[serde(flatten)]
+    pub display: TerminalDisplayPreferences,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,6 +72,12 @@ pub struct TerminalResizePending {
     pub session_id: String,
     pub cols: u16,
     pub rows: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerminalRestartPending {
+    pub old_session_id: String,
+    pub title: Option<String>,
 }
 
 #[derive(Default)]
@@ -46,6 +96,8 @@ pub struct TerminalUiState {
     pub preferred_shell: Option<String>,
     pub preferred_workspace: Option<String>,
     pub selector_menu_open: bool,
+    pub more_menu_open: bool,
+    pub more_menu_host: Option<String>,
     pub navigator_collapsed: bool,
     pub collapsed_groups: BTreeSet<String>,
     pub center_chooser_open: bool,
@@ -60,6 +112,15 @@ pub struct TerminalUiState {
     pub viewport: Option<(u16, u16)>,
     /// The in-flight resize request; its result is matched by session and size.
     pub resize_pending: Option<TerminalResizePending>,
+    /// Display preferences shared by the right panel and center terminal.
+    pub display: TerminalDisplayPreferences,
+    /// Populated only when an in-flight create replaces an existing session.
+    pub restarting: Option<TerminalRestartPending>,
+    /// A replaced tab was closed while its new PTY was still being created.
+    pub discard_next_create: bool,
+    /// The last screen rect measured by the controlling host, used to reflow
+    /// the PTY grid immediately when the font size changes.
+    pub viewport_rect: Option<[f32; 4]>,
 }
 
 pub fn shell_display_name(shell: &str) -> String {
@@ -228,7 +289,17 @@ impl TerminalUiState {
             preferred_workspace: self.preferred_workspace.clone(),
             navigator_collapsed: self.navigator_collapsed,
             collapsed_groups: self.collapsed_groups.iter().cloned().collect(),
+            display: self.display.clone().normalized(),
         }
+    }
+
+    pub fn more_menu_open_for(&self, prefix: &str) -> bool {
+        self.more_menu_open && self.more_menu_host.as_deref() == Some(prefix)
+    }
+
+    pub fn close_more_menu(&mut self) {
+        self.more_menu_open = false;
+        self.more_menu_host = None;
     }
 
     pub fn restore_preferences(&mut self, preferences: TerminalPreferences) {
@@ -238,6 +309,7 @@ impl TerminalUiState {
         self.preferred_workspace = preferences.preferred_workspace;
         self.navigator_collapsed = preferences.navigator_collapsed;
         self.collapsed_groups = preferences.collapsed_groups.into_iter().collect();
+        self.display = preferences.display.normalized();
     }
 
     pub fn clear_session(&mut self) {
@@ -253,7 +325,11 @@ impl TerminalUiState {
         self.renaming_session_id = None;
         self.rename_input = TextEdit::default();
         self.viewport = None;
+        self.viewport_rect = None;
         self.resize_pending = None;
+        self.close_more_menu();
+        self.restarting = None;
+        self.discard_next_create = false;
         self.next_poll_at = None;
     }
 }
