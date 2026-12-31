@@ -1,6 +1,6 @@
 {
-  "t": 4.2,
-  "anim_t": 4.19999999999999,
+  "t": 4.6,
+  "anim_t": 4.599999999999989,
   "viewport": [
     1280.0,
     800.0
@@ -1841,7 +1841,7 @@
       "rect": [
         48.0,
         761.25,
-        25.94,
+        15.81,
         4.0
       ],
       "opacity": 1.0,
@@ -1861,9 +1861,9 @@
       "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-cpu/#1/#1",
       "role": "group",
       "rect": [
-        73.94,
+        63.81,
         761.25,
-        62.06,
+        72.19,
         4.0
       ],
       "opacity": 1.0,
@@ -1900,7 +1900,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "text": "29%",
+      "text": "18%",
       "color": "#767676ff",
       "textStyle": {
         "size": 10.0,
@@ -1911,14 +1911,14 @@
         "family": "Inter"
       },
       "textSize": [
-        22.13,
+        20.08,
         12.5
       ],
       "baseline": 767.0,
       "inkBounds": [
-        149.88,
+        151.93,
         757.0,
-        22.12,
+        20.07,
         12.5
       ]
     },
@@ -2018,7 +2018,7 @@
       "rect": [
         48.0,
         777.75,
-        41.63,
+        33.92,
         4.0
       ],
       "opacity": 1.0,
@@ -2038,9 +2038,9 @@
       "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-memory/#1/#1",
       "role": "group",
       "rect": [
-        89.63,
+        81.92,
         777.75,
-        46.38,
+        54.08,
         4.0
       ],
       "opacity": 1.0,
@@ -2077,7 +2077,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "text": "47%",
+      "text": "39%",
       "color": "#767676ff",
       "textStyle": {
         "size": 10.0,
@@ -2088,14 +2088,14 @@
         "family": "Inter"
       },
       "textSize": [
-        21.94,
+        22.2,
         12.5
       ],
       "baseline": 783.5,
       "inkBounds": [
-        150.06,
+        149.8,
         773.5,
-        21.94,
+        22.2,
         12.5
       ]
     },
@@ -6043,7 +6043,7 @@
                                       30.0,
                                       12.5
                                     ],
-                                    "name": "29%",
+                                    "name": "18%",
                                     "role": "label"
                                   }
                                 ],
@@ -6075,7 +6075,7 @@
                                       30.0,
                                       12.5
                                     ],
-                                    "name": "47%",
+                                    "name": "39%",
                                     "role": "label"
                                   }
                                 ],

@@ -98,12 +98,20 @@ fn tab_title(state: &AppState, tab: &CenterTab) -> String {
     match tab.kind {
         CenterTabKind::Launcher => t(state.language, "center.newTab").to_string(),
         CenterTabKind::Browser => t(state.language, "center.tab.browser").to_string(),
-        CenterTabKind::Terminal => tab
-            .ref_id
-            .as_deref()
-            .and_then(|id| state.terminal.session_label(id))
-            .or_else(|| state.terminal.active_session_label())
-            .unwrap_or_else(|| t(state.language, "center.tab.terminal").to_string()),
+        CenterTabKind::Terminal => {
+            let chooser_active = state.terminal.center_chooser_open
+                && tab.ref_id.is_none()
+                && state.shell.center_active_tab_id.as_deref() == Some(tab.id.as_str());
+            if chooser_active {
+                t(state.language, "terminal.new").to_string()
+            } else {
+                tab.ref_id
+                    .as_deref()
+                    .and_then(|id| state.terminal.session_label(id))
+                    .or_else(|| state.terminal.active_session_label())
+                    .unwrap_or_else(|| t(state.language, "center.tab.terminal").to_string())
+            }
+        }
     }
 }
 

@@ -121,6 +121,7 @@ pub fn poll_state(state: &mut AppState, _seconds: f64, tx: &mut rune::Tx) -> boo
     }
     const TERMINAL_WAKE: rune::WakeKey = rune::WakeKey::new(2);
     let center_terminal = state.screen == Screen::Shell
+        && !state.terminal.center_chooser_open
         && state
             .shell
             .active_center_tab()
@@ -213,6 +214,10 @@ pub fn start() {
         ),
         ("terminal", app::scenes::scene_terminal),
         ("center-terminal", app::scenes::scene_center_terminal),
+        (
+            "center-terminal-chooser",
+            app::scenes::scene_center_terminal_chooser,
+        ),
         ("settings-general", app::scenes::scene_settings_general),
         (
             "settings-environment",
@@ -3194,12 +3199,14 @@ mod tests {
             .clone();
         assert_eq!(tab.kind, CenterTabKind::Terminal);
         assert!(tab.ref_id.is_none());
+        assert!(state.terminal.center_chooser_open);
 
-        let effects = update(&mut state, Action::TerminalEnsureSession);
+        let effects = update(&mut state, Action::TerminalCenterCreate);
         assert!(matches!(
             effects.as_slice(),
             [Effect::TerminalCreate { .. }]
         ));
+        assert!(!state.terminal.center_chooser_open);
         let info = TerminalSessionInfo {
             session_id: "term-center".into(),
             shell: "cmd".into(),
@@ -3636,10 +3643,105 @@ mod tests {
             rt.state.shell.active_center_tab().map(|tab| tab.kind),
             Some(CenterTabKind::Terminal)
         );
+        assert!(rt.state.terminal.center_chooser_open);
         assert!(rt.find("center-terminal-panel").is_some());
-        assert!(rt.find("center-terminal-empty").is_some());
-        assert!(rt.find("center-terminal-new").is_some());
+        assert!(rt.find("center-terminal-chooser-card").is_some());
+        assert!(rt.find("center-terminal-return-entry").is_some());
+        assert!(rt.find("center-terminal-type").is_some());
+        assert!(rt.find("center-terminal-workspace").is_some());
+        assert!(rt.find("center-terminal-create").is_some());
+        assert!(rt.find("center-terminal-toolbar").is_none());
+        assert!(rt.find("center-terminal-empty").is_none());
         assert!(rt.find("center-tab-placeholder").is_none());
+    }
+
+    #[test]
+    fn r4b_center_chooser_create_and_return_entry_use_real_preferences() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_shell(&mut state);
+        let first = r3_changes_workspace();
+        let mut second = first.clone();
+        second.id = "workspace-second".into();
+        second.name = "second".into();
+        second.path = "E:/workspaces/second".into();
+        second.root_path = "E:/workspaces/second".into();
+        state.files.workspaces = vec![first.clone(), second.clone()];
+        state.files.current = Some(first);
+        let (profile, _) = *crate::features::terminal::shell_profiles()
+            .last()
+            .expect("at least one shell profile");
+        update(
+            &mut state,
+            Action::TerminalSelectPreferredShell(profile.to_string()),
+        );
+        update(
+            &mut state,
+            Action::TerminalSelectPreferredWorkspace(second.id.clone()),
+        );
+        let effects = update(&mut state, Action::CenterOpenTerminal);
+        assert!(
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::PersistUiState(_)))
+        );
+        assert!(state.terminal.center_chooser_open);
+        assert!(
+            state
+                .shell
+                .active_center_tab()
+                .is_some_and(|tab| tab.kind == CenterTabKind::Terminal && tab.ref_id.is_none())
+        );
+
+        let effects = update(&mut state, Action::TerminalCenterCreate);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalCreate {
+                shell: Some(shell),
+                cwd: Some(cwd),
+                ..
+            }] if shell == profile && cwd == &second.root_path
+        ));
+        assert!(!state.terminal.center_chooser_open);
+        assert!(state.terminal.creating);
+
+        let info = TerminalSessionInfo {
+            session_id: "term-center-chooser".into(),
+            shell: profile.into(),
+            cwd: second.root_path.clone(),
+            cols: 48,
+            rows: 32,
+            running: true,
+            exit_code: None,
+        };
+        update(&mut state, Action::TerminalSessionCreated(info));
+        assert_eq!(
+            state
+                .shell
+                .active_center_tab()
+                .and_then(|tab| tab.ref_id.as_deref()),
+            Some("term-center-chooser")
+        );
+        let rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("center-terminal-toolbar").is_some());
+        assert!(rt.find("center-terminal-chooser-card").is_none());
+
+        let mut state = rt.state;
+        let effects = update(&mut state, Action::TerminalCenterReturnEntry);
+        assert!(
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::PersistUiState(_)))
+        );
+        assert!(!state.terminal.center_chooser_open);
+        assert!(
+            state
+                .shell
+                .active_center_tab()
+                .is_some_and(|tab| tab.kind == CenterTabKind::Launcher && tab.ref_id.is_none())
+        );
+        let rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("center-entry-page").is_some());
+        assert!(rt.find("center-terminal-chooser-card").is_none());
     }
 
     #[test]

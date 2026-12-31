@@ -809,7 +809,7 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         .child(list)
 }
 
-fn selector_menu(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
+fn selector_menu(state: &AppState, tokens: AdloTokens, prefix: &str, x: f32, y: f32) -> El {
     let language = state.language;
     let default_shell = if cfg!(windows) { "powershell" } else { "sh" };
     let selected_shell = state
@@ -828,7 +828,7 @@ fn selector_menu(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         .key(format!("{prefix}-shell-menu"))
         .role("menu")
         .label(t(language, "terminal.shellType").to_string())
-        .absolute(45.0, 36.0)
+        .absolute(x, y)
         .w(230.0)
         .padding(5.0)
         .gap(2.0)
@@ -1150,13 +1150,181 @@ pub fn view(state: &AppState, tokens: AdloTokens) -> El {
                 .h_full()
                 .on_press(|s: &mut AppState| dispatch(s, Action::TerminalToggleSelectorMenu)),
         );
-        root = root.child(selector_menu(state, tokens, prefix));
+        root = root.child(selector_menu(state, tokens, prefix, 45.0, 36.0));
+    }
+    root
+}
+
+fn center_chooser(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
+    let language = state.language;
+    let shell_label = state.terminal.preferred_shell_label();
+    let workspace_label = selected_workspace_name(state)
+        .unwrap_or_else(|| t(language, "terminal.defaultDirectory").to_string());
+    let can_create = state.base_url.is_some() && !state.terminal.creating;
+    let return_button = terminal_button(
+        tokens,
+        &format!("{prefix}-return-entry"),
+        t(language, "terminal.returnEntry"),
+        false,
+        true,
+        |s: &mut AppState| dispatch(s, Action::TerminalCenterReturnEntry),
+    );
+    let type_trigger = row()
+        .key(format!("{prefix}-type"))
+        .role("button")
+        .label(format!(
+            "{} · {}",
+            t(language, "terminal.shellType"),
+            shell_label
+        ))
+        .help(format!(
+            "{} · {}",
+            t(language, "terminal.shellType"),
+            shell_label
+        ))
+        .focusable(true)
+        .w_full()
+        .h(31.0)
+        .min_h(31.0)
+        .px(8.0)
+        .gap(6.0)
+        .items_center()
+        .radius(4.0)
+        .fill(tokens.bg)
+        .border(1.0, tokens.border)
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .child(
+            txt(shell_label, tokens.text, 12.0, 400.0)
+                .grow(1.0)
+                .truncate(),
+        )
+        .child(icon(&icons::CHEVRON_DOWN, 12.0).color(tokens.text_secondary))
+        .on_press(|s: &mut AppState| dispatch(s, Action::TerminalToggleSelectorMenu));
+    let workspace_trigger = row()
+        .key(format!("{prefix}-workspace"))
+        .role("button")
+        .label(format!(
+            "{} · {}",
+            t(language, "terminal.workspace"),
+            workspace_label
+        ))
+        .help(format!(
+            "{} · {}",
+            t(language, "terminal.workspace"),
+            workspace_label
+        ))
+        .focusable(true)
+        .w_full()
+        .h(31.0)
+        .min_h(31.0)
+        .px(8.0)
+        .gap(6.0)
+        .items_center()
+        .radius(4.0)
+        .fill(tokens.bg)
+        .border(1.0, tokens.border)
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .child(
+            txt(workspace_label, tokens.text, 12.0, 400.0)
+                .grow(1.0)
+                .truncate(),
+        )
+        .child(icon(&icons::CHEVRON_DOWN, 12.0).color(tokens.text_secondary))
+        .on_press(|s: &mut AppState| dispatch(s, Action::TerminalToggleSelectorMenu));
+    let mut create = row()
+        .key(format!("{prefix}-create"))
+        .role("button")
+        .label(t(language, "terminal.new").to_string())
+        .help(t(language, "terminal.new").to_string())
+        .focusable(can_create)
+        .disabled(!can_create)
+        .w_full()
+        .h(42.0)
+        .min_h(42.0)
+        .items_center()
+        .justify_center()
+        .radius(4.0)
+        .fill(tokens.accent)
+        .border(1.0, tokens.accent)
+        .hover_fill(tokens.accent_hover)
+        .press_fill(tokens.accent_hover)
+        .layer_opacity(if can_create { 1.0 } else { 0.45 })
+        .child(txt(
+            t(language, "terminal.new"),
+            tokens.on_accent,
+            12.0,
+            600.0,
+        ));
+    if can_create {
+        create = create.on_press(|s: &mut AppState| dispatch(s, Action::TerminalCenterCreate));
+    }
+    let mut card = col()
+        .key(format!("{prefix}-chooser-card"))
+        .role("group")
+        .label(t(language, "terminal.new").to_string())
+        .w(360.0)
+        .padding(18.0)
+        .gap(8.0)
+        .radius(6.0)
+        .fill(tokens.surface)
+        .border(1.0, tokens.border)
+        .shadow(12.0, 24.0, rune::Color::BLACK.alpha(0.18))
+        .child(txt(
+            t(language, "terminal.shellType"),
+            tokens.text_secondary,
+            11.0,
+            600.0,
+        ))
+        .child(type_trigger)
+        .child(txt(
+            t(language, "terminal.workspace"),
+            tokens.text_secondary,
+            11.0,
+            600.0,
+        ))
+        .child(workspace_trigger)
+        .child(create);
+    if state.base_url.is_none() {
+        card = card.child(hint(tokens, t(language, "terminal.offline")));
+    }
+    let mut root = col()
+        .key(format!("{prefix}-panel"))
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .items_center()
+        .justify_center()
+        .fill(tokens.bg)
+        .child(card)
+        .child(
+            row()
+                .key(format!("{prefix}-chooser-return-row"))
+                .absolute(0.0, 8.0)
+                .w_full()
+                .px(14.0)
+                .justify_end()
+                .child(return_button),
+        );
+    if state.terminal.selector_menu_open {
+        root = root.child(
+            el().key(format!("{prefix}-shell-menu-scrim"))
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .on_press(|s: &mut AppState| dispatch(s, Action::TerminalToggleSelectorMenu)),
+        );
+        root = root.child(selector_menu(state, tokens, prefix, 180.0, 330.0));
     }
     root
 }
 
 pub fn center_view(state: &AppState, tokens: AdloTokens) -> El {
     let prefix = "center-terminal";
+    if state.terminal.center_chooser_open {
+        return center_chooser(state, tokens, prefix);
+    }
     col()
         .key(format!("{prefix}-panel"))
         .w_full()

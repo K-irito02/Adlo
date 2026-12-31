@@ -41,6 +41,7 @@ pub struct TerminalUiState {
     pub selector_menu_open: bool,
     pub navigator_collapsed: bool,
     pub collapsed_groups: BTreeSet<String>,
+    pub center_chooser_open: bool,
 }
 
 pub fn shell_display_name(shell: &str) -> String {

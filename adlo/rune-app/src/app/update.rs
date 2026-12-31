@@ -274,6 +274,8 @@ pub enum Action {
     TerminalSelectPreferredShell(String),
     TerminalSelectPreferredWorkspace(String),
     TerminalCloseAll,
+    TerminalCenterCreate,
+    TerminalCenterReturnEntry,
     TerminalToggleGroup(String),
     TerminalNewSessionInGroup(Option<String>),
     TerminalSelectSession(String),
@@ -1022,7 +1024,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             persist_ui(state)
         }
         Action::CenterOpenTerminal => {
-            let session_id = state.terminal.session_id().map(ToOwned::to_owned);
+            state.terminal.center_chooser_open = true;
             let active_index = state
                 .shell
                 .center_active_tab_id
@@ -1041,13 +1043,11 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                         CenterTabKind::Launcher => {
                             let tab = &mut state.shell.center_tabs[index];
                             tab.kind = CenterTabKind::Terminal;
-                            tab.ref_id = session_id;
+                            tab.ref_id = None;
                         }
                         CenterTabKind::Terminal => {
                             let tab = &mut state.shell.center_tabs[index];
-                            if tab.ref_id.is_none() {
-                                tab.ref_id = session_id;
-                            }
+                            tab.ref_id = None;
                         }
                         CenterTabKind::Browser => {
                             let id = format!("center-{}", state.shell.next_center_tab);
@@ -1056,7 +1056,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                             state.shell.center_tabs.push(CenterTab {
                                 id: id.clone(),
                                 kind: CenterTabKind::Terminal,
-                                ref_id: session_id,
+                                ref_id: None,
                             });
                             state.shell.center_active_tab_id = Some(id);
                         }
@@ -1068,7 +1068,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                     state.shell.center_tabs.push(CenterTab {
                         id: id.clone(),
                         kind: CenterTabKind::Terminal,
-                        ref_id: session_id,
+                        ref_id: None,
                     });
                     state.shell.center_active_tab_id = Some(id);
                 }
@@ -2505,6 +2505,33 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             kills
         }
+        Action::TerminalCenterCreate => {
+            if state.terminal.creating {
+                return Vec::new();
+            }
+            let effects = begin_terminal_create(state);
+            if state.terminal.creating {
+                state.terminal.center_chooser_open = false;
+            }
+            effects
+        }
+        Action::TerminalCenterReturnEntry => {
+            let active = state.shell.center_active_tab_id.clone();
+            if let Some(active) = active
+                && let Some(tab) = state
+                    .shell
+                    .center_tabs
+                    .iter_mut()
+                    .find(|tab| tab.id == active && tab.kind == CenterTabKind::Terminal)
+            {
+                tab.kind = CenterTabKind::Launcher;
+                tab.ref_id = None;
+            }
+            state.terminal.center_chooser_open = false;
+            state.terminal.selector_menu_open = false;
+            state.terminal.next_poll_at = None;
+            persist_ui(state)
+        }
         Action::TerminalToggleGroup(group) => {
             if !state.terminal.collapsed_groups.remove(&group) {
                 state.terminal.collapsed_groups.insert(group);
@@ -2633,7 +2660,8 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.active_session_id = Some(info.session_id.clone());
             state.terminal.error = None;
             state.terminal.next_poll_at = None;
-            if let Some(active) = state.shell.center_active_tab_id.clone()
+            if !state.terminal.center_chooser_open
+                && let Some(active) = state.shell.center_active_tab_id.clone()
                 && let Some(tab) = state
                     .shell
                     .center_tabs

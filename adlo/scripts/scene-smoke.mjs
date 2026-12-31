@@ -127,6 +127,11 @@ const SCENES = {
     'center-terminal-region-actions', 'center-terminal-maximize', 'center-terminal-kill',
     'center-terminal-line-0', 'center-terminal-input', 'center-terminal-send',
   ],
+  'center-terminal-chooser': [
+    'center-pane', 'center-tab-center-terminal', 'center-terminal-panel',
+    'center-terminal-chooser-card', 'center-terminal-return-entry',
+    'center-terminal-type', 'center-terminal-workspace', 'center-terminal-create',
+  ],
   'settings-general': [
     'settings-general', 'theme-system', 'theme-light', 'theme-dark', 'language-zh-CN',
     'language-en-US', 'settings-reset', ...['general', 'workspace', 'storage', 'shortcuts', 'terminal',

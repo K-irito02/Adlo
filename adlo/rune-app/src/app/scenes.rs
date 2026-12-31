@@ -520,6 +520,20 @@ pub fn scene_center_terminal(state: &mut AppState) {
     state.shell.center_active_tab_id = Some("center-terminal".into());
 }
 
+/// R4b center-terminal chooser fixture: the entry page converted the launcher
+/// to a center terminal tab and the terminal type/workspace chooser is shown.
+pub fn scene_center_terminal_chooser(state: &mut AppState) {
+    scene_terminal(state);
+    state.shell.active_tool = ToolId::Files;
+    state.shell.center_tabs = vec![CenterTab {
+        id: "center-terminal".into(),
+        kind: CenterTabKind::Terminal,
+        ref_id: None,
+    }];
+    state.shell.center_active_tab_id = Some("center-terminal".into());
+    state.terminal.center_chooser_open = true;
+}
+
 /// R1 left-bar fixture with real-shape clipboard and sysmon payloads. This is
 /// deterministic test data only; production entries come from the server.
 pub fn scene_leftbar(state: &mut AppState) {

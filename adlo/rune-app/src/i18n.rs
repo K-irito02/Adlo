@@ -881,6 +881,7 @@ const ENTRIES: &[(&str, &str, &str)] = &[
     ),
     ("terminal.shellType", "Shell 类型", "Shell type"),
     ("terminal.workspace", "绑定工作区", "Bound workspace"),
+    ("terminal.returnEntry", "入口页", "Entry page"),
     ("terminal.noWorkspaces", "尚无工作区", "No workspaces yet"),
     (
         "terminal.navigatorToggle",
