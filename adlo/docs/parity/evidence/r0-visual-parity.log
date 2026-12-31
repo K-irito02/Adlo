@@ -1,0 +1,19 @@
+base/light: new 1280x800, oracle unavailable (degraded)
+  manual old screenshot not found in E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\docs\parity\oracle (expected old-base-light.png)
+base/dark: new 1280x800, oracle unavailable (degraded)
+  manual old screenshot not found in E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\docs\parity\oracle (expected old-base-dark.png)
+gallery/light: new 1280x800, oracle unavailable (degraded)
+  manual old screenshot not found in E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\docs\parity\oracle (expected old-gallery-light.png)
+gallery/dark: new 1280x800, oracle unavailable (degraded)
+  manual old screenshot not found in E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\docs\parity\oracle (expected old-gallery-dark.png)
+shell/light: new 1280x800, diff=0.165486
+shell/dark: new 1280x800, diff=0.072562
+settings-general/light: new 1280x800, diff=0.168946
+settings-general/dark: new 1280x800, diff=0.170844
+settings-environment/light: new 1280x800, diff=0.108098
+settings-environment/dark: new 1280x800, diff=0.131791
+wizard/light: new 1280x800, oracle unavailable (degraded)
+  manual old screenshot not found in E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\docs\parity\oracle (expected old-wizard-light.png)
+wizard/dark: new 1280x800, oracle unavailable (degraded)
+  manual old screenshot not found in E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\docs\parity\oracle (expected old-wizard-dark.png)
+visual-parity: degraded; report E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\docs\parity\visual-parity\report.json

@@ -67,7 +67,7 @@ adlo/
 - **本地桌面**：`adlo`（Rune UI）连接本机 `adlo-server`（随机 loopback 端口，可用 `ADLO_SERVER_URL` 或 `ADLO_SERVER_PORT` 指定）。`adlo-server --port 0 --data-dir <dir>` 启动并上报地址。
 - **Web/wasm**：同一 `adlo-rune` 源码编译 wasm32，预览服务注入 `window.__ADLO_SERVER_URL__`。
 - **远程/移动**：`adlo-rune` 或移动客户端连接局域网内桌面 `adlo-server`；M0 起协议包含 `protocolVersion` 与配对 token 预留，远程连接与 TLS 在后续切片实现。
-- **协议**：HTTP/JSON 资源接口加 WebSocket `/api/v1/events` 事件流，统一事件信封 `{ protocolVersion, type, requestId?, payload }`。
+- **协议**：HTTP/JSON 资源接口加 WebSocket `/api/v1/events` 事件流，统一事件信封 `{ protocolVersion, type, requestId?, payload }`。R0 起壳 UI 状态通过 `GET/PUT /api/v1/ui-state` 保存（revision 单调，见 ADR 0012）。
 - **认证边界**：本地 loopback 默认信任本机 token/会话；远程连接需配对 token；敏感能力只在 `adlo-server` 侧执行。
 
 环境变量统一使用 `ADLO_*`（如 `ADLO_SERVER_URL`、`ADLO_SERVER_PORT`、`ADLO_DATA_DIR`、`ADLO_LOG_DIR`、`ADLO_LOG_LEVEL`、`ADLO_THEME`、`ADLO_LANG`）。
@@ -83,7 +83,7 @@ adlo/
 ## 6. 设计系统与 UI 技术
 
 - **基线**：`rune-kit` / `rune-kit-core`（钉 Rune rev；按需启用 feature）加 `design` 层的 Adlo 主题与 `KitExt` 扩展 token；`kit` 作为应用级 facade 隔离上游 API 变更。
-- **视觉起点**：沿用旧版中性灰与亮暗主题及品牌气质（亮 `#f8f8f8` / `#222222` / `#2563eb`，暗 `#141414` / `#d8d8d8` / `#60a5fa` 等作为初始参考），组件与布局重新设计并在组件画廊验收。细节见 [设计系统基线](../design-system/README.md)。
+- **视觉基线**：R0 起旧版 slot-2 UI/UX 是硬基线（[ADR 0011](../adr/0011-legacy-ui-ux-hard-baseline.md)）：沿用旧版中性灰与亮暗主题、字体/图标、几何与交互流程（亮 `#f8f8f8` / `#222222` / `#2563eb`，暗 `#141414` / `#d8d8d8` / `#60a5fa` 等）；组件画廊仍用于组件状态验收，不能作为偏离旧版布局的豁免。细节见 [设计系统基线](../design-system/README.md)。
 - **主题与语言**：亮、暗、跟随系统；`zh-CN` / `en-US`；文案 key 化，动态数据不翻译。
 - **移动与窄屏**：壳区域按断点重排或折叠；触控目标、滚动、手势与键盘快捷键分级支持。
 
@@ -91,7 +91,7 @@ adlo/
 
 - **全新数据根**：独立于旧 `adl` 或旧应用数据，不读取旧格式、不提供旧数据导入器；schema 版本化，后续按新版本迁移。
 - **新前缀**：数据目录默认放在系统应用数据目录的 `Adlo/`（如 Windows `%APPDATA%\Adlo`），允许 `ADLO_DATA_DIR` 覆盖；具体落点与测试以 M0 规格为准。
-- **持久化**：SQLite（WAL）加原子配置文件；偏好、会话与环境来源配置由 `adlo-server` 拥有，UI 不直接接触磁盘。
+- **持久化**：SQLite（WAL）加原子配置文件；偏好、会话、环境来源与壳 UI 状态（`ui-state.json`，见 ADR 0012）由 `adlo-server` 拥有，UI 不直接接触磁盘。
 
 ## 8. 验证与质量
 

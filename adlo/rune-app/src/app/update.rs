@@ -1,15 +1,23 @@
 //! Pure root reducer and the Effect descriptions it returns.
 
 use adlo_protocol::{
-    EnvStatusChanged, EnvStatusKind, EnvStatusResponse, EnvTask, EventEnvelope, Language,
-    Preferences, PreferencesPatch, ServerStatusPayload, SourceMode, TaskStatus, ThemeMode,
-    WizardDoneAction, WizardState,
+    ClipboardKind, ClipboardListResponse, EnvStatusChanged, EnvStatusKind, EnvStatusResponse,
+    EnvTask, EventEnvelope, GitSnapshot, Language, Preferences, PreferencesPatch,
+    ServerStatusPayload, SourceMode, SystemSnapshot, TaskStatus, TerminalSessionInfo,
+    TerminalSnapshot, ThemeMode, UiState, WizardDoneAction, WizardState, WorkspaceChangePreview,
+    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
+    WorkspaceMeta, WorkspaceOutlineItem, WorkspaceSearchResponse, WorkspaceTreeResponse,
 };
 
 use crate::app::ops;
 use crate::app::state::{
-    AppState, BootstrapData, ConnectionState, DEP_ORDER, EnvironmentUiState, HealthInfo,
-    SettingsGroup, ShellState, ToastKind, ToolId, WizardRunState,
+    AppState, BootstrapData, CenterTab, CenterTabKind, ConnectionState, DEP_ORDER,
+    EnvironmentUiState, HealthInfo, SettingsGroup, ShellSnapshot, ShellState, ToastKind, ToolId,
+    WizardRunState,
+};
+use crate::features::changes::{ChangeState, ChangesMode, DiffLayout, GitAction};
+use crate::features::files::{
+    FileEditor, FileOpKind, FilesNavigatorMode, FilesSearchMode, WorkspaceMutation,
 };
 use crate::i18n;
 
@@ -21,6 +29,26 @@ pub enum Action {
     ResetPreferences,
     ToggleLeft,
     ToggleRight,
+    ToggleBoth,
+    TitleMenuToggle(crate::app::state::TitleMenu),
+    TitleMenuOpen(crate::app::state::TitleMenu),
+    TitleMenuHover(crate::app::state::TitleMenu),
+    CloseTitleMenu,
+    CenterTabAdd,
+    CenterOpenTerminal,
+    CenterTabSelect(String),
+    CenterTabClose(String),
+    CenterTabReorder {
+        id: String,
+        to_index: usize,
+    },
+    ToolbarCollapsedToggle(ToolId),
+    RightMaximizeToggle,
+    SettingsNavCollapsedToggle,
+    SettingsSearchToggle,
+    SetLeftWidth(f32),
+    SetRightWidth(f32),
+    PersistShell,
     SelectTool(ToolId),
     SelectGroup(SettingsGroup),
     ToggleSourceMenu(String),
@@ -50,6 +78,227 @@ pub enum Action {
         refresh_env: bool,
     },
     PreferencesFailed(String),
+    UiStateFailed(String),
+    ClipboardFetch {
+        silent: bool,
+    },
+    ClipboardLoaded(ClipboardListResponse),
+    ClipboardFailed(String),
+    ClipboardSearchToggle,
+    ClipboardMatchCaseToggle,
+    ClipboardWholeWordToggle,
+    ClipboardUseRegexToggle,
+    ClipboardKindMenuToggle,
+    ClipboardKindSelected(Option<ClipboardKind>),
+    ClipboardShowMore,
+    ClipboardClearRequested,
+    ClipboardClearDismissed,
+    ClipboardClearConfirmed,
+    ClipboardRemove(String),
+    ClipboardWrite(String),
+    ClipboardViewerOpen(String),
+    ClipboardViewerClose,
+    ClipboardEditStart(String),
+    ClipboardEditSave,
+    ClipboardEditCancel,
+    ClipboardEditUndo,
+    ClipboardActionFailed(String),
+    ClipboardThumbLoaded {
+        id: String,
+        bytes: Vec<u8>,
+    },
+    ClipboardThumbFailed {
+        id: String,
+    },
+    ClipboardImageLoaded {
+        id: String,
+        bytes: Vec<u8>,
+    },
+    ClipboardImageFailed(String),
+    ClipboardImageZoomIn,
+    ClipboardImageZoomOut,
+    ClipboardImageZoomReset,
+    WorkspaceLoaded(Option<WorkspaceMeta>),
+    WorkspaceListLoaded(Vec<WorkspaceMeta>),
+    WorkspaceFailed(String),
+    WorkspaceOpen(String),
+    WorkspaceRefresh,
+    WorkspaceTreeFetch {
+        relative_path: Option<String>,
+    },
+    WorkspaceTreeLoaded {
+        relative_path: Option<String>,
+        response: WorkspaceTreeResponse,
+    },
+    WorkspaceTreeFailed {
+        relative_path: Option<String>,
+        message: String,
+    },
+    WorkspaceNodeToggle(String),
+    WorkspaceNodeSelect(String),
+    WorkspaceNavigatorToggle,
+    WorkspaceNavigatorSearchToggle,
+    WorkspacePreviewToggle,
+    WorkspaceWordWrapToggle,
+    WorkspaceLineNumbersToggle,
+    WorkspaceEditorFindToggle,
+    WorkspaceEditorFindNext,
+    WorkspaceEditorFontIncrease,
+    WorkspaceEditorFontDecrease,
+    WorkspaceHistoryBack,
+    WorkspaceHistoryForward,
+    WorkspaceSearchSubmitted,
+    WorkspaceSearchMore,
+    WorkspaceSearchCancel,
+    WorkspaceSearchModeSelected(FilesSearchMode),
+    WorkspaceSearchMatchCaseToggle,
+    WorkspaceSearchWholeWordToggle,
+    WorkspaceSearchUseRegexToggle,
+    WorkspaceSearchClear,
+    WorkspaceFileNameSearchLoaded {
+        response: WorkspaceFileNameSearchResponse,
+        generation: u64,
+    },
+    WorkspaceFileNameSearchMoreLoaded {
+        response: WorkspaceFileNameSearchResponse,
+        generation: u64,
+    },
+    WorkspaceContentSearchLoaded {
+        response: WorkspaceSearchResponse,
+        generation: u64,
+    },
+    WorkspaceContentSearchMoreLoaded {
+        response: WorkspaceSearchResponse,
+        generation: u64,
+    },
+    WorkspaceSearchFailed {
+        message: String,
+        generation: u64,
+    },
+    WorkspaceOpOpen(FileOpKind),
+    WorkspaceOpTargetSelected(String),
+    WorkspaceOpSubmit,
+    WorkspaceOpCancel,
+    WorkspaceOpSucceeded {
+        path: Option<String>,
+    },
+    WorkspaceOpFailed(String),
+    WorkspaceFileLoaded(WorkspaceFileDocument),
+    WorkspaceFileReadFailed(String),
+    WorkspaceMediaLoaded {
+        path: String,
+        bytes: Vec<u8>,
+    },
+    WorkspaceMediaFailed(String),
+    WorkspaceEditorChanged,
+    WorkspaceEditorSave,
+    WorkspaceEditorSaved(WorkspaceFileDocument),
+    WorkspaceEditorSaveFailed(String),
+    WorkspaceEditorConflict(String),
+    WorkspaceEditorReload,
+    WorkspaceOutlineRequest(String),
+    WorkspaceOutlineLoaded {
+        path: String,
+        items: Vec<WorkspaceOutlineItem>,
+    },
+    WorkspaceOutlineFailed(String),
+    ChangesRefresh,
+    ChangesPreviewRetry,
+    ChangesPreviewToggle,
+    ChangesDiffLayoutSelected(DiffLayout),
+    ChangesLineNumbersToggle,
+    ChangesWordWrapToggle,
+    ChangesFontIncrease,
+    ChangesFontDecrease,
+    ChangesStatusLoaded {
+        snapshot: GitSnapshot,
+        generation: u64,
+    },
+    ChangesStatusFailed {
+        message: String,
+        generation: u64,
+    },
+    ChangesInitRepository,
+    ChangesInitSucceeded {
+        snapshot: GitSnapshot,
+        generation: u64,
+    },
+    ChangesInitFailed {
+        message: String,
+        generation: u64,
+    },
+    ChangesPreviewLoaded {
+        preview: WorkspaceChangePreview,
+        generation: u64,
+    },
+    ChangesPreviewFailed {
+        message: String,
+        generation: u64,
+    },
+    ChangesNavigatorToggle,
+    ChangesModeSelected(ChangesMode),
+    ChangesStatusFilterToggle(ChangeState),
+    ChangesNodeToggle(String),
+    ChangesNodeSelect(String),
+    ChangesExpandAll,
+    ChangesCollapseAll,
+    ChangesStageFile(String),
+    ChangesUnstageFile(String),
+    ChangesDiscardFileRequest(String),
+    ChangesDiscardFileConfirmed,
+    ChangesDiscardFileCancelled,
+    ChangesStageAll,
+    ChangesUnstageAll,
+    ChangesDiscardAllRequest,
+    ChangesDiscardAllConfirmed,
+    ChangesDiscardAllCancelled,
+    ChangesCommitDialogOpen,
+    ChangesCommitDialogClose,
+    ChangesCommitStageAllToggle,
+    ChangesCommitSubmit,
+    ChangesGitErrorDismiss,
+    ChangesOperationSucceeded {
+        snapshot: GitSnapshot,
+        operation: GitAction,
+        generation: u64,
+    },
+    ChangesOperationFailed {
+        message: String,
+        operation: GitAction,
+        generation: u64,
+    },
+    TerminalEnsureSession,
+    TerminalNewSession,
+    TerminalToggleNavigator,
+    TerminalToggleSelectorMenu,
+    TerminalSelectPreferredShell(String),
+    TerminalSelectPreferredWorkspace(String),
+    TerminalCloseAll,
+    TerminalToggleGroup(String),
+    TerminalNewSessionInGroup(Option<String>),
+    TerminalSelectSession(String),
+    TerminalCloseSession(String),
+    TerminalSessionCreated(TerminalSessionInfo),
+    TerminalCreateFailed(String),
+    TerminalPoll,
+    TerminalSnapshotLoaded(TerminalSnapshot),
+    TerminalSnapshotFailed(String),
+    TerminalInputSubmit,
+    TerminalInputSent,
+    TerminalInputFailed(String),
+    TerminalKill,
+    TerminalKillResult {
+        session_id: String,
+        ok: bool,
+    },
+    TerminalKillFailed {
+        session_id: String,
+        message: String,
+    },
+    SysmonCollapsedToggle,
+    SysmonPoll,
+    SysmonLoaded(SystemSnapshot),
+    SysmonFailed(String),
     EnvLoaded(EnvStatusResponse),
     EnvFailed(String),
     EnvStatusChanged {
@@ -75,6 +324,73 @@ pub enum Effect {
     PatchPreferences {
         patch: PreferencesPatch,
         refresh_env: bool,
+    },
+    PersistUiState(UiState),
+    FetchClipboard {
+        silent: bool,
+    },
+    ClipboardRemove(String),
+    ClipboardClear,
+    ClipboardWrite(String),
+    ClipboardUpdate {
+        id: String,
+        content: String,
+    },
+    FetchClipboardThumb(String),
+    FetchClipboardImage(String),
+    FetchSysmon,
+    FetchWorkspace,
+    WorkspaceOpen(String),
+    WorkspaceTree {
+        relative_path: Option<String>,
+    },
+    WorkspaceRead(String),
+    WorkspaceMedia(String),
+    WorkspaceSearch {
+        request: WorkspaceFileSearchRequest,
+        mode: FilesSearchMode,
+        generation: u64,
+    },
+    WorkspaceMutation(WorkspaceMutation),
+    WorkspaceOutline(String),
+    ChangesStatus {
+        workspace_path: String,
+        generation: u64,
+    },
+    ChangesInit {
+        workspace_path: String,
+        generation: u64,
+    },
+    ChangesPreview {
+        workspace_path: String,
+        relative_path: String,
+        generation: u64,
+    },
+    ChangesGit {
+        workspace_path: String,
+        action: GitAction,
+        generation: u64,
+    },
+    TerminalCreate {
+        shell: Option<String>,
+        cwd: Option<String>,
+        cols: u16,
+        rows: u16,
+    },
+    TerminalInput {
+        session_id: String,
+        data: String,
+    },
+    TerminalSnapshot {
+        session_id: String,
+    },
+    TerminalKill {
+        session_id: String,
+    },
+    WorkspaceSaveFile {
+        relative_path: String,
+        content: String,
+        expected_modified_at: i64,
     },
     SelectSource {
         dep: String,
@@ -106,6 +422,155 @@ fn preferences_patch(
         return Vec::new();
     }
     vec![Effect::PatchPreferences { patch, refresh_env }]
+}
+
+/// Write the current shell snapshot through the server-owned UI-state store.
+fn persist_ui(state: &mut AppState) -> Vec<Effect> {
+    if state.base_url.is_none() {
+        return Vec::new();
+    }
+    state.ui_state_revision = state.ui_state_revision.wrapping_add(1);
+    let mut snapshot = state.shell.snapshot();
+    snapshot.clipboard_scroll_y = state.clipboard.scroll_y;
+    snapshot.terminal = state.terminal.preferences();
+    vec![Effect::PersistUiState(UiState {
+        revision: state.ui_state_revision,
+        shell: serde_json::to_value(snapshot).ok(),
+    })]
+}
+
+/// Start a real Git status request for the current workspace. Returns `None`
+/// when there is no workspace, the server is offline, or an init request owns
+/// the current generation. The caller pushes the effect into its result.
+fn begin_changes_refresh(state: &mut AppState) -> Option<Effect> {
+    let workspace_path = state.files.current.as_ref()?.root_path.clone();
+    if state.base_url.is_none() || state.changes.init_busy {
+        return None;
+    }
+    let generation = state.changes.begin_status_request();
+    Some(Effect::ChangesStatus {
+        workspace_path,
+        generation,
+    })
+}
+
+fn begin_changes_preview(state: &mut AppState, keep_existing: bool) -> Option<Effect> {
+    let relative_path = state.changes.selected.clone()?;
+    let workspace_path = state.files.current.as_ref()?.root_path.clone();
+    state.base_url.as_ref()?;
+    let generation = state.changes.begin_preview_request(keep_existing);
+    Some(Effect::ChangesPreview {
+        workspace_path,
+        relative_path,
+        generation,
+    })
+}
+
+fn begin_changes_git(state: &mut AppState, action: GitAction) -> Vec<Effect> {
+    if state.changes.git_busy {
+        return Vec::new();
+    }
+    let Some(workspace_path) = state
+        .files
+        .current
+        .as_ref()
+        .map(|workspace| workspace.root_path.clone())
+    else {
+        return Vec::new();
+    };
+    if state.base_url.is_none() {
+        let message = i18n::t(state.language, "workspace.offline").to_string();
+        if matches!(&action, GitAction::Commit { .. }) {
+            state.changes.commit_error = Some(message);
+        } else {
+            state.changes.action_error = Some(message);
+        }
+        return Vec::new();
+    }
+    let generation = state.changes.begin_git_operation();
+    vec![Effect::ChangesGit {
+        workspace_path,
+        action,
+        generation,
+    }]
+}
+
+fn begin_terminal_create(state: &mut AppState) -> Vec<Effect> {
+    let preferred_workspace = state.terminal.preferred_workspace.clone();
+    begin_terminal_create_target(state, preferred_workspace.as_deref(), true)
+}
+
+fn begin_terminal_create_target(
+    state: &mut AppState,
+    workspace_id: Option<&str>,
+    fallback_current: bool,
+) -> Vec<Effect> {
+    if state.terminal.creating {
+        return Vec::new();
+    }
+    state.terminal.selector_menu_open = false;
+    state.terminal.auto_started = true;
+    if state.base_url.is_none() {
+        state.terminal.error = Some(i18n::t(state.language, "terminal.offline").to_string());
+        return Vec::new();
+    }
+    state.terminal.creating = true;
+    state.terminal.loading = true;
+    state.terminal.error = None;
+    state.terminal.next_poll_at = None;
+    let shell = state.terminal.preferred_shell.clone();
+    let cwd = workspace_id
+        .and_then(|id| {
+            state
+                .files
+                .workspaces
+                .iter()
+                .find(|workspace| workspace.id == id)
+        })
+        .or({
+            if fallback_current {
+                state.files.current.as_ref()
+            } else {
+                None
+            }
+        })
+        .map(|workspace| workspace.root_path.clone());
+    vec![Effect::TerminalCreate {
+        shell,
+        cwd,
+        cols: 48,
+        rows: 32,
+    }]
+}
+
+fn clipboard_thumb_effects(state: &mut AppState) -> Vec<Effect> {
+    if state.base_url.is_none() {
+        return Vec::new();
+    }
+    let ids: Vec<String> = state
+        .clipboard
+        .filtered_items()
+        .into_iter()
+        .take(state.clipboard.visible_count)
+        .filter(|item| {
+            item.kind == ClipboardKind::Image
+                && !state.clipboard.thumbnails.contains_key(&item.id)
+                && !state.clipboard.thumb_requested.contains(&item.id)
+        })
+        .map(|item| item.id)
+        .collect();
+    let mut effects = Vec::new();
+    for id in ids {
+        state.clipboard.thumb_requested.insert(id.clone());
+        effects.push(Effect::FetchClipboardThumb(id));
+    }
+    effects
+}
+
+fn decode_pixels(bytes: &[u8]) -> Option<rune::Pixels> {
+    let image = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let (width, height) = image.dimensions();
+    Some(rune::Pixels::from_rgba(width, height, image.into_raw()))
 }
 
 fn apply_env(state: &mut AppState, env: EnvStatusResponse, initial: bool) {
@@ -284,6 +749,116 @@ fn source_failure(state: &mut AppState, dep: &str, message: String) -> Vec<Effec
     effects
 }
 
+fn begin_file_read(
+    state: &mut AppState,
+    path: String,
+    record_history: bool,
+    history_index: Option<usize>,
+) -> Vec<Effect> {
+    let is_image = crate::kit::preview::is_image_path(&path);
+    state.files.selected = Some(path.clone());
+    state.files.action_error = None;
+    state.files.preview_mode = is_image;
+    state.files.reset_results();
+    state.files.pending_history_record = record_history;
+    state.files.pending_history_index = history_index;
+    if state.base_url.is_some() {
+        if is_image {
+            state.files.media_loading = true;
+            vec![Effect::WorkspaceMedia(path)]
+        } else {
+            state.files.document_loading = true;
+            vec![Effect::WorkspaceRead(path)]
+        }
+    } else {
+        if is_image {
+            state.files.media_error =
+                Some(i18n::t(state.language, "workspace.offline").to_string());
+        }
+        Vec::new()
+    }
+}
+
+fn search_excluded_paths(state: &AppState) -> Vec<String> {
+    state
+        .files
+        .search_exclude
+        .text
+        .split(|ch: char| ch == ',' || ch == ';' || ch.is_whitespace())
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn begin_navigation(
+    state: &mut AppState,
+    target: String,
+    record_history: bool,
+    history_index: Option<usize>,
+) -> Vec<Effect> {
+    if let Some(editor) = state.files.editor.as_ref() {
+        if editor.saving {
+            return Vec::new();
+        }
+        if editor.dirty {
+            if state.base_url.is_none() {
+                let message = i18n::t(state.language, "workspace.offline").to_string();
+                if let Some(editor) = state.files.editor.as_mut() {
+                    editor.error = Some(message);
+                }
+                return Vec::new();
+            }
+            let relative_path = editor.path.clone();
+            let content = editor.text.text.clone();
+            let expected_modified_at = editor.last_modified_at;
+            state.files.pending_open = Some(target);
+            state.files.pending_history_record = record_history;
+            state.files.pending_history_index = history_index;
+            if let Some(editor) = state.files.editor.as_mut() {
+                editor.saving = true;
+                editor.error = None;
+                editor.conflict = false;
+            }
+            return vec![Effect::WorkspaceSaveFile {
+                relative_path,
+                content,
+                expected_modified_at,
+            }];
+        }
+    }
+    begin_file_read(state, target, record_history, history_index)
+}
+
+fn finish_history_load(state: &mut AppState, loaded_path: &str) {
+    if state.files.pending_history_record {
+        let insert_at = match state.files.history_index {
+            Some(index)
+                if state
+                    .files
+                    .file_history
+                    .get(index)
+                    .is_some_and(|path| path == loaded_path) =>
+            {
+                None
+            }
+            Some(index) => Some((index + 1).min(state.files.file_history.len())),
+            None => Some(state.files.file_history.len()),
+        };
+        if let Some(index) = insert_at {
+            state.files.file_history.truncate(index);
+            state.files.file_history.push(loaded_path.to_string());
+            state.files.history_index = Some(state.files.file_history.len() - 1);
+        }
+    } else if let Some(index) = state.files.pending_history_index
+        && !state.files.file_history.is_empty()
+    {
+        state.files.history_index = Some(index.min(state.files.file_history.len() - 1));
+    }
+    state.files.pending_history_record = false;
+    state.files.pending_history_index = None;
+}
+
 fn update_server_event(state: &mut AppState, event: EventEnvelope) -> Vec<Effect> {
     match event.event_type.as_str() {
         "preferences.changed" => {
@@ -306,6 +881,42 @@ fn update_server_event(state: &mut AppState, event: EventEnvelope) -> Vec<Effect
                 && let Ok(task) = serde_json::from_value::<EnvTask>(task)
             {
                 return handle_task_update(state, task);
+            }
+        }
+        "clipboard.changed" => {
+            if state.base_url.is_some() {
+                return vec![Effect::FetchClipboard { silent: true }];
+            }
+        }
+        "workspace.file.changed" => {
+            if state.base_url.is_some() && state.files.current.is_some() {
+                if event
+                    .payload
+                    .get("operation")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("external")
+                    && let Some(path) = event
+                        .payload
+                        .get("path")
+                        .and_then(serde_json::Value::as_str)
+                    && let Some(editor) = state.files.editor.as_mut()
+                    && editor.path == path
+                {
+                    editor.external_change = true;
+                }
+                state.files.tree_loading = true;
+                let mut effects = vec![Effect::WorkspaceTree {
+                    relative_path: None,
+                }];
+                effects.extend(state.files.expanded.iter().cloned().map(|relative_path| {
+                    Effect::WorkspaceTree {
+                        relative_path: Some(relative_path),
+                    }
+                }));
+                if let Some(effect) = begin_changes_refresh(state) {
+                    effects.push(effect);
+                }
+                return effects;
             }
         }
         "server.status" => {
@@ -366,20 +977,1838 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::ToggleLeft => {
             state.shell.left_collapsed = !state.shell.left_collapsed;
-            Vec::new()
+            persist_ui(state)
         }
         Action::ToggleRight => {
             state.shell.right_collapsed = !state.shell.right_collapsed;
+            persist_ui(state)
+        }
+        Action::ToggleBoth => {
+            let both_collapsed = state.shell.left_collapsed && state.shell.right_collapsed;
+            state.shell.left_collapsed = !both_collapsed;
+            state.shell.right_collapsed = !both_collapsed;
+            persist_ui(state)
+        }
+        Action::TitleMenuToggle(menu) => {
+            state.shell.title_menu = if state.shell.title_menu == Some(menu) {
+                None
+            } else {
+                Some(menu)
+            };
             Vec::new()
         }
+        Action::TitleMenuHover(menu) => {
+            if state.shell.title_menu.is_some() {
+                state.shell.title_menu = Some(menu);
+            }
+            Vec::new()
+        }
+        Action::TitleMenuOpen(menu) => {
+            state.shell.title_menu = Some(menu);
+            Vec::new()
+        }
+        Action::CloseTitleMenu => {
+            state.shell.title_menu = None;
+            Vec::new()
+        }
+        Action::CenterTabAdd => {
+            let id = format!("center-{}", state.shell.next_center_tab);
+            state.shell.next_center_tab = state.shell.next_center_tab.wrapping_add(1);
+            state
+                .shell
+                .center_tabs
+                .push(crate::app::state::CenterTab::launcher(id.clone()));
+            state.shell.center_active_tab_id = Some(id);
+            persist_ui(state)
+        }
+        Action::CenterOpenTerminal => {
+            let session_id = state.terminal.session_id().map(ToOwned::to_owned);
+            let active_index = state
+                .shell
+                .center_active_tab_id
+                .as_deref()
+                .and_then(|active| {
+                    state
+                        .shell
+                        .center_tabs
+                        .iter()
+                        .position(|tab| tab.id == active)
+                });
+            match active_index {
+                Some(index) => {
+                    let kind = state.shell.center_tabs[index].kind;
+                    match kind {
+                        CenterTabKind::Launcher => {
+                            let tab = &mut state.shell.center_tabs[index];
+                            tab.kind = CenterTabKind::Terminal;
+                            tab.ref_id = session_id;
+                        }
+                        CenterTabKind::Terminal => {
+                            let tab = &mut state.shell.center_tabs[index];
+                            if tab.ref_id.is_none() {
+                                tab.ref_id = session_id;
+                            }
+                        }
+                        CenterTabKind::Browser => {
+                            let id = format!("center-{}", state.shell.next_center_tab);
+                            state.shell.next_center_tab =
+                                state.shell.next_center_tab.wrapping_add(1);
+                            state.shell.center_tabs.push(CenterTab {
+                                id: id.clone(),
+                                kind: CenterTabKind::Terminal,
+                                ref_id: session_id,
+                            });
+                            state.shell.center_active_tab_id = Some(id);
+                        }
+                    }
+                }
+                None => {
+                    let id = format!("center-{}", state.shell.next_center_tab);
+                    state.shell.next_center_tab = state.shell.next_center_tab.wrapping_add(1);
+                    state.shell.center_tabs.push(CenterTab {
+                        id: id.clone(),
+                        kind: CenterTabKind::Terminal,
+                        ref_id: session_id,
+                    });
+                    state.shell.center_active_tab_id = Some(id);
+                }
+            }
+            state.terminal.next_poll_at = None;
+            persist_ui(state)
+        }
+        Action::CenterTabSelect(id) => {
+            if state.shell.center_tabs.iter().any(|tab| tab.id == id) {
+                state.shell.center_active_tab_id = Some(id);
+            }
+            persist_ui(state)
+        }
+        Action::CenterTabClose(id) => {
+            let Some(index) = state.shell.center_tabs.iter().position(|tab| tab.id == id) else {
+                return Vec::new();
+            };
+            let was_active = state.shell.center_active_tab_id.as_deref() == Some(id.as_str());
+            state.shell.center_tabs.remove(index);
+            if state.shell.center_tabs.is_empty() {
+                let next_id = format!("center-{}", state.shell.next_center_tab);
+                state.shell.next_center_tab = state.shell.next_center_tab.wrapping_add(1);
+                state
+                    .shell
+                    .center_tabs
+                    .push(crate::app::state::CenterTab::launcher(next_id.clone()));
+                state.shell.center_active_tab_id = Some(next_id);
+            } else if was_active {
+                let next_index = index.min(state.shell.center_tabs.len() - 1);
+                state.shell.center_active_tab_id =
+                    Some(state.shell.center_tabs[next_index].id.clone());
+            }
+            persist_ui(state)
+        }
+        Action::CenterTabReorder { id, to_index } => {
+            let Some(from) = state.shell.center_tabs.iter().position(|tab| tab.id == id) else {
+                return Vec::new();
+            };
+            let to = to_index.min(state.shell.center_tabs.len().saturating_sub(1));
+            if from != to {
+                let tab = state.shell.center_tabs.remove(from);
+                state.shell.center_tabs.insert(to, tab);
+            }
+            persist_ui(state)
+        }
+        Action::ToolbarCollapsedToggle(tool) => {
+            let current = state.shell.toolbar_is_collapsed(tool);
+            state.shell.toolbar_collapsed.insert(tool, !current);
+            persist_ui(state)
+        }
+        Action::RightMaximizeToggle => {
+            state.shell.right_collapsed = false;
+            state.shell.right_maximized = !state.shell.right_maximized;
+            persist_ui(state)
+        }
+        Action::SettingsNavCollapsedToggle => {
+            state.shell.settings_nav_collapsed = !state.shell.settings_nav_collapsed;
+            persist_ui(state)
+        }
+        Action::SettingsSearchToggle => {
+            state.settings_search_open = !state.settings_search_open;
+            if !state.settings_search_open {
+                state.settings_search.text.clear();
+            }
+            Vec::new()
+        }
+        Action::ClipboardFetch { silent } => {
+            if state.base_url.is_none() {
+                state.clipboard.loaded = true;
+                state.clipboard.loading = false;
+                return Vec::new();
+            }
+            if !silent && !state.clipboard.loaded {
+                state.clipboard.loading = true;
+            }
+            state.clipboard.error = None;
+            vec![Effect::FetchClipboard { silent }]
+        }
+        Action::ClipboardLoaded(response) => {
+            state.clipboard.apply_response(response);
+            clipboard_thumb_effects(state)
+        }
+        Action::ClipboardFailed(message) => {
+            state.clipboard.loading = false;
+            state.clipboard.loaded = true;
+            state.clipboard.error = Some(message);
+            Vec::new()
+        }
+        Action::ClipboardSearchToggle => {
+            state.clipboard.search_open = !state.clipboard.search_open;
+            state.clipboard.reset_page();
+            state.clipboard.scroll_y = 0.0;
+            state.clipboard.scroll_restored = false;
+            clipboard_thumb_effects(state)
+        }
+        Action::ClipboardMatchCaseToggle => {
+            state.clipboard.match_case = !state.clipboard.match_case;
+            state.clipboard.reset_page();
+            state.clipboard.scroll_y = 0.0;
+            state.clipboard.scroll_restored = false;
+            clipboard_thumb_effects(state)
+        }
+        Action::ClipboardWholeWordToggle => {
+            state.clipboard.whole_word = !state.clipboard.whole_word;
+            state.clipboard.reset_page();
+            state.clipboard.scroll_y = 0.0;
+            state.clipboard.scroll_restored = false;
+            clipboard_thumb_effects(state)
+        }
+        Action::ClipboardUseRegexToggle => {
+            state.clipboard.use_regex = !state.clipboard.use_regex;
+            state.clipboard.reset_page();
+            state.clipboard.scroll_y = 0.0;
+            state.clipboard.scroll_restored = false;
+            clipboard_thumb_effects(state)
+        }
+        Action::ClipboardKindMenuToggle => {
+            state.clipboard.kind_menu_open = !state.clipboard.kind_menu_open;
+            Vec::new()
+        }
+        Action::ClipboardKindSelected(kind) => {
+            state.clipboard.kind_filter = kind;
+            state.clipboard.kind_menu_open = false;
+            state.clipboard.reset_page();
+            state.clipboard.scroll_y = 0.0;
+            state.clipboard.scroll_restored = false;
+            clipboard_thumb_effects(state)
+        }
+        Action::ClipboardShowMore => {
+            state.clipboard.visible_count = state
+                .clipboard
+                .visible_count
+                .saturating_add(crate::features::clipboard::PAGE_SIZE);
+            clipboard_thumb_effects(state)
+        }
+        Action::ClipboardClearRequested => {
+            state.clipboard.confirm_clear = true;
+            Vec::new()
+        }
+        Action::ClipboardClearDismissed => {
+            state.clipboard.confirm_clear = false;
+            Vec::new()
+        }
+        Action::ClipboardClearConfirmed => {
+            state.clipboard.confirm_clear = false;
+            if state.base_url.is_none() {
+                return Vec::new();
+            }
+            if !state.clipboard.has_active_filter() {
+                vec![Effect::ClipboardClear]
+            } else {
+                state
+                    .clipboard
+                    .filtered_items()
+                    .into_iter()
+                    .map(|item| Effect::ClipboardRemove(item.id))
+                    .collect()
+            }
+        }
+        Action::ClipboardRemove(id) => {
+            if state.base_url.is_some() {
+                vec![Effect::ClipboardRemove(id)]
+            } else {
+                Vec::new()
+            }
+        }
+        Action::ClipboardWrite(id) => {
+            if state.base_url.is_some() {
+                vec![Effect::ClipboardWrite(id)]
+            } else {
+                Vec::new()
+            }
+        }
+        Action::ClipboardViewerOpen(id) => {
+            state.clipboard.viewer_id = Some(id.clone());
+            state.clipboard.edit_id = None;
+            state.clipboard.action_error = None;
+            state.clipboard.image_zoom = 1.0;
+            if state.base_url.is_some()
+                && state
+                    .clipboard
+                    .items
+                    .iter()
+                    .find(|item| item.id == id)
+                    .is_some_and(|item| item.kind == ClipboardKind::Image)
+                && !state.clipboard.full_images.contains_key(&id)
+            {
+                vec![Effect::FetchClipboardImage(id)]
+            } else {
+                Vec::new()
+            }
+        }
+        Action::ClipboardViewerClose => {
+            state.clipboard.viewer_id = None;
+            state.clipboard.edit_id = None;
+            state.clipboard.action_error = None;
+            Vec::new()
+        }
+        Action::ClipboardEditStart(id) => {
+            if let Some(item) = state.clipboard.items.iter().find(|item| item.id == id)
+                && matches!(item.kind, ClipboardKind::Text | ClipboardKind::Html)
+            {
+                state.clipboard.edit_id = Some(id);
+                state.clipboard.edit_draft =
+                    rune::TextEdit::new(item.content.clone().unwrap_or_default());
+            }
+            Vec::new()
+        }
+        Action::ClipboardEditSave => {
+            let Some(id) = state.clipboard.edit_id.clone() else {
+                return Vec::new();
+            };
+            if state.base_url.is_none() {
+                return Vec::new();
+            }
+            let content = state.clipboard.edit_draft.text.clone();
+            vec![Effect::ClipboardUpdate { id, content }]
+        }
+        Action::ClipboardEditCancel => {
+            state.clipboard.edit_id = None;
+            state.clipboard.edit_draft = rune::TextEdit::new("");
+            Vec::new()
+        }
+        Action::ClipboardEditUndo => {
+            state.clipboard.edit_draft.undo();
+            Vec::new()
+        }
+        Action::ClipboardActionFailed(message) => {
+            state.clipboard.loading = false;
+            state.clipboard.action_error = Some(message.clone());
+            toast(state, ToastKind::Error, message);
+            Vec::new()
+        }
+        Action::ClipboardThumbLoaded { id, bytes } => {
+            state.clipboard.thumb_requested.remove(&id);
+            if let Some(pixels) = decode_pixels(&bytes) {
+                state.clipboard.thumbnails.insert(id, pixels);
+            }
+            Vec::new()
+        }
+        Action::ClipboardThumbFailed { id } => {
+            state.clipboard.thumb_requested.remove(&id);
+            Vec::new()
+        }
+        Action::ClipboardImageLoaded { id, bytes } => {
+            if let Some(pixels) = decode_pixels(&bytes) {
+                state.clipboard.full_images.insert(id, pixels);
+                state.clipboard.action_error = None;
+            } else {
+                state.clipboard.action_error =
+                    Some(i18n::t(state.language, "clipboard.imageDecodeFailed").to_string());
+            }
+            Vec::new()
+        }
+        Action::ClipboardImageFailed(message) => {
+            state.clipboard.action_error = Some(message);
+            Vec::new()
+        }
+        Action::ClipboardImageZoomIn => {
+            state.clipboard.image_zoom = (state.clipboard.image_zoom * 1.25).min(5.0);
+            Vec::new()
+        }
+        Action::ClipboardImageZoomOut => {
+            state.clipboard.image_zoom = (state.clipboard.image_zoom / 1.25).max(0.25);
+            Vec::new()
+        }
+        Action::ClipboardImageZoomReset => {
+            state.clipboard.image_zoom = 1.0;
+            Vec::new()
+        }
+        Action::SysmonCollapsedToggle => {
+            state.shell.sysmon_collapsed = !state.shell.sysmon_collapsed;
+            state.sysmon.next_due = None;
+            persist_ui(state)
+        }
+        Action::SysmonPoll => {
+            if state.base_url.is_none() {
+                return Vec::new();
+            }
+            if state.sysmon.snapshot.is_none() {
+                state.sysmon.loading = true;
+            }
+            vec![Effect::FetchSysmon]
+        }
+        Action::SysmonLoaded(snapshot) => {
+            state.sysmon.snapshot = Some(snapshot);
+            state.sysmon.loading = false;
+            state.sysmon.error = None;
+            Vec::new()
+        }
+        Action::SysmonFailed(message) => {
+            state.sysmon.loading = false;
+            state.sysmon.error = Some(message);
+            Vec::new()
+        }
+        Action::WorkspaceLoaded(current) => {
+            state.files.current = current;
+            state.files.loaded = true;
+            state.files.loading = false;
+            state.files.opening = false;
+            state.files.error = None;
+            state.changes.reset_for_workspace();
+            state.files.reset_workspace_content();
+            let mut effects = Vec::new();
+            if state.files.current.is_some() && state.base_url.is_some() {
+                state.files.tree_loading = true;
+                effects.push(Effect::WorkspaceTree {
+                    relative_path: None,
+                });
+                if let Some(effect) = begin_changes_refresh(state) {
+                    effects.push(effect);
+                }
+            } else {
+                state.files.tree_loading = false;
+            }
+            effects
+        }
+        Action::WorkspaceListLoaded(workspaces) => {
+            state.files.workspaces = workspaces;
+            Vec::new()
+        }
+        Action::WorkspaceFailed(message) => {
+            state.files.opening = false;
+            state.files.loading = false;
+            state.files.error = Some(message);
+            Vec::new()
+        }
+        Action::WorkspaceOpen(path) => {
+            if state.base_url.is_none() {
+                state.files.error = Some(i18n::t(state.language, "workspace.offline").to_string());
+                return Vec::new();
+            }
+            state.files.opening = true;
+            state.files.error = None;
+            vec![Effect::WorkspaceOpen(path)]
+        }
+        Action::WorkspaceRefresh => {
+            if state.base_url.is_none() {
+                return Vec::new();
+            }
+            state.files.loading = true;
+            state.files.error = None;
+            vec![Effect::FetchWorkspace]
+        }
+        Action::WorkspaceTreeFetch { relative_path } => {
+            if state.base_url.is_none() {
+                return Vec::new();
+            }
+            state.files.tree_loading = true;
+            state.files.tree_error = None;
+            vec![Effect::WorkspaceTree { relative_path }]
+        }
+        Action::WorkspaceTreeLoaded {
+            relative_path,
+            response,
+        } => {
+            state.files.apply_tree_response(relative_path, response);
+            Vec::new()
+        }
+        Action::WorkspaceTreeFailed {
+            relative_path,
+            message,
+        } => {
+            state.files.tree_loading = false;
+            if let Some(path) = relative_path {
+                state.files.expanded.remove(&path);
+            }
+            state.files.tree_error = Some(message);
+            Vec::new()
+        }
+        Action::WorkspaceNodeToggle(path) => {
+            let needs_fetch = state.files.toggle_directory(&path);
+            if needs_fetch && state.base_url.is_some() {
+                state.files.tree_loading = true;
+                state.files.tree_error = None;
+                vec![Effect::WorkspaceTree {
+                    relative_path: Some(path),
+                }]
+            } else {
+                Vec::new()
+            }
+        }
+        Action::WorkspaceNodeSelect(path) => begin_navigation(state, path, true, None),
+        Action::WorkspaceNavigatorToggle => {
+            state.files.navigator_collapsed = !state.files.navigator_collapsed;
+            Vec::new()
+        }
+        Action::WorkspaceNavigatorSearchToggle => {
+            state.files.navigator_mode = match state.files.navigator_mode {
+                FilesNavigatorMode::Tree => FilesNavigatorMode::Search,
+                FilesNavigatorMode::Search => FilesNavigatorMode::Tree,
+            };
+            Vec::new()
+        }
+        Action::WorkspacePreviewToggle => {
+            if state.files.media_preview.is_some() || state.files.media_loading {
+                return Vec::new();
+            }
+            state.files.preview_mode = !state.files.preview_mode;
+            Vec::new()
+        }
+        Action::WorkspaceWordWrapToggle => {
+            if let Some(editor) = state.files.editor.as_mut() {
+                editor.word_wrap = !editor.word_wrap;
+            }
+            Vec::new()
+        }
+        Action::WorkspaceLineNumbersToggle => {
+            if let Some(editor) = state.files.editor.as_mut() {
+                editor.show_line_numbers = !editor.show_line_numbers;
+            }
+            Vec::new()
+        }
+        Action::WorkspaceEditorFindToggle => {
+            if let Some(editor) = state.files.editor.as_mut() {
+                editor.find_open = !editor.find_open;
+            }
+            Vec::new()
+        }
+        Action::WorkspaceEditorFindNext => {
+            let Some(editor) = state.files.editor.as_mut() else {
+                return Vec::new();
+            };
+            let query = editor.find_query.text.trim().to_lowercase();
+            if query.is_empty() {
+                return Vec::new();
+            }
+            let found = {
+                let lower = editor.text.text.to_lowercase();
+                let (_, focus) = editor.text.range();
+                let mut start = focus.min(lower.len());
+                while start > 0 && !lower.is_char_boundary(start) {
+                    start -= 1;
+                }
+                lower
+                    .get(start..)
+                    .and_then(|rest| rest.find(&query).map(|index| start + index))
+                    .or_else(|| lower.find(&query))
+            };
+            if let Some(start) = found {
+                let end = start + query.len();
+                if editor.text.text.is_char_boundary(start)
+                    && editor.text.text.is_char_boundary(end)
+                {
+                    editor.text.set_selection(start, end);
+                }
+            }
+            Vec::new()
+        }
+        Action::WorkspaceEditorFontIncrease => {
+            if let Some(editor) = state.files.editor.as_mut() {
+                editor.font_size = (editor.font_size + 1.0).clamp(9.0, 24.0);
+            }
+            Vec::new()
+        }
+        Action::WorkspaceEditorFontDecrease => {
+            if let Some(editor) = state.files.editor.as_mut() {
+                editor.font_size = (editor.font_size - 1.0).clamp(9.0, 24.0);
+            }
+            Vec::new()
+        }
+        Action::WorkspaceHistoryBack => {
+            let current = state.files.history_index.unwrap_or(0);
+            if current == 0 || state.files.file_history.is_empty() {
+                return Vec::new();
+            }
+            let target_index = current - 1;
+            let Some(path) = state.files.file_history.get(target_index).cloned() else {
+                return Vec::new();
+            };
+            begin_navigation(state, path, false, Some(target_index))
+        }
+        Action::WorkspaceHistoryForward => {
+            let Some(current) = state.files.history_index else {
+                return Vec::new();
+            };
+            let target_index = current + 1;
+            let Some(path) = state.files.file_history.get(target_index).cloned() else {
+                return Vec::new();
+            };
+            begin_navigation(state, path, false, Some(target_index))
+        }
+        Action::WorkspaceSearchSubmitted => {
+            state.files.search_generation = state.files.search_generation.wrapping_add(1);
+            let generation = state.files.search_generation;
+            let query = state.files.search.text.trim().to_string();
+            if query.is_empty() {
+                state.files.name_hits = None;
+                state.files.content_hits = None;
+                state.files.search_error = None;
+                state.files.search_loading = false;
+                return Vec::new();
+            }
+            if state.base_url.is_none() {
+                state.files.search_error =
+                    Some(i18n::t(state.language, "workspace.offline").to_string());
+                return Vec::new();
+            }
+            state.files.search_loading = true;
+            state.files.search_error = None;
+            state.files.name_hits = None;
+            state.files.content_hits = None;
+            state.files.outline = None;
+            let mode = state.files.search_mode;
+            let request = WorkspaceFileSearchRequest {
+                query,
+                excluded_paths: search_excluded_paths(state),
+                match_case: state.files.search_match_case,
+                whole_word: state.files.search_whole_word,
+                use_regex: state.files.search_use_regex,
+                offset: None,
+                limit: None,
+                workspace_path: None,
+            };
+            vec![Effect::WorkspaceSearch {
+                request,
+                mode,
+                generation,
+            }]
+        }
+        Action::WorkspaceSearchMore => {
+            let query = state.files.search.text.trim().to_string();
+            if query.is_empty() || state.files.search_loading {
+                return Vec::new();
+            }
+            let mode = state.files.search_mode;
+            let offset = match mode {
+                FilesSearchMode::FileNames => match &state.files.name_hits {
+                    Some(response) if response.has_more => response.hits.len(),
+                    _ => return Vec::new(),
+                },
+                FilesSearchMode::Content => match &state.files.content_hits {
+                    Some(response) if response.has_more => response.hits.len(),
+                    _ => return Vec::new(),
+                },
+            };
+            if state.base_url.is_none() {
+                state.files.search_error =
+                    Some(i18n::t(state.language, "workspace.offline").to_string());
+                return Vec::new();
+            }
+            state.files.search_loading = true;
+            state.files.search_error = None;
+            let request = WorkspaceFileSearchRequest {
+                query,
+                excluded_paths: search_excluded_paths(state),
+                match_case: state.files.search_match_case,
+                whole_word: state.files.search_whole_word,
+                use_regex: state.files.search_use_regex,
+                offset: Some(offset),
+                limit: None,
+                workspace_path: None,
+            };
+            vec![Effect::WorkspaceSearch {
+                request,
+                mode,
+                generation: state.files.search_generation,
+            }]
+        }
+        Action::WorkspaceSearchCancel => {
+            state.files.search_generation = state.files.search_generation.wrapping_add(1);
+            state.files.search_loading = false;
+            state.files.name_hits = None;
+            state.files.content_hits = None;
+            state.files.search_error = None;
+            Vec::new()
+        }
+        Action::WorkspaceSearchModeSelected(mode) => {
+            state.files.search_mode = mode;
+            state.files.name_hits = None;
+            state.files.content_hits = None;
+            state.files.search_error = None;
+            state.files.search_loading = false;
+            Vec::new()
+        }
+        Action::WorkspaceSearchMatchCaseToggle => {
+            state.files.search_match_case = !state.files.search_match_case;
+            state.files.name_hits = None;
+            state.files.content_hits = None;
+            state.files.search_error = None;
+            Vec::new()
+        }
+        Action::WorkspaceSearchWholeWordToggle => {
+            state.files.search_whole_word = !state.files.search_whole_word;
+            state.files.name_hits = None;
+            state.files.content_hits = None;
+            state.files.search_error = None;
+            Vec::new()
+        }
+        Action::WorkspaceSearchUseRegexToggle => {
+            state.files.search_use_regex = !state.files.search_use_regex;
+            state.files.name_hits = None;
+            state.files.content_hits = None;
+            state.files.search_error = None;
+            Vec::new()
+        }
+        Action::WorkspaceSearchClear => {
+            state.files.name_hits = None;
+            state.files.content_hits = None;
+            state.files.search_error = None;
+            state.files.search_loading = false;
+            Vec::new()
+        }
+        Action::WorkspaceFileNameSearchLoaded {
+            response,
+            generation,
+        } => {
+            if generation != state.files.search_generation {
+                return Vec::new();
+            }
+            state.files.name_hits = Some(response);
+            state.files.content_hits = None;
+            state.files.search_loading = false;
+            state.files.search_error = None;
+            Vec::new()
+        }
+        Action::WorkspaceFileNameSearchMoreLoaded {
+            response,
+            generation,
+        } => {
+            if generation != state.files.search_generation {
+                return Vec::new();
+            }
+            if let Some(existing) = state.files.name_hits.as_mut() {
+                existing.hits.extend(response.hits);
+                existing.has_more = response.has_more;
+            } else {
+                state.files.name_hits = Some(response);
+            }
+            state.files.content_hits = None;
+            state.files.search_loading = false;
+            state.files.search_error = None;
+            Vec::new()
+        }
+        Action::WorkspaceContentSearchLoaded {
+            response,
+            generation,
+        } => {
+            if generation != state.files.search_generation {
+                return Vec::new();
+            }
+            state.files.content_hits = Some(response);
+            state.files.name_hits = None;
+            state.files.search_loading = false;
+            state.files.search_error = None;
+            Vec::new()
+        }
+        Action::WorkspaceContentSearchMoreLoaded {
+            response,
+            generation,
+        } => {
+            if generation != state.files.search_generation {
+                return Vec::new();
+            }
+            if let Some(existing) = state.files.content_hits.as_mut() {
+                existing.hits.extend(response.hits);
+                existing.has_more = response.has_more;
+            } else {
+                state.files.content_hits = Some(response);
+            }
+            state.files.name_hits = None;
+            state.files.search_loading = false;
+            state.files.search_error = None;
+            Vec::new()
+        }
+        Action::WorkspaceSearchFailed {
+            message,
+            generation,
+        } => {
+            if generation != state.files.search_generation {
+                return Vec::new();
+            }
+            state.files.search_loading = false;
+            state.files.search_error = Some(message);
+            Vec::new()
+        }
+        Action::WorkspaceOpOpen(kind) => {
+            if state
+                .files
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.dirty || editor.saving)
+            {
+                state.files.action_error =
+                    Some(i18n::t(state.language, "workspace.saveBeforeOp").to_string());
+                return Vec::new();
+            }
+            match state.files.open_op(kind) {
+                Ok(()) => {}
+                Err(key) => {
+                    state.files.action_error = Some(i18n::t(state.language, key).to_string());
+                }
+            }
+            Vec::new()
+        }
+        Action::WorkspaceOpTargetSelected(id) => {
+            if let Some(form) = state.files.op.as_mut() {
+                form.target_workspace_id = Some(id);
+            }
+            Vec::new()
+        }
+        Action::WorkspaceOpSubmit => {
+            if state.files.op_busy {
+                return Vec::new();
+            }
+            let mutation = match state.files.pending_mutation() {
+                Ok(mutation) => mutation,
+                Err(key) => {
+                    let message = i18n::t(state.language, key).to_string();
+                    if let Some(form) = state.files.op.as_mut() {
+                        form.error = Some(message);
+                    } else {
+                        state.files.action_error = Some(message);
+                    }
+                    return Vec::new();
+                }
+            };
+            if state.base_url.is_none() {
+                let message = i18n::t(state.language, "workspace.offline").to_string();
+                if let Some(form) = state.files.op.as_mut() {
+                    form.error = Some(message);
+                } else {
+                    state.files.action_error = Some(message);
+                }
+                return Vec::new();
+            }
+            state.files.op_busy = true;
+            state.files.action_error = None;
+            if let Some(form) = state.files.op.as_mut() {
+                form.error = None;
+            }
+            vec![Effect::WorkspaceMutation(mutation)]
+        }
+        Action::WorkspaceOpCancel => {
+            state.files.op = None;
+            state.files.op_busy = false;
+            Vec::new()
+        }
+        Action::WorkspaceOpSucceeded { path } => {
+            state.files.op = None;
+            state.files.op_busy = false;
+            state.files.action_error = None;
+            if let Some(path) = path {
+                state.files.selected = Some(path);
+            }
+            state.files.document = None;
+            state.files.document_error = None;
+            state.files.editor = None;
+            state.files.pending_open = None;
+            state.files.outline = None;
+            state.files.name_hits = None;
+            state.files.content_hits = None;
+            toast(
+                state,
+                ToastKind::Success,
+                i18n::t(state.language, "workspace.opSuccess"),
+            );
+            vec![Effect::FetchWorkspace]
+        }
+        Action::WorkspaceOpFailed(message) => {
+            state.files.op_busy = false;
+            if let Some(form) = state.files.op.as_mut() {
+                form.error = Some(message);
+            } else {
+                state.files.action_error = Some(message);
+            }
+            Vec::new()
+        }
+        Action::WorkspaceFileLoaded(document) => {
+            let loaded_path = document.path.clone();
+            finish_history_load(state, &loaded_path);
+            state.files.editor = Some(FileEditor::from_document(&document));
+            state.files.pending_open = None;
+            state.files.document = Some(document);
+            state.files.document_loading = false;
+            state.files.document_error = None;
+            Vec::new()
+        }
+        Action::WorkspaceFileReadFailed(message) => {
+            state.files.document_loading = false;
+            state.files.document = None;
+            state.files.editor = None;
+            state.files.pending_open = None;
+            state.files.pending_history_record = false;
+            state.files.pending_history_index = None;
+            state.files.document_error = Some(message);
+            Vec::new()
+        }
+        Action::WorkspaceMediaLoaded { path, bytes } => {
+            finish_history_load(state, &path);
+            state.files.pending_open = None;
+            state.files.media_loading = false;
+            state.files.document = None;
+            state.files.editor = None;
+            state.files.document_error = None;
+            state.files.outline = None;
+            state.files.preview_mode = true;
+            match decode_pixels(&bytes) {
+                Some(pixels) => {
+                    state.files.media_preview = Some((path, pixels));
+                    state.files.media_error = None;
+                }
+                None => {
+                    state.files.media_preview = None;
+                    state.files.media_error =
+                        Some(i18n::t(state.language, "workspace.imageDecodeFailed").to_string());
+                }
+            }
+            Vec::new()
+        }
+        Action::WorkspaceMediaFailed(message) => {
+            state.files.media_loading = false;
+            state.files.media_preview = None;
+            state.files.media_error = Some(message);
+            state.files.pending_history_record = false;
+            state.files.pending_history_index = None;
+            Vec::new()
+        }
+        Action::WorkspaceEditorChanged => {
+            if let Some(editor) = state.files.editor.as_mut() {
+                editor.refresh_dirty();
+            }
+            Vec::new()
+        }
+        Action::WorkspaceEditorSave => {
+            let Some(editor) = state.files.editor.as_ref() else {
+                return Vec::new();
+            };
+            if editor.saving || !editor.dirty {
+                return Vec::new();
+            }
+            if state.base_url.is_none() {
+                let message = i18n::t(state.language, "workspace.offline").to_string();
+                if let Some(editor) = state.files.editor.as_mut() {
+                    editor.error = Some(message);
+                }
+                return Vec::new();
+            }
+            let relative_path = editor.path.clone();
+            let content = editor.text.text.clone();
+            let expected_modified_at = editor.last_modified_at;
+            if let Some(editor) = state.files.editor.as_mut() {
+                editor.saving = true;
+                editor.error = None;
+                editor.conflict = false;
+            }
+            vec![Effect::WorkspaceSaveFile {
+                relative_path,
+                content,
+                expected_modified_at,
+            }]
+        }
+        Action::WorkspaceEditorSaved(document) => {
+            let pending = state.files.pending_open.take();
+            let pending_history_record = state.files.pending_history_record;
+            let pending_history_index = state.files.pending_history_index;
+            if let Some(editor) = state.files.editor.as_mut() {
+                editor.original = document.content.clone();
+                editor.last_modified_at = document.last_modified_at;
+                editor.dirty = editor.text.text != editor.original;
+                editor.saving = false;
+                editor.error = None;
+                editor.conflict = false;
+                editor.external_change = false;
+            }
+            state.files.document = Some(document);
+            state.files.document_loading = false;
+            state.files.document_error = None;
+            let changes_effect = begin_changes_refresh(state);
+            if let Some(path) = pending {
+                let mut effects =
+                    begin_file_read(state, path, pending_history_record, pending_history_index);
+                if let Some(effect) = changes_effect {
+                    effects.push(effect);
+                }
+                return effects;
+            }
+            toast(
+                state,
+                ToastKind::Success,
+                i18n::t(state.language, "workspace.saveSuccess"),
+            );
+            changes_effect.into_iter().collect()
+        }
+        Action::WorkspaceEditorSaveFailed(message) => {
+            state.files.pending_open = None;
+            state.files.pending_history_record = false;
+            state.files.pending_history_index = None;
+            if let Some(editor) = state.files.editor.as_mut() {
+                editor.saving = false;
+                editor.error = Some(message);
+                editor.conflict = false;
+            }
+            Vec::new()
+        }
+        Action::WorkspaceEditorConflict(message) => {
+            state.files.pending_open = None;
+            state.files.pending_history_record = false;
+            state.files.pending_history_index = None;
+            if let Some(editor) = state.files.editor.as_mut() {
+                editor.saving = false;
+                editor.error = Some(message);
+                editor.conflict = true;
+                editor.external_change = true;
+            }
+            Vec::new()
+        }
+        Action::WorkspaceEditorReload => {
+            if let Some(editor) = state.files.editor.as_ref() {
+                let path = editor.path.clone();
+                return begin_file_read(state, path, false, None);
+            }
+            Vec::new()
+        }
+        Action::WorkspaceOutlineRequest(path) => {
+            if state.base_url.is_none() {
+                state.files.outline_error =
+                    Some(i18n::t(state.language, "workspace.offline").to_string());
+                return Vec::new();
+            }
+            state.files.outline_loading = true;
+            state.files.outline_error = None;
+            state.files.outline = None;
+            state.files.name_hits = None;
+            state.files.content_hits = None;
+            state.files.search_error = None;
+            vec![Effect::WorkspaceOutline(path)]
+        }
+        Action::WorkspaceOutlineLoaded { path, items } => {
+            state.files.outline = Some((path, items));
+            state.files.outline_loading = false;
+            state.files.outline_error = None;
+            Vec::new()
+        }
+        Action::WorkspaceOutlineFailed(message) => {
+            state.files.outline_loading = false;
+            state.files.outline = None;
+            state.files.outline_error = Some(message);
+            Vec::new()
+        }
+        Action::ChangesRefresh => {
+            if state.changes.init_busy || state.changes.git_busy || state.files.current.is_none() {
+                return Vec::new();
+            }
+            if state.base_url.is_none() {
+                state.changes.loading = false;
+                state.changes.refreshing = false;
+                state.changes.error =
+                    Some(i18n::t(state.language, "workspace.offline").to_string());
+                return Vec::new();
+            }
+            begin_changes_refresh(state).into_iter().collect()
+        }
+        Action::ChangesStatusLoaded {
+            snapshot,
+            generation,
+        } => {
+            let applied = state.changes.apply_status(snapshot, generation);
+            if applied
+                && state.changes.selected.is_some()
+                && state.base_url.is_some()
+                && state
+                    .changes
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|snapshot| snapshot.is_repo)
+            {
+                return begin_changes_preview(state, true).into_iter().collect();
+            }
+            Vec::new()
+        }
+        Action::ChangesStatusFailed {
+            message,
+            generation,
+        } => {
+            state.changes.apply_status_error(message, generation);
+            Vec::new()
+        }
+        Action::ChangesInitRepository => {
+            if state.changes.init_busy
+                || !state
+                    .changes
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|snapshot| !snapshot.is_repo)
+            {
+                return Vec::new();
+            }
+            let Some(workspace_path) = state
+                .files
+                .current
+                .as_ref()
+                .map(|workspace| workspace.root_path.clone())
+            else {
+                return Vec::new();
+            };
+            if state.base_url.is_none() {
+                state.changes.init_error =
+                    Some(i18n::t(state.language, "workspace.offline").to_string());
+                return Vec::new();
+            }
+            let generation = state.changes.begin_init_request();
+            vec![Effect::ChangesInit {
+                workspace_path,
+                generation,
+            }]
+        }
+        Action::ChangesInitSucceeded {
+            snapshot,
+            generation,
+        } => {
+            state.changes.apply_init_result(snapshot, generation);
+            Vec::new()
+        }
+        Action::ChangesInitFailed {
+            message,
+            generation,
+        } => {
+            state.changes.apply_init_error(message, generation);
+            Vec::new()
+        }
+        Action::ChangesPreviewLoaded {
+            preview,
+            generation,
+        } => {
+            state.changes.apply_preview(preview, generation);
+            Vec::new()
+        }
+        Action::ChangesPreviewFailed {
+            message,
+            generation,
+        } => {
+            state.changes.apply_preview_error(message, generation);
+            Vec::new()
+        }
+        Action::ChangesPreviewRetry => {
+            if state.changes.selected.is_none() {
+                return Vec::new();
+            }
+            if state.base_url.is_none() {
+                state.changes.preview_loading = false;
+                state.changes.preview_error =
+                    Some(i18n::t(state.language, "workspace.offline").to_string());
+                return Vec::new();
+            }
+            begin_changes_preview(state, true).into_iter().collect()
+        }
+        Action::ChangesPreviewToggle => {
+            if state.changes.preview.is_some() {
+                state.changes.preview_mode = !state.changes.preview_mode;
+            }
+            Vec::new()
+        }
+        Action::ChangesDiffLayoutSelected(layout) => {
+            state.changes.diff_layout = layout;
+            Vec::new()
+        }
+        Action::ChangesLineNumbersToggle => {
+            state.changes.line_numbers = !state.changes.line_numbers;
+            Vec::new()
+        }
+        Action::ChangesWordWrapToggle => {
+            state.changes.word_wrap = !state.changes.word_wrap;
+            Vec::new()
+        }
+        Action::ChangesFontIncrease => {
+            state.changes.font_size = (state.changes.font_size + 1.0).min(24.0);
+            Vec::new()
+        }
+        Action::ChangesFontDecrease => {
+            state.changes.font_size = (state.changes.font_size - 1.0).max(9.0);
+            Vec::new()
+        }
+        Action::ChangesNavigatorToggle => {
+            state.changes.navigator_collapsed = !state.changes.navigator_collapsed;
+            Vec::new()
+        }
+        Action::ChangesModeSelected(mode) => {
+            state.changes.mode = mode;
+            Vec::new()
+        }
+        Action::ChangesStatusFilterToggle(filter) => {
+            state.changes.toggle_filter(filter);
+            Vec::new()
+        }
+        Action::ChangesNodeToggle(path) => {
+            let is_directory = state.changes.directory_paths().contains(&path);
+            state.changes.toggle_node(&path, is_directory);
+            Vec::new()
+        }
+        Action::ChangesNodeSelect(path) => {
+            if state
+                .changes
+                .entries()
+                .iter()
+                .any(|entry| entry.path == path)
+            {
+                state.changes.select_file(path);
+                if state.base_url.is_none() {
+                    state.changes.preview_error =
+                        Some(i18n::t(state.language, "workspace.offline").to_string());
+                    return Vec::new();
+                }
+                return begin_changes_preview(state, false).into_iter().collect();
+            }
+            Vec::new()
+        }
+        Action::ChangesExpandAll => {
+            state.changes.expanded = state.changes.directory_paths();
+            Vec::new()
+        }
+        Action::ChangesCollapseAll => {
+            state.changes.expanded.clear();
+            Vec::new()
+        }
+        Action::ChangesStageFile(path) => {
+            if state.changes.git_busy
+                || !state
+                    .changes
+                    .entries()
+                    .iter()
+                    .any(|entry| entry.path == path)
+            {
+                return Vec::new();
+            }
+            begin_changes_git(
+                state,
+                GitAction::StageFile {
+                    relative_path: path,
+                },
+            )
+        }
+        Action::ChangesUnstageFile(path) => {
+            if state.changes.git_busy
+                || !state
+                    .changes
+                    .entries()
+                    .iter()
+                    .any(|entry| entry.path == path)
+            {
+                return Vec::new();
+            }
+            begin_changes_git(
+                state,
+                GitAction::UnstageFile {
+                    relative_path: path,
+                },
+            )
+        }
+        Action::ChangesDiscardFileRequest(path) => {
+            if state.changes.git_busy
+                || !state
+                    .changes
+                    .entries()
+                    .iter()
+                    .any(|entry| entry.path == path)
+            {
+                return Vec::new();
+            }
+            state.changes.action_error = None;
+            state.changes.discard_file_confirm = Some(path);
+            Vec::new()
+        }
+        Action::ChangesDiscardFileConfirmed => {
+            let Some(path) = state.changes.discard_file_confirm.clone() else {
+                return Vec::new();
+            };
+            begin_changes_git(
+                state,
+                GitAction::DiscardFile {
+                    relative_path: path,
+                },
+            )
+        }
+        Action::ChangesDiscardFileCancelled => {
+            if !state.changes.git_busy {
+                state.changes.discard_file_confirm = None;
+                state.changes.action_error = None;
+            }
+            Vec::new()
+        }
+        Action::ChangesStageAll => {
+            if state.changes.git_busy || state.changes.counts().total == 0 {
+                return Vec::new();
+            }
+            begin_changes_git(state, GitAction::StageAll)
+        }
+        Action::ChangesUnstageAll => {
+            if state.changes.git_busy {
+                return Vec::new();
+            }
+            let has_staged = state
+                .changes
+                .snapshot
+                .as_ref()
+                .is_some_and(|snapshot| !snapshot.staged.is_empty());
+            if !has_staged {
+                return Vec::new();
+            }
+            begin_changes_git(state, GitAction::UnstageAll)
+        }
+        Action::ChangesDiscardAllRequest => {
+            if state.changes.git_busy || state.changes.counts().total == 0 {
+                return Vec::new();
+            }
+            state.changes.action_error = None;
+            state.changes.discard_all_confirm = true;
+            Vec::new()
+        }
+        Action::ChangesDiscardAllConfirmed => {
+            if !state.changes.discard_all_confirm {
+                return Vec::new();
+            }
+            begin_changes_git(state, GitAction::DiscardAll)
+        }
+        Action::ChangesDiscardAllCancelled => {
+            if !state.changes.git_busy {
+                state.changes.discard_all_confirm = false;
+                state.changes.action_error = None;
+            }
+            Vec::new()
+        }
+        Action::ChangesCommitDialogOpen => {
+            if state.changes.git_busy
+                || !state
+                    .changes
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|snapshot| snapshot.is_repo)
+                || state.changes.counts().total == 0
+            {
+                return Vec::new();
+            }
+            state.changes.commit_open = true;
+            state.changes.commit_message = rune::TextEdit::default();
+            state.changes.commit_stage_all = false;
+            state.changes.commit_error = None;
+            state.changes.action_error = None;
+            Vec::new()
+        }
+        Action::ChangesCommitDialogClose => {
+            if state.changes.git_busy {
+                return Vec::new();
+            }
+            state.changes.commit_open = false;
+            state.changes.commit_message = rune::TextEdit::default();
+            state.changes.commit_stage_all = false;
+            state.changes.commit_error = None;
+            state.changes.action_error = None;
+            Vec::new()
+        }
+        Action::ChangesCommitStageAllToggle => {
+            if !state.changes.git_busy {
+                state.changes.commit_stage_all = !state.changes.commit_stage_all;
+            }
+            Vec::new()
+        }
+        Action::ChangesCommitSubmit => {
+            if state.changes.git_busy || !state.changes.commit_open {
+                return Vec::new();
+            }
+            let message = state.changes.commit_message.text.trim().to_string();
+            if message.is_empty() {
+                state.changes.commit_error =
+                    Some(i18n::t(state.language, "changes.commitMessageEmpty").to_string());
+                return Vec::new();
+            }
+            let counts = state.changes.counts();
+            if counts.total == 0 {
+                state.changes.commit_error =
+                    Some(i18n::t(state.language, "changes.commitNoChanges").to_string());
+                return Vec::new();
+            }
+            if !state.changes.commit_stage_all && counts.staged == 0 {
+                state.changes.commit_error =
+                    Some(i18n::t(state.language, "changes.commitNothingStaged").to_string());
+                return Vec::new();
+            }
+            let stage_all = state.changes.commit_stage_all;
+            begin_changes_git(state, GitAction::Commit { message, stage_all })
+        }
+        Action::ChangesGitErrorDismiss => {
+            state.changes.action_error = None;
+            Vec::new()
+        }
+        Action::ChangesOperationSucceeded {
+            snapshot,
+            operation,
+            generation,
+        } => {
+            if generation != state.changes.generation {
+                return Vec::new();
+            }
+            if !state.changes.apply_status(snapshot, generation) {
+                return Vec::new();
+            }
+            state.changes.git_busy = false;
+            state.changes.action_error = None;
+            match &operation {
+                GitAction::DiscardFile { .. } => state.changes.discard_file_confirm = None,
+                GitAction::DiscardAll => state.changes.discard_all_confirm = false,
+                GitAction::Commit { .. } => {
+                    state.changes.commit_open = false;
+                    state.changes.commit_message = rune::TextEdit::default();
+                    state.changes.commit_stage_all = false;
+                    state.changes.commit_error = None;
+                }
+                _ => {}
+            }
+            toast(
+                state,
+                ToastKind::Success,
+                i18n::t(state.language, operation.success_key()),
+            );
+            let mut effects = Vec::new();
+            if state.changes.selected.is_some()
+                && state.base_url.is_some()
+                && state
+                    .changes
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|snapshot| snapshot.is_repo)
+                && let Some(effect) = begin_changes_preview(state, true)
+            {
+                effects.push(effect);
+            }
+            effects
+        }
+        Action::ChangesOperationFailed {
+            message,
+            operation,
+            generation,
+        } => {
+            if generation != state.changes.generation {
+                return Vec::new();
+            }
+            state.changes.git_busy = false;
+            state.changes.action_error = Some(message.clone());
+            if matches!(&operation, GitAction::Commit { .. }) {
+                state.changes.commit_error = Some(message.clone());
+            }
+            toast(state, ToastKind::Error, message);
+            Vec::new()
+        }
+        Action::TerminalEnsureSession => {
+            if !state.terminal.sessions.is_empty() || state.terminal.auto_started {
+                Vec::new()
+            } else {
+                begin_terminal_create(state)
+            }
+        }
+        Action::TerminalNewSession => {
+            if state.terminal.creating {
+                return Vec::new();
+            }
+            begin_terminal_create(state)
+        }
+        Action::TerminalToggleNavigator => {
+            state.terminal.navigator_collapsed = !state.terminal.navigator_collapsed;
+            state.terminal.selector_menu_open = false;
+            persist_ui(state)
+        }
+        Action::TerminalToggleSelectorMenu => {
+            state.terminal.selector_menu_open = !state.terminal.selector_menu_open;
+            Vec::new()
+        }
+        Action::TerminalSelectPreferredShell(shell) => {
+            if !crate::features::terminal::shell_profiles()
+                .iter()
+                .any(|(id, _)| *id == shell)
+            {
+                return Vec::new();
+            }
+            state.terminal.preferred_shell = Some(shell);
+            state.terminal.selector_menu_open = false;
+            persist_ui(state)
+        }
+        Action::TerminalSelectPreferredWorkspace(workspace_id) => {
+            if !state
+                .files
+                .workspaces
+                .iter()
+                .any(|workspace| workspace.id == workspace_id)
+            {
+                return Vec::new();
+            }
+            state.terminal.preferred_workspace = Some(workspace_id);
+            state.terminal.selector_menu_open = false;
+            persist_ui(state)
+        }
+        Action::TerminalCloseAll => {
+            if state.terminal.sessions.is_empty() {
+                state.terminal.selector_menu_open = false;
+                return Vec::new();
+            }
+            let kills = if state.base_url.is_some() {
+                state
+                    .terminal
+                    .sessions
+                    .iter()
+                    .filter_map(|session| {
+                        let running = state
+                            .terminal
+                            .snapshots
+                            .get(&session.session_id)
+                            .map(|snapshot| snapshot.running)
+                            .unwrap_or(session.running);
+                        running.then(|| Effect::TerminalKill {
+                            session_id: session.session_id.clone(),
+                        })
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            state.terminal.sessions.clear();
+            state.terminal.snapshots.clear();
+            state.terminal.active_session_id = None;
+            state.terminal.loading = false;
+            state.terminal.error = None;
+            state.terminal.input = rune::TextEdit::default();
+            state.terminal.pending_input = None;
+            state.terminal.sending = false;
+            state.terminal.next_poll_at = None;
+            state.terminal.selector_menu_open = false;
+            if let Some(active) = state.shell.center_active_tab_id.clone()
+                && let Some(tab) = state
+                    .shell
+                    .center_tabs
+                    .iter_mut()
+                    .find(|tab| tab.id == active && tab.kind == CenterTabKind::Terminal)
+            {
+                tab.ref_id = None;
+            }
+            kills
+        }
+        Action::TerminalToggleGroup(group) => {
+            if !state.terminal.collapsed_groups.remove(&group) {
+                state.terminal.collapsed_groups.insert(group);
+            }
+            persist_ui(state)
+        }
+        Action::TerminalNewSessionInGroup(workspace_id) => match workspace_id {
+            Some(id) => {
+                let Some(name) = state
+                    .files
+                    .workspaces
+                    .iter()
+                    .find(|workspace| workspace.id == id)
+                    .map(|workspace| workspace.name.clone())
+                else {
+                    return Vec::new();
+                };
+                state.terminal.preferred_workspace = Some(id.clone());
+                state.terminal.collapsed_groups.remove(&name);
+                let mut effects = begin_terminal_create_target(state, Some(&id), false);
+                effects.extend(persist_ui(state));
+                effects
+            }
+            None => {
+                let default_group =
+                    i18n::t(state.language, "terminal.defaultDirectory").to_string();
+                state.terminal.collapsed_groups.remove(&default_group);
+                begin_terminal_create_target(state, None, false)
+            }
+        },
+        Action::TerminalSelectSession(session_id) => {
+            if !state
+                .terminal
+                .sessions
+                .iter()
+                .any(|session| session.session_id == session_id)
+            {
+                return Vec::new();
+            }
+            state.terminal.active_session_id = Some(session_id.clone());
+            state.terminal.error = None;
+            state.terminal.input = rune::TextEdit::default();
+            state.terminal.pending_input = None;
+            state.terminal.sending = false;
+            state.terminal.next_poll_at = None;
+            state.terminal.selector_menu_open = false;
+            let needs_snapshot = !state.terminal.snapshots.contains_key(&session_id);
+            state.terminal.loading = needs_snapshot;
+            if let Some(active) = state.shell.center_active_tab_id.clone()
+                && let Some(tab) = state
+                    .shell
+                    .center_tabs
+                    .iter_mut()
+                    .find(|tab| tab.id == active && tab.kind == CenterTabKind::Terminal)
+            {
+                tab.ref_id = Some(session_id.clone());
+            }
+            if needs_snapshot && state.terminal.running() && state.base_url.is_some() {
+                vec![Effect::TerminalSnapshot { session_id }]
+            } else {
+                Vec::new()
+            }
+        }
+        Action::TerminalCloseSession(session_id) => {
+            let Some(index) = state
+                .terminal
+                .sessions
+                .iter()
+                .position(|session| session.session_id == session_id)
+            else {
+                return Vec::new();
+            };
+            let was_running = state
+                .terminal
+                .snapshots
+                .get(&session_id)
+                .map(|snapshot| snapshot.running)
+                .unwrap_or(state.terminal.sessions[index].running);
+            state.terminal.sessions.remove(index);
+            state.terminal.snapshots.remove(&session_id);
+            if state.terminal.active_session_id.as_deref() == Some(session_id.as_str()) {
+                state.terminal.active_session_id = state
+                    .terminal
+                    .sessions
+                    .last()
+                    .map(|session| session.session_id.clone());
+            }
+            let new_active = state.terminal.active_session_id.clone();
+            if let Some(active) = state.shell.center_active_tab_id.clone()
+                && let Some(tab) = state
+                    .shell
+                    .center_tabs
+                    .iter_mut()
+                    .find(|tab| tab.id == active && tab.kind == CenterTabKind::Terminal)
+            {
+                tab.ref_id = new_active;
+            }
+            state.terminal.error = None;
+            state.terminal.input = rune::TextEdit::default();
+            state.terminal.pending_input = None;
+            state.terminal.sending = false;
+            state.terminal.next_poll_at = None;
+            state.terminal.selector_menu_open = false;
+            state.terminal.loading = state.terminal.active_session().is_some()
+                && state.terminal.active_snapshot().is_none()
+                && state.terminal.running();
+            if was_running && state.base_url.is_some() {
+                vec![Effect::TerminalKill { session_id }]
+            } else {
+                Vec::new()
+            }
+        }
+        Action::TerminalSessionCreated(info) => {
+            state.terminal.creating = false;
+            state.terminal.loading = true;
+            if let Some(existing) = state
+                .terminal
+                .sessions
+                .iter_mut()
+                .find(|session| session.session_id == info.session_id)
+            {
+                *existing = info.clone();
+            } else {
+                state.terminal.sessions.push(info.clone());
+            }
+            state.terminal.active_session_id = Some(info.session_id.clone());
+            state.terminal.error = None;
+            state.terminal.next_poll_at = None;
+            if let Some(active) = state.shell.center_active_tab_id.clone()
+                && let Some(tab) = state
+                    .shell
+                    .center_tabs
+                    .iter_mut()
+                    .find(|tab| tab.id == active && tab.kind == CenterTabKind::Terminal)
+            {
+                tab.ref_id = Some(info.session_id.clone());
+            }
+            vec![Effect::TerminalSnapshot {
+                session_id: info.session_id,
+            }]
+        }
+        Action::TerminalCreateFailed(message) => {
+            state.terminal.creating = false;
+            state.terminal.loading = false;
+            state.terminal.error = Some(message.clone());
+            toast(state, ToastKind::Error, message);
+            Vec::new()
+        }
+        Action::TerminalPoll => {
+            if state.base_url.is_none() {
+                return Vec::new();
+            }
+            let mut effects = Vec::new();
+            for session in &state.terminal.sessions {
+                let running = state
+                    .terminal
+                    .snapshots
+                    .get(&session.session_id)
+                    .map(|snapshot| snapshot.running)
+                    .unwrap_or(session.running);
+                if running {
+                    effects.push(Effect::TerminalSnapshot {
+                        session_id: session.session_id.clone(),
+                    });
+                }
+            }
+            if state.terminal.active_snapshot().is_none() {
+                state.terminal.loading = true;
+            }
+            effects
+        }
+        Action::TerminalSnapshotLoaded(snapshot) => {
+            let Some(session) = state
+                .terminal
+                .sessions
+                .iter_mut()
+                .find(|session| session.session_id == snapshot.session_id)
+            else {
+                return Vec::new();
+            };
+            session.running = snapshot.running;
+            session.exit_code = snapshot.exit_code;
+            session.cols = snapshot.cols;
+            session.rows = snapshot.rows;
+            let snapshot_id = snapshot.session_id.clone();
+            let stopped = !snapshot.running;
+            state
+                .terminal
+                .snapshots
+                .insert(snapshot_id.clone(), snapshot);
+            if state.terminal.active_session_id.as_deref() == Some(snapshot_id.as_str()) {
+                state.terminal.loading = false;
+                state.terminal.error = None;
+            }
+            if stopped {
+                state.terminal.next_poll_at = None;
+            }
+            Vec::new()
+        }
+        Action::TerminalSnapshotFailed(message) => {
+            state.terminal.loading = false;
+            state.terminal.error = Some(message);
+            Vec::new()
+        }
+        Action::TerminalInputSubmit => {
+            if state.terminal.sending {
+                return Vec::new();
+            }
+            let Some(session_id) = state.terminal.session_id().map(ToOwned::to_owned) else {
+                return Vec::new();
+            };
+            if state.base_url.is_none() {
+                state.terminal.error =
+                    Some(i18n::t(state.language, "workspace.offline").to_string());
+                return Vec::new();
+            }
+            if !state.terminal.running() {
+                return Vec::new();
+            }
+            let data = format!("{}\r", state.terminal.input.text);
+            state.terminal.pending_input = Some(data.clone());
+            state.terminal.input = rune::TextEdit::default();
+            state.terminal.sending = true;
+            state.terminal.error = None;
+            vec![Effect::TerminalInput { session_id, data }]
+        }
+        Action::TerminalInputSent => {
+            state.terminal.sending = false;
+            state.terminal.pending_input = None;
+            state.terminal.error = None;
+            Vec::new()
+        }
+        Action::TerminalInputFailed(message) => {
+            state.terminal.sending = false;
+            if let Some(data) = state.terminal.pending_input.take()
+                && state.terminal.input.text.is_empty()
+            {
+                state.terminal.input.text = data.trim_end_matches('\r').to_string();
+            }
+            state.terminal.error = Some(message.clone());
+            toast(state, ToastKind::Error, message);
+            Vec::new()
+        }
+        Action::TerminalKill => {
+            let Some(session_id) = state.terminal.session_id().map(ToOwned::to_owned) else {
+                return Vec::new();
+            };
+            if state.base_url.is_none() {
+                state.terminal.error =
+                    Some(i18n::t(state.language, "workspace.offline").to_string());
+                return Vec::new();
+            }
+            state.terminal.error = None;
+            vec![Effect::TerminalKill { session_id }]
+        }
+        Action::TerminalKillResult { session_id, ok } => {
+            if ok {
+                if let Some(session) = state
+                    .terminal
+                    .sessions
+                    .iter_mut()
+                    .find(|session| session.session_id == session_id)
+                {
+                    session.running = false;
+                }
+                if let Some(snapshot) = state.terminal.snapshots.get_mut(&session_id) {
+                    snapshot.running = false;
+                }
+                state.terminal.next_poll_at = None;
+            } else {
+                state.terminal.error =
+                    Some(i18n::t(state.language, "terminal.exitedHint").to_string());
+            }
+            Vec::new()
+        }
+        Action::TerminalKillFailed {
+            session_id,
+            message,
+        } => {
+            if state.terminal.active_session_id.as_deref() == Some(session_id.as_str()) {
+                state.terminal.error = Some(message.clone());
+            }
+            toast(state, ToastKind::Error, message);
+            Vec::new()
+        }
+        Action::SetLeftWidth(width) => {
+            state.shell.left_width = width.clamp(crate::design::LEFT_MIN, crate::design::LEFT_MAX);
+            Vec::new()
+        }
+        Action::SetRightWidth(width) => {
+            state.shell.right_width =
+                width.clamp(crate::design::RIGHT_MIN, crate::design::RIGHT_MAX);
+            Vec::new()
+        }
+        Action::PersistShell => persist_ui(state),
         Action::SelectTool(tool) => {
             state.shell.active_tool = tool;
-            Vec::new()
+            state.shell.title_menu = None;
+            persist_ui(state)
         }
         Action::SelectGroup(group) => {
             state.shell.settings_group = group;
             state.shell.active_tool = ToolId::Settings;
-            Vec::new()
+            persist_ui(state)
         }
         Action::ToggleSourceMenu(dep) => {
             state.environment.source_menu_open =
@@ -553,6 +2982,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 health,
                 preferences,
                 env,
+                ui_state,
             } = data;
             state.connection = ConnectionState::Connected(HealthInfo {
                 port: health.port,
@@ -566,6 +2996,21 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.preferences_error = None;
             state.environment.set_sources(&state.preferences);
             apply_env(state, env, true);
+            if !state.ui_state_initialized {
+                if let Some(shell) = ui_state.shell.as_ref()
+                    && let Ok(snapshot) = serde_json::from_value::<ShellSnapshot>(shell.clone())
+                {
+                    // Dangling browser/terminal references are pruned until the
+                    // shared PTY/CEF runtime can resolve them.
+                    state.clipboard.scroll_y = snapshot.clipboard_scroll_y;
+                    state.clipboard.scroll_restored = false;
+                    let terminal_preferences = snapshot.terminal.clone();
+                    state.shell = ShellState::restore(snapshot, |_| false);
+                    state.terminal.restore_preferences(terminal_preferences);
+                }
+                state.ui_state_revision = ui_state.revision;
+                state.ui_state_initialized = true;
+            }
             Vec::new()
         }
         Action::BootstrapFailed(message) => {
@@ -608,6 +3053,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             toast(state, ToastKind::Error, message);
             Vec::new()
         }
+        Action::UiStateFailed(_message) => Vec::new(),
         Action::EnvLoaded(env) => {
             apply_env(state, env, false);
             state.environment.row_errors.clear();

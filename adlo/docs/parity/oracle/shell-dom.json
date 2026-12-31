@@ -1,0 +1,272 @@
+{
+  "theme": "dark",
+  "titlebarButtons": [
+    {
+      "label": "应用菜单",
+      "pressed": null,
+      "disabled": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 35,
+        "top": 0,
+        "right": 32,
+        "bottom": 35,
+        "left": 0
+      }
+    },
+    {
+      "label": "关闭",
+      "pressed": null,
+      "disabled": false,
+      "rect": {
+        "x": 196,
+        "y": 6.5,
+        "width": 22,
+        "height": 22,
+        "top": 6.5,
+        "right": 218,
+        "bottom": 28.5,
+        "left": 196
+      }
+    },
+    {
+      "label": "新建入口页",
+      "pressed": null,
+      "disabled": false,
+      "rect": {
+        "x": 236,
+        "y": 6.5,
+        "width": 22,
+        "height": 22,
+        "top": 6.5,
+        "right": 258,
+        "bottom": 28.5,
+        "left": 236
+      }
+    },
+    {
+      "label": "添加工作区",
+      "pressed": null,
+      "disabled": false,
+      "rect": {
+        "x": 989,
+        "y": 0,
+        "width": 36,
+        "height": 36,
+        "top": 0,
+        "right": 1025,
+        "bottom": 36,
+        "left": 989
+      }
+    },
+    {
+      "label": "通知",
+      "pressed": null,
+      "disabled": false,
+      "rect": {
+        "x": 1026,
+        "y": -0.5,
+        "width": 36,
+        "height": 36,
+        "top": -0.5,
+        "right": 1062,
+        "bottom": 35.5,
+        "left": 1026
+      }
+    },
+    {
+      "label": "切换两侧面板",
+      "pressed": null,
+      "disabled": false,
+      "rect": {
+        "x": 1063,
+        "y": 0,
+        "width": 36,
+        "height": 36,
+        "top": 0,
+        "right": 1099,
+        "bottom": 36,
+        "left": 1063
+      }
+    },
+    {
+      "label": "切换左侧边栏",
+      "pressed": "false",
+      "disabled": false,
+      "rect": {
+        "x": 1099,
+        "y": 0,
+        "width": 36,
+        "height": 36,
+        "top": 0,
+        "right": 1135,
+        "bottom": 36,
+        "left": 1099
+      }
+    },
+    {
+      "label": "切换右侧面板",
+      "pressed": "false",
+      "disabled": false,
+      "rect": {
+        "x": 1135,
+        "y": 0,
+        "width": 36,
+        "height": 36,
+        "top": 0,
+        "right": 1171,
+        "bottom": 36,
+        "left": 1135
+      }
+    },
+    {
+      "label": "最小化",
+      "pressed": null,
+      "disabled": false,
+      "rect": {
+        "x": 1172,
+        "y": 0,
+        "width": 36,
+        "height": 36,
+        "top": 0,
+        "right": 1208,
+        "bottom": 36,
+        "left": 1172
+      }
+    },
+    {
+      "label": "最大化",
+      "pressed": null,
+      "disabled": false,
+      "rect": {
+        "x": 1208,
+        "y": 0,
+        "width": 36,
+        "height": 36,
+        "top": 0,
+        "right": 1244,
+        "bottom": 36,
+        "left": 1208
+      }
+    },
+    {
+      "label": "关闭",
+      "pressed": null,
+      "disabled": false,
+      "rect": {
+        "x": 1244,
+        "y": 0,
+        "width": 36,
+        "height": 36,
+        "top": 0,
+        "right": 1280,
+        "bottom": 36,
+        "left": 1244
+      }
+    }
+  ],
+  "tabLabels": [
+    "文件",
+    "变更",
+    "浏览器",
+    "终端",
+    "插件",
+    "设置"
+  ],
+  "toolTabOrder": [
+    "文件",
+    "变更",
+    "浏览器",
+    "终端",
+    "插件",
+    "设置"
+  ],
+  "centerTabLabel": "新建入口页",
+  "centerEntryText": "打开 deepseek harness\n打开浏览器\n打开终端",
+  "rightPanelClass": "adl-rightpanel",
+  "rightPanelWidth": 380,
+  "ariaLabels": [
+    "应用菜单",
+    "中心标签页",
+    "关闭",
+    "新建入口页",
+    "添加工作区",
+    "通知",
+    "面板控制",
+    "切换两侧面板",
+    "切换左侧边栏",
+    "切换右侧面板",
+    "窗口控制",
+    "最小化",
+    "最大化",
+    "关闭",
+    "工作区和会话导航",
+    "剪贴板历史",
+    "清空全部剪贴板历史",
+    "搜索剪贴板",
+    "筛选类型：全部",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条",
+    "放大查看",
+    "复制",
+    "删除本条"
+  ]
+}

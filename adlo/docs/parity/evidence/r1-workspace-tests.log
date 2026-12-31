@@ -1,0 +1,170 @@
+   Compiling adlo-adapters v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\crates\adlo-adapters)
+   Compiling adlo-server v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\crates\adlo-server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.39s
+     Running unittests src\lib.rs (target\debug\deps\adlo_adapters-e20048afd5c03a23.exe)
+
+running 18 tests
+test clipboard::native::tests::plan_formats_keeps_unicode_with_rich_payload_and_requires_payload ... ok
+test environment::tests::probe_all_returns_six_in_order_and_respects_preferences ... ok
+test config::tests::preferences_round_trip_inside_temp_data_root ... ok
+test config::tests::ui_state_round_trip_inside_temp_data_root ... ok
+test environment::tests::missing_source_is_a_retryable_error_and_cancel_prevents_install ... ok
+test config::tests::env_config_and_wizard_round_trip ... ok
+test logging::tests::redact_masks_credentials_and_bearer_tokens ... ok
+test logging::tests::redact_keeps_ordinary_words ... ok
+test logging::tests::log_level_filters_and_writes_file ... ok
+test clipboard::native::tests::image_and_rich_builders_write_assets_without_exposing_paths ... ok
+test environment::tests::system_source_reports_version_or_missing_without_fallback ... ok
+test environment::tests::host_install_and_uninstall_change_real_files_and_status ... ok
+test environment::tests::auto_priority_and_custom_invalid_do_not_silently_succeed ... ok
+test clipboard::tests::list_search_remove_clear_and_edit_round_trip ... ok
+test environment::tests::cef_validation_requires_all_files_and_version ... ok
+test environment::tests::cef_system_probe_uses_env_fixture_and_reports_missing_or_invalid ... ok
+test environment::tests::cef_host_and_custom_sources_use_the_versioned_distribution_directory ... ok
+test sysmon::tests::snapshot_is_well_formed_and_capped ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.85s
+
+     Running unittests src\lib.rs (target\debug\deps\adlo_domain-0e862e88fb194613.exe)
+
+running 23 tests
+test clipboard::tests::duplicate_window_and_edit_rules_are_explicit ... ok
+test config::tests::explicit_override_wins_and_trims ... ok
+test clipboard::tests::retention_and_paging_constants_match_the_legacy_ui ... ok
+test environment::tests::explicit_modes_never_fall_back ... ok
+test config::tests::log_dir_defaults_under_the_data_root_or_uses_override ... ok
+test environment::tests::auto_prefers_host_then_system_then_custom ... ok
+test clipboard::tests::kind_counts_keep_the_legacy_order ... ok
+test environment::tests::auto_uses_custom_only_after_the_first_two_miss ... ok
+test config::tests::default_is_the_fresh_adlo_directory_under_platform_data ... ok
+test environment::tests::fixed_six_dependencies_are_in_wizard_order ... ok
+test environment::tests::outdated_candidate_is_not_ready_and_auto_continues_search ... ok
+test environment::tests::version_baseline_comparison_handles_v_prefix_and_non_semver_cef ... ok
+test settings::tests::defaults_match_the_product_baseline ... ok
+test settings::tests::empty_patch_is_rejected ... ok
+test settings::tests::language_detection_uses_priority_and_understands_posix_locales ... ok
+test settings::tests::partial_patch_only_changes_given_fields ... ok
+test settings::tests::reset_restores_every_default ... ok
+test sysmon::tests::ranks_cpu_then_memory_then_pid_and_caps_to_top_n ... ok
+test task::tests::failure_records_error_and_cancel_is_terminal ... ok
+test task::tests::invalid_progress_is_rejected ... ok
+test task::tests::lifecycle_runs_progress_succeeds ... ok
+test task::tests::running_task_blocks_same_dependency ... ok
+test clipboard::tests::filters_by_kind_and_legacy_search_options ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\lib.rs (target\debug\deps\adlo_protocol-79c74cf515ac38ae.exe)
+
+running 4 tests
+test tests::error_codes_map_to_expected_http_statuses ... ok
+test tests::event_envelope_has_protocol_version_and_type_name ... ok
+test tests::language_and_source_mode_round_trip_on_the_wire ... ok
+test tests::preferences_defaults_cover_exactly_the_six_dependencies ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\adlo_rune-410e2e49bd6096a3.exe)
+
+running 32 tests
+test app::state::tests::helper_types_are_sendable_for_worker_boundaries ... ok
+test app::state::tests::twelve_settings_groups_are_stable_and_keyed ... ok
+test design::theme::tests::layout_constants_match_the_locked_baseline ... ok
+test app::state::tests::six_dependency_order_matches_the_wizard ... ok
+test design::theme::tests::light_and_dark_tokens_follow_the_design_baseline ... ok
+test i18n::tests::both_languages_have_distinct_translations_for_key_navigation ... ok
+test design::theme::tests::kit_carries_adlo_tokens_and_extension_tokens ... ok
+test app::state::tests::shell_restore_prunes_dangling_and_duplicate_tabs_and_repairs_active_id ... ok
+test app::state::tests::toasts_are_bounded_and_removable ... ok
+test app::state::tests::shell_snapshot_round_trips_json_and_restores_saved_state ... ok
+test tests::bootstrap_restores_ui_state_and_shell_changes_persist_with_revision ... ok
+test kit::widgets::tests::badge_tone_uses_semantic_token_pairs ... ok
+test tests::legacy_overlay_geometry_initial_state ... ok
+test tests::legacy_center_tab_drag_reorders_the_real_tab_order ... ok
+test tests::center_tabs_add_select_close_and_keep_a_launcher ... ok
+test tests::source_selection_theme_and_reset_return_pure_effects ... ok
+test tests::base_scene_exposes_connection_success_and_gallery_is_its_own_screen ... ok
+test tests::wizard_runner_advances_after_failure_and_skips_ready_dependencies ... ok
+test tests::legacy_titlebar_menu_opens_navigates_and_escape_dismisses ... ok
+test transport::tests::failures_map_to_the_right_state_bucket ... ok
+test tests::shell_regions_fit_and_do_not_overlap_at_640x480 ... ok
+test transport::tests::server_url_normalization_and_event_url_are_stable ... ok
+test tests::legacy_settings_header_toggles_search_and_reset_all ... ok
+test tests::shell_scene_exposes_all_regions_and_panel_controls_collapse_and_expand ... ok
+test tests::tools_and_settings_navigation_switch_placeholder_and_real_pages ... ok
+test tests::legacy_tool_switcher_and_center_tabs_rove_with_keyboard_and_select_on_focus ... ok
+test tests::environment_scene_shows_six_rows_cef_error_custom_input_and_task_progress ... ok
+test tests::legacy_panel_controls_resize_maximize_and_collapse_toolbar ... ok
+test tests::general_theme_language_and_reset_change_immediately ... ok
+test tests::gallery_contains_every_component_state_key_and_checked_accessibility ... ok
+test tests::legacy_center_tab_strip_reveals_the_active_tab_when_it_overflows ... ok
+test tests::wizard_scene_lists_six_ordered_steps_failures_and_actions ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s
+
+     Running unittests src\main.rs (target\debug\deps\adlo-3bfa412685b1b06f.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\adlo_server-1e2d0a0048ed22ab.exe)
+
+running 3 tests
+test tests::config_rejects_bad_ports_and_unknown_flags ... ok
+test tests::unknown_environment_sources_are_dropped_and_missing_ones_default_to_auto ... ok
+test tests::config_prefers_cli_over_environment_and_supports_random_port ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\main.rs (target\debug\deps\adlo_server-84fe7b63ed8f6408.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\contract.rs (target\debug\deps\contract-bc9ea62c4cdde892.exe)
+
+running 9 tests
+test health_errors_websocket_envelope_and_ping_work_against_real_process ... ok
+test sysmon_snapshot_returns_real_cpu_memory_disk_network_process_data ... ok
+test clipboard_search_assets_edit_events_and_clear_work_against_real_process ... ok
+test ui_state_survives_restart_and_ignores_older_revisions ... ok
+test cef_system_missing_is_reported_without_silent_fallback_to_host_or_custom ... ok
+test wizard_dismissed_and_completed_state_persists_across_restarts ... ok
+test env_status_has_six_deps_and_four_source_modes_with_cef_fixture_validation ... ok
+test install_uninstall_tasks_emit_progress_conflict_cancel_and_failure ... ok
+test preferences_survive_restart_and_reset_restores_defaults ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.45s
+
+   Doc-tests adlo_adapters
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests adlo_domain
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests adlo_protocol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests adlo_rune
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests adlo_server
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

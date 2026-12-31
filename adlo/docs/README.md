@@ -10,13 +10,19 @@
 | 架构 | [architecture/module-layout.md](./architecture/module-layout.md) | 目录、模块职责、依赖方向、文件约定 |
 | 设计系统 | [design-system/README.md](./design-system/README.md) | Adlo 主题、token、组件库与验收方式 |
 | 对等 | [parity/feature-ledger.md](./parity/feature-ledger.md) | 旧版能力 → 新版切片 → 验证证据账本 |
-| ADR | `adr/0001`–`0010` | 架构决策记录（一决策一文，无独立索引文件） |
+| ADR | `adr/0001`–`0012` | 架构决策记录（一决策一文，无独立索引文件）；`0011` 为旧版 UI/UX 硬基线，`0012` 为壳 UI 状态持久化 |
 | 规格 | [features/m0-foundation/spec.md](./features/m0-foundation/spec.md) | M0 干净骨架、设计系统基座与验证基座 |
 | 工单 | `features/m0-foundation/issues/` | M0 逐票垂直切片（`01`–`05`） |
 | 规格 | [features/m1-shell-settings-environment/spec.md](./features/m1-shell-settings-environment/spec.md) | M1 壳框架态、设置基础与环境首启 |
 | 工单 | `features/m1-shell-settings-environment/issues/` | M1 逐票垂直切片（`01`–`07`） |
+| 规格 | [features/m2-legacy-ui-parity/spec.md](./features/m2-legacy-ui-parity/spec.md) | M2 旧版 UI/UX 对等：R0 旧壳 → R1–R8 按可见区域切片 |
+| 工单 | `features/m2-legacy-ui-parity/issues/` | R0a/R0b、R1、R2a/R2b/R2c1/R2c2a/R2c2b1/R2c2b2/R2c2c1/R2c2d、R3a/R3b/R3c、R4a 已落地；R4b（`issues/18`）进行中（中心终端与右侧多标签已完成）；延后项 `issues/12`/`issues/16` |
+| 规格 | [features/m2-legacy-ui-parity/r2-workspace-files-spec.md](./features/m2-legacy-ui-parity/r2-workspace-files-spec.md) | R2 工作区/文件面板八票规格（`issues/04`–`11` 已落地，高级平台延后项见 `issues/12`） |
+| 规格 | [features/m2-legacy-ui-parity/r3-changes-panel-spec.md](./features/m2-legacy-ui-parity/r3-changes-panel-spec.md) | R3 变更面板规格：`issues/13`–`15` 已完成；patch review/高级 Git 交互延后至 `issues/16`（blocked by R6/R8） |
+| 规格 | [features/m2-legacy-ui-parity/r4-terminal-spec.md](./features/m2-legacy-ui-parity/r4-terminal-spec.md) | R4 终端规格：`issues/17`（真实 PTY/右侧单终端，已完成）、`issues/18`（多标签/分屏/目录/profile/中心终端，当前前沿） |
+| 对等 | [parity/oracle/README.md](./parity/oracle/README.md) | 固定 slot-2 commit 的 dev/CDP 证据链与 R0 旧版对照图 |
 
 ## 规划状态
 
-- 已拍板：平台优先级、重写形态、分层 crate 与 UI 模块、状态与异步模型、设计系统基线、命名前缀、协议与移动端连接、数据策略、旧源码归档策略、M1 范围。
-- 工作树现状（2026-12-31）：旧 Rune/后端源码已归档到备份（600 个文件）并移出实现目录；M0 `01`–`05` 与 M1 `01`–`07` 已按阻塞边顺序实施并通过收口验证，逐票证据见对应 `issues/` 文件。下一步等待用户确认开启后续业务切片。
+- 已拍板：平台优先级、重写形态、分层 crate 与 UI 模块、状态与异步模型、设计系统基线、命名前缀、协议与移动端连接、数据策略、旧源码归档策略、M1 范围，以及 [旧版 UI/UX 硬基线 ADR 0011](./adr/0011-legacy-ui-ux-hard-baseline.md) 与 R0–R8 顺序。
+- 工作树现状（2026-12-31）：旧 Rune/后端源码已归档到备份（600 个文件）并移出实现目录；M0 `01`–`05`、M1 `01`–`07` 已完成并回归通过。M2 R0 旧壳、R1 左栏、R2 文件面板、R3 变更面板、R4a 真实 PTY/右侧单终端、R4b 中心终端共享会话/右侧多标签/180px 终端目录（分组折叠与组内新建）/Shell 与工作区选择/偏好持久化/中心 31px 工具条均已落地并留下契约/场景/golden/端到端证据（Rune 80 项测试、50 张 golden、16 项真实服务契约、33 项适配器测试）；旧版 TerminalPanel 与中心终端亮暗 CDP 基线也已采集到 `docs/parity/oracle/`。R2 平台残差延后到 `issues/12`，R3 patch review/高级 Git 延后到 `issues/16`；R4b（`issues/18`）继续中心选择卡/独立 center 标签、pwsh/WSL 检测与可用 Shell 动态菜单、分屏、动态 resize、完整 VT 与其余视觉对齐，见 `features/m2-legacy-ui-parity/r4-terminal-spec.md`。

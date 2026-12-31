@@ -1,0 +1,1 @@
+{"events":[{"t":0.2,"type":"tap","key":"changes-init-repo"},{"t":0.3,"type":"wait","key":"changes-tree","wait_s":6.0},{"t":0.5,"type":"wait","key":"change-node-untracked.txt","wait_s":6.0},{"t":0.8,"type":"mark","name":"end"}]}

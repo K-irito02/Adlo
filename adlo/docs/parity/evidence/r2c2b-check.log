@@ -1,0 +1,279 @@
+
+== cargo fmt --all -- --check ==
+
+== cargo clippy --workspace --all-targets -- -D warnings ==
+    Checking adlo-rune v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\rune-app)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.76s
+
+== cargo test --workspace ==
+   Compiling adlo-rune v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\rune-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 39.61s
+     Running unittests src\lib.rs (target\debug\deps\adlo_adapters-0fd5937814fff555.exe)
+
+running 20 tests
+test clipboard::native::tests::plan_formats_keeps_unicode_with_rich_payload_and_requires_payload ... ok
+test environment::tests::probe_all_returns_six_in_order_and_respects_preferences ... ok
+test config::tests::preferences_round_trip_inside_temp_data_root ... ok
+test config::tests::ui_state_round_trip_inside_temp_data_root ... ok
+test environment::tests::missing_source_is_a_retryable_error_and_cancel_prevents_install ... ok
+test config::tests::env_config_and_wizard_round_trip ... ok
+test logging::tests::redact_masks_credentials_and_bearer_tokens ... ok
+test logging::tests::redact_keeps_ordinary_words ... ok
+test logging::tests::log_level_filters_and_writes_file ... ok
+test clipboard::native::tests::image_and_rich_builders_write_assets_without_exposing_paths ... ok
+test environment::tests::system_source_reports_version_or_missing_without_fallback ... ok
+test environment::tests::host_install_and_uninstall_change_real_files_and_status ... ok
+test workspace::tests::workspace_registry_round_trips_and_tree_is_sorted_and_confined ... ok
+test environment::tests::auto_priority_and_custom_invalid_do_not_silently_succeed ... ok
+test environment::tests::cef_validation_requires_all_files_and_version ... ok
+test clipboard::tests::list_search_remove_clear_and_edit_round_trip ... ok
+test workspace_files::tests::text_file_ops_search_outline_and_conflict_round_trip ... ok
+test environment::tests::cef_system_probe_uses_env_fixture_and_reports_missing_or_invalid ... ok
+test environment::tests::cef_host_and_custom_sources_use_the_versioned_distribution_directory ... ok
+test sysmon::tests::snapshot_is_well_formed_and_capped ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.81s
+
+     Running unittests src\lib.rs (target\debug\deps\adlo_domain-0e862e88fb194613.exe)
+
+running 25 tests
+test environment::tests::auto_prefers_host_then_system_then_custom ... ok
+test environment::tests::explicit_modes_never_fall_back ... ok
+test config::tests::explicit_override_wins_and_trims ... ok
+test environment::tests::auto_uses_custom_only_after_the_first_two_miss ... ok
+test clipboard::tests::retention_and_paging_constants_match_the_legacy_ui ... ok
+test config::tests::log_dir_defaults_under_the_data_root_or_uses_override ... ok
+test clipboard::tests::duplicate_window_and_edit_rules_are_explicit ... ok
+test config::tests::default_is_the_fresh_adlo_directory_under_platform_data ... ok
+test environment::tests::outdated_candidate_is_not_ready_and_auto_continues_search ... ok
+test environment::tests::fixed_six_dependencies_are_in_wizard_order ... ok
+test clipboard::tests::kind_counts_keep_the_legacy_order ... ok
+test environment::tests::version_baseline_comparison_handles_v_prefix_and_non_semver_cef ... ok
+test settings::tests::empty_patch_is_rejected ... ok
+test settings::tests::defaults_match_the_product_baseline ... ok
+test settings::tests::partial_patch_only_changes_given_fields ... ok
+test settings::tests::language_detection_uses_priority_and_understands_posix_locales ... ok
+test settings::tests::reset_restores_every_default ... ok
+test sysmon::tests::ranks_cpu_then_memory_then_pid_and_caps_to_top_n ... ok
+test task::tests::failure_records_error_and_cancel_is_terminal ... ok
+test task::tests::invalid_progress_is_rejected ... ok
+test task::tests::lifecycle_runs_progress_succeeds ... ok
+test task::tests::running_task_blocks_same_dependency ... ok
+test workspace::tests::relative_paths_reject_traversal_and_absolute_forms ... ok
+test workspace::tests::tree_nodes_sort_dirs_first_then_case_insensitive_name ... ok
+test clipboard::tests::filters_by_kind_and_legacy_search_options ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\lib.rs (target\debug\deps\adlo_protocol-79c74cf515ac38ae.exe)
+
+running 4 tests
+test tests::language_and_source_mode_round_trip_on_the_wire ... ok
+test tests::event_envelope_has_protocol_version_and_type_name ... ok
+test tests::preferences_defaults_cover_exactly_the_six_dependencies ... ok
+test tests::error_codes_map_to_expected_http_statuses ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\adlo_rune-85dde0d2a81e6d0c.exe)
+
+running 47 tests
+test app::state::tests::helper_types_are_sendable_for_worker_boundaries ... ok
+test design::theme::tests::light_and_dark_tokens_follow_the_design_baseline ... ok
+test design::theme::tests::layout_constants_match_the_locked_baseline ... ok
+test app::state::tests::twelve_settings_groups_are_stable_and_keyed ... ok
+test i18n::tests::both_languages_have_distinct_translations_for_key_navigation ... ok
+test app::state::tests::six_dependency_order_matches_the_wizard ... ok
+test design::theme::tests::kit_carries_adlo_tokens_and_extension_tokens ... ok
+test features::files::tests::file_operation_defaults_and_mutations_stay_relative ... ok
+test app::state::tests::shell_restore_prunes_dangling_and_duplicate_tabs_and_repairs_active_id ... ok
+test app::state::tests::toasts_are_bounded_and_removable ... ok
+test app::state::tests::shell_snapshot_round_trips_json_and_restores_saved_state ... ok
+test kit::widgets::tests::badge_tone_uses_semantic_token_pairs ... ok
+test tests::bootstrap_restores_ui_state_and_shell_changes_persist_with_revision ... ok
+test tests::legacy_overlay_geometry_initial_state ... ok
+test tests::legacy_center_tab_drag_reorders_the_real_tab_order ... ok
+test tests::center_tabs_add_select_close_and_keep_a_launcher ... ok
+test tests::base_scene_exposes_connection_success_and_gallery_is_its_own_screen ... ok
+test tests::legacy_settings_header_toggles_search_and_reset_all ... ok
+test tests::r1_leftbar_actions_emit_real_backend_effects_only_with_a_server ... ok
+test tests::legacy_titlebar_menu_opens_navigates_and_escape_dismisses ... ok
+test tests::environment_scene_shows_six_rows_cef_error_custom_input_and_task_progress ... ok
+test tests::r2_workspace_actions_emit_real_backend_effects_with_server_and_require_it ... ok
+test tests::general_theme_language_and_reset_change_immediately ... ok
+test tests::r2b_search_operations_outline_and_events_dispatch_real_effects ... ok
+test tests::gallery_contains_every_component_state_key_and_checked_accessibility ... ok
+test tests::r2c2_file_history_records_truncates_and_autosaves_before_navigation ... ok
+test tests::legacy_leftbar_clipboard_filters_opens_viewer_and_starts_editing ... ok
+test tests::r1_clipboard_image_pixels_load_and_zoom_controls_change_the_view ... ok
+test tests::r2c_editor_save_conflict_autosave_switch_and_reload_are_safe ... ok
+test tests::r1_clipboard_viewer_edit_undo_restores_the_previous_draft ... ok
+test tests::source_selection_theme_and_reset_return_pure_effects ... ok
+test tests::legacy_panel_controls_resize_maximize_and_collapse_toolbar ... ok
+test tests::wizard_runner_advances_after_failure_and_skips_ready_dependencies ... ok
+test tests::r1_sysmon_poll_schedule_pauses_when_unfocused_or_leftbar_collapsed ... ok
+test transport::tests::failures_map_to_the_right_state_bucket ... ok
+test transport::tests::server_url_normalization_and_event_url_are_stable ... ok
+test tests::shell_regions_fit_and_do_not_overlap_at_640x480 ... ok
+test tests::r2_files_tree_expands_locally_selects_files_and_keeps_editor_pending_visible ... ok
+test tests::legacy_tool_switcher_and_center_tabs_rove_with_keyboard_and_select_on_focus ... ok
+test tests::shell_scene_exposes_all_regions_and_panel_controls_collapse_and_expand ... ok
+test tests::legacy_center_tab_strip_reveals_the_active_tab_when_it_overflows ... ok
+test tests::tools_and_settings_navigation_switch_placeholder_and_real_pages ... ok
+test tests::r2c_editor_renders_dirty_marker_save_button_and_offline_error ... ok
+test tests::r2c2_old_files_header_toggles_navigator_search_and_primary_preview ... ok
+test tests::wizard_scene_lists_six_ordered_steps_failures_and_actions ... ok
+test tests::r2b_files_panel_renders_search_results_outline_preview_and_op_forms ... ok
+test tests::legacy_leftbar_sysmon_collapses_persists_and_renders_details ... ok
+
+test result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.87s
+
+     Running unittests src\main.rs (target\debug\deps\adlo-1bb52eb81e6be1c9.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\adlo_server-5c38c015a8712518.exe)
+
+running 3 tests
+test tests::config_rejects_bad_ports_and_unknown_flags ... ok
+test tests::unknown_environment_sources_are_dropped_and_missing_ones_default_to_auto ... ok
+test tests::config_prefers_cli_over_environment_and_supports_random_port ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\main.rs (target\debug\deps\adlo_server-9889cb40c5369b7a.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\contract.rs (target\debug\deps\contract-de2ebd9b8afd23ff.exe)
+
+running 11 tests
+test health_errors_websocket_envelope_and_ping_work_against_real_process ... ok
+test workspace_file_ops_search_outline_conflict_and_events_work ... ok
+test sysmon_snapshot_returns_real_cpu_memory_disk_network_process_data ... ok
+test ui_state_survives_restart_and_ignores_older_revisions ... ok
+test clipboard_search_assets_edit_events_and_clear_work_against_real_process ... ok
+test workspace_open_add_tree_persist_and_reject_traversal ... ok
+test cef_system_missing_is_reported_without_silent_fallback_to_host_or_custom ... ok
+test wizard_dismissed_and_completed_state_persists_across_restarts ... ok
+test env_status_has_six_deps_and_four_source_modes_with_cef_fixture_validation ... ok
+test install_uninstall_tasks_emit_progress_conflict_cancel_and_failure ... ok
+test preferences_survive_restart_and_reset_restores_defaults ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.54s
+
+   Doc-tests adlo_adapters
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests adlo_domain
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests adlo_protocol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests adlo_rune
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests adlo_server
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+== node --test scripts/*.test.mjs ==
+base/light: new 64x64, diff=1
+visual-parity: complete; report C:\Users\31432\AppData\Local\Temp\adlo-parity-test-lf5Lb2\out\report.json
+base/light: new 64x64, oracle unavailable (degraded)
+  The old Tauri desktop Oracle has no automated headless screenshot endpoint in this workspace. Pass --manual-old DIR (files named <scene>-<theme>.png), --oracle-url BASE (GET BASE/<scene>-<theme>.png), or --oracle-cmd CMD (use {scene} {theme} {size} {width} {height} {out} placeholders).
+visual-parity: degraded; report C:\Users\31432\AppData\Local\Temp\adlo-parity-degraded-MYT4As\out\report.json
+visual-parity: --size must be WxH, received "bad"
+✔ png round-trips RGBA pixels (5.3319ms)
+✔ pixel diff reports identical and changed pixels (1.009ms)
+✔ size parsing rejects malformed values (1.3891ms)
+✔ visual parity success path writes old/new/diff and a complete report (39.4101ms)
+✔ missing oracle is an explicit degraded report, not a silent success (15.3172ms)
+✔ bad CLI configuration exits non-zero (0.3852ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 192.9851
+
+== cargo check -p adlo-rune --target wasm32-unknown-unknown ==
+    Checking adlo-rune v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\rune-app)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.01s
+
+== headless scene smoke ==
+ok base: 135 elements
+ok gallery: 111 elements
+ok shell: 143 elements
+ok leftbar: 174 elements
+ok files: 185 elements
+ok files-search: 185 elements
+ok files-preview: 192 elements
+ok files-outline: 196 elements
+ok files-markdown-preview: 197 elements
+ok settings-general: 181 elements
+ok settings-environment: 289 elements
+ok wizard: 361 elements
+
+== screenshot golden regression ==
+ok base-light.png sha256=8fa76457830725f0d2cc0b5a3084279840761e43e8ca232510fe782f1ef5c46e
+ok base-dark.png sha256=515a64d8690df9fffc1d0babaa06f4f7a99511425b72c28d774ebc8dabcabc19
+ok gallery-light.png sha256=6b8271ed2ecb2d395fbc565fd0022fd551178a6c1a72c060af212a09477e77fa
+ok gallery-dark.png sha256=e34f8cda0ade2da5244bd483a446e7f73b7a025c1b9bde92a8e803e7f6765678
+ok shell-light.png sha256=f778a343cf537fbebbe7ddcf5a93135366f2175186a56d3db6be528fe7410c28
+ok shell-dark.png sha256=e102c60eaa7387fc65363ab7d628c36e5d8dcbb64ba233607e54c5fd1c421088
+ok shell-640x480-light.png sha256=7ddc5566637e9d57eac14500e57c24780cd6677636ba38a0210b4ea702513dd7
+ok shell-640x480-dark.png sha256=3009b733bddc6580ab8d4869a0f8324ab0004c641ad3b6eff6c0354d7530fa89
+ok shell-overlay-light.png sha256=38152c29181f2212b04afc97e338d27c1ef7932b136ef9c0d4f1ef0cd6c49f2d
+ok shell-overlay-dark.png sha256=38db7b10bcec52daeaa8e8869f58040e471cd428c96a84e8973286ea1aadc844
+ok shell-menu-light.png sha256=3b576c585f0243c7c0c5c93e2e4af9b67f690520d9fcc7caaa1f0db05bf7aff4
+ok shell-menu-view-light.png sha256=93b2837bb40b1cdc8c29ff27f794f644b76e173449e6e3a8ecdc70f33a58e6a8
+ok shell-tabs-light.png sha256=a8c3a42b3d2e8495db974fa8da2f0a149b91cb9eb2c3f690866cd6cc397ef2f4
+ok leftbar-light.png sha256=9415de43701d28c3ebc173acf770c4f4b1b36582397da3f43d51c600dff1d045
+ok leftbar-dark.png sha256=a7ec3586c814072d4f4bd8a9bbecc9fd8e5b1aed40fb31056502a7666d36ceb0
+ok leftbar-sysmon-expanded-light.png sha256=8368d0a7b4ceb241fb34f62e22b80c8187a0f9c80de6f806227160d89ce9cf4b
+ok leftbar-viewer-light.png sha256=9cbbb709f3fbb1e66ebfcd66257b2d5bcda3c536e1ff9d11754ce78bc8e49f1a
+ok leftbar-image-viewer-light.png sha256=617119784dd669a0e442c9fae1f476f1968ec3c3501bf7d437a0cf0713c77dac
+ok files-light.png sha256=fb089f4ab9331be90113aa030229e6b17f9a0ac6b44644b2288dab95c5b86872
+ok files-dark.png sha256=bab4dfcf95d23cbacf853b572044094ed419ef60b467b11633291cb4e38a7243
+ok files-expanded-light.png sha256=cafbdec87e90f201205408c1e5bad307327ed07c47d0b8dc2a678b0cc1ea04b9
+ok files-search-light.png sha256=0507b1f5d40f7a8137f32437f5b690b6a26b72d7b078f7dff9d07e238c7404ac
+ok files-search-dark.png sha256=c61c20d84347dba1178734f71f0f76bf515252c2b745ccd64281d93e158379ae
+ok files-preview-light.png sha256=2a76d4a5ece0d818ebc0cd70fabd0233d5401048459815468d4850ee27b48303
+ok files-editor-dirty-light.png sha256=e204420f8d0ed738d8558e3b1b99026c58d6d836b22e9cf247d5610c1ef2636c
+ok files-nav-collapsed-light.png sha256=308d66097c03073ba820a82de92c9bdff3ab65215ff8a35e500c32a012aec212
+ok files-preview-code-light.png sha256=3706442e2f62e8726d0488222cfb5250c6c63f4751cad5fa0ff19ad16403962d
+ok files-markdown-preview-light.png sha256=f66fb84e1dd1caba9d4bd689bbfb782fa849eba4d0ce0207fc4dc212421e8f9d
+ok files-outline-light.png sha256=bbbbc35ea6de13df54ed90158e1b1c25f7ef9f9d07fe82facefb246ba69739c7
+ok files-operation-light.png sha256=1d07b01e820ec897a71e4461f7ed8d4b3089e1b31549d62f5fba249a2e5a53ed
+ok settings-general-light.png sha256=6ded48151da2cd0433e9d3489be036b22cdae2e211b07f0e2a943988a91e6c66
+ok settings-general-dark.png sha256=2c312ce39cbc11f496ddc7bcf43b1f3e4f09ed9c49e1b41d6c387cb8a287dfeb
+ok settings-environment-light.png sha256=323b8cb384b15ffa4c76d4adb61571cfc034d1ecc46acd249a051f3c7cd9a27b
+ok settings-environment-dark.png sha256=2ff7e588a7a1fe3cdb8283e37050df682914ebf250d33b5db90f17b417c8cd9b
+ok wizard-light.png sha256=8f7a1590c64175d8a80c04b35d2bebd8e6a09176c6e90cf26c1522299de3827f
+ok wizard-dark.png sha256=555735847f34223b9eaddcbe186aa9e70a830aac974cd504fbbbfb0e9e557485
+golden: all selected cases match
+
+check: all steps passed

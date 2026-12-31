@@ -1,0 +1,6 @@
+UPDATED leftbar-light.png sha256=77ca5d3d41b2697b0a4d1ef7b365d0969c641b0777814aeb5c567e057b7982eb
+UPDATED leftbar-dark.png sha256=7864ba2ee59fff238c352f2f2fb72de591acc79435ab9554c3e99ea447bf6dcf
+UPDATED leftbar-sysmon-expanded-light.png sha256=2c6efb88d71fa1a666c70cc1c84840841ca76abb84d8ea77eb6293cfb30e9e10
+UPDATED leftbar-viewer-light.png sha256=2d2aac1226d70314d12720a4f3d9dcda8a979db2b168de01d93a786b95bc0421
+UPDATED leftbar-image-viewer-light.png sha256=7c2ad74e8df81c532e3413bb34283577a86d2fe7f64fef9d0f3f58a60ab608af
+golden update complete. Visual changes need an explanation in adlo/docs/parity/feature-ledger.md.

@@ -1,0 +1,1169 @@
+//! R4b terminal hosts aligned to the legacy TerminalPanel baseline. The right
+//! panel owns a 180px terminal directory and a 41px context toolbar; the center
+//! host has a 31px toolbar and shares the active real PTY session. Split panes,
+//! profile detection and full VT rendering remain later terminal slices.
+
+use std::collections::BTreeMap;
+
+use rune::{El, ScrollSpec, TextStyle, col, el, icon, row, text_input};
+
+use crate::app::state::AppState;
+use crate::app::update::{Action, dispatch};
+use crate::design::theme::AdloTokens;
+use crate::i18n::t;
+use crate::icons;
+use crate::kit::widgets::{hint, txt};
+
+use super::{shell_display_name, shell_profiles};
+
+fn terminal_button(
+    tokens: AdloTokens,
+    key: &str,
+    label: &str,
+    primary: bool,
+    enabled: bool,
+    handler: impl Fn(&mut AppState) + 'static,
+) -> El {
+    let fill = if primary {
+        tokens.accent
+    } else {
+        tokens.surface
+    };
+    let hover = if primary {
+        tokens.accent_hover
+    } else {
+        tokens.hover
+    };
+    let press = if primary {
+        tokens.accent_hover
+    } else {
+        tokens.pressed
+    };
+    let border = if primary {
+        tokens.accent
+    } else {
+        tokens.border
+    };
+    let color = if !enabled {
+        tokens.text_muted
+    } else if primary {
+        tokens.on_accent
+    } else {
+        tokens.text
+    };
+    let button = row()
+        .key(key)
+        .role("button")
+        .label(label.to_string())
+        .help(label.to_string())
+        .focusable(enabled)
+        .disabled(!enabled)
+        .h(26.0)
+        .min_h(26.0)
+        .px(8.0)
+        .items_center()
+        .justify_center()
+        .radius(3.0)
+        .fill(fill)
+        .border(1.0, border)
+        .hover_fill(hover)
+        .press_fill(press)
+        .layer_opacity(if enabled { 1.0 } else { 0.45 })
+        .child(txt(label.to_string(), color, 11.0, 500.0).truncate());
+    if enabled {
+        button.on_press(handler)
+    } else {
+        button
+    }
+}
+
+struct IconButton<'a> {
+    key: &'a str,
+    glyph: &'static rune::Icon,
+    label: &'a str,
+    help: &'a str,
+    enabled: bool,
+    active: bool,
+    size: f32,
+}
+
+fn icon_button(
+    tokens: AdloTokens,
+    spec: IconButton<'_>,
+    handler: impl Fn(&mut AppState) + 'static,
+) -> El {
+    let IconButton {
+        key,
+        glyph,
+        label,
+        help,
+        enabled,
+        active,
+        size,
+    } = spec;
+    let button = row()
+        .key(key)
+        .role("button")
+        .label(label.to_string())
+        .help(help.to_string())
+        .focusable(enabled)
+        .disabled(!enabled)
+        .size(size, size)
+        .items_center()
+        .justify_center()
+        .radius(3.0)
+        .fill(if active {
+            tokens.pressed
+        } else {
+            rune::Color::TRANSPARENT
+        })
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .layer_opacity(if enabled || active { 1.0 } else { 0.45 })
+        .child(
+            icon(glyph, if size < 26.0 { 12.0 } else { 14.0 }).color(if active {
+                tokens.text
+            } else {
+                tokens.text_secondary
+            }),
+        );
+    if enabled {
+        button.on_press(handler)
+    } else {
+        button
+    }
+}
+
+fn text_toggle(
+    tokens: AdloTokens,
+    key: &str,
+    label: &str,
+    active: bool,
+    height: f32,
+    reason: &str,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label.to_string())
+        .help(reason.to_string())
+        .focusable(false)
+        .disabled(true)
+        .h(height)
+        .min_h(height)
+        .px(8.0)
+        .items_center()
+        .justify_center()
+        .radius(999.0)
+        .fill(if active {
+            tokens.bg
+        } else {
+            rune::Color::TRANSPARENT
+        })
+        .layer_opacity(0.55)
+        .child(txt(label, tokens.text, 11.0, 500.0))
+}
+
+fn normalized_path(path: &str) -> String {
+    path.replace('\\', "/")
+        .trim_end_matches('/')
+        .to_ascii_lowercase()
+}
+
+fn selected_workspace_name(state: &AppState) -> Option<String> {
+    state
+        .terminal
+        .preferred_workspace
+        .as_deref()
+        .and_then(|id| {
+            state
+                .files
+                .workspaces
+                .iter()
+                .find(|workspace| workspace.id == id)
+        })
+        .or(state.files.current.as_ref())
+        .map(|workspace| workspace.name.clone())
+}
+
+fn workspace_name_for_cwd(state: &AppState, cwd: &str) -> Option<String> {
+    let target = normalized_path(cwd);
+    if target.is_empty() {
+        return None;
+    }
+    state
+        .files
+        .workspaces
+        .iter()
+        .find(|workspace| normalized_path(&workspace.root_path) == target)
+        .or_else(|| {
+            state
+                .files
+                .current
+                .as_ref()
+                .filter(|workspace| normalized_path(&workspace.root_path) == target)
+        })
+        .map(|workspace| workspace.name.clone())
+}
+
+fn input_row(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
+    let language = state.language;
+    let terminal = &state.terminal;
+    let input = text_input(&terminal.input, TextStyle::new(12.0, 400.0).mono())
+        .key(format!("{prefix}-input"))
+        .label(t(language, "terminal.inputPlaceholder").to_string())
+        .w_full()
+        .grow(1.0)
+        .min_w(0.0)
+        .h(30.0)
+        .min_h(30.0)
+        .padding(6.0)
+        .radius(2.0)
+        .fill(tokens.surface)
+        .border(1.0, tokens.border)
+        .color(tokens.text)
+        .placeholder(t(language, "terminal.inputCompact"), tokens.text_muted)
+        .on_edit(|s: &mut AppState| &mut s.terminal.input)
+        .on_submit(|s: &mut AppState, _tx: &mut rune::Tx| {
+            dispatch(s, Action::TerminalInputSubmit);
+        });
+    let can_send = terminal.running() && !terminal.sending;
+    row()
+        .key(format!("{prefix}-input-row"))
+        .w_full()
+        .px(8.0)
+        .py(5.0)
+        .gap(6.0)
+        .items_center()
+        .border_sides([1.0, 0.0, 0.0, 0.0], tokens.border_subtle)
+        .fill(tokens.bg)
+        .child(input)
+        .child(terminal_button(
+            tokens,
+            &format!("{prefix}-send"),
+            t(
+                language,
+                if terminal.sending {
+                    "terminal.sending"
+                } else {
+                    "terminal.send"
+                },
+            ),
+            true,
+            can_send,
+            |s: &mut AppState| dispatch(s, Action::TerminalInputSubmit),
+        ))
+}
+
+fn layout_toggle(
+    tokens: AdloTokens,
+    language: adlo_protocol::Language,
+    prefix: &str,
+    height: f32,
+) -> El {
+    let reason = t(language, "terminal.splitPending");
+    row()
+        .key(format!("{prefix}-layout-toggle"))
+        .role("group")
+        .label(t(language, "terminal.layoutEqual").to_string())
+        .h(height)
+        .min_h(height)
+        .px(1.0)
+        .gap(1.0)
+        .items_center()
+        .radius(999.0)
+        .fill(tokens.pressed)
+        .child(text_toggle(
+            tokens,
+            &format!("{prefix}-layout-equal"),
+            t(language, "terminal.layoutEqual"),
+            true,
+            height - 2.0,
+            reason,
+        ))
+        .child(text_toggle(
+            tokens,
+            &format!("{prefix}-layout-free"),
+            t(language, "terminal.layoutFree"),
+            false,
+            height - 2.0,
+            reason,
+        ))
+}
+
+fn shell_pill(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
+    let language = state.language;
+    let can_new = !state.terminal.creating && state.base_url.is_some();
+    let shell_label = state.terminal.preferred_shell_label();
+    let workspace_label = selected_workspace_name(state)
+        .unwrap_or_else(|| t(language, "terminal.defaultDirectory").to_string());
+    let mut main = row()
+        .key(format!("{prefix}-new"))
+        .role("button")
+        .label(t(language, "terminal.new").to_string())
+        .help(format!("{} · {}", t(language, "terminal.new"), shell_label))
+        .focusable(can_new)
+        .disabled(!can_new)
+        .h(26.0)
+        .min_h(26.0)
+        .w(38.0)
+        .min_w(38.0)
+        .px(5.0)
+        .gap(2.0)
+        .items_center()
+        .fill(rune::Color::TRANSPARENT)
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .layer_opacity(if can_new { 1.0 } else { 0.45 })
+        .child(icon(&icons::PLUS, 12.0).color(tokens.text_secondary))
+        .child(txt(shell_label, tokens.text_secondary, 11.0, 500.0).truncate());
+    if can_new {
+        main = main.on_press(|s: &mut AppState| dispatch(s, Action::TerminalNewSession));
+    }
+    let can_select = state.base_url.is_some();
+    let mut toggle = row()
+        .key(format!("{prefix}-shell-toggle"))
+        .role("button")
+        .label(format!(
+            "{} · {}",
+            t(language, "terminal.shellType"),
+            workspace_label
+        ))
+        .help(format!(
+            "{} · {}",
+            t(language, "terminal.shellType"),
+            workspace_label
+        ))
+        .focusable(can_select)
+        .disabled(!can_select)
+        .grow(1.0)
+        .min_w(0.0)
+        .h(26.0)
+        .min_h(26.0)
+        .px(5.0)
+        .gap(2.0)
+        .items_center()
+        .fill(rune::Color::TRANSPARENT)
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .layer_opacity(if can_select { 1.0 } else { 0.45 })
+        .child(txt(workspace_label, tokens.text_secondary, 11.0, 500.0).truncate())
+        .child(icon(&icons::CHEVRON_DOWN, 12.0).color(tokens.text_secondary));
+    if can_select {
+        toggle =
+            toggle.on_press(|s: &mut AppState| dispatch(s, Action::TerminalToggleSelectorMenu));
+    }
+    row()
+        .key(format!("{prefix}-shell-pill"))
+        .role("group")
+        .label(t(language, "terminal.new").to_string())
+        .w(89.0)
+        .min_w(89.0)
+        .h(26.0)
+        .min_h(26.0)
+        .gap(0.0)
+        .items_center()
+        .radius(4.0)
+        .border(1.0, tokens.border)
+        .fill(tokens.surface)
+        .child(main)
+        .child(toggle)
+}
+
+fn right_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
+    let language = state.language;
+    let split_pending = t(language, "terminal.splitPending");
+    let more_pending = t(language, "terminal.morePending");
+    let nav_label = t(language, "terminal.navigatorToggle");
+    let auto_label = t(language, "terminal.autoLayout");
+    let add_label = t(language, "terminal.addPane");
+    let custom_label = t(language, "terminal.customLayout");
+    row()
+        .key(format!("{prefix}-toolbar"))
+        .role("toolbar")
+        .label(t(language, "tool.terminal").to_string())
+        .w_full()
+        .h(41.0)
+        .min_h(41.0)
+        .px(8.0)
+        .gap(4.0)
+        .items_center()
+        .border_sides([0.0, 0.0, 1.0, 0.0], tokens.border_subtle)
+        .fill(tokens.bg)
+        .child(icon_button(
+            tokens,
+            IconButton {
+                key: &format!("{prefix}-navigator-toggle"),
+                glyph: if state.terminal.navigator_collapsed {
+                    &icons::PANEL_LEFT
+                } else {
+                    &icons::PANEL_LEFT_CLOSE
+                },
+                label: nav_label,
+                help: nav_label,
+                enabled: true,
+                active: false,
+                size: 28.0,
+            },
+            |s: &mut AppState| dispatch(s, Action::TerminalToggleNavigator),
+        ))
+        .child(el().w(1.0).h(18.0).fill(tokens.border))
+        .child(shell_pill(state, tokens, prefix))
+        .child(layout_toggle(tokens, language, prefix, 30.0))
+        .child(icon_button(
+            tokens,
+            IconButton {
+                key: &format!("{prefix}-auto-layout"),
+                glyph: &icons::PANELS_EXPAND,
+                label: auto_label,
+                help: split_pending,
+                enabled: false,
+                active: false,
+                size: 28.0,
+            },
+            |_s: &mut AppState| {},
+        ))
+        .child(icon_button(
+            tokens,
+            IconButton {
+                key: &format!("{prefix}-add-pane"),
+                glyph: &icons::PLUS,
+                label: add_label,
+                help: split_pending,
+                enabled: false,
+                active: false,
+                size: 28.0,
+            },
+            |_s: &mut AppState| {},
+        ))
+        .child(icon_button(
+            tokens,
+            IconButton {
+                key: &format!("{prefix}-custom-layout"),
+                glyph: &icons::PANEL_RIGHT,
+                label: custom_label,
+                help: split_pending,
+                enabled: false,
+                active: false,
+                size: 28.0,
+            },
+            |_s: &mut AppState| {},
+        ))
+        .child(el().grow(1.0))
+        .child(icon_button(
+            tokens,
+            IconButton {
+                key: &format!("{prefix}-more"),
+                glyph: &icons::MORE_VERTICAL,
+                label: t(language, "terminal.moreActions"),
+                help: more_pending,
+                enabled: false,
+                active: false,
+                size: 28.0,
+            },
+            |_s: &mut AppState| {},
+        ))
+}
+
+fn center_toolbar(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
+    let language = state.language;
+    let split_pending = t(language, "terminal.splitPending");
+    let more_pending = t(language, "terminal.morePending");
+    let auto_label = t(language, "terminal.autoLayout");
+    let add_label = t(language, "terminal.addPane");
+    let custom_label = t(language, "terminal.customLayout");
+    row()
+        .key(format!("{prefix}-toolbar"))
+        .role("toolbar")
+        .label(t(language, "tool.terminal").to_string())
+        .w_full()
+        .h(31.0)
+        .min_h(31.0)
+        .px(8.0)
+        .gap(4.0)
+        .items_center()
+        .border_sides([0.0, 0.0, 1.0, 0.0], tokens.border_subtle)
+        .fill(tokens.bg)
+        .child(layout_toggle(tokens, language, prefix, 28.0))
+        .child(icon_button(
+            tokens,
+            IconButton {
+                key: &format!("{prefix}-auto-layout"),
+                glyph: &icons::PANELS_EXPAND,
+                label: auto_label,
+                help: split_pending,
+                enabled: false,
+                active: false,
+                size: 28.0,
+            },
+            |_s: &mut AppState| {},
+        ))
+        .child(icon_button(
+            tokens,
+            IconButton {
+                key: &format!("{prefix}-add-pane"),
+                glyph: &icons::PLUS,
+                label: add_label,
+                help: split_pending,
+                enabled: false,
+                active: false,
+                size: 28.0,
+            },
+            |_s: &mut AppState| {},
+        ))
+        .child(icon_button(
+            tokens,
+            IconButton {
+                key: &format!("{prefix}-custom-layout"),
+                glyph: &icons::PANEL_RIGHT,
+                label: custom_label,
+                help: split_pending,
+                enabled: false,
+                active: false,
+                size: 28.0,
+            },
+            |_s: &mut AppState| {},
+        ))
+        .child(el().grow(1.0))
+        .child(icon_button(
+            tokens,
+            IconButton {
+                key: &format!("{prefix}-more"),
+                glyph: &icons::MORE_VERTICAL,
+                label: t(language, "terminal.moreActions"),
+                help: more_pending,
+                enabled: false,
+                active: false,
+                size: 30.0,
+            },
+            |_s: &mut AppState| {},
+        ))
+}
+
+fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
+    let language = state.language;
+    let terminal = &state.terminal;
+    let default_group = t(language, "terminal.defaultDirectory").to_string();
+    let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    groups.entry(default_group.clone()).or_default();
+    if let Some(name) = selected_workspace_name(state) {
+        groups.entry(name).or_default();
+    }
+    for (index, session) in terminal.sessions.iter().enumerate() {
+        let group =
+            workspace_name_for_cwd(state, &session.cwd).unwrap_or_else(|| default_group.clone());
+        groups.entry(group).or_default().push(index);
+    }
+    let mut group_order = vec![default_group.clone()];
+    for key in groups.keys() {
+        if key != &default_group {
+            group_order.push(key.clone());
+        }
+    }
+
+    let mut list = col()
+        .key(format!("{prefix}-tabs"))
+        .role("tree")
+        .label(t(language, "terminal.directory").to_string())
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(1.0)
+        .pt(4.0)
+        .pb(4.0)
+        .scroll(ScrollSpec::default());
+    let active_id = terminal
+        .active_session()
+        .map(|session| session.session_id.clone());
+    for (group_index, group) in group_order.iter().enumerate() {
+        let indices = groups.get(group).cloned().unwrap_or_default();
+        let collapsed = terminal.collapsed_groups.contains(group);
+        let is_default = group == &default_group;
+        let workspace_id = if is_default {
+            None
+        } else {
+            state
+                .files
+                .workspaces
+                .iter()
+                .find(|workspace| workspace.name == *group)
+                .map(|workspace| workspace.id.clone())
+        };
+        let toggle_label = if collapsed {
+            t(language, "terminal.expandGroup")
+        } else {
+            t(language, "terminal.collapseGroup")
+        };
+        let new_label = t(language, "terminal.newInGroup");
+        let can_new_here = state.base_url.is_some() && (is_default || workspace_id.is_some());
+        let group_workspace_id = workspace_id.clone();
+        let group_key = group.clone();
+        let mut header = row()
+            .key(format!("{prefix}-group-{group_index}"))
+            .w_full()
+            .h(24.0)
+            .min_h(24.0)
+            .px(6.0)
+            .gap(4.0)
+            .items_center()
+            .child(icon_button(
+                tokens,
+                IconButton {
+                    key: &format!("{prefix}-group-toggle-{group_index}"),
+                    glyph: if collapsed {
+                        &icons::CHEVRON_RIGHT
+                    } else {
+                        &icons::CHEVRON_DOWN
+                    },
+                    label: toggle_label,
+                    help: toggle_label,
+                    enabled: true,
+                    active: false,
+                    size: 20.0,
+                },
+                move |s: &mut AppState| {
+                    dispatch(s, Action::TerminalToggleGroup(group_key.clone()));
+                },
+            ));
+        header = header.child(icon(&icons::FOLDER, 13.0).color(tokens.text_secondary));
+        header = header.child(
+            txt(group.clone(), tokens.text, 11.0, 600.0)
+                .grow(1.0)
+                .truncate(),
+        );
+        header = header.child(txt(
+            indices.len().to_string(),
+            tokens.text_secondary,
+            11.0,
+            400.0,
+        ));
+        header = header.child(icon_button(
+            tokens,
+            IconButton {
+                key: &format!("{prefix}-group-new-{group_index}"),
+                glyph: &icons::PLUS,
+                label: new_label,
+                help: new_label,
+                enabled: can_new_here,
+                active: false,
+                size: 20.0,
+            },
+            move |s: &mut AppState| {
+                dispatch(
+                    s,
+                    Action::TerminalNewSessionInGroup(group_workspace_id.clone()),
+                );
+            },
+        ));
+        list = list.child(header);
+        if collapsed {
+            continue;
+        }
+        for index in indices {
+            let session = &terminal.sessions[index];
+            let active = active_id.as_deref() == Some(session.session_id.as_str());
+            let label = terminal
+                .session_label(&session.session_id)
+                .unwrap_or_else(|| shell_display_name(&session.shell));
+            let select_id = session.session_id.clone();
+            let close_id = session.session_id.clone();
+            list = list.child(
+                row()
+                    .key(format!("{prefix}-tab-{index}"))
+                    .role("tab")
+                    .label(label.clone())
+                    .a11y_selected(active)
+                    .focusable(true)
+                    .w_full()
+                    .h(28.0)
+                    .min_h(28.0)
+                    .pl(14.0)
+                    .pr(8.0)
+                    .gap(4.0)
+                    .items_center()
+                    .fill(if active {
+                        tokens.pressed
+                    } else {
+                        rune::Color::TRANSPARENT
+                    })
+                    .hover_fill(tokens.hover)
+                    .child(icon(&icons::TERMINAL, 13.0).color(tokens.text_secondary))
+                    .child(
+                        txt(label, tokens.text, 12.0, if active { 500.0 } else { 400.0 })
+                            .grow(1.0)
+                            .truncate(),
+                    )
+                    .child(
+                        row()
+                            .key(format!("{prefix}-tab-close-{index}"))
+                            .role("button")
+                            .label(t(language, "workspace.close").to_string())
+                            .focusable(true)
+                            .size(16.0, 16.0)
+                            .items_center()
+                            .justify_center()
+                            .hover_fill(tokens.hover)
+                            .group_opacity(0.0, 1.0)
+                            .child(icon(&icons::CLOSE, 10.0).color(tokens.text_secondary))
+                            .on_press(move |s: &mut AppState| {
+                                dispatch(s, Action::TerminalCloseSession(close_id.clone()));
+                            }),
+                    )
+                    .hover_group()
+                    .on_press(move |s: &mut AppState| {
+                        dispatch(s, Action::TerminalSelectSession(select_id.clone()));
+                    }),
+            );
+        }
+    }
+
+    let expand_label = t(language, "terminal.expandAll");
+    let expand_pending = t(language, "terminal.expandPending");
+    let directory_label = t(language, "terminal.directory");
+    let clear_label = t(language, "terminal.clearAll");
+    col()
+        .key(format!("{prefix}-navigator"))
+        .role("navigation")
+        .label(directory_label.to_string())
+        .w(180.0)
+        .min_w(180.0)
+        .h_full()
+        .min_h(0.0)
+        .gap(0.0)
+        .border_sides([0.0, 0.0, 0.0, 1.0], tokens.border_subtle)
+        .fill(tokens.bg)
+        .child(
+            row()
+                .key(format!("{prefix}-navigator-header"))
+                .w_full()
+                .h(34.0)
+                .min_h(34.0)
+                .px(6.0)
+                .gap(4.0)
+                .items_center()
+                .child(icon_button(
+                    tokens,
+                    IconButton {
+                        key: &format!("{prefix}-expand-all"),
+                        glyph: &icons::PANELS_EXPAND,
+                        label: expand_label,
+                        help: expand_pending,
+                        enabled: false,
+                        active: false,
+                        size: 24.0,
+                    },
+                    |_s: &mut AppState| {},
+                ))
+                .child(
+                    txt(directory_label, tokens.text, 12.0, 600.0)
+                        .key(format!("{prefix}-navigator-title")),
+                )
+                .child(el().grow(1.0))
+                .child(
+                    txt(
+                        terminal.sessions.len().to_string(),
+                        tokens.text_secondary,
+                        11.0,
+                        400.0,
+                    )
+                    .key(format!("{prefix}-navigator-count")),
+                ),
+        )
+        .child(
+            row()
+                .key(format!("{prefix}-navigator-subheader"))
+                .w_full()
+                .h(33.0)
+                .min_h(33.0)
+                .px(6.0)
+                .gap(4.0)
+                .items_center()
+                .child(icon_button(
+                    tokens,
+                    IconButton {
+                        key: &format!("{prefix}-navigator-mode"),
+                        glyph: &icons::TERMINAL,
+                        label: directory_label,
+                        help: directory_label,
+                        enabled: false,
+                        active: true,
+                        size: 24.0,
+                    },
+                    |_s: &mut AppState| {},
+                ))
+                .child(el().grow(1.0))
+                .child(icon_button(
+                    tokens,
+                    IconButton {
+                        key: &format!("{prefix}-clear-all"),
+                        glyph: &icons::TRASH,
+                        label: clear_label,
+                        help: clear_label,
+                        enabled: !terminal.sessions.is_empty(),
+                        active: false,
+                        size: 24.0,
+                    },
+                    |s: &mut AppState| dispatch(s, Action::TerminalCloseAll),
+                )),
+        )
+        .child(list)
+}
+
+fn selector_menu(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
+    let language = state.language;
+    let default_shell = if cfg!(windows) { "powershell" } else { "sh" };
+    let selected_shell = state
+        .terminal
+        .preferred_shell
+        .as_deref()
+        .unwrap_or(default_shell);
+    let selected_workspace = state.terminal.preferred_workspace.as_deref().or_else(|| {
+        state
+            .files
+            .current
+            .as_ref()
+            .map(|workspace| workspace.id.as_str())
+    });
+    let mut menu = col()
+        .key(format!("{prefix}-shell-menu"))
+        .role("menu")
+        .label(t(language, "terminal.shellType").to_string())
+        .absolute(45.0, 36.0)
+        .w(230.0)
+        .padding(5.0)
+        .gap(2.0)
+        .radius(6.0)
+        .fill(tokens.surface)
+        .border(1.0, tokens.border)
+        .shadow(10.0, 15.0, rune::Color::BLACK.alpha(0.35))
+        .child(txt(
+            t(language, "terminal.shellType"),
+            tokens.text_secondary,
+            11.0,
+            600.0,
+        ));
+    for &(profile, label) in shell_profiles() {
+        let selected = profile == selected_shell;
+        let profile_id = profile.to_string();
+        menu = menu.child(
+            row()
+                .key(format!("{prefix}-shell-option-{profile}"))
+                .role("menuitem")
+                .label(label.to_string())
+                .focusable(true)
+                .w_full()
+                .h(28.0)
+                .min_h(28.0)
+                .px(8.0)
+                .gap(6.0)
+                .items_center()
+                .radius(4.0)
+                .fill(if selected {
+                    tokens.pressed
+                } else {
+                    rune::Color::TRANSPARENT
+                })
+                .hover_fill(tokens.hover)
+                .child(txt(
+                    label,
+                    tokens.text,
+                    12.0,
+                    if selected { 600.0 } else { 400.0 },
+                ))
+                .child(el().grow(1.0))
+                .child(txt(
+                    if selected { "✓" } else { "" },
+                    tokens.text_secondary,
+                    12.0,
+                    600.0,
+                ))
+                .on_press(move |s: &mut AppState| {
+                    dispatch(s, Action::TerminalSelectPreferredShell(profile_id.clone()));
+                }),
+        );
+    }
+    menu = menu
+        .child(row().w_full().h(1.0).fill(tokens.border_subtle))
+        .child(txt(
+            t(language, "terminal.workspace"),
+            tokens.text_secondary,
+            11.0,
+            600.0,
+        ));
+    if state.files.workspaces.is_empty() {
+        menu = menu.child(
+            row()
+                .w_full()
+                .h(28.0)
+                .px(8.0)
+                .items_center()
+                .child(hint(tokens, t(language, "terminal.noWorkspaces"))),
+        );
+    } else {
+        for (index, workspace) in state.files.workspaces.iter().enumerate() {
+            let selected = selected_workspace == Some(workspace.id.as_str());
+            let workspace_id = workspace.id.clone();
+            menu = menu.child(
+                row()
+                    .key(format!("{prefix}-workspace-option-{index}"))
+                    .role("menuitem")
+                    .label(workspace.name.clone())
+                    .help(workspace.root_path.clone())
+                    .focusable(true)
+                    .w_full()
+                    .h(28.0)
+                    .min_h(28.0)
+                    .px(8.0)
+                    .gap(6.0)
+                    .items_center()
+                    .radius(4.0)
+                    .fill(if selected {
+                        tokens.pressed
+                    } else {
+                        rune::Color::TRANSPARENT
+                    })
+                    .hover_fill(tokens.hover)
+                    .child(
+                        txt(
+                            workspace.name.clone(),
+                            tokens.text,
+                            12.0,
+                            if selected { 600.0 } else { 400.0 },
+                        )
+                        .truncate(),
+                    )
+                    .child(el().grow(1.0))
+                    .child(txt(
+                        if selected { "✓" } else { "" },
+                        tokens.text_secondary,
+                        12.0,
+                        600.0,
+                    ))
+                    .on_press(move |s: &mut AppState| {
+                        dispatch(
+                            s,
+                            Action::TerminalSelectPreferredWorkspace(workspace_id.clone()),
+                        );
+                    }),
+            );
+        }
+    }
+    menu
+}
+
+fn region_actions(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
+    let language = state.language;
+    let maximize_label = t(language, "terminal.maximize");
+    let maximize_pending = t(language, "terminal.maximizePending");
+    let kill_label = t(language, "terminal.kill");
+    row()
+        .key(format!("{prefix}-region-actions"))
+        .absolute(0.0, 8.0)
+        .w_full()
+        .px(8.0)
+        .gap(4.0)
+        .items_center()
+        .justify_end()
+        .child(icon_button(
+            tokens,
+            IconButton {
+                key: &format!("{prefix}-maximize"),
+                glyph: &icons::PANELS_EXPAND,
+                label: maximize_label,
+                help: maximize_pending,
+                enabled: false,
+                active: false,
+                size: 22.0,
+            },
+            |_s: &mut AppState| {},
+        ))
+        .child(icon_button(
+            tokens,
+            IconButton {
+                key: &format!("{prefix}-kill"),
+                glyph: &icons::CLOSE,
+                label: kill_label,
+                help: kill_label,
+                enabled: state.terminal.running() && state.terminal.active_session().is_some(),
+                active: false,
+                size: 22.0,
+            },
+            |s: &mut AppState| dispatch(s, Action::TerminalKill),
+        ))
+}
+
+fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
+    let language = state.language;
+    let terminal = &state.terminal;
+    let mut body = col()
+        .key(format!("{prefix}-body"))
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .gap(0.0)
+        .fill(tokens.input_bg);
+    if let Some(error) = &terminal.error {
+        body = body.child(
+            row()
+                .key(format!("{prefix}-error"))
+                .w_full()
+                .px(8.0)
+                .py(6.0)
+                .gap(6.0)
+                .items_center()
+                .border_sides([0.0, 0.0, 1.0, 0.0], tokens.border_subtle)
+                .child(
+                    txt(
+                        format!("{}: {error}", t(language, "terminal.error")),
+                        tokens.danger,
+                        11.0,
+                        400.0,
+                    )
+                    .grow(1.0)
+                    .wrap(),
+                ),
+        );
+    }
+    if terminal.creating && terminal.active_session().is_none() {
+        body = body.child(
+            row()
+                .key(format!("{prefix}-loading"))
+                .w_full()
+                .padding(12.0)
+                .child(hint(tokens, t(language, "terminal.starting"))),
+        );
+    } else if terminal.active_session().is_none() {
+        let mut empty = col()
+            .key(format!("{prefix}-empty"))
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .gap(8.0)
+            .padding(16.0)
+            .items_center()
+            .justify_center()
+            .child(txt(t(language, "terminal.empty"), tokens.text, 13.0, 500.0))
+            .child(hint(
+                tokens,
+                if state.base_url.is_some() {
+                    t(language, "terminal.inputPlaceholder")
+                } else {
+                    t(language, "terminal.offline")
+                },
+            ));
+        if prefix == "center-terminal" {
+            empty = empty.child(terminal_button(
+                tokens,
+                &format!("{prefix}-new"),
+                t(language, "terminal.new"),
+                true,
+                !terminal.creating && state.base_url.is_some(),
+                |s: &mut AppState| dispatch(s, Action::TerminalNewSession),
+            ));
+        }
+        body = body.child(empty);
+    } else if let Some(snapshot) = terminal.active_snapshot() {
+        let mut lines = col()
+            .key(format!("{prefix}-screen"))
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .gap(0.0)
+            .padding(8.0)
+            .scroll(ScrollSpec::default());
+        for (index, line) in snapshot.lines.iter().enumerate() {
+            let value = if line.is_empty() {
+                " ".to_string()
+            } else {
+                line.clone()
+            };
+            lines = lines.child(
+                rune::text(value)
+                    .key(format!("{prefix}-line-{index}"))
+                    .font(TextStyle::new(11.5, 400.0).mono())
+                    .color(tokens.text)
+                    .w_full()
+                    .min_h(16.0),
+            );
+        }
+        body = body.child(lines);
+        if snapshot.running {
+            body = body.child(input_row(state, tokens, prefix));
+        } else {
+            body = body.child(
+                row()
+                    .key(format!("{prefix}-exited-hint"))
+                    .w_full()
+                    .px(8.0)
+                    .py(8.0)
+                    .border_sides([1.0, 0.0, 0.0, 0.0], tokens.border_subtle)
+                    .fill(tokens.bg)
+                    .child(hint(tokens, t(language, "terminal.exitedHint"))),
+            );
+        }
+    } else {
+        body = body.child(
+            row()
+                .key(format!("{prefix}-output-loading"))
+                .w_full()
+                .padding(12.0)
+                .child(hint(tokens, t(language, "terminal.loading"))),
+        );
+        if terminal.running() {
+            body = body.child(input_row(state, tokens, prefix));
+        }
+    }
+    if terminal.active_session().is_some() {
+        body = body.child(region_actions(state, tokens, prefix));
+    }
+    body
+}
+
+pub fn view(state: &AppState, tokens: AdloTokens) -> El {
+    let prefix = "terminal";
+    let toolbar = right_toolbar(state, tokens, prefix);
+    let mut surface = row()
+        .key(format!("{prefix}-surface"))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(0.0)
+        .fill(tokens.input_bg);
+    if !state.terminal.navigator_collapsed {
+        surface = surface.child(navigator(state, tokens, prefix));
+    }
+    surface = surface.child(body(state, tokens, prefix));
+    let mut root = col()
+        .key(format!("{prefix}-panel"))
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .gap(0.0)
+        .fill(tokens.bg)
+        .child(toolbar)
+        .child(surface);
+    if state.terminal.selector_menu_open {
+        root = root.child(
+            el().key(format!("{prefix}-shell-menu-scrim"))
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .on_press(|s: &mut AppState| dispatch(s, Action::TerminalToggleSelectorMenu)),
+        );
+        root = root.child(selector_menu(state, tokens, prefix));
+    }
+    root
+}
+
+pub fn center_view(state: &AppState, tokens: AdloTokens) -> El {
+    let prefix = "center-terminal";
+    col()
+        .key(format!("{prefix}-panel"))
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .gap(0.0)
+        .fill(tokens.bg)
+        .child(center_toolbar(state, tokens, prefix))
+        .child(body(state, tokens, prefix))
+}

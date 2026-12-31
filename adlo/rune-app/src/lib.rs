@@ -11,6 +11,7 @@ pub mod app;
 pub mod design;
 pub mod features;
 pub mod i18n;
+pub mod icons;
 pub mod kit;
 pub mod platform;
 pub mod shell;
@@ -22,7 +23,8 @@ use adlo_protocol::ThemeMode;
 use rune::{AppSpec, Cx, El, Waker, col};
 
 use crate::app::ops;
-use crate::app::state::{AppState, Screen};
+use crate::app::state::{AppState, Screen, ToolId};
+use crate::app::update::{Action, dispatch};
 
 #[derive(Clone, Debug, Default)]
 struct LaunchOptions {
@@ -69,7 +71,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     if state.screen == Screen::Gallery {
         app::gallery::view(state, tokens)
     } else {
-        shell::view(state, tokens, width, height)
+        shell::view(state, tokens, width, height, cx.is_maximized())
     }
 }
 
@@ -81,8 +83,78 @@ pub fn setup_state(state: &mut AppState, waker: Waker) {
 }
 
 /// Rune poll callback drains worker answers into the pure reducer.
-pub fn poll_state(state: &mut AppState, _seconds: f64, _tx: &mut rune::Tx) -> bool {
-    ops::poll(state)
+pub fn poll_state(state: &mut AppState, _seconds: f64, tx: &mut rune::Tx) -> bool {
+    if state.revealed_center_tab != state.shell.center_active_tab_id {
+        state.revealed_center_tab = state.shell.center_active_tab_id.clone();
+        if let Some(id) = state.shell.center_active_tab_id.as_deref() {
+            tx.scroll_into_view(format!("center-tab-{id}"));
+        }
+    }
+    const SYSMON_WAKE: rune::WakeKey = rune::WakeKey::new(1);
+    let mut reschedule = false;
+    let active = state.screen != Screen::Gallery
+        && !state.shell.left_collapsed
+        && state.sysmon.window_focused;
+    if active {
+        let interval = state.sysmon.interval(state.shell.sysmon_collapsed);
+        let clock = tx.clock();
+        let due = match state.sysmon.next_due {
+            Some(due) => due,
+            None => {
+                tx.wake_at_key(SYSMON_WAKE, clock);
+                clock
+            }
+        };
+        if clock >= due {
+            state.sysmon.next_due = Some(clock + interval);
+            tx.wake_at_key(SYSMON_WAKE, clock + interval);
+            dispatch(state, Action::SysmonPoll);
+            reschedule = true;
+        } else {
+            tx.wake_at_key(SYSMON_WAKE, due);
+        }
+        state.sysmon.was_active = true;
+    } else if state.sysmon.was_active || state.sysmon.next_due.is_some() {
+        state.sysmon.was_active = false;
+        state.sysmon.next_due = None;
+        tx.cancel_wake(SYSMON_WAKE);
+    }
+    const TERMINAL_WAKE: rune::WakeKey = rune::WakeKey::new(2);
+    let center_terminal = state.screen == Screen::Shell
+        && state
+            .shell
+            .active_center_tab()
+            .is_some_and(|tab| tab.kind == crate::app::state::CenterTabKind::Terminal);
+    let terminal_active = state.screen != Screen::Gallery
+        && (state.shell.active_tool == ToolId::Terminal || center_terminal);
+    if terminal_active {
+        if state.terminal.sessions.is_empty()
+            && !state.terminal.creating
+            && !state.terminal.auto_started
+            && state.base_url.is_some()
+        {
+            dispatch(state, Action::TerminalEnsureSession);
+            reschedule = true;
+        } else if state.terminal.any_running() {
+            let clock = tx.clock();
+            let due = state.terminal.next_poll_at.unwrap_or(clock);
+            if clock >= due {
+                state.terminal.next_poll_at = Some(clock + 0.15);
+                tx.wake_at_key(TERMINAL_WAKE, clock + 0.15);
+                dispatch(state, Action::TerminalPoll);
+                reschedule = true;
+            } else {
+                tx.wake_at_key(TERMINAL_WAKE, due);
+            }
+        } else {
+            state.terminal.next_poll_at = None;
+            tx.cancel_wake(TERMINAL_WAKE);
+        }
+    } else {
+        state.terminal.next_poll_at = None;
+        tx.cancel_wake(TERMINAL_WAKE);
+    }
+    ops::poll(state) || reschedule
 }
 
 /// Entry point. Rune's own flags (`--scene`, `--tree`, `--snap`, `--script`,
@@ -119,6 +191,28 @@ pub fn start() {
         ("base", app::scenes::scene_base),
         ("gallery", app::scenes::scene_gallery),
         ("shell", app::scenes::scene_shell),
+        ("leftbar", app::scenes::scene_leftbar),
+        ("files", app::scenes::scene_files),
+        ("files-search", app::scenes::scene_files_search),
+        ("files-preview", app::scenes::scene_files_preview),
+        ("files-outline", app::scenes::scene_files_outline),
+        (
+            "files-markdown-preview",
+            app::scenes::scene_files_markdown_preview,
+        ),
+        (
+            "files-image-preview",
+            app::scenes::scene_files_image_preview,
+        ),
+        ("changes", app::scenes::scene_changes),
+        ("changes-diff", app::scenes::scene_changes_diff),
+        ("changes-commit", app::scenes::scene_changes_commit),
+        (
+            "changes-discard-file",
+            app::scenes::scene_changes_discard_file,
+        ),
+        ("terminal", app::scenes::scene_terminal),
+        ("center-terminal", app::scenes::scene_center_terminal),
         ("settings-general", app::scenes::scene_settings_general),
         (
             "settings-environment",
@@ -128,7 +222,15 @@ pub fn start() {
     ];
     spec.setup = Some(setup_state);
     spec.poll = Some(poll_state);
-    rune::App::new(spec).args(rune_args).run();
+    rune::App::new(spec)
+        .args(rune_args)
+        .titlebar(rune::Titlebar::new(design::TITLEBAR_HEIGHT).controls(false))
+        .on_focus(|state, focused, tx| {
+            state.sysmon.window_focused = focused;
+            state.sysmon.next_due = None;
+            tx.wake_after(std::time::Duration::ZERO);
+        })
+        .run();
 }
 
 /// A stable root used by the wasm host when it renders the initial frame.
@@ -141,10 +243,17 @@ fn empty_root() -> El {
 mod tests {
     use super::*;
     use crate::app::scenes;
-    use crate::app::state::{AppState, Screen, SettingsGroup, ToolId};
+    use crate::app::state::{AppState, CenterTabKind, Screen, SettingsGroup, ToolId};
     use crate::app::update::{Action, Effect, update};
     use crate::design::theme::RIGHT_MIN;
-    use adlo_protocol::{Language, SourceMode, ThemeMode};
+    use crate::features::changes::{ChangeState, ChangesMode, DiffLayout, GitAction};
+    use crate::features::files::{FileEditor, FileOpKind, FilesSearchMode, WorkspaceMutation};
+    use adlo_protocol::{
+        ClipboardKind, GitSnapshot, Language, SourceMode, TerminalSessionInfo, TerminalSnapshot,
+        ThemeMode, WorkspaceChangePreview, WorkspaceFileDocument, WorkspaceFileNameHit,
+        WorkspaceFileNameSearchResponse, WorkspaceMeta, WorkspaceOutlineItem, WorkspaceSearchHit,
+        WorkspaceSearchResponse,
+    };
     use rune::a11y::Toggled;
 
     fn runtime(state: AppState, width: f32, height: f32) -> rune::Runtime<AppState> {
@@ -173,6 +282,26 @@ mod tests {
             .find(|(_, node)| node.author_id() == Some(key))
             .unwrap_or_else(|| panic!("missing accessibility node {key}"))
             .1
+    }
+
+    fn focus(rt: &mut rune::Runtime<AppState>, key: &str) {
+        rt.update(|_, tx| tx.focus(key, true));
+        rt.frame(0.0);
+    }
+
+    fn press(rt: &mut rune::Runtime<AppState>, key: rune::Key) {
+        rt.key(rune::KeyEvent {
+            key,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(0.0);
+    }
+
+    fn focused_key(rt: &rune::Runtime<AppState>) -> Option<String> {
+        rt.elements()
+            .into_iter()
+            .find(|element| element.focused)
+            .and_then(|element| element.key)
     }
 
     #[test]
@@ -240,20 +369,49 @@ mod tests {
         for key in [
             "shell-root",
             "titlebar",
+            "titlebar-menu",
+            "center-tab-strip",
+            "center-tab-center-1",
+            "center-tab-add",
+            "titlebar-add-workspace",
+            "titlebar-notifications",
+            "titlebar-toggle-both",
+            "titlebar-toggle-left",
+            "titlebar-toggle-right",
+            "window-minimize",
+            "window-maximize",
+            "window-close",
             "leftbar",
             "leftbar-clipboard-header",
             "leftbar-clipboard-body",
             "leftbar-sysmon",
             "center-pane",
+            "center-entry-page",
+            "entry-open-dsh",
+            "entry-open-browser",
+            "entry-open-terminal",
             "rightpanel",
             "rightpanel-nav",
+            "tool-tab-files",
+            "tool-tab-changes",
+            "tool-tab-browser",
+            "tool-tab-terminal",
+            "tool-tab-plugins",
+            "tool-tab-settings",
+            "rightpanel-resize",
+            "rightpanel-toolbar-toggle",
+            "rightpanel-expand",
             "rightpanel-toolbar",
-            "rightpanel-sidebar-upper",
-            "rightpanel-sidebar-lower",
             "rightpanel-main",
         ] {
             assert!(rt.find(key).is_some(), "shell region key missing: {key}");
         }
+        let left = rect(&rt, "leftbar");
+        let center = rect(&rt, "center-pane");
+        let right = rect(&rt, "rightpanel");
+        assert!((left[0] + left[2] - center[0]).abs() < 0.01);
+        assert!((center[0] + center[2] - right[0]).abs() < 0.01);
+        assert!((right[0] + right[2] - 1280.0).abs() < 0.01);
         click(&mut rt, "titlebar-toggle-left");
         assert!(rt.state.shell.left_collapsed);
         assert!(rt.find("leftbar").is_none());
@@ -261,10 +419,14 @@ mod tests {
         assert!(!rt.state.shell.left_collapsed);
         click(&mut rt, "titlebar-toggle-right");
         assert!(rt.state.shell.right_collapsed);
-        assert!(rt.find("rightpanel-expand").is_some());
-        click(&mut rt, "rightpanel-expand");
+        assert!(rt.find("rightpanel").is_none());
+        click(&mut rt, "titlebar-toggle-right");
         assert!(!rt.state.shell.right_collapsed);
         assert!(rt.find("rightpanel-main").is_some());
+        click(&mut rt, "titlebar-toggle-both");
+        assert!(rt.state.shell.left_collapsed && rt.state.shell.right_collapsed);
+        click(&mut rt, "titlebar-toggle-both");
+        assert!(!rt.state.shell.left_collapsed && !rt.state.shell.right_collapsed);
     }
 
     #[test]
@@ -272,22 +434,17 @@ mod tests {
         let mut state = AppState::new(None, None);
         scenes::scene_shell(&mut state);
         let mut rt = runtime(state, 1280.0, 800.0);
-        click(&mut rt, "nav-changes");
+        click(&mut rt, "tool-tab-changes");
         assert_eq!(rt.state.shell.active_tool, ToolId::Changes);
-        assert!(rt.find("tool-placeholder-changes").is_some());
-        for key in [
-            "rightpanel-nav",
-            "rightpanel-toolbar",
-            "rightpanel-sidebar-upper",
-            "rightpanel-sidebar-lower",
-            "rightpanel-main",
-        ] {
+        assert!(rt.find("changes-panel").is_some());
+        assert!(rt.find("tool-placeholder-changes").is_none());
+        for key in ["rightpanel-nav", "changes-toolbar", "rightpanel-main"] {
             assert!(
                 rt.find(key).is_some(),
                 "right panel framework must survive tool switch: {key}"
             );
         }
-        click(&mut rt, "nav-settings");
+        click(&mut rt, "tool-tab-settings");
         assert_eq!(rt.state.shell.active_tool, ToolId::Settings);
         assert!(rt.find("settings-general").is_some());
         click(&mut rt, "settings-nav-environment");
@@ -344,6 +501,62 @@ mod tests {
         assert_eq!(rt.state.language, Language::ZhCn);
         assert!(!rt.state.toasts.is_empty());
         assert!(rt.find("settings-reset").is_some());
+    }
+
+    #[test]
+    fn legacy_settings_header_toggles_search_and_reset_all() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_settings_general(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("settings-search-input").is_none());
+        assert!(rt.find("settings-search-toggle").is_some());
+        assert!(rt.find("settings-reset").is_some());
+        let reset_before = rt.find("settings-reset").unwrap();
+        click(&mut rt, "theme-dark");
+        let reset_after = rt.find("settings-reset").unwrap();
+        assert_eq!(
+            reset_before, reset_after,
+            "reset stays in the header when preferences change"
+        );
+
+        click(&mut rt, "settings-search-toggle");
+        assert!(rt.state.settings_search_open);
+        assert!(rt.find("settings-search-input").is_some());
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("settings-search-input"),
+            "the opened search field receives focus"
+        );
+        press(&mut rt, rune::Key::Text("网络".to_string()));
+        assert_eq!(rt.state.settings_search.text, "网络");
+        let groups = rt
+            .elements()
+            .into_iter()
+            .filter(|e| {
+                e.key.as_deref().is_some_and(|key| {
+                    key.starts_with("settings-nav-") && key != "settings-nav-toggle"
+                })
+            })
+            .count();
+        assert_eq!(
+            groups, 1,
+            "group-name filtering narrows the 12-group navigator"
+        );
+        assert!(rt.find("settings-search-result-network").is_some());
+        click(&mut rt, "settings-search-toggle");
+        assert!(!rt.state.settings_search_open);
+        assert!(rt.state.settings_search.text.is_empty());
+        assert!(rt.find("settings-search-input").is_none());
+        let groups = rt
+            .elements()
+            .into_iter()
+            .filter(|e| {
+                e.key.as_deref().is_some_and(|key| {
+                    key.starts_with("settings-nav-") && key != "settings-nav-toggle"
+                })
+            })
+            .count();
+        assert_eq!(groups, 12);
     }
 
     #[test]
@@ -431,14 +644,21 @@ mod tests {
         assert!((title[2] - 640.0).abs() < 0.01 && (title[3] - 36.0).abs() < 0.01);
         assert!((left[0] - 0.0).abs() < 0.01 && (left[2] - 180.0).abs() < 0.01);
         assert!(center[2] > 0.0, "center must remain usable");
-        assert!(right[2] >= RIGHT_MIN && right[2] <= 320.0 + 0.01);
+        assert!(
+            right[2] >= RIGHT_MIN && right[2] <= 460.0 + 0.01,
+            "legacy right panel width: {right:?}"
+        );
         assert!(
             (left[0] + left[2] - center[0]).abs() < 0.01,
             "left and center overlap"
         );
         assert!(
-            (center[0] + center[2] - right[0]).abs() < 0.01,
-            "center and right overlap"
+            (center[0] + center[2] - 640.0).abs() < 0.01,
+            "center should fill the space under the legacy overlay panel"
+        );
+        assert!(
+            (right[0] - (640.0 - right[2])).abs() < 0.01,
+            "legacy overlay panel must anchor to the right edge"
         );
         assert!(
             (right[0] + right[2] - 640.0).abs() < 0.01,
@@ -497,6 +717,97 @@ mod tests {
     }
 
     #[test]
+    fn bootstrap_restores_ui_state_and_shell_changes_persist_with_revision() {
+        let mut state = AppState::new(Some("http://127.0.0.1:9".into()), None);
+        let effects = update(
+            &mut state,
+            Action::BootstrapLoaded(crate::app::state::BootstrapData {
+                health: adlo_protocol::HealthResponse {
+                    ok: true,
+                    protocol_version: adlo_protocol::PROTOCOL_VERSION,
+                    version: "test".into(),
+                    port: 9,
+                    data_dir: "fixture".into(),
+                },
+                preferences: adlo_protocol::Preferences::default(),
+                env: adlo_protocol::EnvStatusResponse {
+                    deps: Vec::new(),
+                    tasks: Vec::new(),
+                    wizard: adlo_protocol::WizardState::default(),
+                },
+                ui_state: adlo_protocol::UiState {
+                    revision: 4,
+                    shell: Some(serde_json::json!({
+                        "leftCollapsed": true,
+                        "rightWidth": 420.0,
+                        "centerTabs": [
+                            {"id": "center-9", "kind": "launcher"},
+                            {"id": "browser-gone", "kind": "browser", "refId": "missing"}
+                        ],
+                        "centerActiveTabId": "center-9",
+                        "toolbarCollapsed": {"files": true},
+                        "clipboardScrollY": 77.0
+                    })),
+                },
+            }),
+        );
+        assert!(effects.is_empty());
+        assert!(state.ui_state_initialized);
+        assert_eq!(state.ui_state_revision, 4);
+        assert!(state.shell.left_collapsed);
+        assert_eq!(state.shell.right_width, 420.0);
+        assert_eq!(
+            state.shell.center_tabs.len(),
+            1,
+            "dangling browser tab is pruned"
+        );
+        assert_eq!(
+            state.shell.center_active_tab_id.as_deref(),
+            Some("center-9")
+        );
+        assert!(state.shell.toolbar_is_collapsed(ToolId::Files));
+        assert_eq!(state.clipboard.scroll_y, 77.0);
+
+        let effects = update(&mut state, Action::ToggleLeft);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::PersistUiState(ui_state)]
+                if ui_state.revision == 5
+                    && ui_state.shell.as_ref().is_some_and(|shell| {
+                        shell["leftCollapsed"] == false
+                    })
+        ));
+
+        // A second bootstrap (reconnect/retry) never overwrites local shell state.
+        let mut state_after_reconnect = AppState::new(Some("http://127.0.0.1:9".into()), None);
+        state_after_reconnect.ui_state_initialized = true;
+        state_after_reconnect.shell.left_width = 222.0;
+        update(
+            &mut state_after_reconnect,
+            Action::BootstrapLoaded(crate::app::state::BootstrapData {
+                health: adlo_protocol::HealthResponse {
+                    ok: true,
+                    protocol_version: adlo_protocol::PROTOCOL_VERSION,
+                    version: "test".into(),
+                    port: 9,
+                    data_dir: "fixture".into(),
+                },
+                preferences: adlo_protocol::Preferences::default(),
+                env: adlo_protocol::EnvStatusResponse {
+                    deps: Vec::new(),
+                    tasks: Vec::new(),
+                    wizard: adlo_protocol::WizardState::default(),
+                },
+                ui_state: adlo_protocol::UiState {
+                    revision: 3,
+                    shell: Some(serde_json::json!({"leftWidth": 180.0})),
+                },
+            }),
+        );
+        assert_eq!(state_after_reconnect.shell.left_width, 222.0);
+    }
+
+    #[test]
     fn wizard_runner_advances_after_failure_and_skips_ready_dependencies() {
         let mut state = AppState::new(Some("http://127.0.0.1:9".into()), None);
         scenes::scene_wizard(&mut state);
@@ -548,5 +859,2800 @@ mod tests {
         let mut gallery = AppState::new(None, None);
         scenes::scene_gallery(&mut gallery);
         assert_eq!(gallery.screen, Screen::Gallery);
+    }
+
+    #[test]
+    fn legacy_titlebar_menu_opens_navigates_and_escape_dismisses() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_shell(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        click(&mut rt, "titlebar-menu");
+        assert_eq!(
+            rt.state.shell.title_menu,
+            Some(crate::app::state::TitleMenu::Root)
+        );
+        assert!(rt.find("title-menu-dropdown").is_some());
+        assert!(rt.find("title-menu-category-file").is_some());
+        assert!(rt.find("title-menu-category-view").is_some());
+        assert!(rt.find("title-menu-category-help").is_some());
+        assert!(rt.find("title-menu-submenu").is_none());
+        let root = rect(&rt, "title-menu-dropdown");
+        assert_eq!(root, [0.0, 37.0, 140.0, 100.0]);
+        let (x, y) = rt.find("title-menu-category-view").unwrap();
+        rt.pointer_move(x, y);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.shell.title_menu,
+            Some(crate::app::state::TitleMenu::View)
+        );
+        assert!(rt.find("title-menu-submenu").is_some());
+        let submenu = rect(&rt, "title-menu-submenu");
+        assert_eq!((submenu[0], submenu[1], submenu[2]), (143.0, 72.0, 220.0));
+        assert!(rt.find("menu-open-files").is_some());
+        assert_eq!(
+            rect(&rt, "menu-open-files"),
+            [148.0, 77.0, 210.0, 30.0],
+            "submenu item sits inside the old 5px inset"
+        );
+        assert!(rt.find("menu-zoom-in").is_some());
+        click(&mut rt, "menu-settings");
+        assert_eq!(rt.state.shell.active_tool, ToolId::Settings);
+        assert!(rt.state.shell.title_menu.is_none());
+        assert!(rt.find("settings-panel").is_some());
+        click(&mut rt, "titlebar-menu");
+        assert!(rt.find("title-menu-dropdown").is_some());
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(0.0);
+        assert!(rt.state.shell.title_menu.is_none());
+        assert!(rt.find("title-menu-dropdown").is_none());
+    }
+
+    #[test]
+    fn center_tabs_add_select_close_and_keep_a_launcher() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_shell(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        assert_eq!(rt.state.shell.center_tabs.len(), 1);
+        assert_eq!(
+            rt.state.shell.center_active_tab_id.as_deref(),
+            Some("center-1")
+        );
+        click(&mut rt, "center-tab-add");
+        assert_eq!(rt.state.shell.center_tabs.len(), 2);
+        assert_eq!(
+            rt.state.shell.center_active_tab_id.as_deref(),
+            Some("center-2")
+        );
+        assert!(rt.find("center-tab-center-2").is_some());
+        click(&mut rt, "center-tab-center-1");
+        assert_eq!(
+            rt.state.shell.center_active_tab_id.as_deref(),
+            Some("center-1")
+        );
+        click(&mut rt, "center-tab-close-center-1");
+        assert_eq!(rt.state.shell.center_tabs.len(), 1);
+        assert_eq!(
+            rt.state.shell.center_active_tab_id.as_deref(),
+            Some("center-2")
+        );
+        let mut state = AppState::new(None, None);
+        update(&mut state, Action::CenterTabClose("center-1".into()));
+        assert_eq!(state.shell.center_tabs.len(), 1);
+        assert_eq!(
+            state.shell.center_tabs[0].kind,
+            crate::app::state::CenterTabKind::Launcher
+        );
+        assert_ne!(
+            state.shell.center_active_tab_id.as_deref(),
+            Some("center-1")
+        );
+    }
+
+    #[test]
+    fn legacy_tool_switcher_and_center_tabs_rove_with_keyboard_and_select_on_focus() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_shell(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        focus(&mut rt, "tool-tab-files");
+        assert_eq!(focused_key(&rt).as_deref(), Some("tool-tab-files"));
+        press(&mut rt, rune::Key::Right);
+        assert_eq!(rt.state.shell.active_tool, ToolId::Changes);
+        assert_eq!(focused_key(&rt).as_deref(), Some("tool-tab-changes"));
+        let tree = rt.accessibility_tree();
+        assert_eq!(
+            a11y_node(&tree, "tool-tab-files").is_selected(),
+            Some(false)
+        );
+        assert_eq!(
+            a11y_node(&tree, "tool-tab-changes").is_selected(),
+            Some(true)
+        );
+        press(&mut rt, rune::Key::End);
+        assert_eq!(rt.state.shell.active_tool, ToolId::Settings);
+        press(&mut rt, rune::Key::Home);
+        assert_eq!(rt.state.shell.active_tool, ToolId::Files);
+        press(&mut rt, rune::Key::Left);
+        assert_eq!(rt.state.shell.active_tool, ToolId::Settings);
+        focus(&mut rt, "settings-nav-general");
+        press(&mut rt, rune::Key::Down);
+        assert_eq!(rt.state.shell.settings_group, SettingsGroup::Workspace);
+        assert_eq!(focused_key(&rt).as_deref(), Some("settings-nav-workspace"));
+        focus(&mut rt, "tool-tab-settings");
+        press(&mut rt, rune::Key::Tab);
+        assert_ne!(focused_key(&rt).as_deref(), Some("tool-tab-settings"));
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Tab,
+            mods: rune::Mods {
+                shift: true,
+                ..Default::default()
+            },
+        });
+        rt.frame(0.0);
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("tool-tab-settings"),
+            "the roving group returns Tab focus to the active tool"
+        );
+
+        click(&mut rt, "center-tab-add");
+        click(&mut rt, "center-tab-add");
+        assert_eq!(
+            rt.state.shell.center_active_tab_id.as_deref(),
+            Some("center-3")
+        );
+        focus(&mut rt, "center-tab-center-1");
+        press(&mut rt, rune::Key::Right);
+        assert_eq!(
+            rt.state.shell.center_active_tab_id.as_deref(),
+            Some("center-2")
+        );
+        assert_eq!(focused_key(&rt).as_deref(), Some("center-tab-center-2"));
+        press(&mut rt, rune::Key::Home);
+        assert_eq!(
+            rt.state.shell.center_active_tab_id.as_deref(),
+            Some("center-1")
+        );
+        press(&mut rt, rune::Key::End);
+        assert_eq!(
+            rt.state.shell.center_active_tab_id.as_deref(),
+            Some("center-3")
+        );
+    }
+
+    #[test]
+    fn legacy_panel_controls_resize_maximize_and_collapse_toolbar() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_shell(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        let (x, y) = rt.find("leftbar-resize").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_move(x + 24.0, y);
+        rt.pointer_up(x + 24.0, y);
+        rt.frame(0.0);
+        assert!(
+            rt.state.shell.left_width > 180.0,
+            "leftbar drag must grow width"
+        );
+        let (x, y) = rt.find("rightpanel-resize").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_move(x - 40.0, y);
+        rt.pointer_up(x - 40.0, y);
+        rt.frame(0.0);
+        assert!(
+            rt.state.shell.right_width > 380.0,
+            "right panel drag must grow width"
+        );
+        click(&mut rt, "rightpanel-expand");
+        assert!(rt.state.shell.right_maximized);
+        for _ in 0..90 {
+            rt.frame(1.0 / 60.0);
+        }
+        let full = rect(&rt, "rightpanel");
+        assert!(
+            full[2] > 700.0,
+            "maximized panel should cover the center: {full:?} content={:?} main={:?}; state max={} collapsed={} right_width={} left_width={}",
+            rt.presented("rightpanel-content").map(|p| p.0),
+            rt.presented("rightpanel-main").map(|p| p.0),
+            rt.state.shell.right_maximized,
+            rt.state.shell.right_collapsed,
+            rt.state.shell.right_width,
+            rt.state.shell.left_width
+        );
+        click(&mut rt, "rightpanel-expand");
+        assert!(!rt.state.shell.right_maximized);
+        assert!(rt.find("rightpanel-toolbar").is_some());
+        click(&mut rt, "rightpanel-toolbar-toggle");
+        assert!(rt.state.shell.toolbar_is_collapsed(ToolId::Files));
+        assert!(rt.find("rightpanel-toolbar").is_none());
+        click(&mut rt, "rightpanel-toolbar-toggle");
+        assert!(!rt.state.shell.toolbar_is_collapsed(ToolId::Files));
+        assert!(rt.find("rightpanel-toolbar").is_some());
+    }
+
+    #[test]
+    fn legacy_center_tab_strip_reveals_the_active_tab_when_it_overflows() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_shell(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        for _ in 0..7 {
+            click(&mut rt, "center-tab-add");
+            rt.update(|s, tx| {
+                poll_state(s, 0.0, tx);
+            });
+            for _ in 0..8 {
+                rt.frame(1.0 / 60.0);
+            }
+        }
+        assert_eq!(
+            rt.state.shell.center_active_tab_id.as_deref(),
+            Some("center-8")
+        );
+        let strip = rect(&rt, "center-tab-strip");
+        let active = rect(&rt, "center-tab-center-8");
+        assert!(
+            active[0] >= strip[0] - 0.01 && active[0] + active[2] <= strip[0] + strip[2] + 0.01,
+            "active tab must be inside the strip: strip={strip:?} active={active:?}"
+        );
+    }
+
+    #[test]
+    fn legacy_center_tab_drag_reorders_the_real_tab_order() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_shell(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        click(&mut rt, "center-tab-add");
+        let (x, y) = rt.find("center-tab-center-1").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_move(x + 184.0, y);
+        rt.pointer_up(x + 184.0, y);
+        rt.frame(0.0);
+        let ids: Vec<&str> = rt
+            .state
+            .shell
+            .center_tabs
+            .iter()
+            .map(|tab| tab.id.as_str())
+            .collect();
+        assert_eq!(ids, ["center-2", "center-1"]);
+    }
+
+    #[test]
+    fn legacy_leftbar_clipboard_filters_opens_viewer_and_starts_editing() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_leftbar(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("clipboard-item-clip-4").is_some());
+        click(&mut rt, "leftbar-clipboard-search-toggle");
+        assert!(rt.state.clipboard.search_open);
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("leftbar-clipboard-search-input")
+        );
+        press(&mut rt, rune::Key::Text("Alpha".into()));
+        assert_eq!(rt.state.clipboard.search.text, "Alpha");
+        assert!(rt.find("clipboard-item-clip-1").is_some());
+        assert!(rt.find("clipboard-item-clip-4").is_none());
+
+        click(&mut rt, "leftbar-clipboard-search-toggle");
+        assert!(!rt.state.clipboard.search_open);
+        assert!(rt.find("clipboard-item-clip-4").is_some());
+        click(&mut rt, "leftbar-clipboard-filter");
+        assert!(rt.find("leftbar-clipboard-filter-menu").is_some());
+        click(&mut rt, "clipboard-filter-image");
+        assert_eq!(rt.state.clipboard.kind_filter, Some(ClipboardKind::Image));
+        assert!(rt.find("clipboard-item-clip-2").is_some());
+        assert!(rt.find("clipboard-item-clip-1").is_none());
+        click(&mut rt, "clipboard-item-clip-2");
+        assert!(rt.find("clipboard-viewer-root").is_some());
+        assert!(rt.find("clipboard-viewer-edit").is_none());
+        assert_eq!(focused_key(&rt).as_deref(), Some("clipboard-viewer-close"));
+        press(&mut rt, rune::Key::Escape);
+        assert!(rt.find("clipboard-viewer-root").is_none());
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("clipboard-item-clip-2"),
+            "Escape closes the viewer and returns focus to the list row"
+        );
+
+        click(&mut rt, "leftbar-clipboard-filter");
+        click(&mut rt, "clipboard-filter-all");
+        click(&mut rt, "clipboard-item-clip-1");
+        click(&mut rt, "clipboard-viewer-edit");
+        assert!(rt.find("clipboard-viewer-edit-input").is_some());
+        assert_eq!(rt.state.clipboard.edit_id.as_deref(), Some("clip-1"));
+    }
+
+    #[test]
+    fn legacy_leftbar_sysmon_collapses_persists_and_renders_details() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_leftbar(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        assert_eq!(rect(&rt, "leftbar-sysmon")[3], 73.0);
+        assert!(rt.find("leftbar-sysmon-mini").is_some());
+        click(&mut rt, "leftbar-sysmon-toggle");
+        assert!(!rt.state.shell.sysmon_collapsed);
+        for _ in 0..90 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(rect(&rt, "leftbar-sysmon")[3], 331.0);
+        assert!(rt.find("leftbar-sysmon-details").is_some());
+        assert!(rt.find("leftbar-sysmon-processes-section").is_some());
+        assert!(!rt.state.shell.snapshot().sysmon_collapsed);
+        click(&mut rt, "leftbar-sysmon-toggle");
+        assert!(rt.state.shell.sysmon_collapsed);
+        for _ in 0..90 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.find("leftbar-sysmon-mini").is_some());
+    }
+
+    #[test]
+    fn r1_leftbar_actions_emit_real_backend_effects_only_with_a_server() {
+        let mut state = AppState::new(Some("http://127.0.0.1:9".into()), None);
+        scenes::scene_leftbar(&mut state);
+        assert!(matches!(
+            update(&mut state, Action::ClipboardRemove("clip-1".into())).as_slice(),
+            [Effect::ClipboardRemove(id)] if id == "clip-1"
+        ));
+        assert!(matches!(
+            update(&mut state, Action::ClipboardWrite("clip-1".into())).as_slice(),
+            [Effect::ClipboardWrite(id)] if id == "clip-1"
+        ));
+        assert!(matches!(
+            update(&mut state, Action::ClipboardClearConfirmed).as_slice(),
+            [Effect::ClipboardClear]
+        ));
+        state.clipboard.search_open = true;
+        state.clipboard.search.text = "Alpha".into();
+        assert!(matches!(
+            update(&mut state, Action::ClipboardClearConfirmed).as_slice(),
+            [Effect::ClipboardRemove(id)] if id == "clip-1"
+        ));
+        let effects = update(&mut state, Action::SysmonCollapsedToggle);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::PersistUiState(ui_state)]
+                if ui_state.shell.as_ref().is_some_and(|shell| shell["sysmonCollapsed"] == false)
+        ));
+        assert!(matches!(
+            update(&mut state, Action::SysmonPoll).as_slice(),
+            [Effect::FetchSysmon]
+        ));
+        state.clipboard.scroll_y = 123.0;
+        assert!(matches!(
+            update(&mut state, Action::PersistShell).as_slice(),
+            [Effect::PersistUiState(ui_state)]
+                if ui_state.shell.as_ref().is_some_and(|shell| shell["clipboardScrollY"] == 123.0)
+        ));
+        state.clipboard.full_images.remove("clip-2");
+        assert!(matches!(
+            update(&mut state, Action::ClipboardViewerOpen("clip-2".into())).as_slice(),
+            [Effect::FetchClipboardImage(id)] if id == "clip-2"
+        ));
+        let mut offline = AppState::new(None, None);
+        scenes::scene_leftbar(&mut offline);
+        assert!(update(&mut offline, Action::ClipboardRemove("clip-1".into())).is_empty());
+        assert!(update(&mut offline, Action::SysmonPoll).is_empty());
+    }
+
+    #[test]
+    fn r1_sysmon_poll_schedule_pauses_when_unfocused_or_leftbar_collapsed() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_leftbar(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        rt.update(|s, tx| {
+            poll_state(s, 0.0, tx);
+        });
+        assert!(rt.state.sysmon.next_due.is_some());
+        assert!(rt.state.sysmon.was_active);
+        rt.update(|s, tx| {
+            s.sysmon.window_focused = false;
+            poll_state(s, 0.0, tx);
+        });
+        assert!(rt.state.sysmon.next_due.is_none());
+        assert!(!rt.state.sysmon.was_active);
+        rt.update(|s, tx| {
+            s.sysmon.window_focused = true;
+            s.shell.left_collapsed = true;
+            poll_state(s, 0.0, tx);
+        });
+        assert!(rt.state.sysmon.next_due.is_none());
+        rt.update(|s, tx| {
+            s.shell.left_collapsed = false;
+            poll_state(s, 0.0, tx);
+        });
+        assert!(rt.state.sysmon.next_due.is_some());
+    }
+
+    #[test]
+    fn r1_clipboard_image_pixels_load_and_zoom_controls_change_the_view() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_leftbar(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        click(&mut rt, "clipboard-item-clip-2");
+        assert!(rt.find("clipboard-image-viewport").is_some());
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(40, 30, |x, y| {
+            image::Rgb([(x * 4) as u8, (y * 4) as u8, 120])
+        }))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+        rt.update(|s, _| {
+            update(
+                s,
+                Action::ClipboardThumbLoaded {
+                    id: "clip-2".into(),
+                    bytes: png.clone(),
+                },
+            );
+            update(
+                s,
+                Action::ClipboardImageLoaded {
+                    id: "clip-2".into(),
+                    bytes: png.clone(),
+                },
+            );
+        });
+        rt.frame(0.0);
+        assert!(rt.state.clipboard.thumbnails.contains_key("clip-2"));
+        assert!(rt.state.clipboard.full_images.contains_key("clip-2"));
+        assert!(rt.find("clipboard-image-viewport").is_some());
+        assert!(rt.find("clipboard-image-canvas").is_some());
+        click(&mut rt, "clipboard-image-zoom-in");
+        assert!((rt.state.clipboard.image_zoom - 1.25).abs() < 0.001);
+        click(&mut rt, "clipboard-image-fit");
+        assert_eq!(rt.state.clipboard.image_zoom, 1.0);
+        click(&mut rt, "clipboard-image-zoom-out");
+        assert!((rt.state.clipboard.image_zoom - 0.8).abs() < 0.001);
+    }
+
+    #[test]
+    fn r1_clipboard_viewer_edit_undo_restores_the_previous_draft() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_leftbar(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        click(&mut rt, "clipboard-item-clip-1");
+        click(&mut rt, "clipboard-viewer-edit");
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("clipboard-viewer-edit-input")
+        );
+        let original = rt.state.clipboard.edit_draft.text.clone();
+        press(&mut rt, rune::Key::Text("X".into()));
+        assert_ne!(rt.state.clipboard.edit_draft.text, original);
+        click(&mut rt, "clipboard-viewer-undo");
+        assert_eq!(rt.state.clipboard.edit_draft.text, original);
+    }
+
+    #[test]
+    fn r2_files_tree_expands_locally_selects_files_and_keeps_editor_pending_visible() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_files(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("files-panel").is_some());
+        assert!(rt.find("files-empty").is_none());
+        assert!(rt.find("file-node-src").is_some());
+        assert!(rt.find("file-node-tests").is_some());
+        assert!(rt.find("file-node-src:main.rs").is_none());
+        click(&mut rt, "file-node-src");
+        assert!(rt.state.files.expanded.contains("src"));
+        assert!(rt.find("file-node-src:main.rs").is_some());
+        click(&mut rt, "file-node-README.md");
+        assert_eq!(rt.state.files.selected.as_deref(), Some("README.md"));
+        assert!(rt.find("files-selection").is_some());
+        assert!(rt.find("files-editor-footer").is_some());
+        click(&mut rt, "file-node-src");
+        assert!(!rt.state.files.expanded.contains("src"));
+        assert!(rt.find("file-node-src:main.rs").is_none());
+    }
+
+    #[test]
+    fn r2_workspace_actions_emit_real_backend_effects_with_server_and_require_it() {
+        let mut state = AppState::new(Some("http://127.0.0.1:9".into()), None);
+        scenes::scene_files(&mut state);
+        assert!(matches!(
+            update(&mut state, Action::WorkspaceOpen("E:/workspaces/other".into())).as_slice(),
+            [Effect::WorkspaceOpen(path)] if path == "E:/workspaces/other"
+        ));
+        assert!(matches!(
+            update(&mut state, Action::WorkspaceRefresh).as_slice(),
+            [Effect::FetchWorkspace]
+        ));
+        assert!(matches!(
+            update(&mut state, Action::WorkspaceNodeToggle("tests".into())).as_slice(),
+            [Effect::WorkspaceTree { relative_path: Some(path) }] if path == "tests"
+        ));
+        let effects = update(
+            &mut state,
+            Action::WorkspaceTreeFailed {
+                relative_path: Some("tests".into()),
+                message: "offline".into(),
+            },
+        );
+        assert!(effects.is_empty());
+        assert!(!state.files.expanded.contains("tests"));
+        assert_eq!(state.files.tree_error.as_deref(), Some("offline"));
+
+        let mut offline = AppState::new(None, None);
+        scenes::scene_files(&mut offline);
+        assert!(
+            update(
+                &mut offline,
+                Action::WorkspaceOpen("E:/workspaces/x".into())
+            )
+            .is_empty()
+        );
+        assert!(offline.files.error.is_some());
+        assert!(update(&mut offline, Action::WorkspaceRefresh).is_empty());
+    }
+
+    #[test]
+    fn r2b_search_operations_outline_and_events_dispatch_real_effects() {
+        let mut state = AppState::new(Some("http://127.0.0.1:9".into()), None);
+        scenes::scene_files(&mut state);
+        state.files.selected = Some("src/main.rs".into());
+        state.files.search = rune::TextEdit::new("main");
+        assert!(matches!(
+            update(&mut state, Action::WorkspaceSearchSubmitted).as_slice(),
+            [Effect::WorkspaceSearch { request, mode: FilesSearchMode::FileNames, .. }]
+                if request.query == "main" && !request.match_case
+        ));
+        let generation = state.files.search_generation;
+        assert!(matches!(
+            update(
+                &mut state,
+                Action::WorkspaceFileNameSearchLoaded {
+                    response: WorkspaceFileNameSearchResponse {
+                        hits: vec![WorkspaceFileNameHit {
+                            path: "src/main.rs".into(),
+                            name: "main.rs".into(),
+                        }],
+                        has_more: false,
+                    },
+                    generation,
+                }
+            )
+            .as_slice(),
+            []
+        ));
+        assert!(state.files.name_hits.is_some());
+        update(
+            &mut state,
+            Action::WorkspaceSearchModeSelected(FilesSearchMode::Content),
+        );
+        update(&mut state, Action::WorkspaceSearchMatchCaseToggle);
+        update(&mut state, Action::WorkspaceSearchWholeWordToggle);
+        update(&mut state, Action::WorkspaceSearchUseRegexToggle);
+        assert!(matches!(
+            update(&mut state, Action::WorkspaceSearchSubmitted).as_slice(),
+            [Effect::WorkspaceSearch { request, mode: FilesSearchMode::Content, .. }]
+                if request.match_case && request.whole_word && request.use_regex
+        ));
+        let generation = state.files.search_generation;
+        update(
+            &mut state,
+            Action::WorkspaceContentSearchLoaded {
+                response: WorkspaceSearchResponse {
+                    hits: vec![WorkspaceSearchHit {
+                        path: "src/main.rs".into(),
+                        line: 1,
+                        preview: "fn main() {}".into(),
+                    }],
+                    has_more: false,
+                },
+                generation,
+            },
+        );
+        assert!(state.files.content_hits.is_some());
+
+        update(&mut state, Action::WorkspaceOpOpen(FileOpKind::NewFile));
+        state.files.op.as_mut().unwrap().input = rune::TextEdit::new("docs/new.md");
+        assert!(matches!(
+            update(&mut state, Action::WorkspaceOpSubmit).as_slice(),
+            [Effect::WorkspaceMutation(WorkspaceMutation::CreateFile { relative_path })]
+                if relative_path == "docs/new.md"
+        ));
+        assert!(state.files.op_busy);
+        assert!(matches!(
+            update(
+                &mut state,
+                Action::WorkspaceOpSucceeded {
+                    path: Some("docs/new.md".into())
+                }
+            )
+            .as_slice(),
+            [Effect::FetchWorkspace]
+        ));
+        assert!(state.files.op.is_none() && !state.files.op_busy);
+
+        state.files.selected = Some("src/main.rs".into());
+        update(&mut state, Action::WorkspaceOpOpen(FileOpKind::Rename));
+        state.files.op.as_mut().unwrap().input = rune::TextEdit::new("lib.rs");
+        assert!(matches!(
+            update(&mut state, Action::WorkspaceOpSubmit).as_slice(),
+            [Effect::WorkspaceMutation(WorkspaceMutation::Rename { relative_path, new_name })]
+                if relative_path == "src/main.rs" && new_name == "lib.rs"
+        ));
+        update(&mut state, Action::WorkspaceOpCancel);
+        assert!(state.files.op.is_none());
+
+        assert!(matches!(
+            update(
+                &mut state,
+                Action::WorkspaceOutlineRequest("src/main.rs".into())
+            )
+            .as_slice(),
+            [Effect::WorkspaceOutline(path)] if path == "src/main.rs"
+        ));
+        update(
+            &mut state,
+            Action::WorkspaceOutlineLoaded {
+                path: "src/main.rs".into(),
+                items: vec![WorkspaceOutlineItem {
+                    id: "line-1".into(),
+                    label: "main".into(),
+                    kind: "function".into(),
+                    line: 1,
+                }],
+            },
+        );
+        assert!(state.files.outline.is_some());
+
+        let event = adlo_protocol::EventEnvelope::new(
+            "workspace.file.changed",
+            serde_json::json!({"operation": "updated", "path": "src/main.rs"}),
+        );
+        let effects = update(&mut state, Action::ServerEvent(event));
+        assert!(matches!(
+            effects.first(),
+            Some(Effect::WorkspaceTree {
+                relative_path: None
+            })
+        ));
+        assert!(
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::ChangesStatus { .. }))
+        );
+        assert!(matches!(
+            update(
+                &mut state,
+                Action::WorkspaceFileLoaded(WorkspaceFileDocument {
+                    path: "src/main.rs".into(),
+                    content: "fn main() {}".into(),
+                    last_modified_at: 1,
+                })
+            )
+            .as_slice(),
+            []
+        ));
+        assert_eq!(
+            state.files.document.as_ref().unwrap().content,
+            "fn main() {}"
+        );
+
+        let mut offline = AppState::new(None, None);
+        scenes::scene_files(&mut offline);
+        offline.files.search = rune::TextEdit::new("main");
+        assert!(update(&mut offline, Action::WorkspaceSearchSubmitted).is_empty());
+        assert!(offline.files.search_error.is_some());
+        offline.files.selected = Some("README.md".into());
+        update(&mut offline, Action::WorkspaceOpOpen(FileOpKind::Delete));
+        assert!(update(&mut offline, Action::WorkspaceOpSubmit).is_empty());
+        assert!(offline.files.op.as_ref().unwrap().error.is_some());
+    }
+
+    #[test]
+    fn r2b_files_panel_renders_search_results_outline_preview_and_op_forms() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_files(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("files-search-toggle").is_some());
+        assert!(rt.find("files-action-new-file").is_some());
+        assert!(rt.find("files-action-rename").is_some());
+        assert!(rt.find("files-action-outline").is_some());
+        click(&mut rt, "files-search-toggle");
+        assert!(rt.find("files-search-input").is_some());
+        assert!(rt.find("files-search-submit").is_some());
+
+        rt.update(|s, _| {
+            s.files.name_hits = Some(WorkspaceFileNameSearchResponse {
+                hits: vec![WorkspaceFileNameHit {
+                    path: "src/main.rs".into(),
+                    name: "main.rs".into(),
+                }],
+                has_more: true,
+            });
+        });
+        rt.frame(0.0);
+        assert!(rt.find("files-search-hit-0").is_some());
+        assert!(rt.find("files-search-more").is_some());
+        assert!(rt.find("files-search-load-more").is_some());
+
+        rt.update(|s, _| {
+            s.files.name_hits = None;
+            s.files.content_hits = Some(WorkspaceSearchResponse {
+                hits: vec![WorkspaceSearchHit {
+                    path: "src/main.rs".into(),
+                    line: 1,
+                    preview: "fn main() {}".into(),
+                }],
+                has_more: false,
+            });
+        });
+        rt.frame(0.0);
+        assert!(rt.find("files-search-hit-0").is_some());
+
+        click(&mut rt, "files-search-toggle");
+        rt.update(|s, _| {
+            s.files.content_hits = None;
+            s.files.outline = Some((
+                "src/main.rs".into(),
+                vec![WorkspaceOutlineItem {
+                    id: "line-1".into(),
+                    label: "main".into(),
+                    kind: "function".into(),
+                    line: 1,
+                }],
+            ));
+        });
+        rt.frame(0.0);
+        assert!(rt.find("files-outline").is_some());
+        assert!(rt.find("files-outline-line-1").is_some());
+
+        rt.update(|s, _| {
+            s.files.outline = None;
+            let document = WorkspaceFileDocument {
+                path: "src/main.rs".into(),
+                content: "fn main() {}".into(),
+                last_modified_at: 1,
+            };
+            s.files.editor = Some(FileEditor::from_document(&document));
+            s.files.document = Some(document);
+        });
+        rt.frame(0.0);
+        assert!(rt.find("files-detail").is_some());
+        assert!(rt.find("files-editor-input").is_some());
+        assert!(rt.find("files-editor-save").is_some());
+        assert!(rt.find("files-editor-footer").is_some());
+
+        rt.update(|s, _| {
+            s.files.selected = Some("README.md".into());
+            s.files.open_op(FileOpKind::Rename).unwrap();
+        });
+        rt.frame(0.0);
+        assert!(rt.find("files-op-form").is_some());
+        assert!(rt.find("files-op-input").is_some());
+        assert!(rt.find("files-op-confirm").is_some());
+        assert!(rt.find("files-op-cancel").is_some());
+        for _ in 0..15 {
+            rt.frame(1.0 / 60.0);
+        }
+        click(&mut rt, "files-op-cancel");
+        assert!(rt.state.files.op.is_none());
+        rt.update(|s, _| {
+            s.files.selected = Some("README.md".into());
+            s.files.open_op(FileOpKind::Rename).unwrap();
+        });
+        rt.frame(0.0);
+        for _ in 0..15 {
+            rt.frame(1.0 / 60.0);
+        }
+        click(&mut rt, "files-op-confirm");
+        assert!(rt.state.files.op.as_ref().unwrap().error.is_some());
+    }
+
+    #[test]
+    fn r2c_editor_save_conflict_autosave_switch_and_reload_are_safe() {
+        let mut state = AppState::new(Some("http://127.0.0.1:9".into()), None);
+        scenes::scene_files_preview(&mut state);
+        assert!(!state.files.editor.as_ref().unwrap().dirty);
+        let edited = "fn main() { changed }\n";
+        state.files.editor.as_mut().unwrap().text.text = edited.into();
+        assert!(update(&mut state, Action::WorkspaceEditorChanged).is_empty());
+        assert!(state.files.editor.as_ref().unwrap().dirty);
+        assert!(matches!(
+            update(&mut state, Action::WorkspaceEditorSave).as_slice(),
+            [Effect::WorkspaceSaveFile { relative_path, content, expected_modified_at }]
+                if relative_path == "src/main.rs"
+                    && content == edited
+                    && *expected_modified_at == 1
+        ));
+        assert!(state.files.editor.as_ref().unwrap().saving);
+
+        update(
+            &mut state,
+            Action::WorkspaceEditorConflict("conflict: file was modified on disk".into()),
+        );
+        let editor = state.files.editor.as_ref().unwrap();
+        assert!(editor.conflict && editor.dirty && !editor.saving);
+        assert_eq!(editor.text.text, edited);
+        assert!(editor.error.is_some());
+
+        let effects = update(&mut state, Action::WorkspaceNodeSelect("README.md".into()));
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::WorkspaceSaveFile { relative_path, .. }] if relative_path == "src/main.rs"
+        ));
+        assert_eq!(state.files.pending_open.as_deref(), Some("README.md"));
+        assert_eq!(state.files.selected.as_deref(), Some("src/main.rs"));
+
+        let effects = update(
+            &mut state,
+            Action::WorkspaceEditorSaved(WorkspaceFileDocument {
+                path: "src/main.rs".into(),
+                content: edited.into(),
+                last_modified_at: 2,
+            }),
+        );
+        assert!(
+            matches!(effects.first(), Some(Effect::WorkspaceRead(path)) if path == "README.md")
+        );
+        assert_eq!(state.files.selected.as_deref(), Some("README.md"));
+        assert!(state.files.editor.is_none());
+
+        update(
+            &mut state,
+            Action::WorkspaceFileLoaded(WorkspaceFileDocument {
+                path: "README.md".into(),
+                content: "# readme".into(),
+                last_modified_at: 3,
+            }),
+        );
+        assert!(!state.files.editor.as_ref().unwrap().dirty);
+        assert!(matches!(
+            update(
+                &mut state,
+                Action::WorkspaceNodeSelect("src/main.rs".into())
+            )
+            .as_slice(),
+            [Effect::WorkspaceRead(path)] if path == "src/main.rs"
+        ));
+        update(
+            &mut state,
+            Action::WorkspaceFileLoaded(WorkspaceFileDocument {
+                path: "src/main.rs".into(),
+                content: "fn main() {}\n".into(),
+                last_modified_at: 4,
+            }),
+        );
+        let event = adlo_protocol::EventEnvelope::new(
+            "workspace.file.changed",
+            serde_json::json!({"operation": "updated", "path": "src/main.rs"}),
+        );
+        let effects = update(&mut state, Action::ServerEvent(event));
+        assert!(matches!(
+            effects.first(),
+            Some(Effect::WorkspaceTree {
+                relative_path: None
+            })
+        ));
+        assert!(
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::ChangesStatus { .. }))
+        );
+        assert!(state.files.editor.is_some());
+        assert_eq!(state.files.selected.as_deref(), Some("src/main.rs"));
+        let external_event = adlo_protocol::EventEnvelope::new(
+            "workspace.file.changed",
+            serde_json::json!({
+                "operation": "external",
+                "kind": "updated",
+                "path": "src/main.rs"
+            }),
+        );
+        let effects = update(&mut state, Action::ServerEvent(external_event));
+        assert!(matches!(
+            effects.first(),
+            Some(Effect::WorkspaceTree {
+                relative_path: None
+            })
+        ));
+        assert!(
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::ChangesStatus { .. }))
+        );
+        assert!(state.files.editor.as_ref().unwrap().external_change);
+        state.files.editor.as_mut().unwrap().text.text = "draft".into();
+        update(&mut state, Action::WorkspaceEditorChanged);
+        assert!(update(&mut state, Action::WorkspaceOpOpen(FileOpKind::NewFile)).is_empty());
+        assert!(state.files.op.is_none());
+        assert!(state.files.action_error.is_some());
+        assert_eq!(state.files.editor.as_ref().unwrap().text.text, "draft");
+
+        let effects = update(&mut state, Action::WorkspaceEditorReload);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::WorkspaceRead(path)] if path == "src/main.rs"
+        ));
+        assert!(state.files.editor.is_none());
+    }
+
+    #[test]
+    fn r2c_editor_renders_dirty_marker_save_button_and_offline_error() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_files_preview(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("files-editor-input").is_some());
+        assert!(rt.find("files-editor-save").is_some());
+        assert!(rt.find("files-editor-footer").is_some());
+        assert!(rt.find("files-editor-dirty").is_none());
+
+        rt.update(|s, _| {
+            s.files.editor.as_mut().unwrap().text.text = "fn main() { edited }\n".into();
+            let _ = update(s, Action::WorkspaceEditorChanged);
+        });
+        rt.frame(0.0);
+        assert!(rt.find("files-editor-dirty").is_some());
+
+        rt.update(|s, _| {
+            let _ = update(s, Action::WorkspaceEditorSave);
+        });
+        rt.frame(0.0);
+        assert!(rt.find("files-editor-error").is_some());
+        assert!(rt.find("files-editor-reload").is_some());
+        assert!(rt.state.files.editor.as_ref().unwrap().error.is_some());
+        assert!(rt.state.files.editor.as_ref().unwrap().dirty);
+        rt.update(|s, _| {
+            s.files.editor.as_mut().unwrap().external_change = true;
+        });
+        rt.frame(0.0);
+        assert!(rt.find("files-editor-external").is_some());
+    }
+
+    #[test]
+    fn r2c2_old_files_header_toggles_navigator_search_and_primary_preview() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_files_preview(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("files-nav-toggle").is_some());
+        assert!(rt.find("files-search-toggle").is_some());
+        assert!(rt.find("files-history-back").is_some());
+        assert!(rt.find("files-history-forward").is_some());
+        assert!(rt.find("files-preview-toggle").is_some());
+        assert!(rt.find("files-navigator").is_some());
+        assert!(rt.find("files-navigator-header").is_some());
+        assert!(rt.find("files-workspace-name").is_some());
+        assert!(rt.find("files-refresh").is_some());
+        assert!(rt.find("files-open-folder").is_some());
+        assert!(rt.find("files-primary").is_some());
+        let navigator = rect(&rt, "files-navigator");
+        assert!(
+            (navigator[2] - 180.0).abs() < 0.01,
+            "navigator width: {navigator:?}"
+        );
+        let open_primary = rect(&rt, "files-primary");
+        assert!(
+            open_primary[2] >= 190.0,
+            "editor should fill remaining Files panel width: {open_primary:?}"
+        );
+
+        click(&mut rt, "files-nav-toggle");
+        assert!(rt.find("files-navigator").is_none());
+        for _ in 0..20 {
+            rt.frame(1.0 / 60.0);
+        }
+        let collapsed_primary = rect(&rt, "files-primary");
+        assert!(
+            collapsed_primary[2] > open_primary[2] + 100.0,
+            "collapsing navigator must give width to editor: open={open_primary:?} collapsed={collapsed_primary:?}"
+        );
+        click(&mut rt, "files-nav-toggle");
+        assert!(rt.find("files-navigator").is_some());
+
+        click(&mut rt, "files-search-toggle");
+        assert!(rt.find("files-search-input").is_some());
+        assert!(rt.find("file-tree").is_none());
+        click(&mut rt, "files-search-toggle");
+        assert!(rt.find("file-tree").is_some());
+
+        assert!(rt.find("files-editor-input").is_some());
+        click(&mut rt, "files-preview-toggle");
+        assert!(rt.find("files-preview-text").is_some());
+        assert!(rt.find("files-preview-content").is_some());
+        assert!(rt.find("files-editor-input").is_none());
+        click(&mut rt, "files-preview-toggle");
+        assert!(rt.find("files-editor-input").is_some());
+        rt.update(|s, _| {
+            s.files.editor.as_mut().unwrap().path = "photo.png".into();
+            s.files.preview_mode = true;
+        });
+        rt.frame(0.0);
+        assert!(rt.find("files-preview-unsupported").is_some());
+    }
+
+    #[test]
+    fn r2c2_file_history_records_truncates_and_autosaves_before_navigation() {
+        let mut state = AppState::new(Some("http://127.0.0.1:9".into()), None);
+        scenes::scene_files(&mut state);
+        let open = |state: &mut AppState, path: &str| {
+            assert!(matches!(
+                update(state, Action::WorkspaceNodeSelect(path.into())).as_slice(),
+                [Effect::WorkspaceRead(read)] if read == path
+            ));
+            let document = WorkspaceFileDocument {
+                path: path.into(),
+                content: format!("// {path}\n"),
+                last_modified_at: 1,
+            };
+            update(state, Action::WorkspaceFileLoaded(document));
+        };
+        open(&mut state, "src/main.rs");
+        assert_eq!(state.files.file_history, vec!["src/main.rs".to_string()]);
+        assert_eq!(state.files.history_index, Some(0));
+        open(&mut state, "README.md");
+        assert_eq!(
+            state.files.file_history,
+            vec!["src/main.rs".to_string(), "README.md".to_string()]
+        );
+        assert_eq!(state.files.history_index, Some(1));
+
+        assert!(matches!(
+            update(&mut state, Action::WorkspaceHistoryBack).as_slice(),
+            [Effect::WorkspaceRead(path)] if path == "src/main.rs"
+        ));
+        update(
+            &mut state,
+            Action::WorkspaceFileLoaded(WorkspaceFileDocument {
+                path: "src/main.rs".into(),
+                content: "// src/main.rs\n".into(),
+                last_modified_at: 1,
+            }),
+        );
+        assert_eq!(state.files.history_index, Some(0));
+        assert!(matches!(
+            update(&mut state, Action::WorkspaceHistoryForward).as_slice(),
+            [Effect::WorkspaceRead(path)] if path == "README.md"
+        ));
+        update(
+            &mut state,
+            Action::WorkspaceFileLoaded(WorkspaceFileDocument {
+                path: "README.md".into(),
+                content: "// README.md\n".into(),
+                last_modified_at: 1,
+            }),
+        );
+        assert_eq!(state.files.history_index, Some(1));
+
+        update(&mut state, Action::WorkspaceHistoryBack);
+        update(
+            &mut state,
+            Action::WorkspaceFileLoaded(WorkspaceFileDocument {
+                path: "src/main.rs".into(),
+                content: "// src/main.rs\n".into(),
+                last_modified_at: 1,
+            }),
+        );
+        open(&mut state, "src/lib.rs");
+        assert_eq!(
+            state.files.file_history,
+            vec!["src/main.rs".to_string(), "src/lib.rs".to_string()]
+        );
+        assert_eq!(state.files.history_index, Some(1));
+
+        state.files.editor.as_mut().unwrap().text.text = "draft lib".into();
+        update(&mut state, Action::WorkspaceEditorChanged);
+        assert!(matches!(
+            update(&mut state, Action::WorkspaceHistoryBack).as_slice(),
+            [Effect::WorkspaceSaveFile { relative_path, content, .. }]
+                if relative_path == "src/lib.rs" && content == "draft lib"
+        ));
+        assert_eq!(state.files.pending_open.as_deref(), Some("src/main.rs"));
+        assert!(!state.files.pending_history_record);
+        assert_eq!(state.files.pending_history_index, Some(0));
+        let effects = update(
+            &mut state,
+            Action::WorkspaceEditorSaved(WorkspaceFileDocument {
+                path: "src/lib.rs".into(),
+                content: "draft lib".into(),
+                last_modified_at: 2,
+            }),
+        );
+        assert!(
+            matches!(effects.first(), Some(Effect::WorkspaceRead(path)) if path == "src/main.rs")
+        );
+        update(
+            &mut state,
+            Action::WorkspaceFileLoaded(WorkspaceFileDocument {
+                path: "src/main.rs".into(),
+                content: "// src/main.rs\n".into(),
+                last_modified_at: 1,
+            }),
+        );
+        assert_eq!(
+            state.files.file_history,
+            vec!["src/main.rs".to_string(), "src/lib.rs".to_string()]
+        );
+        assert_eq!(state.files.history_index, Some(0));
+    }
+
+    #[test]
+    fn r2c2c_image_selection_uses_media_route_decodes_and_renders_preview() {
+        let mut state = AppState::new(Some("http://127.0.0.1:9".into()), None);
+        scenes::scene_files(&mut state);
+        assert!(matches!(
+            update(&mut state, Action::WorkspaceNodeSelect("pixel.png".into())).as_slice(),
+            [Effect::WorkspaceMedia(path)] if path == "pixel.png"
+        ));
+        assert!(state.files.media_loading);
+        assert!(state.files.preview_mode);
+        assert!(state.files.editor.is_none());
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(40, 30, |x, y| {
+            image::Rgb([(x * 5) as u8, (y * 7) as u8, 140])
+        }))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+        update(
+            &mut state,
+            Action::WorkspaceMediaLoaded {
+                path: "pixel.png".into(),
+                bytes: png,
+            },
+        );
+        assert!(!state.files.media_loading);
+        assert!(state.files.media_preview.is_some());
+        assert_eq!(state.files.file_history, vec!["pixel.png".to_string()]);
+        assert_eq!(state.files.history_index, Some(0));
+        assert!(state.files.preview_mode);
+
+        let mut rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("files-preview-image").is_some());
+        assert!(rt.find("files-preview-image-canvas").is_some());
+        assert!(rt.find("files-preview-toggle").is_some());
+        assert!(update(&mut rt.state, Action::WorkspacePreviewToggle).is_empty());
+        assert!(rt.state.files.preview_mode);
+    }
+
+    #[test]
+    fn r2c2d_search_load_more_appends_pages_and_requests_next_offset() {
+        let mut state = AppState::new(Some("http://127.0.0.1:9".into()), None);
+        scenes::scene_files(&mut state);
+        state.files.search = rune::TextEdit::new("main");
+        state.files.search_exclude = rune::TextEdit::new("vendor, build");
+        update(
+            &mut state,
+            Action::WorkspaceSearchModeSelected(FilesSearchMode::Content),
+        );
+        assert!(matches!(
+            update(&mut state, Action::WorkspaceSearchSubmitted).as_slice(),
+            [Effect::WorkspaceSearch { request, mode: FilesSearchMode::Content, .. }]
+                if request.offset.is_none()
+                    && request.excluded_paths == vec!["vendor".to_string(), "build".to_string()]
+        ));
+        let generation = state.files.search_generation;
+        update(
+            &mut state,
+            Action::WorkspaceContentSearchLoaded {
+                response: WorkspaceSearchResponse {
+                    hits: vec![WorkspaceSearchHit {
+                        path: "src/main.rs".into(),
+                        line: 1,
+                        preview: "fn main() {}".into(),
+                    }],
+                    has_more: true,
+                },
+                generation,
+            },
+        );
+        assert_eq!(state.files.content_hits.as_ref().unwrap().hits.len(), 1);
+        let generation = state.files.search_generation;
+        assert!(matches!(
+            update(&mut state, Action::WorkspaceSearchMore).as_slice(),
+            [Effect::WorkspaceSearch { request, mode: FilesSearchMode::Content, .. }]
+                if request.query == "main" && request.offset == Some(1)
+        ));
+        assert!(state.files.search_loading);
+        update(
+            &mut state,
+            Action::WorkspaceContentSearchMoreLoaded {
+                response: WorkspaceSearchResponse {
+                    hits: vec![WorkspaceSearchHit {
+                        path: "src/lib.rs".into(),
+                        line: 7,
+                        preview: "pub fn main_entry() {}".into(),
+                    }],
+                    has_more: false,
+                },
+                generation,
+            },
+        );
+        let content = state.files.content_hits.as_ref().unwrap();
+        assert_eq!(content.hits.len(), 2);
+        assert_eq!(content.hits[1].path, "src/lib.rs");
+        assert!(!content.has_more);
+        assert!(!state.files.search_loading);
+        assert!(update(&mut state, Action::WorkspaceSearchMore).is_empty());
+
+        let stale_generation = state.files.search_generation;
+        state.files.search_loading = true;
+        update(&mut state, Action::WorkspaceSearchCancel);
+        assert!(!state.files.search_loading);
+        assert!(state.files.content_hits.is_none());
+        assert_ne!(state.files.search_generation, stale_generation);
+        update(
+            &mut state,
+            Action::WorkspaceContentSearchLoaded {
+                response: WorkspaceSearchResponse {
+                    hits: vec![WorkspaceSearchHit {
+                        path: "stale.txt".into(),
+                        line: 1,
+                        preview: "stale".into(),
+                    }],
+                    has_more: false,
+                },
+                generation: stale_generation,
+            },
+        );
+        assert!(state.files.content_hits.is_none());
+    }
+
+    #[test]
+    fn r2c2d_files_context_menu_copies_paths_and_toggles_word_wrap() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_files_preview(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        let board = rune::clipboard::memory();
+        rt.use_clipboard(&board);
+        rt.frame(0.0);
+        assert!(rt.find("files-context-menu").is_some());
+
+        click(&mut rt, "files-context-menu");
+        assert!(rt.popup_menu().is_some());
+        rt.resolve_popup(Some("copy-relative")).unwrap();
+        rt.frame(0.0);
+        assert_eq!(board.content().unwrap().text(), "src/main.rs");
+
+        for _ in 0..5 {
+            rt.frame(1.0 / 60.0);
+        }
+        click(&mut rt, "files-context-menu");
+        rt.resolve_popup(Some("copy-full")).unwrap();
+        rt.frame(0.0);
+        let full = board.content().unwrap().text().to_string();
+        assert!(
+            full.ends_with("src\\main.rs") || full.ends_with("src/main.rs"),
+            "full path should include the workspace-relative tail: {full}"
+        );
+
+        assert!(!rt.state.files.editor.as_ref().unwrap().word_wrap);
+        assert!(update(&mut rt.state, Action::WorkspaceWordWrapToggle).is_empty());
+        rt.frame(0.0);
+        assert!(rt.state.files.editor.as_ref().unwrap().word_wrap);
+        assert!(rt.find("files-editor-input").is_some());
+        assert!(rt.state.files.editor.as_ref().unwrap().show_line_numbers);
+        assert!(rt.find("files-editor-gutter").is_some());
+        assert!(rt.find("files-editor-line-1").is_some());
+        rt.update(|s, _| {
+            assert!(update(s, Action::WorkspaceLineNumbersToggle).is_empty());
+        });
+        rt.frame(0.0);
+        assert!(!rt.state.files.editor.as_ref().unwrap().show_line_numbers);
+        assert!(rt.find("files-editor-gutter").is_none());
+    }
+
+    #[test]
+    fn r2c2d_workspace_switcher_lists_registered_workspaces_and_opens_selected() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_files_preview(&mut state);
+        let current = state.files.current.clone().unwrap();
+        let other = WorkspaceMeta {
+            id: "workspace-other".into(),
+            path: "E:/workspaces/other".into(),
+            root_path: "E:/workspaces/other".into(),
+            name: "other".into(),
+            created_at: 1,
+            updated_at: 1,
+            last_opened_at: 1,
+        };
+        assert!(
+            update(
+                &mut state,
+                Action::WorkspaceListLoaded(vec![current, other])
+            )
+            .is_empty()
+        );
+        assert_eq!(state.files.workspaces.len(), 2);
+
+        let mut rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("files-workspace-switcher").is_some());
+        assert!(rt.find("files-workspace-name").is_some());
+        assert!(rt.find("files-workspace-sidebar").is_some());
+        assert!(rt.find("files-workspace-row-workspace-other").is_some());
+        click(&mut rt, "files-workspace-switcher");
+        assert!(rt.popup_menu().is_some());
+        rt.resolve_popup(Some("workspace-other")).unwrap();
+        rt.frame(0.0);
+        assert!(rt.state.files.error.is_some());
+        assert!(!rt.state.files.opening);
+    }
+
+    #[test]
+    fn r2c2d_editor_find_selects_next_match_and_font_zoom_clamps() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_files_preview(&mut state);
+        {
+            let editor = state.files.editor.as_mut().unwrap();
+            editor.text.text = "alpha beta alpha".into();
+            editor.find_query = rune::TextEdit::new("alpha");
+            editor.text.set_caret(0);
+        }
+        update(&mut state, Action::WorkspaceEditorFindNext);
+        assert_eq!(state.files.editor.as_ref().unwrap().text.range(), (0, 5));
+        update(&mut state, Action::WorkspaceEditorFindNext);
+        assert_eq!(state.files.editor.as_ref().unwrap().text.range(), (11, 16));
+        update(&mut state, Action::WorkspaceEditorFindToggle);
+        assert!(state.files.editor.as_ref().unwrap().find_open);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("files-editor-find-input").is_some());
+        assert!(rt.find("files-editor-find-next").is_some());
+        assert!(rt.find("files-editor-find-close").is_some());
+
+        assert!(update(&mut rt.state, Action::WorkspaceEditorFontIncrease).is_empty());
+        assert_eq!(rt.state.files.editor.as_ref().unwrap().font_size, 13.0);
+        assert!(update(&mut rt.state, Action::WorkspaceEditorFontDecrease).is_empty());
+        assert_eq!(rt.state.files.editor.as_ref().unwrap().font_size, 12.0);
+        rt.state.files.editor.as_mut().unwrap().font_size = 24.0;
+        update(&mut rt.state, Action::WorkspaceEditorFontIncrease);
+        assert_eq!(rt.state.files.editor.as_ref().unwrap().font_size, 24.0);
+        rt.state.files.editor.as_mut().unwrap().font_size = 9.0;
+        update(&mut rt.state, Action::WorkspaceEditorFontDecrease);
+        assert_eq!(rt.state.files.editor.as_ref().unwrap().font_size, 9.0);
+    }
+
+    #[test]
+    fn r2c2d_cross_workspace_operation_form_selects_target_workspace() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_files_preview(&mut state);
+        let current = state.files.current.clone().unwrap();
+        let other = WorkspaceMeta {
+            id: "workspace-other".into(),
+            path: "E:/workspaces/other".into(),
+            root_path: "E:/workspaces/other".into(),
+            name: "other".into(),
+            created_at: 1,
+            updated_at: 1,
+            last_opened_at: 1,
+        };
+        update(
+            &mut state,
+            Action::WorkspaceListLoaded(vec![current, other]),
+        );
+        state.files.selected = Some("src/main.rs".into());
+        state.files.open_op(FileOpKind::Duplicate).unwrap();
+        let mut rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("files-op-target").is_some());
+        click(&mut rt, "files-op-target");
+        assert!(rt.popup_menu().is_some());
+        rt.resolve_popup(Some("workspace-other")).unwrap();
+        rt.frame(0.0);
+        let form = rt.state.files.op.as_ref().unwrap();
+        assert_eq!(form.target_workspace_id.as_deref(), Some("workspace-other"));
+        assert_eq!(
+            rt.state.files.target_workspace_path().as_deref(),
+            Some("E:/workspaces/other")
+        );
+    }
+
+    fn r3_changes_snapshot(is_repo: bool) -> GitSnapshot {
+        GitSnapshot {
+            is_repo,
+            branch: if is_repo { Some("main".into()) } else { None },
+            head: if is_repo {
+                Some("abc1234".into())
+            } else {
+                None
+            },
+            ahead: None,
+            behind: None,
+            staged: Vec::new(),
+            unstaged: Vec::new(),
+            untracked: Vec::new(),
+            conflicts: Vec::new(),
+            captured_at: 1,
+        }
+    }
+
+    fn r3_changes_workspace() -> WorkspaceMeta {
+        WorkspaceMeta {
+            id: "workspace-changes".into(),
+            path: "E:/workspaces/adlo-changes".into(),
+            root_path: "E:/workspaces/adlo-changes".into(),
+            name: "adlo-changes".into(),
+            created_at: 1,
+            updated_at: 1,
+            last_opened_at: 1,
+        }
+    }
+
+    #[test]
+    fn r3_changes_navigator_filters_modes_collapse_and_select_files() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_changes(&mut state);
+        assert_eq!(state.changes.counts().total, 7);
+        assert_eq!(state.changes.visible_entries().len(), 6);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        for key in [
+            "changes-panel",
+            "changes-toolbar",
+            "changes-nav-toggle",
+            "changes-layout-inline",
+            "changes-layout-side-by-side",
+            "changes-preview-toggle",
+            "changes-more",
+            "changes-navigator",
+            "changes-refresh",
+            "changes-mode-tree",
+            "changes-mode-list",
+            "changes-mode-outline",
+            "changes-git-visualization",
+            "changes-filter-staged",
+            "changes-filter-modified",
+            "changes-filter-untracked",
+            "changes-tree",
+            "change-node-src",
+            "change-node-src:main.rs",
+            "change-node-notes:todo.md",
+            "change-badge-Cargo.lock",
+            "changes-no-selection",
+        ] {
+            assert!(rt.find(key).is_some(), "changes key missing: {key}");
+        }
+
+        click(&mut rt, "changes-structure-toggle");
+        assert!(rt.state.changes.expanded.is_empty());
+        assert!(rt.find("change-node-src:main.rs").is_none());
+        click(&mut rt, "changes-structure-toggle");
+        assert_eq!(rt.state.changes.expanded.len(), 2);
+        assert!(rt.find("change-node-src:main.rs").is_some());
+
+        click(&mut rt, "changes-mode-list");
+        assert_eq!(rt.state.changes.mode, ChangesMode::List);
+        assert!(rt.find("change-node-src").is_none());
+        assert!(rt.find("change-node-src:main.rs").is_some());
+        click(&mut rt, "change-node-src:main.rs");
+        assert_eq!(rt.state.changes.selected.as_deref(), Some("src/main.rs"));
+        assert!(rt.find("changes-detail-header").is_some());
+        assert!(rt.find("changes-detail-path").is_some());
+        assert!(rt.find("changes-preview-error").is_some());
+        assert!(rt.find("changes-preview-retry").is_some());
+
+        click(&mut rt, "changes-filter-staged");
+        assert!(rt.state.changes.filters.contains(&ChangeState::Staged));
+        assert_eq!(rt.state.changes.visible_entries().len(), 2);
+        click(&mut rt, "changes-filter-staged");
+        assert!(rt.state.changes.filters.is_empty());
+        assert_eq!(rt.state.changes.visible_entries().len(), 6);
+
+        click(&mut rt, "changes-nav-toggle");
+        assert!(rt.state.changes.navigator_collapsed);
+        assert!(rt.find("changes-navigator").is_none());
+        assert!(rt.find("changes-toolbar").is_some());
+        click(&mut rt, "changes-nav-toggle");
+        assert!(rt.find("changes-navigator").is_some());
+    }
+
+    #[test]
+    fn r3_changes_non_repo_clean_error_loading_and_no_workspace_states_render() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_changes(&mut state);
+        let generation = state.changes.generation;
+        let non_repo = r3_changes_snapshot(false);
+        assert!(state.changes.apply_status(non_repo, generation));
+        let mut rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("changes-non-repo").is_some());
+        assert!(rt.find("changes-non-repo-title").is_some());
+        assert!(rt.find("changes-init-repo").is_some());
+        assert!(!rt.state.changes.init_busy);
+        click(&mut rt, "changes-init-repo");
+        assert!(!rt.state.changes.init_busy);
+        assert!(rt.state.changes.init_error.is_none());
+
+        let generation = rt.state.changes.generation;
+        let clean = r3_changes_snapshot(true);
+        rt.update(|s, _| {
+            assert!(s.changes.apply_status(clean, generation));
+        });
+        rt.frame(0.0);
+        assert!(rt.find("changes-clean").is_some());
+        assert!(rt.find("changes-empty").is_some());
+        assert!(rt.find("changes-branch-text").is_some());
+
+        rt.update(|s, _| {
+            s.changes.snapshot = None;
+            s.changes.loading = false;
+            s.changes.error = Some("git status failed".into());
+        });
+        rt.frame(0.0);
+        assert!(rt.find("changes-error").is_some());
+        assert!(rt.find("changes-error-note").is_some());
+        assert!(rt.find("changes-retry").is_some());
+
+        rt.update(|s, _| {
+            s.changes.error = None;
+            s.changes.snapshot = None;
+            s.changes.loading = true;
+        });
+        rt.frame(0.0);
+        assert!(rt.find("changes-loading").is_some());
+        assert!(rt.find("changes-primary-loading").is_some());
+
+        rt.update(|s, _| {
+            s.files.current = None;
+            s.changes.loading = false;
+            s.changes.snapshot = None;
+            s.changes.error = None;
+        });
+        rt.frame(0.0);
+        assert!(rt.find("changes-no-workspace").is_some());
+        assert!(rt.find("changes-open-workspace").is_some());
+        assert!(rt.find("changes-navigator-no-workspace").is_some());
+    }
+
+    #[test]
+    fn r3_changes_workspace_lifecycle_refresh_and_init_dispatch_real_effects() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        let workspace = r3_changes_workspace();
+        state.files.current = Some(workspace.clone());
+        let effects = update(&mut state, Action::WorkspaceLoaded(Some(workspace.clone())));
+        assert!(matches!(
+            effects.first(),
+            Some(Effect::WorkspaceTree {
+                relative_path: None
+            })
+        ));
+        let generation = match effects.get(1) {
+            Some(Effect::ChangesStatus {
+                workspace_path,
+                generation,
+            }) => {
+                assert_eq!(workspace_path, &workspace.root_path);
+                *generation
+            }
+            other => panic!("missing changes status effect: {other:?}"),
+        };
+        assert!(state.changes.loading);
+
+        let mut snapshot = r3_changes_snapshot(true);
+        snapshot.staged = vec!["a.rs".into()];
+        update(
+            &mut state,
+            Action::ChangesStatusLoaded {
+                snapshot: snapshot.clone(),
+                generation,
+            },
+        );
+        assert_eq!(state.changes.snapshot, Some(snapshot.clone()));
+        assert!(!state.changes.loading);
+
+        let effects = update(&mut state, Action::ChangesRefresh);
+        let new_generation = match effects.as_slice() {
+            [Effect::ChangesStatus { generation, .. }] => *generation,
+            other => panic!("missing refresh effect: {other:?}"),
+        };
+        assert_ne!(new_generation, generation);
+        assert!(state.changes.refreshing);
+        update(
+            &mut state,
+            Action::ChangesStatusLoaded {
+                snapshot: r3_changes_snapshot(true),
+                generation,
+            },
+        );
+        assert_eq!(
+            state.changes.snapshot.as_ref().unwrap().staged,
+            ["a.rs"],
+            "stale status must not replace the newer snapshot"
+        );
+        update(
+            &mut state,
+            Action::ChangesStatusFailed {
+                message: "boom".into(),
+                generation: new_generation,
+            },
+        );
+        assert_eq!(state.changes.error.as_deref(), Some("boom"));
+        assert!(!state.changes.refreshing);
+
+        let generation = state.changes.generation;
+        state.changes.error = None;
+        assert!(
+            state
+                .changes
+                .apply_status(r3_changes_snapshot(false), generation)
+        );
+        let effects = update(&mut state, Action::ChangesInitRepository);
+        let init_generation = match effects.as_slice() {
+            [
+                Effect::ChangesInit {
+                    workspace_path,
+                    generation,
+                },
+            ] => {
+                assert_eq!(workspace_path, &workspace.root_path);
+                *generation
+            }
+            other => panic!("missing init effect: {other:?}"),
+        };
+        assert!(state.changes.init_busy);
+        update(
+            &mut state,
+            Action::ChangesInitFailed {
+                message: "init denied".into(),
+                generation: init_generation,
+            },
+        );
+        assert_eq!(state.changes.init_error.as_deref(), Some("init denied"));
+        assert!(!state.changes.init_busy);
+        assert!(!state.changes.snapshot.as_ref().unwrap().is_repo);
+
+        let effects = update(&mut state, Action::ChangesInitRepository);
+        let init_generation = match effects.as_slice() {
+            [Effect::ChangesInit { generation, .. }] => *generation,
+            other => panic!("missing retry init effect: {other:?}"),
+        };
+        let repo = r3_changes_snapshot(true);
+        update(
+            &mut state,
+            Action::ChangesInitSucceeded {
+                snapshot: repo.clone(),
+                generation: init_generation,
+            },
+        );
+        assert_eq!(state.changes.snapshot, Some(repo));
+        assert!(!state.changes.init_busy);
+        assert!(
+            update(&mut state, Action::ChangesInitRepository).is_empty(),
+            "init is only offered for a non-repository snapshot"
+        );
+    }
+
+    fn r3b_preview_fixture() -> WorkspaceChangePreview {
+        WorkspaceChangePreview {
+            path: "README.md".into(),
+            change_kind: adlo_protocol::WorkspaceChangeKind::Modified,
+            status: adlo_protocol::WorkspaceChangeStatus::Modified,
+            base_exists: true,
+            current_exists: true,
+            base_content: "# Adlo 工作区\n\n旧的一行\n\n## 功能\n\n- 文件树\n".into(),
+            current_content: "# Adlo 工作区\n\n更新的一行\n\n## 功能\n\n- 文件树\n- 变更\n".into(),
+        }
+    }
+
+    fn r3b_changes_state_with_preview() -> AppState {
+        let mut state = AppState::new(None, None);
+        scenes::scene_changes(&mut state);
+        state.changes.select_file("README.md".into());
+        let generation = state.changes.begin_preview_request(false);
+        assert!(
+            state
+                .changes
+                .apply_preview(r3b_preview_fixture(), generation)
+        );
+        state
+    }
+
+    #[test]
+    fn r3b_changes_renders_inline_side_by_side_diff_and_markdown_preview() {
+        let mut rt = runtime(r3b_changes_state_with_preview(), 1280.0, 800.0);
+        assert!(rt.state.changes.line_numbers);
+        assert!(rt.state.changes.word_wrap);
+        assert!(rt.find("changes-detail-header").is_some());
+        assert!(rt.find("changes-detail-kind").is_some());
+        assert!(rt.find("changes-diff-inline").is_some());
+        assert!(rt.find("change-diff-line-0").is_some());
+        assert!(rt.find("change-diff-old-0").is_some());
+        assert!(rt.find("change-diff-new-0").is_some());
+        assert!(rt.find("changes-preview-pending").is_none());
+
+        click(&mut rt, "changes-layout-side-by-side");
+        assert_eq!(rt.state.changes.diff_layout, DiffLayout::SideBySide);
+        assert!(rt.find("changes-diff-side-header").is_some());
+        assert!(rt.find("changes-diff-side-base").is_some());
+        assert!(rt.find("changes-diff-side-working").is_some());
+        assert!(rt.find("change-side-row-0").is_some());
+        assert!(rt.find("change-side-left-0").is_some());
+        assert!(rt.find("change-side-right-0").is_some());
+        assert!(rt.find("changes-diff-inline").is_none());
+
+        click(&mut rt, "changes-layout-inline");
+        assert_eq!(rt.state.changes.diff_layout, DiffLayout::Inline);
+        assert!(rt.find("changes-diff-inline").is_some());
+
+        click(&mut rt, "changes-preview-toggle");
+        assert!(rt.state.changes.preview_mode);
+        assert!(rt.find("changes-preview-render").is_some());
+        assert!(rt.find("files-preview-markdown").is_some());
+        assert!(rt.find("changes-diff-inline").is_none());
+        click(&mut rt, "changes-preview-toggle");
+        assert!(!rt.state.changes.preview_mode);
+        assert!(rt.find("changes-diff-inline").is_some());
+    }
+
+    #[test]
+    fn r3b_changes_more_menu_copies_paths_and_toggles_display_options() {
+        let mut rt = runtime(r3b_changes_state_with_preview(), 1280.0, 800.0);
+        let board = rune::clipboard::memory();
+        rt.use_clipboard(&board);
+        rt.frame(0.0);
+        click(&mut rt, "changes-more");
+        assert!(rt.popup_menu().is_some());
+        rt.resolve_popup(Some("copy-relative")).unwrap();
+        rt.frame(0.0);
+        assert_eq!(board.content().unwrap().text(), "README.md");
+        for _ in 0..5 {
+            rt.frame(1.0 / 60.0);
+        }
+        click(&mut rt, "changes-more");
+        rt.resolve_popup(Some("copy-full")).unwrap();
+        rt.frame(0.0);
+        let full = board.content().unwrap().text().to_string();
+        assert!(
+            full.ends_with("README.md") && (full.contains('\\') || full.contains('/')),
+            "full path should include the workspace root: {full}"
+        );
+    }
+
+    #[test]
+    fn r3b_changes_more_menu_toggles_line_numbers_and_word_wrap() {
+        let mut rt = runtime(r3b_changes_state_with_preview(), 1280.0, 800.0);
+        assert!(rt.find("change-diff-old-0").is_some());
+        click(&mut rt, "changes-more");
+        rt.resolve_popup(Some("line-numbers")).unwrap();
+        rt.frame(0.0);
+        assert!(!rt.state.changes.line_numbers);
+        assert!(rt.find("change-diff-old-0").is_none());
+        for _ in 0..5 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.state.changes.word_wrap);
+        click(&mut rt, "changes-more");
+        rt.resolve_popup(Some("word-wrap")).unwrap();
+        rt.frame(0.0);
+        assert!(!rt.state.changes.word_wrap);
+
+        rt.update(|s, _| {
+            assert!(update(s, Action::ChangesLineNumbersToggle).is_empty());
+            assert!(update(s, Action::ChangesWordWrapToggle).is_empty());
+            assert!(update(s, Action::ChangesFontIncrease).is_empty());
+        });
+        rt.frame(0.0);
+        assert!(rt.state.changes.line_numbers);
+        assert!(rt.state.changes.word_wrap);
+        assert_eq!(rt.state.changes.font_size, 13.0);
+        for _ in 0..20 {
+            update(&mut rt.state, Action::ChangesFontDecrease);
+        }
+        assert_eq!(rt.state.changes.font_size, 9.0);
+        for _ in 0..20 {
+            update(&mut rt.state, Action::ChangesFontIncrease);
+        }
+        assert_eq!(rt.state.changes.font_size, 24.0);
+    }
+
+    #[test]
+    fn r3b_changes_preview_effects_guard_stale_responses_and_refresh_after_status() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_changes(&mut state);
+        let effects = update(&mut state, Action::ChangesNodeSelect("README.md".into()));
+        let generation = match effects.as_slice() {
+            [
+                Effect::ChangesPreview {
+                    workspace_path,
+                    relative_path,
+                    generation,
+                },
+            ] => {
+                assert_eq!(workspace_path, "E:/workspaces/adlo-demo");
+                assert_eq!(relative_path, "README.md");
+                *generation
+            }
+            other => panic!("missing preview effect: {other:?}"),
+        };
+        assert!(state.changes.preview_loading);
+        assert!(state.changes.preview.is_none());
+        assert_eq!(state.changes.selected.as_deref(), Some("README.md"));
+
+        update(
+            &mut state,
+            Action::ChangesPreviewLoaded {
+                preview: r3b_preview_fixture(),
+                generation,
+            },
+        );
+        assert!(state.changes.preview.is_some());
+        assert!(!state.changes.preview_loading);
+
+        let effects = update(&mut state, Action::ChangesRefresh);
+        let status_generation = match effects.as_slice() {
+            [Effect::ChangesStatus { generation, .. }] => *generation,
+            other => panic!("missing status effect: {other:?}"),
+        };
+        let mut snapshot = state.changes.snapshot.clone().unwrap();
+        snapshot.untracked.push("fresh.txt".into());
+        let effects = update(
+            &mut state,
+            Action::ChangesStatusLoaded {
+                snapshot,
+                generation: status_generation,
+            },
+        );
+        let preview_generation = match effects.as_slice() {
+            [
+                Effect::ChangesPreview {
+                    relative_path,
+                    generation,
+                    ..
+                },
+            ] => {
+                assert_eq!(relative_path, "README.md");
+                *generation
+            }
+            other => panic!("status refresh must refresh the selected preview: {other:?}"),
+        };
+        assert!(state.changes.preview_loading);
+        assert!(state.changes.preview.is_some());
+        update(
+            &mut state,
+            Action::ChangesPreviewFailed {
+                message: "stale".into(),
+                generation,
+            },
+        );
+        assert!(state.changes.preview_error.is_none());
+        update(
+            &mut state,
+            Action::ChangesPreviewFailed {
+                message: "failed".into(),
+                generation: preview_generation,
+            },
+        );
+        assert_eq!(state.changes.preview_error.as_deref(), Some("failed"));
+        assert!(state.changes.preview.is_none());
+        assert!(!state.changes.preview_loading);
+    }
+
+    #[test]
+    fn r3c_changes_workspace_menu_opens_commit_and_discard_all_dialogs() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_changes(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        click(&mut rt, "changes-workspace-more");
+        assert!(rt.popup_menu().is_some());
+        rt.resolve_popup(Some("commit")).unwrap();
+        rt.frame(0.0);
+        assert!(rt.state.changes.commit_open);
+        for key in [
+            "changes-commit-dialog",
+            "changes-commit-input",
+            "changes-commit-stage-all",
+            "changes-commit-submit",
+            "changes-commit-cancel",
+            "changes-commit-scrim",
+        ] {
+            assert!(rt.find(key).is_some(), "missing commit dialog key: {key}");
+        }
+        click(&mut rt, "changes-commit-cancel");
+        assert!(!rt.state.changes.commit_open);
+        assert!(rt.find("changes-commit-dialog").is_none());
+
+        for _ in 0..5 {
+            rt.frame(1.0 / 60.0);
+        }
+        click(&mut rt, "changes-workspace-more");
+        assert!(rt.popup_menu().is_some());
+        rt.resolve_popup(Some("discard-all")).unwrap();
+        rt.frame(0.0);
+        assert!(rt.state.changes.discard_all_confirm);
+        for key in [
+            "changes-discard-all-dialog",
+            "changes-discard-all-message",
+            "changes-discard-all-confirm",
+            "changes-discard-all-cancel",
+            "changes-discard-all-scrim",
+        ] {
+            assert!(rt.find(key).is_some(), "missing discard-all key: {key}");
+        }
+        click(&mut rt, "changes-discard-all-cancel");
+        assert!(!rt.state.changes.discard_all_confirm);
+        assert!(rt.find("changes-discard-all-dialog").is_none());
+    }
+
+    #[test]
+    fn r3c_changes_file_discard_dialog_and_commit_validation_render() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_changes(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        rt.update(|s, _| {
+            assert!(update(s, Action::ChangesDiscardFileRequest("README.md".into())).is_empty());
+        });
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.changes.discard_file_confirm.as_deref(),
+            Some("README.md")
+        );
+        for key in [
+            "changes-discard-file-dialog",
+            "changes-discard-file-path",
+            "changes-discard-file-message",
+            "changes-discard-file-confirm",
+            "changes-discard-file-cancel",
+            "changes-discard-file-scrim",
+        ] {
+            assert!(rt.find(key).is_some(), "missing discard-file key: {key}");
+        }
+        click(&mut rt, "changes-discard-file-cancel");
+        assert!(rt.state.changes.discard_file_confirm.is_none());
+        assert!(rt.find("changes-discard-file-dialog").is_none());
+
+        rt.update(|s, _| {
+            assert!(update(s, Action::ChangesCommitDialogOpen).is_empty());
+        });
+        rt.frame(0.0);
+        assert!(rt.state.changes.commit_open);
+        rt.update(|s, _| s.changes.commit_message.text = "   ".into());
+        rt.frame(0.0);
+        click(&mut rt, "changes-commit-submit");
+        rt.frame(0.0);
+        assert!(rt.state.changes.commit_open);
+        assert!(
+            rt.state
+                .changes
+                .commit_error
+                .as_deref()
+                .is_some_and(|error| error.contains("提交信息"))
+        );
+        assert!(rt.find("changes-commit-error").is_some());
+
+        rt.update(|s, _| s.changes.commit_message.text = "fix: adlo changes".into());
+        rt.frame(0.0);
+        click(&mut rt, "changes-commit-stage-all");
+        assert!(rt.state.changes.commit_stage_all);
+        click(&mut rt, "changes-commit-submit");
+        rt.frame(0.0);
+        assert!(rt.state.changes.commit_open);
+        assert!(rt.state.changes.commit_error.is_some());
+        assert!(!rt.state.changes.git_busy);
+    }
+
+    #[test]
+    fn r3c_changes_git_actions_emit_real_effects_guard_busy_and_refresh_preview() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_changes(&mut state);
+        let original = state.changes.snapshot.clone().unwrap();
+
+        let effects = update(&mut state, Action::ChangesStageFile("README.md".into()));
+        let (operation, generation) = match effects.as_slice() {
+            [
+                Effect::ChangesGit {
+                    workspace_path,
+                    action,
+                    generation,
+                },
+            ] => {
+                assert_eq!(workspace_path, "E:/workspaces/adlo-demo");
+                assert!(matches!(
+                    action,
+                    GitAction::StageFile { relative_path } if relative_path == "README.md"
+                ));
+                (action.clone(), *generation)
+            }
+            other => panic!("missing stage effect: {other:?}"),
+        };
+        assert!(state.changes.git_busy);
+        assert!(update(&mut state, Action::ChangesStageAll).is_empty());
+        assert!(update(&mut state, Action::ChangesRefresh).is_empty());
+        update(
+            &mut state,
+            Action::ChangesOperationFailed {
+                message: "denied".into(),
+                operation,
+                generation,
+            },
+        );
+        assert!(!state.changes.git_busy);
+        assert_eq!(state.changes.action_error.as_deref(), Some("denied"));
+        assert_eq!(state.changes.snapshot, Some(original.clone()));
+
+        let effects = update(&mut state, Action::ChangesStageAll);
+        let (operation, generation) = match effects.as_slice() {
+            [
+                Effect::ChangesGit {
+                    action, generation, ..
+                },
+            ] => {
+                assert!(matches!(action, GitAction::StageAll));
+                (action.clone(), *generation)
+            }
+            other => panic!("missing stage-all effect: {other:?}"),
+        };
+        let mut staged = original.clone();
+        staged.staged = vec!["README.md".into()];
+        staged.unstaged.clear();
+        staged.untracked.clear();
+        staged.conflicts.clear();
+        assert!(
+            update(
+                &mut state,
+                Action::ChangesOperationSucceeded {
+                    snapshot: staged.clone(),
+                    operation,
+                    generation,
+                }
+            )
+            .is_empty()
+        );
+        assert!(!state.changes.git_busy);
+        assert!(state.changes.action_error.is_none());
+        assert_eq!(state.changes.snapshot, Some(staged.clone()));
+
+        let effects = update(&mut state, Action::ChangesUnstageAll);
+        let (operation, generation) = match effects.as_slice() {
+            [
+                Effect::ChangesGit {
+                    action, generation, ..
+                },
+            ] => {
+                assert!(matches!(action, GitAction::UnstageAll));
+                (action.clone(), *generation)
+            }
+            other => panic!("missing unstage-all effect: {other:?}"),
+        };
+        update(
+            &mut state,
+            Action::ChangesOperationFailed {
+                message: "unstage failed".into(),
+                operation,
+                generation,
+            },
+        );
+        assert_eq!(
+            state.changes.action_error.as_deref(),
+            Some("unstage failed")
+        );
+
+        assert!(update(&mut state, Action::ChangesCommitDialogOpen).is_empty());
+        state.changes.commit_message.text = "  fix: adlo changes  ".into();
+        let effects = update(&mut state, Action::ChangesCommitSubmit);
+        let (operation, generation) = match effects.as_slice() {
+            [
+                Effect::ChangesGit {
+                    action, generation, ..
+                },
+            ] => {
+                assert!(matches!(
+                    action,
+                    GitAction::Commit { message, stage_all }
+                        if message == "fix: adlo changes" && !stage_all
+                ));
+                (action.clone(), *generation)
+            }
+            other => panic!("missing commit effect: {other:?}"),
+        };
+        let mut clean = staged.clone();
+        clean.staged.clear();
+        let follow = update(
+            &mut state,
+            Action::ChangesOperationSucceeded {
+                snapshot: clean.clone(),
+                operation,
+                generation,
+            },
+        );
+        assert!(follow.is_empty());
+        assert!(!state.changes.commit_open);
+        assert_eq!(state.changes.snapshot, Some(clean));
+
+        let generation = state.changes.begin_status_request();
+        assert!(state.changes.apply_status(original.clone(), generation));
+        assert!(
+            update(
+                &mut state,
+                Action::ChangesDiscardFileRequest("src/main.rs".into())
+            )
+            .is_empty()
+        );
+        let effects = update(&mut state, Action::ChangesDiscardFileConfirmed);
+        let (operation, generation) = match effects.as_slice() {
+            [
+                Effect::ChangesGit {
+                    action, generation, ..
+                },
+            ] => {
+                assert!(matches!(
+                    action,
+                    GitAction::DiscardFile { relative_path } if relative_path == "src/main.rs"
+                ));
+                (action.clone(), *generation)
+            }
+            other => panic!("missing discard-file effect: {other:?}"),
+        };
+        update(
+            &mut state,
+            Action::ChangesOperationFailed {
+                message: "discard failed".into(),
+                operation,
+                generation,
+            },
+        );
+        assert_eq!(
+            state.changes.discard_file_confirm.as_deref(),
+            Some("src/main.rs")
+        );
+        assert!(update(&mut state, Action::ChangesDiscardFileCancelled).is_empty());
+
+        let generation = state.changes.begin_status_request();
+        assert!(state.changes.apply_status(original.clone(), generation));
+        assert!(update(&mut state, Action::ChangesDiscardAllRequest).is_empty());
+        assert!(state.changes.discard_all_confirm);
+        let effects = update(&mut state, Action::ChangesDiscardAllConfirmed);
+        let (operation, generation) = match effects.as_slice() {
+            [
+                Effect::ChangesGit {
+                    action, generation, ..
+                },
+            ] => {
+                assert!(matches!(action, GitAction::DiscardAll));
+                (action.clone(), *generation)
+            }
+            other => panic!("missing discard-all effect: {other:?}"),
+        };
+        let mut empty = original;
+        empty.staged.clear();
+        empty.unstaged.clear();
+        empty.untracked.clear();
+        empty.conflicts.clear();
+        assert!(
+            update(
+                &mut state,
+                Action::ChangesOperationSucceeded {
+                    snapshot: empty.clone(),
+                    operation,
+                    generation,
+                }
+            )
+            .is_empty()
+        );
+        assert!(!state.changes.discard_all_confirm);
+        assert!(!state.changes.git_busy);
+        assert_eq!(state.changes.snapshot, Some(empty));
+    }
+
+    #[test]
+    fn r4a_terminal_session_actions_poll_input_kill_and_recovery() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        let workspace = r3_changes_workspace();
+        state.files.current = Some(workspace.clone());
+        let effects = update(&mut state, Action::TerminalEnsureSession);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalCreate { cwd: Some(cwd), cols: 48, rows: 32, .. }]
+                if cwd == &workspace.root_path
+        ));
+        assert!(state.terminal.creating);
+        assert!(state.terminal.auto_started);
+        assert!(update(&mut state, Action::TerminalEnsureSession).is_empty());
+
+        let info = TerminalSessionInfo {
+            session_id: "term-test".into(),
+            shell: "cmd".into(),
+            cwd: workspace.root_path.clone(),
+            cols: 80,
+            rows: 24,
+            running: true,
+            exit_code: None,
+        };
+        let effects = update(&mut state, Action::TerminalSessionCreated(info));
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalSnapshot { session_id }] if session_id == "term-test"
+        ));
+        assert!(!state.terminal.creating);
+        assert_eq!(state.terminal.session_id(), Some("term-test"));
+
+        let snapshot = TerminalSnapshot {
+            session_id: "term-test".into(),
+            revision: 2,
+            running: true,
+            exit_code: None,
+            cols: 80,
+            rows: 24,
+            lines: vec!["hello".into()],
+            cursor_row: 0,
+            cursor_col: 5,
+        };
+        update(&mut state, Action::TerminalSnapshotLoaded(snapshot.clone()));
+        assert_eq!(state.terminal.snapshots.get("term-test"), Some(&snapshot));
+        assert!(state.terminal.running());
+
+        state.terminal.input.text = "echo hello".into();
+        let effects = update(&mut state, Action::TerminalInputSubmit);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalInput { session_id, data }]
+                if session_id == "term-test" && data == "echo hello\r"
+        ));
+        assert!(state.terminal.sending);
+        assert!(state.terminal.input.text.is_empty());
+        assert!(update(&mut state, Action::TerminalInputSubmit).is_empty());
+        update(
+            &mut state,
+            Action::TerminalInputFailed("network down".into()),
+        );
+        assert!(!state.terminal.sending);
+        assert_eq!(state.terminal.input.text, "echo hello");
+        assert_eq!(state.terminal.error.as_deref(), Some("network down"));
+        let effects = update(&mut state, Action::TerminalInputSubmit);
+        assert_eq!(effects.len(), 1);
+        update(&mut state, Action::TerminalInputSent);
+        assert!(!state.terminal.sending);
+        assert!(state.terminal.error.is_none());
+
+        let effects = update(&mut state, Action::TerminalKill);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalKill { session_id }] if session_id == "term-test"
+        ));
+        update(
+            &mut state,
+            Action::TerminalKillResult {
+                session_id: "term-test".into(),
+                ok: true,
+            },
+        );
+        assert!(!state.terminal.running());
+        assert!(!state.terminal.snapshots.get("term-test").unwrap().running);
+        let effects = update(&mut state, Action::TerminalNewSession);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalCreate { .. }]
+        ));
+        assert_eq!(state.terminal.sessions.len(), 1);
+        assert!(!state.terminal.sessions[0].running);
+        assert!(state.terminal.creating);
+
+        let mut offline = AppState::new(None, None);
+        assert!(update(&mut offline, Action::TerminalEnsureSession).is_empty());
+        assert!(offline.terminal.auto_started);
+        assert!(offline.terminal.error.is_some());
+        assert!(!offline.terminal.creating);
+    }
+
+    #[test]
+    fn r4a_terminal_scene_renders_screen_input_and_controls() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_terminal(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        for key in [
+            "tool-tab-terminal",
+            "terminal-panel",
+            "terminal-toolbar",
+            "terminal-shell-pill",
+            "terminal-new",
+            "terminal-shell-toggle",
+            "terminal-layout-toggle",
+            "terminal-layout-equal",
+            "terminal-layout-free",
+            "terminal-auto-layout",
+            "terminal-add-pane",
+            "terminal-custom-layout",
+            "terminal-more",
+            "terminal-navigator",
+            "terminal-navigator-title",
+            "terminal-navigator-count",
+            "terminal-group-0",
+            "terminal-group-toggle-0",
+            "terminal-group-toggle-1",
+            "terminal-group-new-0",
+            "terminal-group-new-1",
+            "terminal-screen",
+            "terminal-line-0",
+            "terminal-tabs",
+            "terminal-tab-0",
+            "terminal-tab-1",
+            "terminal-tab-close-0",
+            "terminal-clear-all",
+            "terminal-input",
+            "terminal-send",
+            "terminal-region-actions",
+            "terminal-maximize",
+            "terminal-kill",
+        ] {
+            assert!(rt.find(key).is_some(), "terminal key missing: {key}");
+        }
+        click(&mut rt, "terminal-navigator-toggle");
+        assert!(rt.find("terminal-navigator").is_none());
+        click(&mut rt, "terminal-navigator-toggle");
+        assert!(rt.find("terminal-navigator").is_some());
+        assert!(rt.find("terminal-tab-0").is_some());
+        click(&mut rt, "terminal-group-toggle-1");
+        assert!(rt.state.terminal.collapsed_groups.contains("adlo-demo"));
+        assert!(rt.find("terminal-tab-0").is_none());
+        click(&mut rt, "terminal-group-toggle-1");
+        assert!(rt.find("terminal-tab-0").is_some());
+    }
+
+    #[test]
+    fn r4b_center_open_terminal_converts_launcher_and_shares_session_views() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_shell(&mut state);
+        let effects = update(&mut state, Action::CenterOpenTerminal);
+        assert!(
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::PersistUiState(_)))
+        );
+        let tab = state
+            .shell
+            .active_center_tab()
+            .expect("active center tab")
+            .clone();
+        assert_eq!(tab.kind, CenterTabKind::Terminal);
+        assert!(tab.ref_id.is_none());
+
+        let effects = update(&mut state, Action::TerminalEnsureSession);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalCreate { .. }]
+        ));
+        let info = TerminalSessionInfo {
+            session_id: "term-center".into(),
+            shell: "cmd".into(),
+            cwd: "E:/workspaces/adlo-demo".into(),
+            cols: 48,
+            rows: 32,
+            running: true,
+            exit_code: None,
+        };
+        let effects = update(&mut state, Action::TerminalSessionCreated(info));
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalSnapshot { session_id }] if session_id == "term-center"
+        ));
+        assert_eq!(
+            state
+                .shell
+                .active_center_tab()
+                .and_then(|tab| tab.ref_id.as_deref()),
+            Some("term-center")
+        );
+        let snapshot = TerminalSnapshot {
+            session_id: "term-center".into(),
+            revision: 2,
+            running: true,
+            exit_code: None,
+            cols: 48,
+            rows: 32,
+            lines: vec!["shared terminal".into()],
+            cursor_row: 0,
+            cursor_col: 16,
+        };
+        update(&mut state, Action::TerminalSnapshotLoaded(snapshot));
+        state.shell.active_tool = ToolId::Terminal;
+        let rt = runtime(state, 1280.0, 800.0);
+        for key in [
+            "center-terminal-panel",
+            "center-terminal-toolbar",
+            "center-terminal-layout-toggle",
+            "center-terminal-layout-equal",
+            "center-terminal-layout-free",
+            "center-terminal-auto-layout",
+            "center-terminal-add-pane",
+            "center-terminal-custom-layout",
+            "center-terminal-more",
+            "center-terminal-screen",
+            "center-terminal-input",
+            "center-terminal-send",
+            "center-terminal-region-actions",
+            "center-terminal-maximize",
+            "center-terminal-kill",
+            "terminal-panel",
+            "terminal-navigator",
+            "terminal-screen",
+            "terminal-input",
+        ] {
+            assert!(rt.find(key).is_some(), "shared terminal key missing: {key}");
+        }
+        assert!(rt.find("center-terminal-navigator").is_none());
+        assert!(rt.find("terminal-navigator").is_some());
+    }
+
+    #[test]
+    fn r4b_terminal_tabs_create_switch_preserve_and_close_sessions() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_shell(&mut state);
+        let effects = update(&mut state, Action::TerminalEnsureSession);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalCreate { .. }]
+        ));
+        let first = TerminalSessionInfo {
+            session_id: "term-one".into(),
+            shell: "powershell".into(),
+            cwd: "E:/workspaces/adlo-demo".into(),
+            cols: 48,
+            rows: 32,
+            running: true,
+            exit_code: None,
+        };
+        update(&mut state, Action::TerminalSessionCreated(first));
+        update(
+            &mut state,
+            Action::TerminalSnapshotLoaded(TerminalSnapshot {
+                session_id: "term-one".into(),
+                revision: 1,
+                running: true,
+                exit_code: None,
+                cols: 48,
+                rows: 32,
+                lines: vec!["first session".into()],
+                cursor_row: 0,
+                cursor_col: 13,
+            }),
+        );
+
+        let effects = update(&mut state, Action::TerminalNewSession);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalCreate { .. }]
+        ));
+        assert_eq!(state.terminal.sessions.len(), 1);
+        assert_eq!(
+            state.terminal.active_session_id.as_deref(),
+            Some("term-one")
+        );
+        let second = TerminalSessionInfo {
+            session_id: "term-two".into(),
+            shell: "cmd".into(),
+            cwd: "E:/workspaces/adlo-demo".into(),
+            cols: 48,
+            rows: 32,
+            running: true,
+            exit_code: None,
+        };
+        let effects = update(&mut state, Action::TerminalSessionCreated(second));
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalSnapshot { session_id }] if session_id == "term-two"
+        ));
+        assert_eq!(state.terminal.sessions.len(), 2);
+        assert_eq!(
+            state.terminal.active_session_id.as_deref(),
+            Some("term-two")
+        );
+        update(
+            &mut state,
+            Action::TerminalSnapshotLoaded(TerminalSnapshot {
+                session_id: "term-two".into(),
+                revision: 1,
+                running: true,
+                exit_code: None,
+                cols: 48,
+                rows: 32,
+                lines: vec!["second session".into()],
+                cursor_row: 0,
+                cursor_col: 14,
+            }),
+        );
+        let effects = update(&mut state, Action::TerminalPoll);
+        assert_eq!(effects.len(), 2);
+        for id in ["term-one", "term-two"] {
+            assert!(
+                effects
+                    .iter()
+                    .any(|effect| matches!(effect, Effect::TerminalSnapshot { session_id } if session_id == id)),
+                "poll must cover session {id}"
+            );
+        }
+
+        state.terminal.input.text = "draft for two".into();
+        let effects = update(&mut state, Action::TerminalSelectSession("term-one".into()));
+        assert!(effects.is_empty());
+        assert_eq!(
+            state.terminal.active_session_id.as_deref(),
+            Some("term-one")
+        );
+        assert!(state.terminal.input.text.is_empty());
+        assert_eq!(
+            state
+                .terminal
+                .active_snapshot()
+                .and_then(|snapshot| snapshot.lines.first().map(String::as_str)),
+            Some("first session")
+        );
+        assert!(state.terminal.snapshots.contains_key("term-two"));
+
+        let effects = update(&mut state, Action::TerminalCloseSession("term-two".into()));
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalKill { session_id }] if session_id == "term-two"
+        ));
+        assert_eq!(state.terminal.sessions.len(), 1);
+        assert!(!state.terminal.snapshots.contains_key("term-two"));
+        assert_eq!(
+            state.terminal.active_session_id.as_deref(),
+            Some("term-one")
+        );
+        assert_eq!(update(&mut state, Action::TerminalPoll).len(), 1);
+
+        let effects = update(&mut state, Action::TerminalCloseSession("term-one".into()));
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalKill { session_id }] if session_id == "term-one"
+        ));
+        assert!(state.terminal.sessions.is_empty());
+        assert!(state.terminal.snapshots.is_empty());
+        assert!(state.terminal.active_session_id.is_none());
+        assert!(!state.terminal.any_running());
+    }
+
+    #[test]
+    fn r4b_terminal_selector_drives_real_create_shell_workspace_and_collapse() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_shell(&mut state);
+        let first = r3_changes_workspace();
+        let mut second = first.clone();
+        second.id = "workspace-second".into();
+        second.name = "second".into();
+        second.path = "E:/workspaces/second".into();
+        second.root_path = "E:/workspaces/second".into();
+        state.files.workspaces = vec![first.clone(), second.clone()];
+        state.files.current = Some(first);
+
+        update(&mut state, Action::TerminalToggleNavigator);
+        assert!(state.terminal.navigator_collapsed);
+        update(&mut state, Action::TerminalToggleNavigator);
+        assert!(!state.terminal.navigator_collapsed);
+
+        let (profile, _) = *crate::features::terminal::shell_profiles()
+            .last()
+            .expect("at least one shell profile");
+        update(&mut state, Action::TerminalToggleSelectorMenu);
+        assert!(state.terminal.selector_menu_open);
+        update(
+            &mut state,
+            Action::TerminalSelectPreferredShell(profile.to_string()),
+        );
+        assert_eq!(state.terminal.preferred_shell.as_deref(), Some(profile));
+        assert!(!state.terminal.selector_menu_open);
+
+        update(&mut state, Action::TerminalToggleSelectorMenu);
+        update(
+            &mut state,
+            Action::TerminalSelectPreferredWorkspace(second.id.clone()),
+        );
+        assert_eq!(
+            state.terminal.preferred_workspace.as_deref(),
+            Some(second.id.as_str())
+        );
+        assert!(!state.terminal.selector_menu_open);
+        let effects = update(&mut state, Action::TerminalNewSession);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalCreate {
+                shell: Some(shell),
+                cwd: Some(cwd),
+                ..
+            }] if shell == profile && cwd == &second.root_path
+        ));
+    }
+
+    #[test]
+    fn r4b_terminal_selector_menu_renders_profiles_workspaces_and_clicks() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut state);
+        let current = state.files.current.clone().expect("current workspace");
+        let mut second = current.clone();
+        second.id = "workspace-second".into();
+        second.name = "second".into();
+        second.root_path = "E:/workspaces/second".into();
+        state.files.workspaces = vec![current, second.clone()];
+        let mut rt = runtime(state, 1280.0, 800.0);
+        click(&mut rt, "terminal-shell-toggle");
+        assert!(rt.find("terminal-shell-menu").is_some());
+        let (profile, _) = *crate::features::terminal::shell_profiles()
+            .last()
+            .expect("at least one shell profile");
+        assert!(
+            rt.find(&format!("terminal-shell-option-{profile}"))
+                .is_some()
+        );
+        assert!(rt.find("terminal-workspace-option-0").is_some());
+        assert!(rt.find("terminal-workspace-option-1").is_some());
+        click(&mut rt, "terminal-workspace-option-1");
+        assert_eq!(
+            rt.state.terminal.preferred_workspace.as_deref(),
+            Some(second.id.as_str())
+        );
+        assert!(rt.find("terminal-shell-menu").is_none());
+        click(&mut rt, "terminal-shell-toggle");
+        click(&mut rt, &format!("terminal-shell-option-{profile}"));
+        assert_eq!(rt.state.terminal.preferred_shell.as_deref(), Some(profile));
+        assert!(rt.find("terminal-shell-menu").is_none());
+    }
+
+    #[test]
+    fn r4b_terminal_close_all_kills_running_sessions_and_clears_center_ref() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_center_terminal(&mut state);
+        assert_eq!(state.terminal.sessions.len(), 2);
+        let effects = update(&mut state, Action::TerminalCloseAll);
+        assert_eq!(effects.len(), 2);
+        assert!(
+            effects
+                .iter()
+                .all(|effect| matches!(effect, Effect::TerminalKill { .. }))
+        );
+        assert!(state.terminal.sessions.is_empty());
+        assert!(state.terminal.snapshots.is_empty());
+        assert!(state.terminal.active_session_id.is_none());
+        assert_eq!(
+            state
+                .shell
+                .active_center_tab()
+                .and_then(|tab| tab.ref_id.as_deref()),
+            None
+        );
+        let rt = runtime(state, 1280.0, 800.0);
+        assert!(rt.find("center-terminal-empty").is_some());
+        assert!(rt.find("center-terminal-new").is_some());
+    }
+
+    #[test]
+    fn r4b_terminal_group_new_sessions_use_default_or_selected_workspace_cwd() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_shell(&mut state);
+        let first = r3_changes_workspace();
+        let mut second = first.clone();
+        second.id = "workspace-second".into();
+        second.name = "second".into();
+        second.path = "E:/workspaces/second".into();
+        second.root_path = "E:/workspaces/second".into();
+        state.files.workspaces = vec![first.clone(), second.clone()];
+        state.files.current = Some(first);
+
+        update(&mut state, Action::TerminalToggleGroup("second".into()));
+        assert!(state.terminal.collapsed_groups.contains("second"));
+        let effects = update(
+            &mut state,
+            Action::TerminalNewSessionInGroup(Some(second.id.clone())),
+        );
+        assert!(matches!(
+            effects.iter().find(|effect| matches!(effect, Effect::TerminalCreate { .. })),
+            Some(Effect::TerminalCreate { cwd: Some(cwd), .. }) if cwd == &second.root_path
+        ));
+        assert!(
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::PersistUiState(_)))
+        );
+        assert_eq!(
+            state.terminal.preferred_workspace.as_deref(),
+            Some(second.id.as_str())
+        );
+        assert!(!state.terminal.collapsed_groups.contains("second"));
+        let info = TerminalSessionInfo {
+            session_id: "term-second".into(),
+            shell: "powershell".into(),
+            cwd: second.root_path.clone(),
+            cols: 48,
+            rows: 32,
+            running: true,
+            exit_code: None,
+        };
+        update(&mut state, Action::TerminalSessionCreated(info));
+
+        let default_group = crate::i18n::t(state.language, "terminal.defaultDirectory").to_string();
+        update(
+            &mut state,
+            Action::TerminalToggleGroup(default_group.clone()),
+        );
+        assert!(state.terminal.collapsed_groups.contains(&default_group));
+        let effects = update(&mut state, Action::TerminalNewSessionInGroup(None));
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::TerminalCreate { cwd: None, .. }]
+        ));
+        assert!(!state.terminal.collapsed_groups.contains(&default_group));
+    }
+
+    #[test]
+    fn r4b_terminal_preferences_persist_in_ui_state_and_restore() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_shell(&mut state);
+        let first = r3_changes_workspace();
+        let mut second = first.clone();
+        second.id = "workspace-second".into();
+        second.name = "second".into();
+        second.path = "E:/workspaces/second".into();
+        second.root_path = "E:/workspaces/second".into();
+        state.files.workspaces = vec![first.clone(), second.clone()];
+        state.files.current = Some(first);
+        let (profile, _) = *crate::features::terminal::shell_profiles()
+            .last()
+            .expect("at least one shell profile");
+
+        let mut ui_state = None;
+        for action in [
+            Action::TerminalSelectPreferredShell(profile.to_string()),
+            Action::TerminalSelectPreferredWorkspace(second.id.clone()),
+            Action::TerminalToggleNavigator,
+            Action::TerminalToggleGroup("adlo-changes".into()),
+        ] {
+            let effects = update(&mut state, action);
+            if let Some(Effect::PersistUiState(ui)) = effects
+                .iter()
+                .find(|effect| matches!(effect, Effect::PersistUiState(_)))
+            {
+                ui_state = Some(ui.clone());
+            }
+        }
+        let ui_state = ui_state.expect("terminal preference persist effect");
+        let shell = ui_state.shell.as_ref().expect("shell snapshot");
+        assert_eq!(shell["terminal"]["preferredShell"], profile);
+        assert_eq!(shell["terminal"]["preferredWorkspace"], second.id);
+        assert_eq!(shell["terminal"]["navigatorCollapsed"], true);
+        assert_eq!(shell["terminal"]["collapsedGroups"][0], "adlo-changes");
+
+        let mut restored = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        let data = crate::app::state::BootstrapData {
+            health: adlo_protocol::HealthResponse {
+                ok: true,
+                protocol_version: adlo_protocol::PROTOCOL_VERSION,
+                version: "test".into(),
+                port: 9,
+                data_dir: "fixture".into(),
+            },
+            preferences: adlo_protocol::Preferences::default(),
+            env: adlo_protocol::EnvStatusResponse {
+                deps: Vec::new(),
+                tasks: Vec::new(),
+                wizard: Default::default(),
+            },
+            ui_state,
+        };
+        update(&mut restored, Action::BootstrapLoaded(data));
+        assert_eq!(restored.terminal.preferred_shell.as_deref(), Some(profile));
+        assert_eq!(
+            restored.terminal.preferred_workspace.as_deref(),
+            Some(second.id.as_str())
+        );
+        assert!(restored.terminal.navigator_collapsed);
+        assert!(restored.terminal.collapsed_groups.contains("adlo-changes"));
+    }
+
+    #[test]
+    fn r4b_entry_terminal_button_is_enabled_and_converts_active_tab() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_shell(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        click(&mut rt, "entry-open-terminal");
+        assert_eq!(
+            rt.state.shell.active_center_tab().map(|tab| tab.kind),
+            Some(CenterTabKind::Terminal)
+        );
+        assert!(rt.find("center-terminal-panel").is_some());
+        assert!(rt.find("center-terminal-empty").is_some());
+        assert!(rt.find("center-terminal-new").is_some());
+        assert!(rt.find("center-tab-placeholder").is_none());
+    }
+
+    #[test]
+    fn legacy_overlay_geometry_initial_state() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_shell(&mut state);
+        state.shell.right_maximized = true;
+        let rt = runtime(state, 1280.0, 800.0);
+        let full = rect(&rt, "rightpanel");
+        assert!(full[2] > 700.0, "initial overlay geometry: {full:?}");
+        assert!(
+            (full[0] - 180.0).abs() < 0.01,
+            "overlay anchors after leftbar: {full:?}"
+        );
     }
 }

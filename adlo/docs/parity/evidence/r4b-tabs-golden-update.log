@@ -1,0 +1,3 @@
+UPDATED terminal-light.png sha256=a19c849f8f8aa38305d8f384b2dd83fbc5d09139c287bae844346191645f1c4c
+UPDATED terminal-dark.png sha256=b4e9f02b966d8f516c55fb625ddde5502e31c487004678fad0904479f216159d
+golden update complete. Visual changes need an explanation in adlo/docs/parity/feature-ledger.md.

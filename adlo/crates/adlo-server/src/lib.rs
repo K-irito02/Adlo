@@ -8,27 +8,56 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use adlo_adapters::clipboard::{
+    ClipboardAsset, ClipboardStore, SharedClipboardStore, spawn_monitor, write_item_to_clipboard,
+};
 use adlo_adapters::config::{
-    EnvConfigFile, ensure_dirs, load_env_config, load_preferences, load_wizard, save_env_config,
-    save_preferences, save_wizard,
+    EnvConfigFile, ensure_dirs, load_env_config, load_preferences, load_ui_state, load_wizard,
+    save_env_config, save_preferences, save_ui_state, save_wizard,
 };
 use adlo_adapters::environment::{
     CANCELLED, EnvContext, install_dep, probe_all, uninstall_dep, validate_custom_path,
 };
 use adlo_adapters::logging::{LogLevel, LogSink};
+use adlo_adapters::pty::TerminalManager;
+use adlo_adapters::sysmon::SystemMonitor;
+use adlo_adapters::workspace::{
+    WorkspaceRegistry, list_tree_children, load_workspace_registry, open_workspace,
+    register_workspace, save_workspace_registry,
+};
+use adlo_adapters::workspace_files::{
+    create_file, create_folder, delete_entry, duplicate_entry_to, move_entry_to, outline_file,
+    read_media_file, read_text_file, rename_entry, search_file_names, search_in_files,
+    update_text_file,
+};
+use adlo_adapters::workspace_git::{
+    capture_git_status, commit_git_changes, discard_git_all, discard_git_file, init_git_repository,
+    read_change_preview, stage_git_all, stage_git_file, unstage_git_all, unstage_git_file,
+};
+use adlo_adapters::workspace_watch::{WorkspaceWatcher, watch_workspace};
 use adlo_domain::config::{resolve_data_dir, resolve_log_dir};
 use adlo_domain::environment::{DEPS, is_known_dep};
 use adlo_domain::settings::{apply_patch, default_preferences};
 use adlo_domain::task::{start_task, task_cancel, task_fail, task_progress, task_succeed};
 use adlo_protocol::{
-    APP_VERSION, ApiError, DepRequest, ENV_DEP_KEYS, EnvStatusChanged, EnvStatusResponse, EnvTask,
-    ErrorCode, EventEnvelope, HealthResponse, PROTOCOL_VERSION, Preferences, PreferencesPatch,
-    RecheckRequest, SelectSourceRequest, ServerStatusPayload, SetCustomPathRequest, SourceMode,
-    TaskAction, TaskStatus, WizardDoneAction, WizardDoneRequest, WizardState,
+    APP_VERSION, ApiError, ClipboardChangeOperation, ClipboardChanged, ClipboardIdRequest,
+    ClipboardListQuery, ClipboardListResponse, ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS,
+    EnvStatusChanged, EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot,
+    HealthResponse, PROTOCOL_VERSION, Preferences, PreferencesPatch, RecheckRequest,
+    SelectSourceRequest, ServerStatusPayload, SetCustomPathRequest, SourceMode, SystemSnapshot,
+    TaskAction, TaskStatus, TerminalCreateRequest, TerminalInputRequest, TerminalResizeRequest,
+    TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState,
+    WizardDoneAction, WizardDoneRequest, WizardState, WorkspaceChangePreview,
+    WorkspaceCreateFileRequest, WorkspaceEntryRequest, WorkspaceFileDocument,
+    WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest, WorkspaceGitCommitRequest,
+    WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest, WorkspaceGitRequest,
+    WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest,
+    WorkspacePathRequest, WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery,
+    WorkspaceTreeResponse, WorkspaceUpdateFileRequest,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Request, State};
-use axum::http::StatusCode;
+use axum::extract::{Path, Query, Request, State};
+use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -111,6 +140,12 @@ pub struct ServerState {
     pub preferences: Arc<std::sync::Mutex<Preferences>>,
     pub env_config: Arc<std::sync::Mutex<EnvConfigFile>>,
     pub wizard: Arc<std::sync::Mutex<WizardState>>,
+    pub ui_state: Arc<std::sync::Mutex<UiState>>,
+    pub clipboard_store: SharedClipboardStore,
+    pub sysmon: Arc<std::sync::Mutex<SystemMonitor>>,
+    pub pty_manager: Arc<tokio::sync::Mutex<TerminalManager>>,
+    pub workspace_registry: Arc<std::sync::Mutex<WorkspaceRegistry>>,
+    pub workspace_watcher: Arc<std::sync::Mutex<Option<WorkspaceWatcher>>>,
     pub tasks: Arc<std::sync::Mutex<HashMap<String, EnvTask>>>,
     pub cancels: Arc<std::sync::Mutex<HashMap<String, Arc<AtomicBool>>>>,
     pub env_ctx: Arc<EnvContext>,
@@ -210,6 +245,13 @@ fn internal(error: impl std::fmt::Display) -> ServerError {
     ServerError::new(ErrorCode::Internal, error.to_string())
 }
 
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 fn parse_body<T: serde::de::DeserializeOwned>(
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
 ) -> Result<T, ServerError> {
@@ -302,6 +344,898 @@ async fn patch_preferences(
 
 async fn get_env_status(State(state): State<ServerState>) -> Json<EnvStatusResponse> {
     Json(state.snapshot())
+}
+
+async fn get_ui_state(State(state): State<ServerState>) -> Result<Json<UiState>, ServerError> {
+    let ui_state = state
+        .ui_state
+        .lock()
+        .map_err(|_| internal("ui state lock poisoned"))?
+        .clone();
+    Ok(Json(ui_state))
+}
+
+async fn put_ui_state(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<UiState>, ServerError> {
+    let next: UiState = parse_body(body)?;
+    let mut current = state
+        .ui_state
+        .lock()
+        .map_err(|_| internal("ui state lock poisoned"))?;
+    // Several worker threads may save UI state; an older revision must not
+    // overwrite a newer one that already landed.
+    if next.revision <= current.revision {
+        return Ok(Json(current.clone()));
+    }
+    save_ui_state(&state.data_dir, &next).map_err(internal)?;
+    *current = next.clone();
+    Ok(Json(next))
+}
+
+async fn clipboard_list(
+    State(state): State<ServerState>,
+    Query(query): Query<ClipboardListQuery>,
+) -> Result<Json<ClipboardListResponse>, ServerError> {
+    let response = state.clipboard_store.list(&query).map_err(internal)?;
+    Ok(Json(response))
+}
+
+async fn clipboard_remove(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: ClipboardIdRequest = parse_body(body)?;
+    let removed = state
+        .clipboard_store
+        .remove(&request.id)
+        .map_err(internal)?;
+    if removed {
+        state.emit(EventEnvelope::new(
+            "clipboard.changed",
+            json!(ClipboardChanged {
+                operation: ClipboardChangeOperation::Removed,
+                item_id: Some(request.id),
+            }),
+        ));
+    }
+    Ok(Json(removed))
+}
+
+async fn clipboard_clear(State(state): State<ServerState>) -> Result<Json<usize>, ServerError> {
+    let count = state.clipboard_store.clear().map_err(internal)?;
+    state.emit(EventEnvelope::new(
+        "clipboard.changed",
+        json!(ClipboardChanged {
+            operation: ClipboardChangeOperation::Cleared,
+            item_id: None,
+        }),
+    ));
+    Ok(Json(count))
+}
+
+async fn clipboard_write(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: ClipboardIdRequest = parse_body(body)?;
+    if state
+        .clipboard_store
+        .get(&request.id)
+        .map_err(internal)?
+        .is_none()
+    {
+        return Err(ServerError::new(
+            ErrorCode::NotFound,
+            "clipboard item not found",
+        ));
+    }
+    write_item_to_clipboard(&state.clipboard_store, &request.id).map_err(internal)?;
+    Ok(Json(true))
+}
+
+async fn clipboard_update(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<adlo_protocol::ClipboardItem>, ServerError> {
+    let request: ClipboardUpdateRequest = parse_body(body)?;
+    let item = state
+        .clipboard_store
+        .update_text(&request.id, &request.content)
+        .map_err(|error| {
+            if error == "clipboard item not found" {
+                ServerError::new(ErrorCode::NotFound, error)
+            } else {
+                ServerError::new(ErrorCode::InvalidRequest, error)
+            }
+        })?;
+    state.emit(EventEnvelope::new(
+        "clipboard.changed",
+        json!(ClipboardChanged {
+            operation: ClipboardChangeOperation::Updated,
+            item_id: Some(item.id.clone()),
+        }),
+    ));
+    Ok(Json(item))
+}
+
+async fn clipboard_asset(
+    state: &ServerState,
+    id: &str,
+    asset: ClipboardAsset,
+    content_type: &'static str,
+) -> Result<Response, ServerError> {
+    let bytes = state
+        .clipboard_store
+        .asset_bytes(id, asset)
+        .map_err(internal)?;
+    match bytes {
+        Some(bytes) => Ok(([(header::CONTENT_TYPE, content_type)], bytes).into_response()),
+        None => Err(ServerError::new(
+            ErrorCode::NotFound,
+            "clipboard asset not found",
+        )),
+    }
+}
+
+async fn clipboard_image(
+    State(state): State<ServerState>,
+    Path(id): Path<String>,
+) -> Result<Response, ServerError> {
+    clipboard_asset(&state, &id, ClipboardAsset::Image, "image/png").await
+}
+
+async fn clipboard_thumb(
+    State(state): State<ServerState>,
+    Path(id): Path<String>,
+) -> Result<Response, ServerError> {
+    clipboard_asset(&state, &id, ClipboardAsset::Thumb, "image/png").await
+}
+
+async fn clipboard_html(
+    State(state): State<ServerState>,
+    Path(id): Path<String>,
+) -> Result<Response, ServerError> {
+    clipboard_asset(
+        &state,
+        &id,
+        ClipboardAsset::Html,
+        "text/plain; charset=utf-8",
+    )
+    .await
+}
+
+async fn clipboard_rtf(
+    State(state): State<ServerState>,
+    Path(id): Path<String>,
+) -> Result<Response, ServerError> {
+    clipboard_asset(
+        &state,
+        &id,
+        ClipboardAsset::Rtf,
+        "text/plain; charset=utf-8",
+    )
+    .await
+}
+
+async fn sysmon_snapshot(
+    State(state): State<ServerState>,
+) -> Result<Json<SystemSnapshot>, ServerError> {
+    let sysmon = state.sysmon.clone();
+    let snapshot = tokio::task::spawn_blocking(move || {
+        sysmon
+            .lock()
+            .map_err(|_| "sysmon lock poisoned".to_string())
+            .map(|mut monitor| monitor.snapshot())
+    })
+    .await
+    .map_err(|error| internal(format!("sysmon task: {error}")))?
+    .map_err(internal)?;
+    Ok(Json(snapshot))
+}
+
+fn workspace_error(error: String) -> ServerError {
+    if error.contains("does not exist") {
+        ServerError::new(ErrorCode::NotFound, error)
+    } else if error.contains("escapes")
+        || error.contains("not a directory")
+        || error.contains("must stay")
+        || error.contains("NUL")
+    {
+        ServerError::new(ErrorCode::InvalidRequest, error)
+    } else {
+        internal(error)
+    }
+}
+
+fn sync_workspace_watcher(state: &ServerState) {
+    let root = state.workspace_registry.lock().ok().and_then(|registry| {
+        registry
+            .current
+            .as_ref()
+            .map(|workspace| workspace.root_path.clone())
+    });
+    let mut slot = match state.workspace_watcher.lock() {
+        Ok(slot) => slot,
+        Err(_) => return,
+    };
+    if let Some(existing) = slot.as_ref() {
+        let desired = root.as_deref().and_then(|path| fs::canonicalize(path).ok());
+        if desired.as_deref() == Some(existing.root.as_path()) {
+            return;
+        }
+    }
+    *slot = None;
+    let Some(root) = root else {
+        return;
+    };
+    let events = state.events.clone();
+    let log = state.log.clone();
+    match watch_workspace(std::path::Path::new(&root), move |path, kind| {
+        let _ = events.send(EventEnvelope::new(
+            "workspace.file.changed",
+            json!({
+                "operation": "external",
+                "kind": kind,
+                "path": path,
+                "lastModifiedAt": null,
+            }),
+        ));
+    }) {
+        Ok(watcher) => *slot = Some(watcher),
+        Err(error) => log.log(
+            LogLevel::Warn,
+            "workspace",
+            &format!("workspace watcher unavailable: {error}"),
+        ),
+    }
+}
+
+async fn register_workspace_request(
+    state: &ServerState,
+    request: WorkspacePathRequest,
+    activate: bool,
+) -> Result<WorkspaceMeta, ServerError> {
+    let meta = open_workspace(
+        std::path::Path::new(&request.workspace_path),
+        request.create,
+        now_ms(),
+    )
+    .map_err(workspace_error)?;
+    let mut registry = state
+        .workspace_registry
+        .lock()
+        .map_err(|_| internal("workspace registry lock poisoned"))?;
+    let meta = register_workspace(&mut registry, meta, activate, now_ms());
+    save_workspace_registry(&state.data_dir, &registry).map_err(internal)?;
+    drop(registry);
+    sync_workspace_watcher(state);
+    if activate {
+        state.emit(EventEnvelope::new("workspace.opened", json!(meta)));
+    }
+    Ok(meta)
+}
+
+async fn get_workspace_current(
+    State(state): State<ServerState>,
+) -> Result<Json<Option<WorkspaceMeta>>, ServerError> {
+    let current = state
+        .workspace_registry
+        .lock()
+        .map_err(|_| internal("workspace registry lock poisoned"))?
+        .current
+        .clone();
+    Ok(Json(current))
+}
+
+async fn list_workspaces(
+    State(state): State<ServerState>,
+) -> Result<Json<Vec<WorkspaceMeta>>, ServerError> {
+    let workspaces = state
+        .workspace_registry
+        .lock()
+        .map_err(|_| internal("workspace registry lock poisoned"))?
+        .workspaces
+        .clone();
+    Ok(Json(workspaces))
+}
+
+async fn open_workspace_path(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<WorkspaceMeta>, ServerError> {
+    let request: WorkspacePathRequest = parse_body(body)?;
+    Ok(Json(
+        register_workspace_request(&state, request, true).await?,
+    ))
+}
+
+async fn add_workspace_path(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<WorkspaceMeta>, ServerError> {
+    let request: WorkspacePathRequest = parse_body(body)?;
+    Ok(Json(
+        register_workspace_request(&state, request, false).await?,
+    ))
+}
+
+async fn clear_workspace_current(
+    State(state): State<ServerState>,
+) -> Result<Json<bool>, ServerError> {
+    let mut registry = state
+        .workspace_registry
+        .lock()
+        .map_err(|_| internal("workspace registry lock poisoned"))?;
+    registry.current = None;
+    save_workspace_registry(&state.data_dir, &registry).map_err(internal)?;
+    drop(registry);
+    sync_workspace_watcher(&state);
+    Ok(Json(true))
+}
+
+async fn workspace_tree(
+    State(state): State<ServerState>,
+    Query(query): Query<WorkspaceTreeQuery>,
+) -> Result<Json<WorkspaceTreeResponse>, ServerError> {
+    let root = match query.workspace_path {
+        Some(path) => path,
+        None => state
+            .workspace_registry
+            .lock()
+            .map_err(|_| internal("workspace registry lock poisoned"))?
+            .current
+            .as_ref()
+            .map(|workspace| workspace.root_path.clone())
+            .ok_or_else(|| ServerError::new(ErrorCode::NotFound, "no active workspace"))?,
+    };
+    let relative_path = query.relative_path.unwrap_or_default();
+    let scan_root = root.clone();
+    let scan_relative = relative_path.clone();
+    let children = tokio::task::spawn_blocking(move || {
+        list_tree_children(std::path::Path::new(&scan_root), &scan_relative)
+    })
+    .await
+    .map_err(|error| internal(format!("workspace tree task: {error}")))?
+    .map_err(workspace_error)?;
+    Ok(Json(WorkspaceTreeResponse {
+        root,
+        relative_path,
+        children,
+    }))
+}
+
+fn workspace_file_error(error: String) -> ServerError {
+    if error.starts_with("conflict:") || error.starts_with("exists:") {
+        ServerError::new(ErrorCode::Conflict, error)
+    } else if error.starts_with("not found:") {
+        ServerError::new(ErrorCode::NotFound, error)
+    } else if error.starts_with("invalid:")
+        || error.contains("must stay")
+        || error.contains("escapes")
+    {
+        ServerError::new(ErrorCode::InvalidRequest, error)
+    } else {
+        internal(error)
+    }
+}
+
+fn workspace_root_path(
+    state: &ServerState,
+    explicit: Option<String>,
+) -> Result<String, ServerError> {
+    if let Some(path) = explicit {
+        return Ok(path);
+    }
+    state
+        .workspace_registry
+        .lock()
+        .map_err(|_| internal("workspace registry lock poisoned"))?
+        .current
+        .as_ref()
+        .map(|workspace| workspace.root_path.clone())
+        .ok_or_else(|| ServerError::new(ErrorCode::NotFound, "no active workspace"))
+}
+
+fn emit_workspace_file_changed(
+    state: &ServerState,
+    operation: &str,
+    path: &str,
+    last_modified_at: Option<i64>,
+) {
+    state.emit(EventEnvelope::new(
+        "workspace.file.changed",
+        json!({
+            "operation": operation,
+            "path": path,
+            "lastModifiedAt": last_modified_at,
+        }),
+    ));
+}
+
+async fn workspace_read_file(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<WorkspaceFileDocument>, ServerError> {
+    let request: WorkspaceEntryRequest = parse_body(body)?;
+    let root = workspace_root_path(&state, request.workspace_path.clone())?;
+    Ok(Json(
+        read_text_file(std::path::Path::new(&root), &request.relative_path)
+            .map_err(workspace_file_error)?,
+    ))
+}
+
+async fn workspace_media(
+    State(state): State<ServerState>,
+    Query(query): Query<WorkspaceMediaQuery>,
+) -> Result<Response, ServerError> {
+    let root = workspace_root_path(&state, query.workspace_path)?;
+    let (bytes, mime) = read_media_file(std::path::Path::new(&root), &query.relative_path)
+        .map_err(workspace_file_error)?;
+    Ok(([(header::CONTENT_TYPE, mime)], bytes).into_response())
+}
+
+async fn workspace_update_file(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<WorkspaceFileDocument>, ServerError> {
+    let request: WorkspaceUpdateFileRequest = parse_body(body)?;
+    let root = workspace_root_path(&state, request.workspace_path)?;
+    let document = update_text_file(
+        std::path::Path::new(&root),
+        &request.relative_path,
+        &request.content,
+        request.expected_modified_at,
+    )
+    .map_err(workspace_file_error)?;
+    emit_workspace_file_changed(
+        &state,
+        "updated",
+        &document.path,
+        Some(document.last_modified_at),
+    );
+    Ok(Json(document))
+}
+
+async fn workspace_create_file(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<WorkspaceFileDocument>, ServerError> {
+    let request: WorkspaceCreateFileRequest = parse_body(body)?;
+    let root = workspace_root_path(&state, request.workspace_path)?;
+    let document = create_file(
+        std::path::Path::new(&root),
+        &request.relative_path,
+        &request.content.unwrap_or_default(),
+    )
+    .map_err(workspace_file_error)?;
+    emit_workspace_file_changed(
+        &state,
+        "created",
+        &document.path,
+        Some(document.last_modified_at),
+    );
+    Ok(Json(document))
+}
+
+async fn workspace_create_folder(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: WorkspaceEntryRequest = parse_body(body)?;
+    let root = workspace_root_path(&state, request.workspace_path)?;
+    create_folder(std::path::Path::new(&root), &request.relative_path)
+        .map_err(workspace_file_error)?;
+    emit_workspace_file_changed(&state, "created", &request.relative_path, None);
+    Ok(Json(true))
+}
+
+async fn workspace_rename(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<String>, ServerError> {
+    let request: WorkspaceRenameRequest = parse_body(body)?;
+    let root = workspace_root_path(&state, request.workspace_path)?;
+    let path = rename_entry(
+        std::path::Path::new(&root),
+        &request.relative_path,
+        &request.new_name,
+    )
+    .map_err(workspace_file_error)?;
+    emit_workspace_file_changed(&state, "renamed", &path, None);
+    Ok(Json(path))
+}
+
+async fn workspace_delete(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: WorkspaceEntryRequest = parse_body(body)?;
+    let root = workspace_root_path(&state, request.workspace_path)?;
+    let removed = delete_entry(std::path::Path::new(&root), &request.relative_path)
+        .map_err(workspace_file_error)?;
+    if removed {
+        emit_workspace_file_changed(&state, "deleted", &request.relative_path, None);
+    }
+    Ok(Json(removed))
+}
+
+async fn workspace_duplicate(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: WorkspacePathPairRequest = parse_body(body)?;
+    let source_root = workspace_root_path(&state, request.workspace_path.clone())?;
+    let target_root = match request.target_workspace_path.clone() {
+        Some(path) => path,
+        None => source_root.clone(),
+    };
+    let ok = duplicate_entry_to(
+        std::path::Path::new(&source_root),
+        &request.relative_path,
+        std::path::Path::new(&target_root),
+        &request.new_path,
+    )
+    .map_err(workspace_file_error)?;
+    emit_workspace_file_changed(&state, "copied", &request.new_path, None);
+    Ok(Json(ok))
+}
+
+async fn workspace_move(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: WorkspacePathPairRequest = parse_body(body)?;
+    let source_root = workspace_root_path(&state, request.workspace_path.clone())?;
+    let target_root = match request.target_workspace_path.clone() {
+        Some(path) => path,
+        None => source_root.clone(),
+    };
+    let ok = move_entry_to(
+        std::path::Path::new(&source_root),
+        &request.relative_path,
+        std::path::Path::new(&target_root),
+        &request.new_path,
+    )
+    .map_err(workspace_file_error)?;
+    emit_workspace_file_changed(&state, "moved", &request.new_path, None);
+    Ok(Json(ok))
+}
+
+fn workspace_git_error(error: String) -> ServerError {
+    if error.starts_with("git unavailable:") {
+        ServerError::new(ErrorCode::Unavailable, error)
+    } else if error.starts_with("not found:") {
+        ServerError::new(ErrorCode::NotFound, error)
+    } else if error.starts_with("invalid:")
+        || error.contains("not a directory")
+        || error.contains("not a Git repository")
+        || error.contains("unavailable")
+        || error.contains("escapes")
+    {
+        ServerError::new(ErrorCode::InvalidRequest, error)
+    } else {
+        ServerError::new(ErrorCode::Internal, error)
+    }
+}
+
+/// POST `/api/v1/workspace/git/status` — real Git status for the current or an
+/// explicitly selected workspace. Non-repositories return `isRepo = false`.
+async fn workspace_git_status(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<GitSnapshot>, ServerError> {
+    let request: WorkspaceGitRequest = parse_body(body)?;
+    let root = workspace_root_path(&state, request.workspace_path)?;
+    let status_root = root.clone();
+    let snapshot =
+        tokio::task::spawn_blocking(move || capture_git_status(std::path::Path::new(&status_root)))
+            .await
+            .map_err(|error| internal(format!("git status task: {error}")))?
+            .map_err(workspace_git_error)?;
+    Ok(Json(snapshot))
+}
+
+/// POST `/api/v1/workspace/git/init` — initialize only a local `.git` folder
+/// for an explicitly supplied workspace path. No network, no commits.
+async fn workspace_git_init(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<GitSnapshot>, ServerError> {
+    let request: WorkspaceGitInitRequest = parse_body(body)?;
+    let path = request.workspace_path.trim().to_string();
+    if path.is_empty() {
+        return Err(ServerError::new(
+            ErrorCode::InvalidRequest,
+            "workspacePath is required for git init",
+        ));
+    }
+    let root = workspace_root_path(&state, Some(path))?;
+    let init_root = root.clone();
+    let snapshot =
+        tokio::task::spawn_blocking(move || init_git_repository(std::path::Path::new(&init_root)))
+            .await
+            .map_err(|error| internal(format!("git init task: {error}")))?
+            .map_err(workspace_git_error)?;
+    Ok(Json(snapshot))
+}
+
+fn workspace_change_preview_error(error: String) -> ServerError {
+    if error.starts_with("not found:") {
+        ServerError::new(ErrorCode::NotFound, error)
+    } else if error.starts_with("invalid:")
+        || error.contains("not a Git repository")
+        || error.contains("escapes")
+    {
+        ServerError::new(ErrorCode::InvalidRequest, error)
+    } else {
+        ServerError::new(ErrorCode::Internal, error)
+    }
+}
+
+/// POST `/api/v1/workspace/change-preview` — HEAD base and current workspace
+/// text for one changed file. The route is read-only and validates the path.
+async fn workspace_change_preview(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<WorkspaceChangePreview>, ServerError> {
+    let request: WorkspaceEntryRequest = parse_body(body)?;
+    let root = workspace_root_path(&state, request.workspace_path)?;
+    let relative_path = request.relative_path;
+    let preview_root = root.clone();
+    let preview = tokio::task::spawn_blocking(move || {
+        read_change_preview(std::path::Path::new(&preview_root), &relative_path)
+    })
+    .await
+    .map_err(|error| internal(format!("change preview task: {error}")))?
+    .map_err(workspace_change_preview_error)?;
+    Ok(Json(preview))
+}
+
+async fn run_git_file_operation(
+    state: &ServerState,
+    request: WorkspaceGitFileRequest,
+    operation: fn(&std::path::Path, &str) -> Result<GitSnapshot, String>,
+) -> Result<Json<GitSnapshot>, ServerError> {
+    let root = workspace_root_path(state, request.workspace_path)?;
+    let relative_path = request.relative_path;
+    let snapshot =
+        tokio::task::spawn_blocking(move || operation(std::path::Path::new(&root), &relative_path))
+            .await
+            .map_err(|error| internal(format!("git file task: {error}")))?
+            .map_err(workspace_git_error)?;
+    Ok(Json(snapshot))
+}
+
+async fn run_git_repo_operation(
+    state: &ServerState,
+    workspace_path: String,
+    operation: fn(&std::path::Path) -> Result<GitSnapshot, String>,
+) -> Result<Json<GitSnapshot>, ServerError> {
+    let workspace_path = workspace_path.trim().to_string();
+    if workspace_path.is_empty() {
+        return Err(ServerError::new(
+            ErrorCode::InvalidRequest,
+            "workspacePath is required for this git operation",
+        ));
+    }
+    let root = workspace_root_path(state, Some(workspace_path))?;
+    let snapshot = tokio::task::spawn_blocking(move || operation(std::path::Path::new(&root)))
+        .await
+        .map_err(|error| internal(format!("git repository task: {error}")))?
+        .map_err(workspace_git_error)?;
+    Ok(Json(snapshot))
+}
+
+async fn workspace_git_stage_file(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<GitSnapshot>, ServerError> {
+    let request: WorkspaceGitFileRequest = parse_body(body)?;
+    run_git_file_operation(&state, request, stage_git_file).await
+}
+
+async fn workspace_git_unstage_file(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<GitSnapshot>, ServerError> {
+    let request: WorkspaceGitFileRequest = parse_body(body)?;
+    run_git_file_operation(&state, request, unstage_git_file).await
+}
+
+async fn workspace_git_discard_file(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<GitSnapshot>, ServerError> {
+    let request: WorkspaceGitFileRequest = parse_body(body)?;
+    run_git_file_operation(&state, request, discard_git_file).await
+}
+
+async fn workspace_git_stage_all(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<GitSnapshot>, ServerError> {
+    let request: WorkspaceGitRepoRequest = parse_body(body)?;
+    run_git_repo_operation(&state, request.workspace_path, stage_git_all).await
+}
+
+async fn workspace_git_unstage_all(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<GitSnapshot>, ServerError> {
+    let request: WorkspaceGitRepoRequest = parse_body(body)?;
+    run_git_repo_operation(&state, request.workspace_path, unstage_git_all).await
+}
+
+async fn workspace_git_discard_all(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<GitSnapshot>, ServerError> {
+    let request: WorkspaceGitRepoRequest = parse_body(body)?;
+    run_git_repo_operation(&state, request.workspace_path, discard_git_all).await
+}
+
+async fn workspace_git_commit(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<GitSnapshot>, ServerError> {
+    let request: WorkspaceGitCommitRequest = parse_body(body)?;
+    let workspace_path = request.workspace_path.trim().to_string();
+    if workspace_path.is_empty() {
+        return Err(ServerError::new(
+            ErrorCode::InvalidRequest,
+            "workspacePath is required for git commit",
+        ));
+    }
+    if request.message.trim().is_empty() {
+        return Err(ServerError::new(
+            ErrorCode::InvalidRequest,
+            "commit message is empty",
+        ));
+    }
+    let root = workspace_root_path(&state, Some(workspace_path))?;
+    let message = request.message;
+    let stage_all = request.stage_all;
+    let snapshot = tokio::task::spawn_blocking(move || {
+        commit_git_changes(std::path::Path::new(&root), &message, stage_all)
+    })
+    .await
+    .map_err(|error| internal(format!("git commit task: {error}")))?
+    .map_err(workspace_git_error)?;
+    Ok(Json(snapshot))
+}
+
+fn pty_error(error: String) -> ServerError {
+    if error.starts_with("not found:") {
+        ServerError::new(ErrorCode::NotFound, error)
+    } else if error.starts_with("unsupported shell")
+        || error.starts_with("shell profile")
+        || error.starts_with("invalid")
+    {
+        ServerError::new(ErrorCode::InvalidRequest, error)
+    } else {
+        ServerError::new(ErrorCode::Internal, error)
+    }
+}
+
+async fn pty_create(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<TerminalSessionInfo>, ServerError> {
+    let request: TerminalCreateRequest = parse_body(body)?;
+    let info = state
+        .pty_manager
+        .lock()
+        .await
+        .create(&request)
+        .await
+        .map_err(pty_error)?;
+    Ok(Json(info))
+}
+
+async fn pty_input(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: TerminalInputRequest = parse_body(body)?;
+    let ok = state
+        .pty_manager
+        .lock()
+        .await
+        .input(&request.session_id, &request.data)
+        .map_err(pty_error)?;
+    Ok(Json(ok))
+}
+
+async fn pty_resize(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: TerminalResizeRequest = parse_body(body)?;
+    let ok = state
+        .pty_manager
+        .lock()
+        .await
+        .resize(&request.session_id, request.cols, request.rows)
+        .map_err(pty_error)?;
+    Ok(Json(ok))
+}
+
+async fn pty_kill(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: TerminalSessionRequest = parse_body(body)?;
+    let ok = state
+        .pty_manager
+        .lock()
+        .await
+        .kill(&request.session_id)
+        .map_err(pty_error)?;
+    Ok(Json(ok))
+}
+
+async fn pty_list(
+    State(state): State<ServerState>,
+) -> Result<Json<Vec<TerminalSessionInfo>>, ServerError> {
+    let list = state.pty_manager.lock().await.list();
+    Ok(Json(list))
+}
+
+async fn pty_snapshot(
+    State(state): State<ServerState>,
+    Query(query): Query<TerminalSnapshotQuery>,
+) -> Result<Json<TerminalSnapshot>, ServerError> {
+    let snapshot = state
+        .pty_manager
+        .lock()
+        .await
+        .snapshot(&query.session_id)
+        .map_err(pty_error)?;
+    Ok(Json(snapshot))
+}
+
+async fn workspace_search_file_names(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<WorkspaceFileNameSearchResponse>, ServerError> {
+    let request: WorkspaceFileSearchRequest = parse_body(body)?;
+    let root = workspace_root_path(&state, request.workspace_path)?;
+    Ok(Json(
+        search_file_names(
+            std::path::Path::new(&root),
+            &request.query,
+            request.match_case,
+            request.offset,
+            request.limit,
+            &request.excluded_paths,
+        )
+        .map_err(workspace_file_error)?,
+    ))
+}
+
+async fn workspace_search_in_files(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<WorkspaceSearchResponse>, ServerError> {
+    let request: WorkspaceFileSearchRequest = parse_body(body)?;
+    let root = workspace_root_path(&state, request.workspace_path.clone())?;
+    Ok(Json(
+        search_in_files(std::path::Path::new(&root), &request).map_err(workspace_file_error)?,
+    ))
+}
+
+async fn workspace_outline(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<Vec<WorkspaceOutlineItem>>, ServerError> {
+    let request: WorkspaceEntryRequest = parse_body(body)?;
+    let root = workspace_root_path(&state, request.workspace_path)?;
+    Ok(Json(
+        outline_file(std::path::Path::new(&root), &request.relative_path)
+            .map_err(workspace_file_error)?,
+    ))
 }
 
 async fn select_source(
@@ -787,6 +1721,81 @@ pub fn build_router(state: ServerState) -> Router {
             "/api/v1/preferences",
             get(get_preferences).patch(patch_preferences),
         )
+        .route("/api/v1/ui-state", get(get_ui_state).put(put_ui_state))
+        .route("/api/v1/clipboard/list", get(clipboard_list))
+        .route("/api/v1/clipboard/remove", post(clipboard_remove))
+        .route("/api/v1/clipboard/clear", post(clipboard_clear))
+        .route("/api/v1/clipboard/write", post(clipboard_write))
+        .route("/api/v1/clipboard/update", post(clipboard_update))
+        .route("/api/v1/clipboard/items/:id/image", get(clipboard_image))
+        .route("/api/v1/clipboard/items/:id/thumb", get(clipboard_thumb))
+        .route("/api/v1/clipboard/items/:id/html", get(clipboard_html))
+        .route("/api/v1/clipboard/items/:id/rtf", get(clipboard_rtf))
+        .route("/api/v1/sysmon/snapshot", get(sysmon_snapshot))
+        .route("/api/v1/workspace/current", get(get_workspace_current))
+        .route("/api/v1/workspace/list", get(list_workspaces))
+        .route("/api/v1/workspace/open", post(open_workspace_path))
+        .route("/api/v1/workspace/add", post(add_workspace_path))
+        .route(
+            "/api/v1/workspace/clear-current",
+            post(clear_workspace_current),
+        )
+        .route("/api/v1/workspace/tree", get(workspace_tree))
+        .route("/api/v1/workspace/media", get(workspace_media))
+        .route("/api/v1/workspace/read", post(workspace_read_file))
+        .route("/api/v1/workspace/update-file", post(workspace_update_file))
+        .route("/api/v1/workspace/file", post(workspace_create_file))
+        .route("/api/v1/workspace/folder", post(workspace_create_folder))
+        .route("/api/v1/workspace/rename", post(workspace_rename))
+        .route("/api/v1/workspace/delete", post(workspace_delete))
+        .route("/api/v1/workspace/duplicate", post(workspace_duplicate))
+        .route("/api/v1/workspace/move", post(workspace_move))
+        .route("/api/v1/workspace/git/status", post(workspace_git_status))
+        .route("/api/v1/workspace/git/init", post(workspace_git_init))
+        .route(
+            "/api/v1/workspace/change-preview",
+            post(workspace_change_preview),
+        )
+        .route(
+            "/api/v1/workspace/git/stage",
+            post(workspace_git_stage_file),
+        )
+        .route(
+            "/api/v1/workspace/git/unstage",
+            post(workspace_git_unstage_file),
+        )
+        .route(
+            "/api/v1/workspace/git/discard",
+            post(workspace_git_discard_file),
+        )
+        .route(
+            "/api/v1/workspace/git/stage-all",
+            post(workspace_git_stage_all),
+        )
+        .route(
+            "/api/v1/workspace/git/unstage-all",
+            post(workspace_git_unstage_all),
+        )
+        .route(
+            "/api/v1/workspace/git/discard-all",
+            post(workspace_git_discard_all),
+        )
+        .route("/api/v1/workspace/git/commit", post(workspace_git_commit))
+        .route("/api/v1/pty/create", post(pty_create))
+        .route("/api/v1/pty/input", post(pty_input))
+        .route("/api/v1/pty/resize", post(pty_resize))
+        .route("/api/v1/pty/kill", post(pty_kill))
+        .route("/api/v1/pty/list", get(pty_list))
+        .route("/api/v1/pty/snapshot", get(pty_snapshot))
+        .route(
+            "/api/v1/workspace/search-file-names",
+            post(workspace_search_file_names),
+        )
+        .route(
+            "/api/v1/workspace/search-in-files",
+            post(workspace_search_in_files),
+        )
+        .route("/api/v1/workspace/outline", post(workspace_outline))
         .route("/api/v1/env/status", get(get_env_status))
         .route("/api/v1/env/select-source", post(select_source))
         .route("/api/v1/env/set-custom-path", post(set_custom_path))
@@ -855,13 +1864,58 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
             dismissed: false,
         }
     });
+    let ui_state = load_ui_state(&config.data_dir).unwrap_or_else(|error| {
+        log.log(
+            LogLevel::Warn,
+            "config",
+            &format!("ui state fallback: {error}"),
+        );
+        UiState::default()
+    });
+    let workspace_registry = load_workspace_registry(&config.data_dir).unwrap_or_else(|error| {
+        log.log(
+            LogLevel::Warn,
+            "config",
+            &format!("workspace registry fallback: {error}"),
+        );
+        WorkspaceRegistry::default()
+    });
+    let clipboard_root = config.data_dir.join("clipboard");
+    let clipboard_store: SharedClipboardStore = match ClipboardStore::open(&clipboard_root) {
+        Ok(store) => Arc::new(store),
+        Err(error) => {
+            log.log(
+                LogLevel::Warn,
+                "config",
+                &format!(
+                    "clipboard history fallback: {error}; original file kept until next write"
+                ),
+            );
+            Arc::new(
+                ClipboardStore::empty(&clipboard_root)
+                    .map_err(|error| format!("clipboard store fallback: {error}"))?,
+            )
+        }
+    };
     let (events, _) = broadcast::channel(256);
+    let _clipboard_monitor = spawn_monitor(clipboard_store.clone(), {
+        let events = events.clone();
+        move |change| {
+            let _ = events.send(EventEnvelope::new("clipboard.changed", json!(change)));
+        }
+    });
     let state = ServerState {
         data_dir: config.data_dir.clone(),
         port,
         preferences: Arc::new(std::sync::Mutex::new(preferences)),
         env_config: Arc::new(std::sync::Mutex::new(env_config)),
         wizard: Arc::new(std::sync::Mutex::new(wizard)),
+        ui_state: Arc::new(std::sync::Mutex::new(ui_state)),
+        clipboard_store,
+        sysmon: Arc::new(std::sync::Mutex::new(SystemMonitor::new())),
+        pty_manager: Arc::new(tokio::sync::Mutex::new(TerminalManager::new())),
+        workspace_registry: Arc::new(std::sync::Mutex::new(workspace_registry)),
+        workspace_watcher: Arc::new(std::sync::Mutex::new(None)),
         tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
         cancels: Arc::new(std::sync::Mutex::new(HashMap::new())),
         env_ctx: Arc::new(EnvContext::from_process()),
@@ -869,6 +1923,7 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
         log: Arc::clone(&log),
         task_seq: Arc::new(AtomicU64::new(0)),
     };
+    sync_workspace_watcher(&state);
     let router = build_router(state.clone());
     let url = format!("http://127.0.0.1:{port}");
     let marker = json!({ "port": port, "dataDir": config.data_dir.to_string_lossy(), "pid": std::process::id(), "url": url });

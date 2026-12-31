@@ -5,14 +5,18 @@
 use std::collections::BTreeMap;
 
 use adlo_protocol::{
-    ENV_DEP_KEYS, EnvDepStatus, EnvStatusKind, EnvTask, SourceMode, TaskAction, TaskStatus,
-    WizardState,
+    ClipboardItem, ClipboardKind, DiskStat, ENV_DEP_KEYS, EnvDepStatus, EnvStatusKind, EnvTask,
+    GitSnapshot, NetStat, ProcessStat, SourceMode, SystemSnapshot, TaskAction, TaskStatus,
+    TerminalSessionInfo, TerminalSnapshot, WizardState, WorkspaceChangePreview,
+    WorkspaceFileDocument, WorkspaceMeta, WorkspaceOutlineItem, WorkspaceSearchHit,
+    WorkspaceSearchResponse, WorkspaceTreeNode,
 };
 
 use crate::app::state::{
-    AppState, ConnectionState, EnvironmentUiState, HealthInfo, Screen, SettingsGroup, ToolId,
-    WizardRunState,
+    AppState, CenterTab, CenterTabKind, ConnectionState, EnvironmentUiState, HealthInfo, Screen,
+    SettingsGroup, ToolId, WizardRunState,
 };
+use crate::features::files::{FileEditor, FilesNavigatorMode, FilesSearchMode};
 
 fn fixture_connected(state: &mut AppState) {
     state.connection = ConnectionState::Connected(HealthInfo {
@@ -195,6 +199,410 @@ pub fn scene_shell(state: &mut AppState) {
     hide_wizard(state);
     state.environment.loading = false;
     state.shell = Default::default();
+}
+
+/// R2a Files tool fixture: a real-shape workspace tree with one preloaded
+/// directory; the tree is still collapsed initially so the expand script works.
+pub fn scene_files(state: &mut AppState) {
+    scene_shell(state);
+    state.shell.active_tool = ToolId::Files;
+    state.files.current = Some(WorkspaceMeta {
+        id: "workspace-demo".into(),
+        path: "E:/workspaces/adlo-demo".into(),
+        root_path: "E:/workspaces/adlo-demo".into(),
+        name: "adlo-demo".into(),
+        created_at: 1,
+        updated_at: 1,
+        last_opened_at: 1,
+    });
+    state.files.root_children = vec![
+        WorkspaceTreeNode {
+            path: "src".into(),
+            name: "src".into(),
+            kind: "directory".into(),
+            children: Vec::new(),
+        },
+        WorkspaceTreeNode {
+            path: "tests".into(),
+            name: "tests".into(),
+            kind: "directory".into(),
+            children: Vec::new(),
+        },
+        WorkspaceTreeNode {
+            path: "Cargo.toml".into(),
+            name: "Cargo.toml".into(),
+            kind: "file".into(),
+            children: Vec::new(),
+        },
+        WorkspaceTreeNode {
+            path: "README.md".into(),
+            name: "README.md".into(),
+            kind: "file".into(),
+            children: Vec::new(),
+        },
+    ];
+    state.files.expanded_children.insert(
+        "src".into(),
+        vec![
+            WorkspaceTreeNode {
+                path: "src/lib.rs".into(),
+                name: "lib.rs".into(),
+                kind: "file".into(),
+                children: Vec::new(),
+            },
+            WorkspaceTreeNode {
+                path: "src/main.rs".into(),
+                name: "main.rs".into(),
+                kind: "file".into(),
+                children: Vec::new(),
+            },
+        ],
+    );
+    state.files.loaded = true;
+}
+
+/// R2b search result fixture. Runtime results come from real workspace search.
+pub fn scene_files_search(state: &mut AppState) {
+    scene_files(state);
+    state.files.selected = Some("src/main.rs".into());
+    state.files.navigator_mode = FilesNavigatorMode::Search;
+    state.files.search = rune::TextEdit::new("main");
+    state.files.search_mode = FilesSearchMode::Content;
+    state.files.search_match_case = false;
+    state.files.content_hits = Some(WorkspaceSearchResponse {
+        hits: vec![
+            WorkspaceSearchHit {
+                path: "src/main.rs".into(),
+                line: 1,
+                preview: "fn main() {".into(),
+            },
+            WorkspaceSearchHit {
+                path: "src/lib.rs".into(),
+                line: 12,
+                preview: "pub fn main_entry() {}".into(),
+            },
+        ],
+        has_more: false,
+    });
+    let document = WorkspaceFileDocument {
+        path: "src/main.rs".into(),
+        content: "fn main() {\n    println!(\"adlo workspace\");\n}\n".into(),
+        last_modified_at: 1,
+    };
+    state.files.editor = Some(FileEditor::from_document(&document));
+    state.files.document = Some(document);
+}
+
+/// R2c editable document fixture.
+pub fn scene_files_preview(state: &mut AppState) {
+    scene_files(state);
+    state.files.selected = Some("src/main.rs".into());
+    let document = WorkspaceFileDocument {
+        path: "src/main.rs".into(),
+        content: "fn main() {\n    println!(\"adlo workspace\");\n}\n".into(),
+        last_modified_at: 1,
+    };
+    state.files.editor = Some(FileEditor::from_document(&document));
+    state.files.document = Some(document);
+}
+
+/// R2b outline fixture for deterministic visual coverage.
+pub fn scene_files_outline(state: &mut AppState) {
+    scene_files(state);
+    state.files.selected = Some("src/main.rs".into());
+    state.files.outline = Some((
+        "src/main.rs".into(),
+        vec![
+            WorkspaceOutlineItem {
+                id: "line-1".into(),
+                label: "main".into(),
+                kind: "function".into(),
+                line: 1,
+            },
+            WorkspaceOutlineItem {
+                id: "line-8".into(),
+                label: "WorkspacePreview".into(),
+                kind: "struct".into(),
+                line: 8,
+            },
+        ],
+    ));
+}
+
+/// R2c2b Markdown preview fixture with headings, list and fenced code.
+pub fn scene_files_markdown_preview(state: &mut AppState) {
+    scene_files(state);
+    state.files.selected = Some("README.md".into());
+    state.files.preview_mode = true;
+    let document = WorkspaceFileDocument {
+        path: "README.md".into(),
+        content: "# Adlo 工作区\n\n这是一个 **Markdown** 预览示例。\n\n## 功能\n\n- 文件树\n- 搜索\n\n| 文件 | 类型 |\n| --- | --- |\n| README.md | Markdown |\n\n```rust\nfn main() {\n    println!(\"preview\");\n}\n```\n".into(),
+        last_modified_at: 1,
+    };
+    state.files.editor = Some(FileEditor::from_document(&document));
+    state.files.document = Some(document);
+}
+
+/// R2c2c image-preview fixture. Runtime pixels come from workspace media bytes.
+pub fn scene_files_image_preview(state: &mut AppState) {
+    scene_files(state);
+    state.files.root_children.push(WorkspaceTreeNode {
+        path: "logo.png".into(),
+        name: "logo.png".into(),
+        kind: "file".into(),
+        children: Vec::new(),
+    });
+    state.files.selected = Some("logo.png".into());
+    state.files.preview_mode = true;
+    let image = image::RgbaImage::from_fn(320, 180, |x, y| {
+        image::Rgba([(x * 255 / 320) as u8, (y * 255 / 180) as u8, 160, 255])
+    });
+    let pixels = rune::Pixels::from_rgba(320, 180, image.into_raw());
+    state.files.media_preview = Some(("logo.png".into(), pixels));
+}
+
+/// R3a Changes fixture: deterministic Git snapshot with every status class.
+/// Runtime values still come from the real `/workspace/git/status` endpoint.
+pub fn scene_changes(state: &mut AppState) {
+    scene_files(state);
+    state.shell.active_tool = ToolId::Changes;
+    let snapshot = GitSnapshot {
+        is_repo: true,
+        branch: Some("main".into()),
+        head: Some("a1b2c3d".into()),
+        ahead: None,
+        behind: None,
+        staged: vec!["src/lib.rs".into(), "README.md".into()],
+        unstaged: vec!["src/main.rs".into(), "README.md".into()],
+        untracked: vec!["notes/todo.md".into(), "scratch.txt".into()],
+        conflicts: vec!["Cargo.lock".into()],
+        captured_at: 1,
+    };
+    let generation = state.changes.generation;
+    assert!(state.changes.apply_status(snapshot, generation));
+    state.changes.expanded.insert("src".into());
+    state.changes.expanded.insert("notes".into());
+}
+
+/// R3b diff fixture. Runtime copies still come from `/workspace/change-preview`.
+pub fn scene_changes_diff(state: &mut AppState) {
+    scene_changes(state);
+    state.changes.select_file("README.md".into());
+    let generation = state.changes.begin_preview_request(false);
+    assert!(state.changes.apply_preview(
+        WorkspaceChangePreview {
+            path: "README.md".into(),
+            change_kind: adlo_protocol::WorkspaceChangeKind::Modified,
+            status: adlo_protocol::WorkspaceChangeStatus::Modified,
+            base_exists: true,
+            current_exists: true,
+            base_content: "# Adlo 工作区\n\n旧的一行\n\n## 功能\n\n- 文件树\n".into(),
+            current_content:
+                "# Adlo 工作区\n\n更新的一行\n\n## 功能\n\n- 文件树\n- 变更面板\n".into(),
+        },
+        generation,
+    ));
+}
+
+/// R3c commit dialog fixture. The form is local UI state only.
+pub fn scene_changes_commit(state: &mut AppState) {
+    scene_changes_diff(state);
+    state.changes.commit_open = true;
+    state.changes.commit_message = rune::TextEdit::new("完善变更面板");
+    state.changes.commit_stage_all = false;
+    state.changes.commit_error = None;
+    state.changes.action_error = None;
+}
+
+/// R3c destructive-discard confirmation fixture. Nothing is modified here.
+pub fn scene_changes_discard_file(state: &mut AppState) {
+    scene_changes_diff(state);
+    state.changes.discard_file_confirm = Some("src/main.rs".into());
+    state.changes.action_error = None;
+}
+
+/// R4a terminal fixture. Real PTY output still comes from `/api/v1/pty/*`.
+pub fn scene_terminal(state: &mut AppState) {
+    scene_shell(state);
+    state.shell.active_tool = ToolId::Terminal;
+    state.files.current = Some(WorkspaceMeta {
+        id: "workspace-demo".into(),
+        path: "E:/workspaces/adlo-demo".into(),
+        root_path: "E:/workspaces/adlo-demo".into(),
+        name: "adlo-demo".into(),
+        created_at: 1,
+        updated_at: 1,
+        last_opened_at: 1,
+    });
+    state.terminal.sessions = vec![
+        TerminalSessionInfo {
+            session_id: "term-fixture".into(),
+            shell: "powershell".into(),
+            cwd: "E:/workspaces/adlo-demo".into(),
+            cols: 48,
+            rows: 32,
+            running: true,
+            exit_code: None,
+        },
+        TerminalSessionInfo {
+            session_id: "term-fixture-2".into(),
+            shell: "powershell".into(),
+            cwd: "E:/workspaces/adlo-demo".into(),
+            cols: 48,
+            rows: 32,
+            running: true,
+            exit_code: None,
+        },
+    ];
+    state.terminal.active_session_id = Some("term-fixture".into());
+    let mut lines = vec![
+        "Adlo Terminal".to_string(),
+        "PS E:\\workspaces\\adlo-demo> echo hello".to_string(),
+        "hello".to_string(),
+        "PS E:\\workspaces\\adlo-demo> git status".to_string(),
+        "On branch main".to_string(),
+        "nothing to commit, working tree clean".to_string(),
+        "PS E:\\workspaces\\adlo-demo> ".to_string(),
+    ];
+    while lines.len() < 32 {
+        lines.push(String::new());
+    }
+    state.terminal.snapshots.insert(
+        "term-fixture".into(),
+        TerminalSnapshot {
+            session_id: "term-fixture".into(),
+            revision: 1,
+            running: true,
+            exit_code: None,
+            cols: 48,
+            rows: 32,
+            lines,
+            cursor_row: 6,
+            cursor_col: 29,
+        },
+    );
+    let mut second_lines = vec![
+        "Adlo Terminal".to_string(),
+        "PS E:\\workspaces\\adlo-demo> echo second session".to_string(),
+        "second session".to_string(),
+        "PS E:\\workspaces\\adlo-demo> ".to_string(),
+    ];
+    while second_lines.len() < 32 {
+        second_lines.push(String::new());
+    }
+    state.terminal.snapshots.insert(
+        "term-fixture-2".into(),
+        TerminalSnapshot {
+            session_id: "term-fixture-2".into(),
+            revision: 1,
+            running: true,
+            exit_code: None,
+            cols: 48,
+            rows: 32,
+            lines: second_lines,
+            cursor_row: 3,
+            cursor_col: 25,
+        },
+    );
+    state.terminal.auto_started = true;
+}
+
+/// R4b center-terminal fixture: right panel remains on Files while the active
+/// center tab hosts the same shared PTY fixture.
+pub fn scene_center_terminal(state: &mut AppState) {
+    scene_terminal(state);
+    state.shell.active_tool = ToolId::Files;
+    state.shell.center_tabs = vec![CenterTab {
+        id: "center-terminal".into(),
+        kind: CenterTabKind::Terminal,
+        ref_id: Some("term-fixture".into()),
+    }];
+    state.shell.center_active_tab_id = Some("center-terminal".into());
+}
+
+/// R1 left-bar fixture with real-shape clipboard and sysmon payloads. This is
+/// deterministic test data only; production entries come from the server.
+pub fn scene_leftbar(state: &mut AppState) {
+    scene_shell(state);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0);
+    let item = |id: &str, kind: ClipboardKind, content: Option<&str>, at: i64| ClipboardItem {
+        id: id.into(),
+        kind,
+        content: content.map(str::to_string),
+        digest: None,
+        image_width: (kind == ClipboardKind::Image).then_some(1280),
+        image_height: (kind == ClipboardKind::Image).then_some(720),
+        image_bytes: (kind == ClipboardKind::Image).then_some(48_000),
+        source_app: None,
+        created_at: at,
+    };
+    state.clipboard.items = vec![
+        item(
+            "clip-1",
+            ClipboardKind::Text,
+            Some("Alpha Beta 这是一个可编辑的文本条目"),
+            now,
+        ),
+        item("clip-2", ClipboardKind::Image, None, now - 120_000),
+        item(
+            "clip-3",
+            ClipboardKind::Html,
+            Some("Rich text sample"),
+            now - 3_600_000,
+        ),
+        item(
+            "clip-4",
+            ClipboardKind::Rtf,
+            Some("RTF sample"),
+            now - 86_400_000,
+        ),
+    ];
+    let image = image::RgbaImage::from_fn(640, 360, |x, y| {
+        image::Rgba([
+            40u8.saturating_add((x / 6) as u8),
+            110u8.saturating_add((y / 4) as u8),
+            200,
+            255,
+        ])
+    });
+    let pixels = rune::Pixels::from_rgba(640, 360, image.into_raw());
+    state
+        .clipboard
+        .thumbnails
+        .insert("clip-2".into(), pixels.clone());
+    state.clipboard.full_images.insert("clip-2".into(), pixels);
+    state.clipboard.loaded = true;
+    state.clipboard.visible_count = 30;
+    state.sysmon.snapshot = Some(SystemSnapshot {
+        cpu_total: 42.0,
+        cpu_per_core: vec![40.0, 44.0, 42.0, 42.0],
+        memory_used: 8 * 1024 * 1024 * 1024,
+        memory_total: 32 * 1024 * 1024 * 1024,
+        swap_used: 512 * 1024 * 1024,
+        swap_total: 4 * 1024 * 1024 * 1024,
+        disks: vec![DiskStat {
+            mount: "C:".into(),
+            total: 512 * 1024 * 1024 * 1024,
+            available: 256 * 1024 * 1024 * 1024,
+        }],
+        networks: vec![NetStat {
+            name: "Ethernet".into(),
+            rx_bps: 12_000,
+            tx_bps: 4_000,
+        }],
+        processes: vec![ProcessStat {
+            pid: 4242,
+            name: "adlo".into(),
+            cpu_usage: 12.5,
+            memory: 128 * 1024 * 1024,
+        }],
+        uptime_secs: 7_320,
+    });
+    state.sysmon.loading = false;
+    state.shell.sysmon_collapsed = true;
 }
 
 /// Settings General scene.

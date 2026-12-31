@@ -24,9 +24,108 @@ const SCENES = {
     'gallery-state-press', 'gallery-state-focus', 'gallery-state-disabled',
   ],
   shell: [
-    'shell-root', 'titlebar', 'leftbar', 'leftbar-clipboard-header', 'leftbar-clipboard-body',
-    'leftbar-sysmon', 'center-pane', 'rightpanel', 'rightpanel-nav', 'rightpanel-toolbar',
-    'rightpanel-sidebar-upper', 'rightpanel-sidebar-lower', 'rightpanel-main',
+    'shell-root', 'titlebar', 'titlebar-menu', 'center-tab-strip', 'center-tab-center-1',
+    'center-tab-add', 'titlebar-add-workspace', 'titlebar-notifications', 'titlebar-toggle-both',
+    'titlebar-toggle-left', 'titlebar-toggle-right', 'window-minimize', 'window-maximize',
+    'window-close', 'leftbar', 'leftbar-clipboard-header', 'leftbar-clipboard-body',
+    'leftbar-sysmon', 'leftbar-resize', 'center-pane', 'center-entry-page', 'launcher-entries',
+    'entry-open-dsh', 'entry-restart-dsh', 'entry-open-browser', 'entry-open-terminal',
+    'center-entry-unavailable', 'rightpanel', 'rightpanel-nav', 'rightpanel-resize',
+    'tool-switcher-tabs', 'tool-tab-files', 'tool-tab-changes', 'tool-tab-browser',
+    'tool-tab-terminal', 'tool-tab-plugins', 'tool-tab-settings', 'rightpanel-toolbar-toggle',
+    'rightpanel-expand', 'rightpanel-toolbar', 'rightpanel-main',
+  ],
+  leftbar: [
+    'shell-root', 'leftbar', 'leftbar-clipboard', 'leftbar-clipboard-header',
+    'leftbar-clipboard-count', 'leftbar-clipboard-actions', 'leftbar-clipboard-search-toggle',
+    'leftbar-clipboard-filter', 'leftbar-clipboard-body', 'clipboard-item-clip-1',
+    'clipboard-item-clip-2', 'clipboard-item-clip-3', 'clipboard-item-clip-4',
+    'leftbar-sysmon', 'leftbar-sysmon-toggle', 'leftbar-sysmon-mini', 'leftbar-cpu',
+    'leftbar-memory',
+  ],
+  files: [
+    'shell-root', 'rightpanel', 'rightpanel-nav', 'tool-tab-files', 'rightpanel-toolbar',
+    'files-panel', 'files-nav-toggle', 'files-search-toggle', 'files-history-back',
+    'files-history-forward', 'files-preview-toggle', 'files-navigator', 'files-navigator-header',
+    'files-workspace-name', 'files-refresh', 'files-open-folder', 'file-tree',
+    'file-node-src', 'file-node-tests', 'file-node-Cargo.toml', 'file-node-README.md',
+    'files-actions', 'files-action-new-file', 'files-action-new-folder', 'files-action-rename',
+    'files-action-move', 'files-action-duplicate', 'files-action-delete', 'files-action-outline',
+    'files-primary', 'files-primary-empty', 'files-editor-footer',
+  ],
+  'files-search': [
+    'files-search-input', 'files-search-mode-content', 'files-search-match-case',
+    'files-search-whole-word', 'files-search-use-regex', 'files-search-results-scroll',
+    'files-search-results-header', 'files-search-hit-0', 'files-search-hit-1',
+    'files-navigator', 'files-primary', 'files-detail', 'files-editor-input',
+  ],
+  'files-preview': [
+    'files-navigator', 'file-tree', 'files-primary', 'files-document-path', 'files-detail',
+    'files-editor-input', 'files-editor-save', 'files-selection', 'files-editor-footer',
+  ],
+  'files-outline': [
+    'files-navigator', 'files-primary', 'files-outline-header', 'files-outline',
+    'files-outline-line-1', 'files-outline-line-8',
+  ],
+  'files-markdown-preview': [
+    'files-navigator', 'files-primary', 'files-preview-markdown', 'files-preview-heading-1',
+    'files-preview-heading-2', 'files-preview-table-9', 'files-preview-table-9-row-11',
+    'files-preview-code-0', 'files-preview-toggle',
+  ],
+  'files-image-preview': [
+    'files-navigator', 'files-primary', 'files-preview-image', 'files-preview-image-canvas',
+    'file-node-logo.png',
+  ],
+  changes: [
+    'shell-root', 'rightpanel', 'rightpanel-nav', 'tool-tab-changes', 'changes-panel',
+    'changes-toolbar', 'changes-nav-toggle', 'changes-layout-inline',
+    'changes-layout-side-by-side', 'changes-preview-toggle', 'changes-more',
+    'changes-navigator', 'changes-structure-toggle', 'changes-navigator-title',
+    'changes-count', 'changes-refresh', 'changes-mode-tree', 'changes-mode-list',
+    'changes-mode-outline', 'changes-git-visualization', 'changes-filter-staged',
+    'changes-filter-modified', 'changes-filter-untracked', 'changes-summary',
+    'changes-workspace-header', 'changes-workspace-name', 'changes-branch-text',
+    'changes-tree', 'change-node-src', 'change-node-src:main.rs',
+    'change-node-notes:todo.md', 'change-node-Cargo.lock', 'change-badge-Cargo.lock',
+    'changes-primary', 'changes-no-selection',
+  ],
+  'changes-diff': [
+    'changes-panel', 'changes-navigator', 'changes-tree', 'change-node-README.md',
+    'changes-primary', 'changes-detail-header', 'changes-detail-path', 'changes-detail-kind',
+    'changes-diff-inline', 'change-diff-line-0', 'change-diff-old-0', 'change-diff-new-0',
+    'changes-layout-inline', 'changes-layout-side-by-side', 'changes-preview-toggle',
+    'changes-more',
+  ],
+  'changes-commit': [
+    'changes-commit-layer', 'changes-commit-dialog', 'changes-commit-title',
+    'changes-commit-input', 'changes-commit-stage-all', 'changes-commit-submit',
+    'changes-commit-cancel', 'changes-commit-scrim',
+  ],
+  'changes-discard-file': [
+    'changes-discard-file-layer', 'changes-discard-file-dialog',
+    'changes-discard-file-path', 'changes-discard-file-message',
+    'changes-discard-file-confirm', 'changes-discard-file-cancel',
+    'changes-discard-file-scrim',
+  ],
+  terminal: [
+    'shell-root', 'rightpanel', 'rightpanel-nav', 'tool-tab-terminal', 'terminal-panel',
+    'terminal-toolbar', 'terminal-shell-pill', 'terminal-new', 'terminal-shell-toggle',
+    'terminal-layout-toggle', 'terminal-layout-equal', 'terminal-layout-free',
+    'terminal-auto-layout', 'terminal-add-pane', 'terminal-custom-layout', 'terminal-more',
+    'terminal-navigator', 'terminal-navigator-title', 'terminal-navigator-count',
+    'terminal-group-0', 'terminal-group-toggle-0', 'terminal-group-toggle-1',
+    'terminal-group-new-0', 'terminal-group-new-1',
+    'terminal-tabs', 'terminal-tab-0', 'terminal-tab-1', 'terminal-tab-close-0',
+    'terminal-clear-all', 'terminal-screen', 'terminal-line-0', 'terminal-region-actions',
+    'terminal-maximize', 'terminal-kill', 'terminal-input', 'terminal-send',
+  ],
+  'center-terminal': [
+    'center-pane', 'center-tab-center-terminal', 'center-terminal-panel',
+    'center-terminal-toolbar', 'center-terminal-layout-toggle', 'center-terminal-layout-equal',
+    'center-terminal-layout-free', 'center-terminal-auto-layout', 'center-terminal-add-pane',
+    'center-terminal-custom-layout', 'center-terminal-more', 'center-terminal-screen',
+    'center-terminal-region-actions', 'center-terminal-maximize', 'center-terminal-kill',
+    'center-terminal-line-0', 'center-terminal-input', 'center-terminal-send',
   ],
   'settings-general': [
     'settings-general', 'theme-system', 'theme-light', 'theme-dark', 'language-zh-CN',
@@ -86,7 +185,7 @@ export function validateScene(scene, tree) {
     }
   }
   if (scene === 'settings-general') {
-    const nav = elements.filter((e) => (e.key || '').startsWith('settings-nav-'));
+    const nav = elements.filter((e) => /^settings-nav-(?!toggle$)/.test(e.key || ''));
     if (nav.length !== 12) errors.push(`expected 12 settings nav groups, found ${nav.length}`);
   }
   if (scene === 'settings-environment') {

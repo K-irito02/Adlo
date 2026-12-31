@@ -1,0 +1,11 @@
+   Compiling adlo-adapters v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\crates\adlo-adapters)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.50s
+     Running unittests src\lib.rs (target\debug\deps\adlo_adapters-44e1ea55f8739bd9.exe)
+
+running 3 tests
+test clipboard::native::tests::plan_formats_keeps_unicode_with_rich_payload_and_requires_payload ... ok
+test clipboard::native::tests::image_and_rich_builders_write_assets_without_exposing_paths ... ok
+test clipboard::tests::list_search_remove_clear_and_edit_round_trip ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.03s
+

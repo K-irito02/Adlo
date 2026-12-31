@@ -9,7 +9,7 @@
   },
   "tree": "tree.json",
   "layout": {
-    "elementCount": 110,
+    "elementCount": 111,
     "viewport": [
       1280,
       800
@@ -96,6 +96,7 @@
     ],
     "textCount": 52,
     "keys": [
+      "rune-frame",
       "gallery-root",
       "gallery-title",
       "gallery-divider",
@@ -145,14 +146,14 @@
       "gallery-table-c-cef",
       "gallery-table-c-missing"
     ],
-    "keyCount": 48
+    "keyCount": 49
   },
   "oracle": {
-    "mode": "unavailable",
+    "mode": "manual-old",
     "status": "unavailable",
     "old": null,
     "source": null,
-    "message": "The old Tauri desktop Oracle has no automated headless screenshot endpoint in this workspace. Pass --manual-old DIR (files named <scene>-<theme>.png), --oracle-url BASE (GET BASE/<scene>-<theme>.png), or --oracle-cmd CMD (use {scene} {theme} {size} {width} {height} {out} placeholders)."
+    "message": "manual old screenshot not found in E:\\AI-DIGITAL-LIFE\\SourceWorkspace-worktrees\\slot-1\\adlo\\docs\\parity\\oracle (expected old-gallery-light.png)"
   },
   "diff": null,
   "old": null

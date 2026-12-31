@@ -1,0 +1,1 @@
+{"events":[{"t":0.2,"type":"wait","key":"change-node-r3b-live-marker.txt","wait_s":10.0},{"t":0.4,"type":"tap","key":"change-node-README.md"},{"t":0.5,"type":"wait","key":"changes-diff-inline","wait_s":8.0},{"t":0.7,"type":"wait","key":"change-diff-line-0","wait_s":8.0},{"t":1.0,"type":"mark","name":"end"}]}

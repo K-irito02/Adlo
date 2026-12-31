@@ -160,11 +160,27 @@ async fn patch_json(client: &Client, url: &str, body: Value) -> (u16, Value) {
     (status, response.json().await.unwrap_or(Value::Null))
 }
 
+async fn put_json(client: &Client, url: &str, body: Value) -> (u16, Value) {
+    let response = client.put(url).json(&body).send().await.unwrap();
+    let status = response.status().as_u16();
+    (status, response.json().await.unwrap_or(Value::Null))
+}
+
 fn write_fixture(path: &Path, body: &str) {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).unwrap();
     }
     fs::write(path, body).unwrap();
+}
+
+fn run_git(workspace: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .arg("-C")
+        .arg(workspace)
+        .args(args)
+        .status()
+        .expect("spawn git");
+    assert!(status.success(), "git {args:?} failed");
 }
 
 fn cef_fixture(dir: &Path, version: &str) {
@@ -333,6 +349,945 @@ async fn preferences_survive_restart_and_reset_restores_defaults() {
         assert_eq!(prefs["themeMode"], "light");
         assert_eq!(prefs["language"], "en-US");
     }
+}
+
+#[tokio::test]
+async fn ui_state_survives_restart_and_ignores_older_revisions() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let client = Client::new();
+    {
+        let server = spawn_server(&data, vec![]);
+        let url = format!("{}/api/v1/ui-state", server.base);
+        let (status, state) = get_json(&client, &url).await;
+        assert_eq!(status, 200);
+        assert_eq!(state["revision"], 0);
+        assert!(state["shell"].is_null());
+
+        let shell = json!({
+            "leftCollapsed": true,
+            "rightWidth": 420.0,
+            "centerTabs": [{"id": "center-1", "kind": "launcher"}]
+        });
+        let (status, saved) = put_json(&client, &url, json!({"revision": 2, "shell": shell})).await;
+        assert_eq!(status, 200);
+        assert_eq!(saved["revision"], 2);
+        assert_eq!(saved["shell"]["leftCollapsed"], true);
+
+        let (status, stale) = put_json(
+            &client,
+            &url,
+            json!({"revision": 1, "shell": {"leftCollapsed": false}}),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(stale["revision"], 2, "an older worker write must not win");
+        assert_eq!(stale["shell"]["leftCollapsed"], true);
+    }
+    assert!(data.join("ui-state.json").is_file());
+    {
+        let server = spawn_server(&data, vec![]);
+        let url = format!("{}/api/v1/ui-state", server.base);
+        let (status, state) = get_json(&client, &url).await;
+        assert_eq!(status, 200);
+        assert_eq!(state["revision"], 2);
+        assert_eq!(state["shell"]["rightWidth"], 420.0);
+        assert_eq!(state["shell"]["centerTabs"][0]["id"], "center-1");
+    }
+}
+
+#[tokio::test]
+async fn clipboard_search_assets_edit_events_and_clear_work_against_real_process() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let clipboard = data.join("clipboard");
+    fs::create_dir_all(clipboard.join("html")).unwrap();
+    fs::write(
+        clipboard.join("history.json"),
+        r#"{"items":[
+            {"id":"a","kind":"text","content":"Alpha Beta","createdAt":1},
+            {"id":"h","kind":"html","content":"rich plain","createdAt":2,"htmlFile":"html/h.html"}
+        ]}"#,
+    )
+    .unwrap();
+    fs::write(clipboard.join("html").join("h.html"), "<b>rich</b>").unwrap();
+    let client = Client::new();
+    {
+        let server = spawn_server(&data, vec![]);
+        let base = format!("{}/api/v1/clipboard", server.base);
+        let mut ws = connect_ws(server.port).await;
+        let (status, list) = get_json(&client, &format!("{base}/list?limit=500")).await;
+        assert_eq!(status, 200);
+        assert_eq!(list["total"], 2);
+        assert_eq!(list["items"][0]["id"], "h");
+        assert_eq!(list["kindCounts"]["text"], 1);
+        assert_eq!(list["kindCounts"]["html"], 1);
+
+        let (_, search) =
+            get_json(&client, &format!("{base}/list?query=Alpha&matchCase=true")).await;
+        assert_eq!(search["total"], 1);
+        assert_eq!(search["items"][0]["id"], "a");
+        let (_, no_match) = get_json(&client, &format!("{base}/list?query=(&useRegex=true")).await;
+        assert_eq!(no_match["total"], 0);
+        let (_, page) = get_json(&client, &format!("{base}/list?limit=1&offset=1")).await;
+        assert_eq!(page["items"][0]["id"], "a");
+        assert_eq!(page["hasMore"], false);
+
+        let html = client
+            .get(format!("{base}/items/h/html"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(html.status().as_u16(), 200);
+        assert_eq!(
+            html.headers()
+                .get("content-type")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "text/plain; charset=utf-8"
+        );
+        assert_eq!(html.text().await.unwrap(), "<b>rich</b>");
+
+        let (status, updated) = post_json(
+            &client,
+            &format!("{base}/update"),
+            json!({"id": "a", "content": "Changed text"}),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(updated["content"], "Changed text");
+        let event = wait_for_type(&mut ws, "clipboard.changed", 3000).await;
+        assert_eq!(event["payload"]["operation"], "updated");
+        assert_eq!(event["payload"]["itemId"], "a");
+    }
+    {
+        let server = spawn_server(&data, vec![]);
+        let base = format!("{}/api/v1/clipboard", server.base);
+        let (_, list) = get_json(&client, &format!("{base}/list?limit=500")).await;
+        assert_eq!(list["items"][1]["content"], "Changed text");
+        let (status, removed) =
+            post_json(&client, &format!("{base}/remove"), json!({"id": "h"})).await;
+        assert_eq!(status, 200);
+        assert_eq!(removed, true);
+        let (status, cleared) = post_json(&client, &format!("{base}/clear"), json!({})).await;
+        assert_eq!(status, 200);
+        assert_eq!(cleared, 1);
+        let (_, after) = get_json(&client, &format!("{base}/list?limit=500")).await;
+        assert_eq!(after["total"], 0);
+        let missing = client
+            .get(format!("{base}/items/h/html"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(missing.status().as_u16(), 404);
+    }
+}
+
+#[tokio::test]
+async fn sysmon_snapshot_returns_real_cpu_memory_disk_network_process_data() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let server = spawn_server(&data, vec![]);
+    let client = Client::new();
+    let url = format!("{}/api/v1/sysmon/snapshot", server.base);
+    let (status, first) = get_json(&client, &url).await;
+    assert_eq!(status, 200);
+    assert!(first["cpuTotal"].is_number());
+    assert!(
+        first["cpuPerCore"]
+            .as_array()
+            .is_some_and(|cores| !cores.is_empty())
+    );
+    assert!(first["memoryTotal"].is_number());
+    assert!(
+        first["processes"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+    );
+    assert!(first["disks"].is_array());
+    assert!(first["networks"].is_array());
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let (status, second) = get_json(&client, &url).await;
+    assert_eq!(status, 200);
+    assert!(second["uptimeSecs"].is_number());
+    assert!(second["processes"].is_array());
+}
+
+#[tokio::test]
+async fn workspace_open_add_tree_persist_and_reject_traversal() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let workspace_a = temp.path().join("workspace-a");
+    let workspace_b = temp.path().join("workspace-b");
+    fs::create_dir_all(workspace_a.join("src")).unwrap();
+    fs::write(workspace_a.join("README.md"), "a").unwrap();
+    fs::write(workspace_a.join("src").join("main.rs"), "fn main() {}").unwrap();
+    fs::create_dir_all(&workspace_b).unwrap();
+    let client = Client::new();
+    {
+        let server = spawn_server(&data, vec![]);
+        let base = format!("{}/api/v1/workspace", server.base);
+        let (status, current) = get_json(&client, &format!("{base}/current")).await;
+        assert_eq!(status, 200);
+        assert!(current.is_null());
+
+        let (status, opened) = post_json(
+            &client,
+            &format!("{base}/open"),
+            json!({"workspacePath": workspace_a.to_string_lossy(), "create": false}),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(opened["name"], "workspace-a");
+        assert_eq!(opened["rootPath"], opened["path"]);
+        let workspace_id = opened["id"].as_str().unwrap().to_string();
+        let (_, current) = get_json(&client, &format!("{base}/current")).await;
+        assert_eq!(current["id"], workspace_id);
+
+        let (status, tree) = get_json(&client, &format!("{base}/tree")).await;
+        assert_eq!(status, 200);
+        assert_eq!(tree["children"][0]["path"], "src");
+        assert_eq!(tree["children"][0]["kind"], "directory");
+        assert_eq!(tree["children"][1]["name"], "README.md");
+        let (_, src) = get_json(&client, &format!("{base}/tree?relativePath=src")).await;
+        assert_eq!(src["children"][0]["path"], "src/main.rs");
+        let (status, _) = get_json(&client, &format!("{base}/tree?relativePath=../")).await;
+        assert_eq!(status, 400);
+
+        let (status, added) = post_json(
+            &client,
+            &format!("{base}/add"),
+            json!({"workspacePath": workspace_b.to_string_lossy()}),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_ne!(added["id"], workspace_id);
+        let (status, list) = get_json(&client, &format!("{base}/list")).await;
+        assert_eq!(status, 200);
+        let registered = list.as_array().unwrap();
+        assert_eq!(registered.len(), 2);
+        assert!(registered.iter().any(|item| item["id"] == workspace_id));
+        assert!(registered.iter().any(|item| item["id"] == added["id"]));
+        let (_, current) = get_json(&client, &format!("{base}/current")).await;
+        assert_eq!(current["id"], workspace_id, "add does not activate");
+
+        let (status, opened) = post_json(
+            &client,
+            &format!("{base}/open"),
+            json!({"workspacePath": workspace_b.to_string_lossy()}),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(opened["name"], "workspace-b");
+    }
+    {
+        let server = spawn_server(&data, vec![]);
+        let base = format!("{}/api/v1/workspace", server.base);
+        let (_, current) = get_json(&client, &format!("{base}/current")).await;
+        assert_eq!(current["name"], "workspace-b");
+        let (status, cleared) =
+            post_json(&client, &format!("{base}/clear-current"), json!({})).await;
+        assert_eq!(status, 200);
+        assert_eq!(cleared, true);
+        let (_, current) = get_json(&client, &format!("{base}/current")).await;
+        assert!(current.is_null());
+        let (status, _) = get_json(&client, &format!("{base}/tree")).await;
+        assert_eq!(status, 404);
+    }
+}
+
+#[tokio::test]
+async fn workspace_git_status_and_local_init_follow_real_repository_state() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let workspace = temp.path().join("workspace-git");
+    fs::create_dir_all(&workspace).unwrap();
+    fs::write(workspace.join("readme.txt"), "before\n").unwrap();
+    let client = Client::new();
+    let server = spawn_server(&data, vec![]);
+    let api = format!("{}/api/v1/workspace", server.base);
+    let (status, opened) = post_json(
+        &client,
+        &format!("{api}/open"),
+        json!({"workspacePath": workspace.to_string_lossy()}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(opened["id"].is_string());
+
+    let (status, before) = post_json(&client, &format!("{api}/git/status"), json!({})).await;
+    assert_eq!(status, 200);
+    assert_eq!(before["isRepo"], false);
+    assert_eq!(before["staged"], json!([]));
+    assert!(before["capturedAt"].as_i64().unwrap() > 0);
+    let (status, _) = post_json(
+        &client,
+        &format!("{api}/change-preview"),
+        json!({"relativePath": "readme.txt"}),
+    )
+    .await;
+    assert_eq!(status, 400, "preview requires a Git repository");
+
+    let (status, _) = post_json(&client, &format!("{api}/git/init"), json!({})).await;
+    assert_eq!(status, 400);
+    let (status, _) = post_json(
+        &client,
+        &format!("{api}/git/init"),
+        json!({"workspacePath": temp.path().join("missing").to_string_lossy()}),
+    )
+    .await;
+    assert_eq!(status, 400);
+
+    let (status, initialized) = post_json(
+        &client,
+        &format!("{api}/git/init"),
+        json!({"workspacePath": workspace.to_string_lossy()}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(initialized["isRepo"], true);
+    assert_eq!(initialized["untracked"], json!(["readme.txt"]));
+    assert!(workspace.join(".git").is_dir());
+
+    run_git(
+        &workspace,
+        &["config", "user.email", "adlo@example.invalid"],
+    );
+    run_git(&workspace, &["config", "user.name", "Adlo Test"]);
+    run_git(&workspace, &["add", "readme.txt"]);
+    run_git(&workspace, &["commit", "-q", "-m", "initial"]);
+    let (status, clean) = post_json(&client, &format!("{api}/git/status"), json!({})).await;
+    assert_eq!(status, 200);
+    assert_eq!(clean["isRepo"], true);
+    assert!(
+        clean["branch"]
+            .as_str()
+            .is_some_and(|branch| !branch.is_empty())
+    );
+    assert!(clean["head"].as_str().is_some_and(|head| !head.is_empty()));
+    assert_eq!(clean["staged"], json!([]));
+    assert_eq!(clean["unstaged"], json!([]));
+    assert_eq!(clean["untracked"], json!([]));
+    let (status, _) = post_json(
+        &client,
+        &format!("{api}/change-preview"),
+        json!({"relativePath": "readme.txt"}),
+    )
+    .await;
+    assert_eq!(status, 404, "clean files have no change preview");
+
+    fs::write(workspace.join("readme.txt"), "after\n").unwrap();
+    fs::write(workspace.join("untracked.txt"), "new\n").unwrap();
+    fs::write(workspace.join("staged.txt"), "staged\n").unwrap();
+    run_git(&workspace, &["add", "staged.txt"]);
+    let (status, changed) = post_json(&client, &format!("{api}/git/status"), json!({})).await;
+    assert_eq!(status, 200);
+    assert_eq!(changed["staged"], json!(["staged.txt"]));
+    assert_eq!(changed["unstaged"], json!(["readme.txt"]));
+    assert_eq!(changed["untracked"], json!(["untracked.txt"]));
+    assert_eq!(changed["conflicts"], json!([]));
+
+    let (status, modified) = post_json(
+        &client,
+        &format!("{api}/change-preview"),
+        json!({"relativePath": "readme.txt"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(modified["changeKind"], "modified");
+    assert_eq!(modified["status"], "modified");
+    assert_eq!(modified["baseExists"], true);
+    assert_eq!(modified["currentExists"], true);
+    assert_eq!(modified["baseContent"], "before\n");
+    assert_eq!(modified["currentContent"], "after\n");
+
+    let (status, staged_preview) = post_json(
+        &client,
+        &format!("{api}/change-preview"),
+        json!({"relativePath": "staged.txt"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(staged_preview["changeKind"], "added");
+    assert_eq!(staged_preview["status"], "staged");
+    assert_eq!(staged_preview["baseExists"], false);
+    assert_eq!(staged_preview["baseContent"], "");
+    assert_eq!(staged_preview["currentContent"], "staged\n");
+
+    let (status, untracked_preview) = post_json(
+        &client,
+        &format!("{api}/change-preview"),
+        json!({"relativePath": "untracked.txt"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(untracked_preview["changeKind"], "added");
+    assert_eq!(untracked_preview["status"], "untracked");
+    assert_eq!(untracked_preview["currentContent"], "new\n");
+
+    fs::remove_file(workspace.join("readme.txt")).unwrap();
+    let (status, deleted) = post_json(
+        &client,
+        &format!("{api}/change-preview"),
+        json!({"relativePath": "readme.txt"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(deleted["changeKind"], "deleted");
+    assert_eq!(deleted["baseExists"], true);
+    assert_eq!(deleted["currentExists"], false);
+    assert_eq!(deleted["baseContent"], "before\n");
+    assert_eq!(deleted["currentContent"], "");
+
+    let (status, _) = post_json(
+        &client,
+        &format!("{api}/change-preview"),
+        json!({"relativePath": "../escape.txt"}),
+    )
+    .await;
+    assert_eq!(status, 400);
+}
+
+#[tokio::test]
+async fn workspace_git_mutations_stage_unstage_discard_and_commit_work() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let workspace = temp.path().join("workspace-git-mutations");
+    fs::create_dir_all(&workspace).unwrap();
+    run_git(&workspace, &["init", "-q"]);
+    run_git(
+        &workspace,
+        &["config", "user.email", "adlo@example.invalid"],
+    );
+    run_git(&workspace, &["config", "user.name", "Adlo Test"]);
+    fs::write(workspace.join("tracked.txt"), "base\n").unwrap();
+    run_git(&workspace, &["add", "tracked.txt"]);
+    run_git(&workspace, &["commit", "-q", "-m", "initial"]);
+
+    let client = Client::new();
+    let server = spawn_server(&data, vec![]);
+    let api = format!("{}/api/v1/workspace", server.base);
+    let (status, _) = post_json(
+        &client,
+        &format!("{api}/open"),
+        json!({"workspacePath": workspace.to_string_lossy()}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let (_, before) = post_json(&client, &format!("{api}/git/status"), json!({})).await;
+    let head_before = before["head"].as_str().unwrap().to_string();
+    fs::write(workspace.join("tracked.txt"), "changed\n").unwrap();
+    fs::write(workspace.join("new.txt"), "new\n").unwrap();
+
+    let (status, staged) = post_json(
+        &client,
+        &format!("{api}/git/stage"),
+        json!({"relativePath": "tracked.txt"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(staged["staged"], json!(["tracked.txt"]));
+    assert_eq!(staged["untracked"], json!(["new.txt"]));
+    let (status, unstaged) = post_json(
+        &client,
+        &format!("{api}/git/unstage"),
+        json!({"relativePath": "tracked.txt"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(unstaged["staged"], json!([]));
+    assert_eq!(unstaged["unstaged"], json!(["tracked.txt"]));
+
+    let (status, _) = post_json(&client, &format!("{api}/git/stage-all"), json!({})).await;
+    assert_eq!(status, 400, "stage-all requires an explicit workspacePath");
+    let (status, staged) = post_json(
+        &client,
+        &format!("{api}/git/stage-all"),
+        json!({"workspacePath": workspace.to_string_lossy()}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(staged["staged"], json!(["new.txt", "tracked.txt"]));
+    let (status, unstaged) = post_json(
+        &client,
+        &format!("{api}/git/unstage-all"),
+        json!({"workspacePath": workspace.to_string_lossy()}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(unstaged["staged"], json!([]));
+    assert_eq!(unstaged["unstaged"], json!(["tracked.txt"]));
+    assert_eq!(unstaged["untracked"], json!(["new.txt"]));
+    assert!(workspace.join("new.txt").exists());
+
+    let (status, discarded) = post_json(
+        &client,
+        &format!("{api}/git/discard"),
+        json!({"relativePath": "new.txt"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(discarded["untracked"].as_array().unwrap().is_empty());
+    assert!(!workspace.join("new.txt").exists());
+    let (status, discarded) = post_json(
+        &client,
+        &format!("{api}/git/discard"),
+        json!({"relativePath": "tracked.txt"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(discarded["unstaged"], json!([]));
+    assert_eq!(
+        fs::read_to_string(workspace.join("tracked.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "base\n"
+    );
+
+    fs::write(workspace.join("commit.txt"), "commit\n").unwrap();
+    fs::write(workspace.join("extra.txt"), "extra\n").unwrap();
+    let (status, invalid) = post_json(
+        &client,
+        &format!("{api}/git/commit"),
+        json!({"workspacePath": workspace.to_string_lossy(), "message": "   "}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    let (status, committed) = post_json(
+        &client,
+        &format!("{api}/git/commit"),
+        json!({
+            "workspacePath": workspace.to_string_lossy(),
+            "message": "  adlo test commit  ",
+            "stageAll": true
+        }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_ne!(committed["head"].as_str(), Some(head_before.as_str()));
+    assert_eq!(committed["staged"], json!([]));
+    assert_eq!(committed["unstaged"], json!([]));
+    assert_eq!(committed["untracked"], json!([]));
+    assert_eq!(invalid["code"], "invalid_request");
+
+    fs::write(workspace.join("tracked.txt"), "again\n").unwrap();
+    fs::create_dir_all(workspace.join("nested")).unwrap();
+    fs::write(workspace.join("nested").join("new.txt"), "new\n").unwrap();
+    let (status, discarded) = post_json(
+        &client,
+        &format!("{api}/git/discard-all"),
+        json!({"workspacePath": workspace.to_string_lossy()}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        fs::read_to_string(workspace.join("tracked.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "base\n"
+    );
+    assert!(!workspace.join("nested").exists());
+    assert_eq!(discarded["untracked"], json!([]));
+}
+
+#[tokio::test]
+async fn terminal_pty_create_input_resize_snapshot_kill_work_against_real_process() {
+    let temp = tempfile::tempdir().unwrap();
+    let client = Client::new();
+    let server = spawn_server(&temp.path().join("data"), vec![]);
+    let api = format!("{}/api/v1/pty", server.base);
+    let shell = if cfg!(windows) { "cmd" } else { "sh" };
+
+    let (status, created) = post_json(
+        &client,
+        &format!("{api}/create"),
+        json!({"shell": shell, "cols": 80, "rows": 24}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(created["running"], true);
+    assert_eq!(created["cols"], 80);
+    let session_id = created["sessionId"].as_str().unwrap().to_string();
+
+    let (status, sent) = post_json(
+        &client,
+        &format!("{api}/input"),
+        json!({"sessionId": session_id, "data": "echo adlo-pty-contract\r\n"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(sent, true);
+
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut found = false;
+    let mut snapshot = Value::Null;
+    while Instant::now() < deadline {
+        let (status, current) =
+            get_json(&client, &format!("{api}/snapshot?sessionId={session_id}")).await;
+        assert_eq!(status, 200);
+        snapshot = current;
+        if snapshot["lines"].as_array().is_some_and(|lines| {
+            lines.iter().any(|line| {
+                line.as_str()
+                    .is_some_and(|text| text.contains("adlo-pty-contract"))
+            })
+        }) {
+            found = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(80)).await;
+    }
+    assert!(
+        found,
+        "real PTY snapshot did not contain echoed command: {snapshot}"
+    );
+
+    let (status, resized) = post_json(
+        &client,
+        &format!("{api}/resize"),
+        json!({"sessionId": session_id, "cols": 100, "rows": 30}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(resized, true);
+    let (_, snapshot) = get_json(&client, &format!("{api}/snapshot?sessionId={session_id}")).await;
+    assert_eq!(snapshot["cols"], 100);
+    assert_eq!(snapshot["rows"], 30);
+
+    let (status, listed) = get_json(&client, &format!("{api}/list")).await;
+    assert_eq!(status, 200);
+    assert!(
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|info| info["sessionId"] == session_id)
+    );
+
+    let (status, _) = post_json(
+        &client,
+        &format!("{api}/create"),
+        json!({"shell": "definitely-not-a-shell"}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    let (status, _) = get_json(&client, &format!("{api}/snapshot?sessionId=missing")).await;
+    assert_eq!(status, 404);
+
+    let (status, killed) = post_json(
+        &client,
+        &format!("{api}/kill"),
+        json!({"sessionId": session_id}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(killed, true);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let (_, snapshot) =
+            get_json(&client, &format!("{api}/snapshot?sessionId={session_id}")).await;
+        if snapshot["running"] == false {
+            break;
+        }
+        assert!(Instant::now() < deadline, "kill did not terminate real PTY");
+        tokio::time::sleep(Duration::from_millis(60)).await;
+    }
+}
+
+#[tokio::test]
+async fn workspace_file_ops_search_outline_conflict_and_events_work() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let workspace = temp.path().join("workspace-ops");
+    let workspace_dest = temp.path().join("workspace-dest");
+    fs::create_dir_all(workspace.join("src")).unwrap();
+    fs::create_dir_all(&workspace_dest).unwrap();
+    let client = Client::new();
+    let server = spawn_server(&data, vec![]);
+    let workspace_api = format!("{}/api/v1/workspace", server.base);
+    let (status, _) = post_json(
+        &client,
+        &format!("{workspace_api}/open"),
+        json!({"workspacePath": workspace.to_string_lossy()}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let mut ws = connect_ws(server.port).await;
+
+    let (status, created) = post_json(
+        &client,
+        &format!("{workspace_api}/file"),
+        json!({"relativePath": "src/main.rs", "content": "fn main() {}\nstruct Demo;\n"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let read = post_json(
+        &client,
+        &format!("{workspace_api}/read"),
+        json!({"relativePath": "src/main.rs"}),
+    )
+    .await;
+    assert_eq!(read.0, 200);
+    assert_eq!(read.1["content"], "fn main() {}\nstruct Demo;\n");
+    let (status, updated) = post_json(
+        &client,
+        &format!("{workspace_api}/update-file"),
+        json!({
+            "relativePath": "src/main.rs",
+            "content": "fn main() {}\nstruct Changed;\n",
+            "expectedModifiedAt": created["lastModifiedAt"]
+        }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(updated["content"], "fn main() {}\nstruct Changed;\n");
+    let created_event = loop {
+        let event = wait_for_type(&mut ws, "workspace.file.changed", 3000).await;
+        if event["payload"]["operation"] != "external" {
+            break event;
+        }
+    };
+    assert_eq!(created_event["payload"]["operation"], "created");
+    assert_eq!(created_event["payload"]["path"], "src/main.rs");
+    let event = loop {
+        let event = wait_for_type(&mut ws, "workspace.file.changed", 3000).await;
+        if event["payload"]["operation"] != "external" {
+            break event;
+        }
+    };
+    assert_eq!(event["payload"]["operation"], "updated");
+    assert_eq!(event["payload"]["path"], "src/main.rs");
+
+    let (status, conflict) = post_json(
+        &client,
+        &format!("{workspace_api}/update-file"),
+        json!({
+            "relativePath": "src/main.rs",
+            "content": "stale",
+            "expectedModifiedAt": created["lastModifiedAt"].as_i64().unwrap() - 1000
+        }),
+    )
+    .await;
+    assert_eq!(status, 409);
+    assert_eq!(conflict["code"], "conflict");
+
+    assert_eq!(
+        post_json(
+            &client,
+            &format!("{workspace_api}/folder"),
+            json!({"relativePath": "docs"})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        post_json(
+            &client,
+            &format!("{workspace_api}/file"),
+            json!({"relativePath": "docs/note.md", "content": "# Title\nhello world\n"})
+        )
+        .await
+        .0,
+        200
+    );
+    let (_, names) = post_json(
+        &client,
+        &format!("{workspace_api}/search-file-names"),
+        json!({"query": "main"}),
+    )
+    .await;
+    assert_eq!(names["hits"][0]["path"], "src/main.rs");
+    let (_, content) = post_json(
+        &client,
+        &format!("{workspace_api}/search-in-files"),
+        json!({"query": "hello"}),
+    )
+    .await;
+    assert_eq!(content["hits"][0]["path"], "docs/note.md");
+    assert_eq!(content["hits"][0]["line"], 2);
+    let (_, excluded_content) = post_json(
+        &client,
+        &format!("{workspace_api}/search-in-files"),
+        json!({"query": "hello", "excludedPaths": ["docs"]}),
+    )
+    .await;
+    assert!(
+        excluded_content["hits"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+    );
+    let (_, excluded_names) = post_json(
+        &client,
+        &format!("{workspace_api}/search-file-names"),
+        json!({"query": "note", "excludedPaths": ["docs"]}),
+    )
+    .await;
+    assert!(excluded_names["hits"].as_array().is_some_and(Vec::is_empty));
+    let (_, outline) = post_json(
+        &client,
+        &format!("{workspace_api}/outline"),
+        json!({"relativePath": "src/main.rs"}),
+    )
+    .await;
+    assert_eq!(outline[0]["kind"], "function");
+    assert_eq!(outline[1]["label"], "Changed");
+
+    let (_, renamed) = post_json(
+        &client,
+        &format!("{workspace_api}/rename"),
+        json!({"relativePath": "src/main.rs", "newName": "lib.rs"}),
+    )
+    .await;
+    assert_eq!(renamed, "src/lib.rs");
+    assert_eq!(
+        post_json(
+            &client,
+            &format!("{workspace_api}/duplicate"),
+            json!({"relativePath": "src/lib.rs", "newPath": "src/copy.rs"})
+        )
+        .await
+        .1,
+        true
+    );
+    let (status, cross_copied) = post_json(
+        &client,
+        &format!("{workspace_api}/duplicate"),
+        json!({
+            "relativePath": "src/copy.rs",
+            "newPath": "transferred.rs",
+            "targetWorkspacePath": workspace_dest.to_string_lossy()
+        }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(cross_copied, true);
+    assert!(workspace_dest.join("transferred.rs").exists());
+    let (status, cross_moved) = post_json(
+        &client,
+        &format!("{workspace_api}/move"),
+        json!({
+            "relativePath": "src/lib.rs",
+            "newPath": "moved-lib.rs",
+            "targetWorkspacePath": workspace_dest.to_string_lossy()
+        }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(cross_moved, true);
+    assert!(workspace_dest.join("moved-lib.rs").exists());
+    assert!(!workspace.join("src").join("lib.rs").exists());
+    let (status, moved_doc) = post_json(
+        &client,
+        &format!("{workspace_api}/read"),
+        json!({
+            "relativePath": "moved-lib.rs",
+            "workspacePath": workspace_dest.to_string_lossy()
+        }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(moved_doc["content"], "fn main() {}\nstruct Changed;\n");
+    assert_eq!(
+        post_json(
+            &client,
+            &format!("{workspace_api}/move"),
+            json!({"relativePath": "src/copy.rs", "newPath": "copy.rs"})
+        )
+        .await
+        .1,
+        true
+    );
+    assert_eq!(
+        post_json(
+            &client,
+            &format!("{workspace_api}/delete"),
+            json!({"relativePath": "docs"})
+        )
+        .await
+        .1,
+        true
+    );
+    let (status, _) = post_json(
+        &client,
+        &format!("{workspace_api}/read"),
+        json!({"relativePath": "docs/note.md"}),
+    )
+    .await;
+    assert_eq!(status, 404);
+    let (status, _) = post_json(
+        &client,
+        &format!("{workspace_api}/read"),
+        json!({"relativePath": "../outside"}),
+    )
+    .await;
+    assert_eq!(status, 400);
+}
+
+#[tokio::test]
+async fn external_workspace_file_changes_emit_external_event() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let workspace = temp.path().join("workspace-external");
+    fs::create_dir_all(&workspace).unwrap();
+    let client = Client::new();
+    let server = spawn_server(&data, vec![]);
+    let base = format!("{}/api/v1/workspace", server.base);
+    let (status, _) = post_json(
+        &client,
+        &format!("{base}/open"),
+        json!({"workspacePath": workspace.to_string_lossy()}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let mut ws = connect_ws(server.port).await;
+
+    fs::write(workspace.join("external.txt"), "changed outside server").unwrap();
+    let event = wait_for_type(&mut ws, "workspace.file.changed", 5000).await;
+    assert_eq!(event["payload"]["operation"], "external");
+    assert_eq!(event["payload"]["path"], "external.txt");
+}
+
+#[tokio::test]
+async fn workspace_media_returns_bytes_mime_and_rejects_traversal() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let workspace = temp.path().join("workspace-media");
+    fs::create_dir_all(&workspace).unwrap();
+    fs::write(workspace.join("pixel.png"), b"png-bytes").unwrap();
+    let client = Client::new();
+    let server = spawn_server(&data, vec![]);
+    let base = format!("{}/api/v1/workspace", server.base);
+    let (status, _) = post_json(
+        &client,
+        &format!("{base}/open"),
+        json!({"workspacePath": workspace.to_string_lossy()}),
+    )
+    .await;
+    assert_eq!(status, 200);
+
+    let response = client
+        .get(format!("{base}/media?relativePath=pixel.png"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(
+        response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+        Some("image/png")
+    );
+    assert_eq!(response.bytes().await.unwrap().as_ref(), b"png-bytes");
+
+    let response = client
+        .get(format!("{base}/media?relativePath=../outside.png"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 400);
 }
 
 #[tokio::test]
@@ -534,7 +1489,7 @@ async fn install_uninstall_tasks_emit_progress_conflict_cancel_and_failure() {
     assert_eq!(status, 409);
     assert_eq!(conflict["code"], "task_conflict");
     eprintln!("waiting terminal");
-    let task = wait_for_terminal_task(&mut ws, "node", 5000).await;
+    let task = wait_for_terminal_task(&mut ws, "node", 15000).await;
     eprintln!("terminal: {task}");
     assert_eq!(task["status"], "succeeded");
     assert_eq!(task["progress"], 1.0);
@@ -558,7 +1513,7 @@ async fn install_uninstall_tasks_emit_progress_conflict_cancel_and_failure() {
     )
     .await;
     assert_eq!(status, 202);
-    let task = wait_for_terminal_task(&mut ws, "node", 5000).await;
+    let task = wait_for_terminal_task(&mut ws, "node", 15000).await;
     assert_eq!(task["status"], "succeeded");
     assert!(!data.join("env-hosted/node").exists());
 
@@ -576,7 +1531,7 @@ async fn install_uninstall_tasks_emit_progress_conflict_cancel_and_failure() {
     )
     .await;
     assert_eq!(status, 202);
-    let task = wait_for_terminal_task(&mut ws, "node", 5000).await;
+    let task = wait_for_terminal_task(&mut ws, "node", 15000).await;
     assert_eq!(task["status"], "cancelled");
 
     // `dsh` is intentionally absent from the install source and is not on the

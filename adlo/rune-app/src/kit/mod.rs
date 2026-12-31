@@ -11,4 +11,5 @@ pub use rune_kit::{
     Switch, Table, TextInput as Input, Toast, Tooltip, Tree,
 };
 
+pub mod preview;
 pub mod widgets;

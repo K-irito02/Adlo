@@ -1,0 +1,53 @@
+   Compiling adlo-rune v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\rune-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.87s
+     Running unittests src\lib.rs (target\debug\deps\adlo_rune-54eeb06e2e0a22d6.exe)
+
+running 45 tests
+test app::state::tests::helper_types_are_sendable_for_worker_boundaries ... ok
+test design::theme::tests::light_and_dark_tokens_follow_the_design_baseline ... ok
+test app::state::tests::six_dependency_order_matches_the_wizard ... ok
+test app::state::tests::twelve_settings_groups_are_stable_and_keyed ... ok
+test design::theme::tests::layout_constants_match_the_locked_baseline ... ok
+test i18n::tests::both_languages_have_distinct_translations_for_key_navigation ... ok
+test design::theme::tests::kit_carries_adlo_tokens_and_extension_tokens ... ok
+test features::files::tests::file_operation_defaults_and_mutations_stay_relative ... ok
+test app::state::tests::shell_restore_prunes_dangling_and_duplicate_tabs_and_repairs_active_id ... ok
+test app::state::tests::toasts_are_bounded_and_removable ... ok
+test app::state::tests::shell_snapshot_round_trips_json_and_restores_saved_state ... ok
+test tests::bootstrap_restores_ui_state_and_shell_changes_persist_with_revision ... ok
+test kit::widgets::tests::badge_tone_uses_semantic_token_pairs ... ok
+test tests::legacy_overlay_geometry_initial_state ... ok
+test tests::legacy_center_tab_drag_reorders_the_real_tab_order ... ok
+test tests::center_tabs_add_select_close_and_keep_a_launcher ... ok
+test tests::base_scene_exposes_connection_success_and_gallery_is_its_own_screen ... ok
+test tests::legacy_settings_header_toggles_search_and_reset_all ... ok
+test tests::r1_leftbar_actions_emit_real_backend_effects_only_with_a_server ... ok
+test tests::environment_scene_shows_six_rows_cef_error_custom_input_and_task_progress ... ok
+test tests::legacy_titlebar_menu_opens_navigates_and_escape_dismisses ... ok
+test tests::r2_workspace_actions_emit_real_backend_effects_with_server_and_require_it ... ok
+test tests::general_theme_language_and_reset_change_immediately ... ok
+test tests::r2b_search_operations_outline_and_events_dispatch_real_effects ... ok
+test tests::gallery_contains_every_component_state_key_and_checked_accessibility ... ok
+test tests::legacy_leftbar_clipboard_filters_opens_viewer_and_starts_editing ... ok
+test tests::r2c_editor_save_conflict_autosave_switch_and_reload_are_safe ... ok
+test tests::r1_clipboard_image_pixels_load_and_zoom_controls_change_the_view ... ok
+test tests::source_selection_theme_and_reset_return_pure_effects ... ok
+test tests::legacy_panel_controls_resize_maximize_and_collapse_toolbar ... ok
+test tests::wizard_runner_advances_after_failure_and_skips_ready_dependencies ... ok
+test tests::r1_clipboard_viewer_edit_undo_restores_the_previous_draft ... ok
+test transport::tests::failures_map_to_the_right_state_bucket ... ok
+test transport::tests::server_url_normalization_and_event_url_are_stable ... ok
+test tests::r1_sysmon_poll_schedule_pauses_when_unfocused_or_leftbar_collapsed ... ok
+test tests::shell_regions_fit_and_do_not_overlap_at_640x480 ... ok
+test tests::legacy_tool_switcher_and_center_tabs_rove_with_keyboard_and_select_on_focus ... ok
+test tests::r2_files_tree_expands_locally_selects_files_and_keeps_editor_pending_visible ... ok
+test tests::shell_scene_exposes_all_regions_and_panel_controls_collapse_and_expand ... ok
+test tests::tools_and_settings_navigation_switch_placeholder_and_real_pages ... ok
+test tests::r2c_editor_renders_dirty_marker_save_button_and_offline_error ... ok
+test tests::legacy_center_tab_strip_reveals_the_active_tab_when_it_overflows ... ok
+test tests::wizard_scene_lists_six_ordered_steps_failures_and_actions ... ok
+test tests::r2b_files_panel_renders_search_results_outline_preview_and_op_forms ... ok
+test tests::legacy_leftbar_sysmon_collapses_persists_and_renders_details ... ok
+
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.92s
+

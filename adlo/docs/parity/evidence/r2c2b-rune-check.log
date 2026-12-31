@@ -1,0 +1,22 @@
+    Checking adlo-rune v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\rune-app)
+warning: variable does not need to be mutable
+  --> rune-app\src\features\files\preview.rs:50:28
+   |
+50 |     let flush_paragraph = |mut root: El, paragraph: &mut Vec<String>| -> El {
+   |                            ----^^^^
+   |                            |
+   |                            help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+  --> rune-app\src\features\files\preview.rs:63:23
+   |
+63 |     let flush_code = |mut root: El, code: &mut Vec<String>, code_index: &mut usize| -> El {
+   |                       ----^^^^
+   |                       |
+   |                       help: remove this `mut`
+
+warning: `adlo-rune` (lib) generated 2 warnings (run `cargo fix --lib -p adlo-rune` to apply 2 suggestions)
+warning: `adlo-rune` (lib test) generated 2 warnings (2 duplicates)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.61s

@@ -9,7 +9,7 @@
   },
   "tree": "tree.json",
   "layout": {
-    "elementCount": 78,
+    "elementCount": 110,
     "viewport": [
       1280,
       800
@@ -18,20 +18,20 @@
     "warnings": [],
     "regions": [
       {
-        "key": "titlebar",
-        "role": "region",
-        "label": "Titlebar",
+        "key": "center-tab-strip",
+        "role": "tablist",
+        "label": "中心标签页",
         "rect": [
+          40,
           0,
-          0,
-          1280,
-          36
+          924,
+          35
         ]
       },
       {
         "key": "leftbar",
         "role": "region",
-        "label": "剪贴板历史",
+        "label": "剪贴板",
         "rect": [
           0,
           36,
@@ -42,7 +42,18 @@
       {
         "key": "center-pane",
         "role": "region",
-        "label": "入口页",
+        "label": "中心入口页",
+        "rect": [
+          180,
+          36,
+          720,
+          764
+        ]
+      },
+      {
+        "key": "center-entry-page",
+        "role": "region",
+        "label": "中心入口页",
         "rect": [
           180,
           36,
@@ -53,7 +64,7 @@
       {
         "key": "rightpanel",
         "role": "region",
-        "label": "设置",
+        "label": "工作区工具面板",
         "rect": [
           900,
           36,
@@ -63,13 +74,35 @@
       },
       {
         "key": "rightpanel-nav",
-        "role": "tablist",
-        "label": "设置",
+        "role": "toolbar",
+        "label": "工具切换",
         "rect": [
-          900,
+          903,
           36,
-          380,
+          377,
+          31
+        ]
+      },
+      {
+        "key": "tool-switcher-tabs",
+        "role": "tablist",
+        "label": "工具切换",
+        "rect": [
+          903,
+          36.5,
+          180,
           30
+        ]
+      },
+      {
+        "key": "rightpanel-main",
+        "role": "region",
+        "label": "工作区工具面板",
+        "rect": [
+          903,
+          67,
+          377,
+          733
         ]
       },
       {
@@ -77,70 +110,51 @@
         "role": "toolbar",
         "label": "文件",
         "rect": [
-          900,
-          66,
-          380,
+          903,
+          67,
+          377,
           40
-        ]
-      },
-      {
-        "key": "rightpanel-main",
-        "role": "region",
-        "label": "文件",
-        "rect": [
-          1032,
-          106,
-          248,
-          694
         ]
       }
     ],
     "texts": [
-      "Adlo",
-      "L",
-      "已连接",
-      "事件流: 已连接",
-      "R",
-      "剪贴板历史",
+      "新建入口页",
+      "剪贴板",
       "占位",
       "暂无剪贴板历史",
       "系统监控",
-      "占位",
       "CPU  --%",
       "内存  --%",
-      "入口页",
-      "打开工作区，或使用右侧面板开始。",
-      "服务健康",
-      "已连接",
-      "Protocol v1 · 127.0.0.1:0",
-      "数据目录: fixture-adlo-data",
-      "adlo-server v0.1.0",
-      "F",
-      "D",
-      "B",
-      ">",
-      "+",
-      "*",
-      ">",
+      "打开 deepseek harness",
+      "打开浏览器",
+      "打开终端",
+      "该入口将在后续切片接入",
       "文件",
-      "占位",
       "文件",
-      "Adlo 0.1.0",
-      "Protocol v1",
-      "占位",
-      "文件",
-      "打开工作区，或使用右侧面板开始。",
       "占位"
     ],
-    "textCount": 35,
+    "textCount": 14,
     "keys": [
+      "rune-frame",
       "shell-root",
       "titlebar",
-      "titlebar-title",
+      "titlebar-menu",
+      "center-tab-strip",
+      "center-tab-strip-scroll",
+      "center-tab-center-1",
+      "center-tab-close-center-1",
+      "center-tab-add",
+      "titlebar-drag-lane",
+      "titlebar-add-workspace",
+      "titlebar-notifications",
+      "titlebar-panel-controls",
+      "titlebar-toggle-both",
       "titlebar-toggle-left",
-      "titlebar-connection",
-      "titlebar-events",
       "titlebar-toggle-right",
+      "titlebar-window-controls",
+      "window-minimize",
+      "window-maximize",
+      "window-close",
       "shell-body",
       "leftbar",
       "leftbar-clipboard-header",
@@ -149,46 +163,60 @@
       "leftbar-clipboard-empty",
       "leftbar-sysmon-divider",
       "leftbar-sysmon",
-      "leftbar-sysmon-placeholder",
       "leftbar-cpu",
       "leftbar-memory",
+      "leftbar-resize",
       "center-pane",
       "center-entry-page",
-      "center-connection",
-      "base-connection-status",
-      "base-protocol",
-      "base-data-dir",
-      "base-server-version",
+      "launcher-entries",
+      "launcher-entry-dsh-row",
+      "entry-open-dsh",
+      "entry-restart-dsh",
+      "entry-open-browser",
+      "entry-open-terminal",
+      "center-entry-unavailable",
+      "rightpanel-dock-spacer",
       "rightpanel",
+      "rightpanel-resize",
+      "rightpanel-content",
       "rightpanel-nav",
-      "nav-files",
-      "nav-changes",
-      "nav-browser",
-      "nav-terminal",
-      "nav-plugins",
-      "nav-settings",
-      "rightpanel-collapse",
-      "rightpanel-toolbar",
-      "rightpanel-toolbar-label",
-      "rightpanel-body",
-      "rightpanel-sidebar",
-      "rightpanel-sidebar-upper",
-      "rightpanel-sidebar-divider",
-      "rightpanel-sidebar-lower",
-      "rightpanel-sidebar-lower-badge",
+      "tool-switcher-tabs",
+      "tool-tab-files",
+      "tool-tab-changes",
+      "tool-tab-browser",
+      "tool-tab-terminal",
+      "tool-tab-plugins",
+      "tool-tab-settings",
+      "rightpanel-toolbar-toggle",
+      "rightpanel-expand",
       "rightpanel-main",
       "tool-placeholder-files",
-      "tool-placeholder-badge-files"
+      "rightpanel-toolbar",
+      "tool-empty-files"
     ],
-    "keyCount": 45
+    "keyCount": 58
   },
   "oracle": {
-    "mode": "unavailable",
-    "status": "unavailable",
-    "old": null,
-    "source": null,
-    "message": "The old Tauri desktop Oracle has no automated headless screenshot endpoint in this workspace. Pass --manual-old DIR (files named <scene>-<theme>.png), --oracle-url BASE (GET BASE/<scene>-<theme>.png), or --oracle-cmd CMD (use {scene} {theme} {size} {width} {height} {out} placeholders)."
+    "mode": "manual-old",
+    "status": "ok",
+    "old": "old.png",
+    "source": "E:\\AI-DIGITAL-LIFE\\SourceWorkspace-worktrees\\slot-1\\adlo\\docs\\parity\\oracle\\shell-dark.png",
+    "message": "manual old screenshot"
   },
-  "diff": null,
-  "old": null
+  "diff": {
+    "path": "diff.png",
+    "width": 1280,
+    "height": 800,
+    "changedPixels": 74303,
+    "totalPixels": 1024000,
+    "pixelDiffRatio": 0.072562,
+    "maxChannelDelta": 230,
+    "meanChannelDelta": 2.9907,
+    "sizeMismatch": false
+  },
+  "old": {
+    "path": "old.png",
+    "width": 1280,
+    "height": 800
+  }
 }

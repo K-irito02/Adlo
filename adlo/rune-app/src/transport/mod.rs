@@ -16,6 +16,61 @@ fn failure_action(effect: &Effect, message: String) -> Action {
         Effect::Bootstrap => Action::BootstrapFailed(message),
         Effect::FetchEnv | Effect::Recheck { dep: None } => Action::EnvFailed(message),
         Effect::PatchPreferences { .. } => Action::PreferencesFailed(message),
+        Effect::PersistUiState(_) => Action::UiStateFailed(message),
+        Effect::FetchClipboard { .. } => Action::ClipboardFailed(message),
+        Effect::FetchClipboardThumb(id) => Action::ClipboardThumbFailed { id: id.clone() },
+        Effect::FetchClipboardImage(_) => Action::ClipboardImageFailed(message),
+        Effect::FetchSysmon => Action::SysmonFailed(message),
+        Effect::FetchWorkspace | Effect::WorkspaceOpen(_) => Action::WorkspaceFailed(message),
+        Effect::WorkspaceTree { relative_path } => Action::WorkspaceTreeFailed {
+            relative_path: relative_path.clone(),
+            message,
+        },
+        Effect::WorkspaceRead(_) => Action::WorkspaceFileReadFailed(message),
+        Effect::WorkspaceMedia(_) => Action::WorkspaceMediaFailed(message),
+        Effect::WorkspaceSearch { generation, .. } => Action::WorkspaceSearchFailed {
+            message,
+            generation: *generation,
+        },
+        Effect::WorkspaceMutation(_) => Action::WorkspaceOpFailed(message),
+        Effect::WorkspaceOutline(_) => Action::WorkspaceOutlineFailed(message),
+        Effect::ChangesStatus { generation, .. } => Action::ChangesStatusFailed {
+            message,
+            generation: *generation,
+        },
+        Effect::ChangesInit { generation, .. } => Action::ChangesInitFailed {
+            message,
+            generation: *generation,
+        },
+        Effect::ChangesPreview { generation, .. } => Action::ChangesPreviewFailed {
+            message,
+            generation: *generation,
+        },
+        Effect::ChangesGit {
+            action, generation, ..
+        } => Action::ChangesOperationFailed {
+            message,
+            operation: action.clone(),
+            generation: *generation,
+        },
+        Effect::TerminalCreate { .. } => Action::TerminalCreateFailed(message),
+        Effect::TerminalInput { .. } => Action::TerminalInputFailed(message),
+        Effect::TerminalSnapshot { .. } => Action::TerminalSnapshotFailed(message),
+        Effect::TerminalKill { session_id } => Action::TerminalKillFailed {
+            session_id: session_id.clone(),
+            message,
+        },
+        Effect::WorkspaceSaveFile { .. } => {
+            if message.starts_with("conflict:") {
+                Action::WorkspaceEditorConflict(message)
+            } else {
+                Action::WorkspaceEditorSaveFailed(message)
+            }
+        }
+        Effect::ClipboardRemove(_)
+        | Effect::ClipboardClear
+        | Effect::ClipboardWrite(_)
+        | Effect::ClipboardUpdate { .. } => Action::ClipboardActionFailed(message),
         Effect::SelectSource { dep, .. }
         | Effect::SetCustomPath { dep, .. }
         | Effect::Recheck { dep: Some(dep) }
@@ -58,15 +113,26 @@ mod native {
     use std::time::Duration;
 
     use adlo_protocol::{
-        ApiError, DepRequest, EnvStatusResponse, EnvTask, HealthResponse, Preferences,
-        RecheckRequest, SelectSourceRequest, SetCustomPathRequest, WizardDoneAction,
-        WizardDoneRequest, WizardState,
+        ApiError, ClipboardIdRequest, ClipboardItem, ClipboardListResponse, ClipboardUpdateRequest,
+        DepRequest, EnvStatusResponse, EnvTask, GitSnapshot, HealthResponse, Preferences,
+        RecheckRequest, SelectSourceRequest, SetCustomPathRequest, SystemSnapshot,
+        TerminalCreateRequest, TerminalInputRequest, TerminalSessionInfo, TerminalSessionRequest,
+        TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction, WizardDoneRequest,
+        WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
+        WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceGitCommitRequest,
+        WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest,
+        WorkspaceGitRequest, WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem,
+        WorkspacePathPairRequest, WorkspacePathRequest, WorkspaceRenameRequest,
+        WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
+        WorkspaceUpdateFileRequest,
     };
     use futures::{SinkExt, StreamExt};
     use reqwest::Method;
     use reqwest::blocking::{Client, RequestBuilder};
 
     use super::*;
+    use crate::features::changes::GitAction;
+    use crate::features::files::{FilesSearchMode, WorkspaceMutation};
 
     fn client() -> Result<Client, String> {
         Client::builder()
@@ -112,6 +178,51 @@ mod native {
         execute(client()?.get(url(base, path)))
     }
 
+    fn get_query<T: serde::de::DeserializeOwned, Q: serde::Serialize>(
+        base: &str,
+        path: &str,
+        query: &Q,
+    ) -> Result<T, String> {
+        execute(client()?.get(url(base, path)).query(query))
+    }
+
+    fn get_bytes(base: &str, path: &str) -> Result<Vec<u8>, String> {
+        let response = client()?
+            .get(url(base, path))
+            .send()
+            .map_err(|error| format!("request failed: {error}"))?;
+        let status = response.status();
+        let bytes = response
+            .bytes()
+            .map_err(|error| format!("read response: {error}"))?;
+        if status.is_success() {
+            Ok(bytes.to_vec())
+        } else {
+            Err(format!("HTTP {}", status.as_u16()))
+        }
+    }
+
+    fn get_bytes_query<Q: serde::Serialize>(
+        base: &str,
+        path: &str,
+        query: &Q,
+    ) -> Result<Vec<u8>, String> {
+        let response = client()?
+            .get(url(base, path))
+            .query(query)
+            .send()
+            .map_err(|error| format!("request failed: {error}"))?;
+        let status = response.status();
+        let bytes = response
+            .bytes()
+            .map_err(|error| format!("read response: {error}"))?;
+        if status.is_success() {
+            Ok(bytes.to_vec())
+        } else {
+            Err(format!("HTTP {}", status.as_u16()))
+        }
+    }
+
     fn send<T: serde::de::DeserializeOwned>(
         base: &str,
         method: Method,
@@ -128,11 +239,13 @@ mod native {
                 let health: HealthResponse = get(base, "/health")?;
                 let preferences: Preferences = get(base, "/preferences")?;
                 let env: EnvStatusResponse = get(base, "/env/status")?;
+                let ui_state: UiState = get(base, "/ui-state")?;
                 Ok(vec![Action::BootstrapLoaded(
                     crate::app::state::BootstrapData {
                         health,
                         preferences,
                         env,
+                        ui_state,
                     },
                 )])
             }
@@ -145,6 +258,485 @@ mod native {
                 Ok(vec![Action::PreferencesPatched {
                     preferences,
                     refresh_env: *refresh_env,
+                }])
+            }
+            Effect::PersistUiState(ui_state) => {
+                let _: UiState = send(base, Method::PUT, "/ui-state", ui_state)?;
+                Ok(Vec::new())
+            }
+            Effect::FetchClipboard { .. } => {
+                let response: ClipboardListResponse = get(base, "/clipboard/list?limit=500")?;
+                Ok(vec![Action::ClipboardLoaded(response)])
+            }
+            Effect::FetchClipboardThumb(id) => {
+                let bytes = get_bytes(base, &format!("/clipboard/items/{id}/thumb"))?;
+                Ok(vec![Action::ClipboardThumbLoaded {
+                    id: id.clone(),
+                    bytes,
+                }])
+            }
+            Effect::FetchClipboardImage(id) => {
+                let bytes = get_bytes(base, &format!("/clipboard/items/{id}/image"))?;
+                Ok(vec![Action::ClipboardImageLoaded {
+                    id: id.clone(),
+                    bytes,
+                }])
+            }
+            Effect::ClipboardRemove(id) => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    "/clipboard/remove",
+                    &ClipboardIdRequest { id: id.clone() },
+                )?;
+                Ok(vec![Action::ClipboardFetch { silent: true }])
+            }
+            Effect::ClipboardClear => {
+                let _: usize = send(
+                    base,
+                    Method::POST,
+                    "/clipboard/clear",
+                    &serde_json::json!({}),
+                )?;
+                Ok(vec![Action::ClipboardFetch { silent: true }])
+            }
+            Effect::ClipboardWrite(id) => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    "/clipboard/write",
+                    &ClipboardIdRequest { id: id.clone() },
+                )?;
+                Ok(vec![Action::ClipboardFetch { silent: true }])
+            }
+            Effect::ClipboardUpdate { id, content } => {
+                let _: ClipboardItem = send(
+                    base,
+                    Method::POST,
+                    "/clipboard/update",
+                    &ClipboardUpdateRequest {
+                        id: id.clone(),
+                        content: content.clone(),
+                    },
+                )?;
+                Ok(vec![Action::ClipboardFetch { silent: true }])
+            }
+            Effect::FetchSysmon => {
+                let snapshot: SystemSnapshot = get(base, "/sysmon/snapshot")?;
+                Ok(vec![Action::SysmonLoaded(snapshot)])
+            }
+            Effect::FetchWorkspace => {
+                let current: Option<WorkspaceMeta> = get(base, "/workspace/current")?;
+                let list: Vec<WorkspaceMeta> = get(base, "/workspace/list")?;
+                Ok(vec![
+                    Action::WorkspaceListLoaded(list),
+                    Action::WorkspaceLoaded(current),
+                ])
+            }
+            Effect::WorkspaceOpen(path) => {
+                let meta: WorkspaceMeta = send(
+                    base,
+                    Method::POST,
+                    "/workspace/open",
+                    &WorkspacePathRequest {
+                        workspace_path: path.clone(),
+                        create: false,
+                    },
+                )?;
+                let list: Vec<WorkspaceMeta> = get(base, "/workspace/list")?;
+                Ok(vec![
+                    Action::WorkspaceListLoaded(list),
+                    Action::WorkspaceLoaded(Some(meta)),
+                ])
+            }
+            Effect::WorkspaceTree { relative_path } => {
+                let response: WorkspaceTreeResponse = get_query(
+                    base,
+                    "/workspace/tree",
+                    &WorkspaceTreeQuery {
+                        workspace_path: None,
+                        relative_path: relative_path.clone(),
+                    },
+                )?;
+                Ok(vec![Action::WorkspaceTreeLoaded {
+                    relative_path: relative_path.clone(),
+                    response,
+                }])
+            }
+            Effect::WorkspaceRead(relative_path) => {
+                let document: WorkspaceFileDocument = send(
+                    base,
+                    Method::POST,
+                    "/workspace/read",
+                    &WorkspaceEntryRequest {
+                        relative_path: relative_path.clone(),
+                        workspace_path: None,
+                    },
+                )?;
+                Ok(vec![Action::WorkspaceFileLoaded(document)])
+            }
+            Effect::WorkspaceMedia(relative_path) => {
+                let bytes = get_bytes_query(
+                    base,
+                    "/workspace/media",
+                    &WorkspaceMediaQuery {
+                        relative_path: relative_path.clone(),
+                        workspace_path: None,
+                    },
+                )?;
+                Ok(vec![Action::WorkspaceMediaLoaded {
+                    path: relative_path.clone(),
+                    bytes,
+                }])
+            }
+            Effect::WorkspaceSaveFile {
+                relative_path,
+                content,
+                expected_modified_at,
+            } => {
+                let document: WorkspaceFileDocument = send(
+                    base,
+                    Method::POST,
+                    "/workspace/update-file",
+                    &WorkspaceUpdateFileRequest {
+                        relative_path: relative_path.clone(),
+                        content: content.clone(),
+                        expected_modified_at: Some(*expected_modified_at),
+                        workspace_path: None,
+                    },
+                )?;
+                Ok(vec![Action::WorkspaceEditorSaved(document)])
+            }
+            Effect::WorkspaceSearch {
+                request,
+                mode,
+                generation,
+            } => match mode {
+                FilesSearchMode::FileNames => {
+                    let response: WorkspaceFileNameSearchResponse =
+                        send(base, Method::POST, "/workspace/search-file-names", request)?;
+                    if request.offset.is_some() {
+                        Ok(vec![Action::WorkspaceFileNameSearchMoreLoaded {
+                            response,
+                            generation: *generation,
+                        }])
+                    } else {
+                        Ok(vec![Action::WorkspaceFileNameSearchLoaded {
+                            response,
+                            generation: *generation,
+                        }])
+                    }
+                }
+                FilesSearchMode::Content => {
+                    let response: WorkspaceSearchResponse =
+                        send(base, Method::POST, "/workspace/search-in-files", request)?;
+                    if request.offset.is_some() {
+                        Ok(vec![Action::WorkspaceContentSearchMoreLoaded {
+                            response,
+                            generation: *generation,
+                        }])
+                    } else {
+                        Ok(vec![Action::WorkspaceContentSearchLoaded {
+                            response,
+                            generation: *generation,
+                        }])
+                    }
+                }
+            },
+            Effect::WorkspaceMutation(mutation) => match mutation {
+                WorkspaceMutation::CreateFile { relative_path } => {
+                    let document: WorkspaceFileDocument = send(
+                        base,
+                        Method::POST,
+                        "/workspace/file",
+                        &WorkspaceCreateFileRequest {
+                            relative_path: relative_path.clone(),
+                            content: None,
+                            workspace_path: None,
+                        },
+                    )?;
+                    Ok(vec![Action::WorkspaceOpSucceeded {
+                        path: Some(document.path),
+                    }])
+                }
+                WorkspaceMutation::CreateFolder { relative_path } => {
+                    let _: bool = send(
+                        base,
+                        Method::POST,
+                        "/workspace/folder",
+                        &WorkspaceEntryRequest {
+                            relative_path: relative_path.clone(),
+                            workspace_path: None,
+                        },
+                    )?;
+                    Ok(vec![Action::WorkspaceOpSucceeded {
+                        path: Some(relative_path.clone()),
+                    }])
+                }
+                WorkspaceMutation::Rename {
+                    relative_path,
+                    new_name,
+                } => {
+                    let path: String = send(
+                        base,
+                        Method::POST,
+                        "/workspace/rename",
+                        &WorkspaceRenameRequest {
+                            relative_path: relative_path.clone(),
+                            new_name: new_name.clone(),
+                            workspace_path: None,
+                        },
+                    )?;
+                    Ok(vec![Action::WorkspaceOpSucceeded { path: Some(path) }])
+                }
+                WorkspaceMutation::Delete { relative_path } => {
+                    let _: bool = send(
+                        base,
+                        Method::POST,
+                        "/workspace/delete",
+                        &WorkspaceEntryRequest {
+                            relative_path: relative_path.clone(),
+                            workspace_path: None,
+                        },
+                    )?;
+                    Ok(vec![Action::WorkspaceOpSucceeded { path: None }])
+                }
+                WorkspaceMutation::Duplicate {
+                    relative_path,
+                    new_path,
+                    target_workspace_path,
+                } => {
+                    let _: bool = send(
+                        base,
+                        Method::POST,
+                        "/workspace/duplicate",
+                        &WorkspacePathPairRequest {
+                            relative_path: relative_path.clone(),
+                            new_path: new_path.clone(),
+                            workspace_path: None,
+                            target_workspace_path: target_workspace_path.clone(),
+                        },
+                    )?;
+                    Ok(vec![Action::WorkspaceOpSucceeded {
+                        path: Some(new_path.clone()),
+                    }])
+                }
+                WorkspaceMutation::Move {
+                    relative_path,
+                    new_path,
+                    target_workspace_path,
+                } => {
+                    let _: bool = send(
+                        base,
+                        Method::POST,
+                        "/workspace/move",
+                        &WorkspacePathPairRequest {
+                            relative_path: relative_path.clone(),
+                            new_path: new_path.clone(),
+                            workspace_path: None,
+                            target_workspace_path: target_workspace_path.clone(),
+                        },
+                    )?;
+                    Ok(vec![Action::WorkspaceOpSucceeded {
+                        path: Some(new_path.clone()),
+                    }])
+                }
+            },
+            Effect::WorkspaceOutline(relative_path) => {
+                let items: Vec<WorkspaceOutlineItem> = send(
+                    base,
+                    Method::POST,
+                    "/workspace/outline",
+                    &WorkspaceEntryRequest {
+                        relative_path: relative_path.clone(),
+                        workspace_path: None,
+                    },
+                )?;
+                Ok(vec![Action::WorkspaceOutlineLoaded {
+                    path: relative_path.clone(),
+                    items,
+                }])
+            }
+            Effect::ChangesStatus {
+                workspace_path,
+                generation,
+            } => {
+                let snapshot: GitSnapshot = send(
+                    base,
+                    Method::POST,
+                    "/workspace/git/status",
+                    &WorkspaceGitRequest {
+                        workspace_path: Some(workspace_path.clone()),
+                    },
+                )?;
+                Ok(vec![Action::ChangesStatusLoaded {
+                    snapshot,
+                    generation: *generation,
+                }])
+            }
+            Effect::ChangesInit {
+                workspace_path,
+                generation,
+            } => {
+                let snapshot: GitSnapshot = send(
+                    base,
+                    Method::POST,
+                    "/workspace/git/init",
+                    &WorkspaceGitInitRequest {
+                        workspace_path: workspace_path.clone(),
+                    },
+                )?;
+                Ok(vec![Action::ChangesInitSucceeded {
+                    snapshot,
+                    generation: *generation,
+                }])
+            }
+            Effect::ChangesPreview {
+                workspace_path,
+                relative_path,
+                generation,
+            } => {
+                let preview: WorkspaceChangePreview = send(
+                    base,
+                    Method::POST,
+                    "/workspace/change-preview",
+                    &WorkspaceEntryRequest {
+                        relative_path: relative_path.clone(),
+                        workspace_path: Some(workspace_path.clone()),
+                    },
+                )?;
+                Ok(vec![Action::ChangesPreviewLoaded {
+                    preview,
+                    generation: *generation,
+                }])
+            }
+            Effect::ChangesGit {
+                workspace_path,
+                action,
+                generation,
+            } => {
+                let snapshot: GitSnapshot = match action {
+                    GitAction::StageFile { relative_path } => send(
+                        base,
+                        Method::POST,
+                        "/workspace/git/stage",
+                        &WorkspaceGitFileRequest {
+                            relative_path: relative_path.clone(),
+                            workspace_path: Some(workspace_path.clone()),
+                        },
+                    )?,
+                    GitAction::UnstageFile { relative_path } => send(
+                        base,
+                        Method::POST,
+                        "/workspace/git/unstage",
+                        &WorkspaceGitFileRequest {
+                            relative_path: relative_path.clone(),
+                            workspace_path: Some(workspace_path.clone()),
+                        },
+                    )?,
+                    GitAction::DiscardFile { relative_path } => send(
+                        base,
+                        Method::POST,
+                        "/workspace/git/discard",
+                        &WorkspaceGitFileRequest {
+                            relative_path: relative_path.clone(),
+                            workspace_path: Some(workspace_path.clone()),
+                        },
+                    )?,
+                    GitAction::StageAll => send(
+                        base,
+                        Method::POST,
+                        "/workspace/git/stage-all",
+                        &WorkspaceGitRepoRequest {
+                            workspace_path: workspace_path.clone(),
+                        },
+                    )?,
+                    GitAction::UnstageAll => send(
+                        base,
+                        Method::POST,
+                        "/workspace/git/unstage-all",
+                        &WorkspaceGitRepoRequest {
+                            workspace_path: workspace_path.clone(),
+                        },
+                    )?,
+                    GitAction::DiscardAll => send(
+                        base,
+                        Method::POST,
+                        "/workspace/git/discard-all",
+                        &WorkspaceGitRepoRequest {
+                            workspace_path: workspace_path.clone(),
+                        },
+                    )?,
+                    GitAction::Commit { message, stage_all } => send(
+                        base,
+                        Method::POST,
+                        "/workspace/git/commit",
+                        &WorkspaceGitCommitRequest {
+                            workspace_path: workspace_path.clone(),
+                            message: message.clone(),
+                            stage_all: *stage_all,
+                        },
+                    )?,
+                };
+                Ok(vec![Action::ChangesOperationSucceeded {
+                    snapshot,
+                    operation: action.clone(),
+                    generation: *generation,
+                }])
+            }
+            Effect::TerminalCreate {
+                shell,
+                cwd,
+                cols,
+                rows,
+            } => {
+                let info: TerminalSessionInfo = send(
+                    base,
+                    Method::POST,
+                    "/pty/create",
+                    &TerminalCreateRequest {
+                        shell: shell.clone(),
+                        cwd: cwd.clone(),
+                        cols: Some(*cols),
+                        rows: Some(*rows),
+                    },
+                )?;
+                Ok(vec![Action::TerminalSessionCreated(info)])
+            }
+            Effect::TerminalInput { session_id, data } => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    "/pty/input",
+                    &TerminalInputRequest {
+                        session_id: session_id.clone(),
+                        data: data.clone(),
+                    },
+                )?;
+                Ok(vec![Action::TerminalInputSent])
+            }
+            Effect::TerminalSnapshot { session_id } => {
+                let snapshot: TerminalSnapshot = get_query(
+                    base,
+                    "/pty/snapshot",
+                    &TerminalSnapshotQuery {
+                        session_id: session_id.clone(),
+                    },
+                )?;
+                Ok(vec![Action::TerminalSnapshotLoaded(snapshot)])
+            }
+            Effect::TerminalKill { session_id } => {
+                let ok: bool = send(
+                    base,
+                    Method::POST,
+                    "/pty/kill",
+                    &TerminalSessionRequest {
+                        session_id: session_id.clone(),
+                    },
+                )?;
+                Ok(vec![Action::TerminalKillResult {
+                    session_id: session_id.clone(),
+                    ok,
                 }])
             }
             Effect::SelectSource { dep, mode } => {

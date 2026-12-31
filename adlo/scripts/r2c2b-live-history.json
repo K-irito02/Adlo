@@ -1,0 +1,1 @@
+{"events":[{"t":0.1,"type":"tap","key":"file-node-src"},{"t":0.2,"type":"wait","key":"file-node-src:main.rs","wait_s":4.0},{"t":0.3,"type":"tap","key":"file-node-src:main.rs"},{"t":0.4,"type":"wait","key":"files-editor-input","wait_s":4.0},{"t":0.8,"type":"tap","key":"file-node-README.md"},{"t":1.4,"type":"tap","key":"files-history-back"},{"t":2.0,"type":"mark","name":"end"}]}

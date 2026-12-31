@@ -1,0 +1,12 @@
+   Compiling adlo-protocol v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\crates\adlo-protocol)
+   Compiling adlo-domain v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\crates\adlo-domain)
+   Compiling adlo-adapters v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\crates\adlo-adapters)
+   Compiling adlo-server v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\crates\adlo-server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.61s
+     Running tests\contract.rs (target\debug\deps\contract-882e6c17651057bf.exe)
+
+running 1 test
+test workspace_open_add_tree_persist_and_reject_traversal ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 3.73s
+

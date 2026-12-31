@@ -1,0 +1,72 @@
+# R0 旧版 UI/UX Oracle 证据
+
+旧版只读工作树：`slot-2/adlo`，固定 commit `5537c38cc`。本目录只保存采集结果，不保存旧源码。
+
+## 启动与归属
+
+```powershell
+cd E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-2\adlo
+$env:ADL_WEBVIEW_DEBUG_PORT='9335'
+pnpm run dev:tauri
+pnpm run dev:status
+```
+
+`dev:status` 记录 Vite `127.0.0.1:5175`、CDP `9335`、owner `slot-2`。采集完成后用 `pnpm run dev:stop` 停止；不修改 `slot-2` 源码。
+
+## 归一化状态
+
+采集壳基线时通过 CDP 临时把旧版 localStorage 归一到 docked 默认态（之后恢复原持久化值）：
+
+- `adl:ui.rightPanelWidth = 380`、`adl:ui.rightPanelLastRestorableWidth = 380`
+- `adl:ui.rightPanelMode = "docked"`、`adl:ui.rightCollapsed = false`、`adl:ui.leftCollapsed = false`
+- `adl:ui.activeRightTool = "files"`，中心保持单个 launcher
+
+主题通过 `ui-probe --theme light|dark` 或 CDP 设置 `data-theme` 后等待 260ms 再读 computed style。
+
+## 文件
+
+| 文件 | 内容 |
+| --- | --- |
+| `shell-light.png` / `shell-dark.png` | 1280×800，左栏展开 180、中心 launcher、右侧 docked 380、Files 激活 |
+| `shell-styles-light.json` / `shell-styles-dark.json` | 同状态的 computed style 与几何（标题栏、左右栏、中心、ToolSwitcher、分隔线、布局/颜色 token） |
+| `shell-styles.json` | 与 dark 版相同的稳定入口（兼容旧引用） |
+| `shell-dom.json` | 标题栏按钮顺序/几何、tool tab 顺序、中心 launcher 文案与右侧面板宽度 |
+| `title-menu-light.png` | Hamburger 根菜单（140×100，x=0 y=37） |
+| `title-menu-view-light.png` | hover「视图」后的根菜单 + 子菜单（220px，x=143 y=72） |
+| `settings-general-light.png` / `settings-general-dark.png` | 右侧 Settings · General，旧版 41px header / 160px 导航 / 280px 内容地板 |
+| `settings-environment-light.png` / `settings-environment-dark.png` | 右侧 Settings · Environment 同布局 |
+| `leftbar-sysmon-expanded-light.png` | R1：左栏 sysmon 展开态；实测 sysmon `0,469,180,331`，clipboard `0,36,180,433`；右面板为旧持久化 overlay 原态 |
+| `leftbar-viewer-light.png` | R1：旧版剪贴板 viewer；panel `280,90,720,620`，header 39px、body 548px、footer 33px |
+| `terminal-old-light.png` / `terminal-old-dark.png` | R4b：旧版右面板 TerminalPanel（docked 380、Terminal 激活、真实 PowerShell 双标签、左侧终端目录）；1280×800 |
+| `terminal-old-styles-light.json` / `terminal-old-styles-dark.json` | 上述右终端基线的 computed style 与几何（面板/上下文/选择器/布局切换/目录/标签行/终端画布/区域动作） |
+| `terminal-old-layout.json` | 上述右终端与中心终端的实测 DOM 几何、目录标签与工具栏控件（由 CDP `getBoundingClientRect` 输出） |
+| `center-terminal-old-light.png` / `center-terminal-old-dark.png` | R4b：旧版中心终端（由入口页“打开终端”转换，终端类型/工作区选择后新建）；1280×800 |
+| `center-terminal-old-styles-light.json` / `center-terminal-old-styles-dark.json` | 上述中心终端的 computed style 与几何 |
+
+## 关键几何（1280×800，docked）
+
+- titlebar `0,0,1280,36`；hamburger `0,0,32,35`；tab strip `40,0,924,35`；拖拽车道 `964,0,24,35`
+- 右侧动作区 `988,0,292,35`：添加工作区 `989,0,36,36`、通知 `1026,-0.5,36,36`、面板切换三点 `1063/1099/1135,0,36,36`、窗口三点 `1172/1208/1244,0,36,36`
+- CenterTabStrip：launcher tab `44,4.5,180,26`，`+` 在 tab 后 `236,6.5,22,22`
+- shell body：左栏 `180×764`、中心 `720×764`、右 docked `380×764`；右面板 overlay 时宽 `1040` 贴右，中心保持 `360`
+- ToolSwitcher：`903,36,377,31`；六个工具 tab 各 `30×30`；左栏 resize hit `173,36,8,764`；sysmon `0,727,180,73`
+- Settings：header `903,67,377,41`；导航 `903,108,160,692`；内容地板 `280`，视口水平滚动；正文导航项 `37px` 高
+- R1 左栏：sysmon 折叠 `73px`（header 30 + mini），展开 `331px`（header 30 + 内容最多 300）；clipboard viewer 为全窗口遮罩上的 720×620 panel，居中 `280,90`
+- R2a 文件面板旧版基线：`shell-{light,dark}.png`（Files 激活、左侧文件导航 + 右侧 editor 双栏真实内容）。新 R2a 只交付惰性文件树与过渡工具栏，editor 双栏视觉在 R2c 对齐；新场景 `files` 的 golden 为 `rune-app/tests/golden/files-*.png`
+- R2b 仍沿用 `shell-{light,dark}.png` 作为旧版 Files 面板/编辑器双栏基线；R2b 的搜索/操作表单/只读预览是过渡 UI，新增 golden `files-search-*`、`files-preview-light`、`files-outline-light`、`files-operation-light`，完整旧版工具栏与编辑器视觉待 R2c 收口。
+- R2c1 将 `files-preview-light.png` 更新为真实编辑器，并新增 `files-editor-dirty-light.png`；旧版 Files 头部与导航器+编辑器双栏几何以 `shell-{light,dark}.png` 为硬基线，R2c2a（07）已对齐头部高度/180px 导航器/双栏，历史按钮仍为禁用态。
+- R2c2a 已对齐 old Files 上下文头部（`min-height: 40px`）、180px 导航器 + 自适应编辑区双栏、导航折叠、搜索模式迁移与预览占位；新增 `files-nav-collapsed-light.png` 与预览切换 golden（R2c2b1 后替换为 `files-preview-code-light.png`）。文件历史仍为禁用态，实际预览、文件历史/右键菜单、外部 watcher 等由 R2c2b（08/09）收口。
+- R2c2b1 已启用真实文件历史后退/前进并把预览占位升级为文本/代码只读与 Markdown 基础渲染；新增 `files-preview-code-light.png`、`files-markdown-preview-light.png`，旧 preview-placeholder golden 已移除。外部 watcher 已由 09 收口；图片/HTML 渲染/PDF/Office/音视频、更完整 Markdown、右键菜单、搜索残差与多工作区由 10 收口。
+- R2c2b2 已接入外部文件 watcher 与“磁盘已修改”提示（不改变默认 golden）；图片预览由 10 收口，HTML 渲染/PDF/Office/音视频、更完整 Markdown、右键菜单、搜索残差与多工作区由 11 收口。
+- R2c2c1 已接入工作区媒体端点与图片预览（`files-image-preview-light.png`，golden 37）；HTML 渲染/PDF/Office/音视频、更完整 Markdown、右键菜单、搜索残差与多工作区由 11 收口。
+- R2c2d（11）已收口并补导航器多工作区列表侧栏、跨工作区操作目标、Markdown 链接/基础表格；Rune 54 项测试、37 张 golden、真实服务端端到端通过。HTML/PDF/Office/音视频预览、Markdown 代码高亮与每工作区独立展开树/DnD/工作区管理菜单明确延后到 `issues/12`（blocked by R5/R8）。
+- R3a 已采集独立旧版 Changes 面板基线：`changes-old-{light,dark}.png`、`changes-old-styles-{light,dark}.json`（slot-2 commit `5537c38cc`、1280×800、docked 380、180px 导航、Changes 激活、真实 `Git-Test-Repository` 28 变更）。归一化键：`adl:ui.activeRightTool=changes`、`rightPanelWidth/LastRestorableWidth=380`、`rightPanelMode=docked`、左右均展开、`changes.statusFilter=[]`、`changes.navigatorMode=tree`、`previewEnabled=false`；采集后已还原旧实例 localStorage 并 `dev:stop`，slot-2 干净。
+- R3a 旧版实测几何（docked）：右面板 `900,36,380,764`、Changes 面板 `903,67,377,733`、上下文工具栏约 `41.31px`、导航器 `903,108.31,180,691.69`、两行上下文各 `34px`、摘要区 `61px`（统计按钮 `44px`）、工作区头 `34px`、树行 `28px`、主区 `1083,108.31,197,691.69`。新版以 41px 工具栏、34px 上下文/工作区头、61px 摘要区、28px 树行对齐；分支/HEAD 收进工作区头第二行（旧版仅在仓库菜单显示）。
+- R4b 已采集旧版 TerminalPanel 与中心终端基线（slot-2 commit `5537c38cc`、1280×800、docked 380、Terminal 激活）。归一化：`activeRightTool=terminal`、`rightPanelWidth/LastRestorableWidth=380`、`rightPanelMode=docked`、左右均展开、`navigatorCollapsed.terminal=false`、`sysmonCollapsed=true`；右面板创建 2 个 PowerShell 标签（真实会话）、中心通过入口页“打开终端”创建第 3 个终端。采集后已还原备份的全部 93 个 localStorage 键并重载验证 `activeRightTool=changes`、`terminal.tabs=[]`、中心为 launcher，`dev:stop` 后 slot-2 干净、无本工作树终端/服务进程残留（`D:\Adlo` 安装版实例不属于测试实例）。
+- 旧版右 TerminalPanel 实测（1280×800，docked 380）：面板 `903,67,377,733`；上下文工具条 `903,67,377,41.3125`（padding `6px 8px`、gap 12px、亮 `rgb(248,248,248)`/暗 `rgb(20,20,20)`）；上下文下表面 `903,108.3125,377,691.6875`；终端目录导航 `903,108.3125,180,691.6875`（两行 34/33px 上下文头、12px/600 标题、标签行 `179×28`、左侧 14px 文本缩进）；终端主管 `1083,108.3125,200,691.6875`。上下文含目录折叠按钮、Shell/工作区 split pill `89×26`（主按钮 35.66、切换 53.34）、均分/自由分段控件 `83×30`（全圆角、亮/暗选中底 `rgba(34,34,34,0.04/0.06)`）、自动布局 `28×28`、增加终端 `28×28`、自定义布局 `28×28`、更多 `28×30`。区域动作浮层 `48×22` 位于 `1217,116.3125`，按钮 `22×22` 圆角 2px。
+- 旧版中心终端：入口页转换后先显示“入口页 / 终端类型 / 绑定工作区 / 新建终端”选择卡（`360×220`，`360,308`，创建按钮 `318×42`），创建后中心面板 `180,36,720,764`、工具条 `31px`、终端画布 `180,67,720,733`，不显示左侧终端目录；旧版把该标签记录为 `location:"center"`（标题 `PowerShell 3`），右侧目录仍只显示 2 个 `location` 缺省标签。新版中心终端渲染同一活动会话、无中心选择卡与独立 center 标签，这是待 R4b 后续对齐的已登记差异；新版右终端已实现 180px 终端目录（含分组展开/折叠与组内新建）、41px 上下文工具条与 Shell/工作区选择及偏好持久化，中心已实现 31px 工具条与标题栏活动会话名，仍需按基线继续对齐中心选择卡、独立中心标签、profile 检测/可用 Shell 动态菜单与布局控件。
+
+## 说明
+
+- 旧版右侧内容（Files、变更、Settings 的正文行）与左栏真实剪贴板/系统监控数据不属于 R0 新实现；R0 只对齐壳、菜单、ToolSwitcher/单工具宿主、入口页与 Settings 外框布局。旧图用于后续 R1/R2/R3/R8 对照。
+- 旧版 dark 截图在 Files 激活时右侧编辑器使用深色编辑器皮肤，因此壳基线以几何/computed style 与 light 截图的整体布局为主。

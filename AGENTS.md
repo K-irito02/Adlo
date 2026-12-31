@@ -4,8 +4,8 @@
 
 ## 当前阶段
 
-- **阶段：M0 foundation 01–05 与 M1 shell-settings-environment 01–07 已实现并通过收口验证（2026-12-31）。** 后续业务切片尚未开始，等待用户确认。
-- 术语、ADR、架构、设计系统、对等账本、M0/M1 规格与工单位于 `adlo/docs/`；实现前先阅读对应 `features/<slug>/spec.md` 与 `issues/` 下的逐票工单。
+- **阶段：M2 R0/R1/R2/R3 核心与 R4a 已完成；R4b（`issues/18`）进行中，中心终端共享会话、右侧多标签/终端目录/分组折叠与组内新建/Shell 与工作区选择/偏好持久化、中心 31px 工具条及旧版终端 CDP 基线已完成。** M0/M1 功能回归通过；R0 旧壳、R1 左栏、R2 文件面板、R3 变更面板、R4a 右侧单终端、R4b 中心终端/右侧多标签与目录/工具栏/分组交互/偏好证据完整（80 项 Rune 测试、50 张 golden、16 项真实服务契约、33 项适配器测试），旧版 TerminalPanel/中心终端亮暗基线已落入 `docs/parity/oracle/terminal-old-*` 与 `center-terminal-old-*`。R2 平台残差延后到 `issues/12`（blocked by R5/R8）；R3 patch review/高级 Git 延后到 `issues/16`（blocked by R6/R8）；R4b 中心选择卡/独立 center 标签、pwsh/WSL 检测与可用 Shell 动态菜单、分屏、动态 resize、完整 VT 与其余视觉对齐尚未完成，不伪造会话或输出。
+- 后续 UI 切片按 [M2 规格](adlo/docs/features/m2-legacy-ui-parity/spec.md) 的 R1–R8 顺序推进；R0a/R0b 的收口工单在 `adlo/docs/features/m2-legacy-ui-parity/issues/`。每个切片先读对应 `features/<slug>/spec.md` 与逐票 `issues/`，旧版 `slot-2` 用 dev + CDP 作为活 Oracle。
 - 旧 Rune/后端源码在备份目录（600 个文件，关键路径已核对）；新实现位于 `adlo/crates/` 与 `adlo/rune-app/`。逐票证据见各工单与对等账本，视觉证据见 `adlo/rune-app/tests/golden/` 与 `adlo/docs/parity/visual-parity/`。
 
 ## 关键路径
@@ -24,7 +24,7 @@
 1. **分支固定 `slot-1`**；不改其它工作树源码，不推送（除非用户明确批准）。
 2. **旧版只读**：`main` / `slot-2` 是功能行为 oracle；可以读/运行对照，不可改。
 3. **命名**：新体系所有标识统一使用完整前缀 `adlo` / `ADLO_`（crate、二进制、环境变量、CLI、协议字段、配置键）；旧 `adl` 命名只留在备份与 oracle。
-4. **对等口径**：功能/工作流等价是硬门槛；视觉/交互允许新设计（起点沿用旧版亮暗中性灰气质），有意差异记录在 `adlo/docs/parity/feature-ledger.md`。
+4. **对等口径**：旧版 UI/UX 是硬基线（[ADR 0011](adlo/docs/adr/0011-legacy-ui-ux-hard-baseline.md)）：布局几何、颜色、字体/图标、文案、键位与鼠标/键盘/焦点流程须等价；React DOM/CSS 或抗锯齿无需逐像素一致。未实现能力按 ADR 明确禁用/空态，不伪造数据；任何有意差异登记到 `adlo/docs/parity/feature-ledger.md`。
 5. **文档口径**：术语、ADR、架构、对等账本、功能规格与工单只写在 `adlo/docs/`（`GLOSSARY.md`、`adr/NNNN-slug.md`、`features/<slug>/spec.md` 与 `issues/NN-slug.md`）；模块级规则就近放模块 `README.md`；不要再创建历史型文档堆。
 6. **参考仓库更新**：`references/rune` 与 `references/opencode` 只作参考，更新 pin 需经用户确认并同步 `adlo/Cargo.lock` 与测试。
 7. **文档/工具勿凭空扩写**：实现前先读对应规格与工单；目录、命名、依赖方向以 `adlo/docs/architecture/module-layout.md` 为准。
@@ -40,6 +40,11 @@
 - `adlo/docs/parity/feature-ledger.md` — 旧版 → 新版功能对等账本
 - `adlo/docs/features/m0-foundation/spec.md` 与 `issues/` — M0 基座规格与逐票工单
 - `adlo/docs/features/m1-shell-settings-environment/spec.md` 与 `issues/` — M1 壳/设置/环境首启规格与逐票工单
+- `adlo/docs/features/m2-legacy-ui-parity/spec.md` 与 `issues/` — M2 R0–R8 切片；R0/R1/R2、R3 核心与 R4a 已落地，延后项 `issues/12`/`issues/16`，下一前沿 R4b（`issues/18`）
+- `adlo/docs/features/m2-legacy-ui-parity/r2-workspace-files-spec.md` — R2 工作区/文件面板八票规格；工单 `issues/04`–`11`，延后项 `issues/12`
+- `adlo/docs/features/m2-legacy-ui-parity/r3-changes-panel-spec.md` — R3 变更面板规格；工单 `issues/13`–`15`，延后项 `issues/16`
+- `adlo/docs/features/m2-legacy-ui-parity/r4-terminal-spec.md` — R4 终端规格；`issues/17` 已完成，`issues/18` 当前前沿
+- `adlo/docs/parity/oracle/README.md` — 旧版 slot-2 dev/CDP 证据链与 R0 对照图
 
 ## 常用命令（新骨架建立后生效）
 

@@ -12,6 +12,18 @@ dirs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+regex.workspace = true
+sysinfo.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tokio.workspace = true
+rust-pty.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+uuid.workspace = true
+notify.workspace = true
+image.workspace = true
+clipboard-win.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

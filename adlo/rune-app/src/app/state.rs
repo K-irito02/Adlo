@@ -5,11 +5,17 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 use adlo_protocol::{
     ENV_DEP_KEYS, EnvDepStatus, EnvStatusResponse, EnvTask, HealthResponse, Language, Preferences,
-    TaskStatus, ThemeMode, WizardState,
+    TaskStatus, ThemeMode, UiState, WizardState,
 };
 use rune::{TextEdit, Waker};
+use serde::{Deserialize, Serialize};
 
 use crate::app::update::Action;
+use crate::features::changes::ChangesUiState;
+use crate::features::clipboard::ClipboardUiState;
+use crate::features::files::FilesUiState;
+use crate::features::sysmon::SysmonUiState;
+use crate::features::terminal::{TerminalPreferences, TerminalUiState};
 use crate::i18n;
 
 /// Top-level screen selected by a scene (or normal desktop startup).
@@ -22,7 +28,7 @@ pub enum Screen {
 }
 
 /// Right-panel tool placeholder.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ToolId {
     #[default]
     Files,
@@ -31,6 +37,48 @@ pub enum ToolId {
     Terminal,
     Plugins,
     Settings,
+}
+
+/// Kinds of center tabs in the legacy slot-2 model.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CenterTabKind {
+    #[default]
+    Launcher,
+    Browser,
+    Terminal,
+}
+
+/// A center tab owns a stable id and optionally references a browser/terminal
+/// resource held by the shared application runtime.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CenterTab {
+    pub id: String,
+    #[serde(default)]
+    pub kind: CenterTabKind,
+    #[serde(default)]
+    pub ref_id: Option<String>,
+}
+
+impl CenterTab {
+    pub fn launcher(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            kind: CenterTabKind::Launcher,
+            ref_id: None,
+        }
+    }
+}
+
+/// Legacy titlebar hamburger menus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TitleMenu {
+    /// Hamburger root dropdown; no category submenu is open yet.
+    Root,
+    File,
+    View,
+    Help,
 }
 
 impl ToolId {
@@ -65,6 +113,10 @@ impl ToolId {
             Self::Plugins => "tool.plugins",
             Self::Settings => "tool.settings",
         }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::all().into_iter().find(|tool| tool.key() == key)
     }
 
     /// Short glyph used in the 30x30 navigation buttons.
@@ -147,26 +199,202 @@ impl SettingsGroup {
             Self::About => "settings.group.about",
         }
     }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|group| group.key() == key)
+    }
+}
+
+/// Serializable shell state snapshot. Persistence adapters own reading and
+/// writing this DTO; the shell only owns the pure snapshot/restore contract.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellSnapshot {
+    #[serde(default)]
+    pub left_collapsed: bool,
+    #[serde(default)]
+    pub right_collapsed: bool,
+    #[serde(default)]
+    pub left_width: f32,
+    #[serde(default)]
+    pub right_width: f32,
+    #[serde(default)]
+    pub active_tool: String,
+    #[serde(default)]
+    pub settings_group: String,
+    #[serde(default)]
+    pub center_tabs: Vec<CenterTab>,
+    #[serde(default)]
+    pub center_active_tab_id: Option<String>,
+    #[serde(default)]
+    pub next_center_tab: u64,
+    #[serde(default)]
+    pub toolbar_collapsed: BTreeMap<String, bool>,
+    #[serde(default)]
+    pub right_maximized: bool,
+    #[serde(default)]
+    pub settings_nav_collapsed: bool,
+    #[serde(default = "default_sysmon_collapsed")]
+    pub sysmon_collapsed: bool,
+    #[serde(default)]
+    pub clipboard_scroll_y: f32,
+    #[serde(default)]
+    pub terminal: TerminalPreferences,
+}
+
+fn default_sysmon_collapsed() -> bool {
+    true
 }
 
 /// Shell-region state.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ShellState {
     pub left_collapsed: bool,
     pub right_collapsed: bool,
+    pub left_width: f32,
+    pub right_width: f32,
     pub active_tool: ToolId,
     pub settings_group: SettingsGroup,
     pub center_has_workspace: bool,
+    pub center_tabs: Vec<CenterTab>,
+    pub center_active_tab_id: Option<String>,
+    pub next_center_tab: u64,
+    pub title_menu: Option<TitleMenu>,
+    pub toolbar_collapsed: BTreeMap<ToolId, bool>,
+    pub tool_badges: BTreeMap<ToolId, usize>,
+    pub right_maximized: bool,
+    pub settings_nav_collapsed: bool,
+    pub sysmon_collapsed: bool,
 }
 
 impl Default for ShellState {
     fn default() -> Self {
+        let first = CenterTab::launcher("center-1");
         Self {
             left_collapsed: false,
             right_collapsed: false,
+            left_width: crate::design::LEFT_WIDTH,
+            right_width: crate::design::RIGHT_WIDTH,
             active_tool: ToolId::Files,
             settings_group: SettingsGroup::General,
             center_has_workspace: false,
+            center_tabs: vec![first],
+            center_active_tab_id: Some("center-1".to_string()),
+            next_center_tab: 2,
+            title_menu: None,
+            toolbar_collapsed: BTreeMap::new(),
+            tool_badges: BTreeMap::new(),
+            right_maximized: false,
+            settings_nav_collapsed: false,
+            sysmon_collapsed: true,
+        }
+    }
+}
+
+impl ShellState {
+    pub fn active_center_tab(&self) -> Option<&CenterTab> {
+        let id = self.center_active_tab_id.as_deref()?;
+        self.center_tabs.iter().find(|tab| tab.id == id)
+    }
+
+    pub fn toolbar_is_collapsed(&self, tool: ToolId) -> bool {
+        self.toolbar_collapsed.get(&tool).copied().unwrap_or(false)
+    }
+
+    /// Capture the user-visible shell state for a persistence adapter.
+    pub fn snapshot(&self) -> ShellSnapshot {
+        ShellSnapshot {
+            left_collapsed: self.left_collapsed,
+            right_collapsed: self.right_collapsed,
+            left_width: self.left_width,
+            right_width: self.right_width,
+            active_tool: self.active_tool.key().to_string(),
+            settings_group: self.settings_group.key().to_string(),
+            center_tabs: self.center_tabs.clone(),
+            center_active_tab_id: self.center_active_tab_id.clone(),
+            next_center_tab: self.next_center_tab,
+            toolbar_collapsed: self
+                .toolbar_collapsed
+                .iter()
+                .map(|(tool, collapsed)| (tool.key().to_string(), *collapsed))
+                .collect(),
+            right_maximized: self.right_maximized,
+            settings_nav_collapsed: self.settings_nav_collapsed,
+            sysmon_collapsed: self.sysmon_collapsed,
+            clipboard_scroll_y: 0.0,
+            terminal: TerminalPreferences::default(),
+        }
+    }
+
+    /// Restore a snapshot, dropping dangling browser/terminal references while
+    /// keeping at least one launcher. `resource_exists` is supplied by the
+    /// shared PTY/CEF runtime so the shell does not own those resources.
+    pub fn restore(snapshot: ShellSnapshot, resource_exists: impl Fn(&str) -> bool) -> Self {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut tabs = Vec::new();
+        for mut tab in snapshot.center_tabs {
+            if tab.id.trim().is_empty() || !seen.insert(tab.id.clone()) {
+                continue;
+            }
+            let valid = match tab.kind {
+                CenterTabKind::Launcher => {
+                    tab.ref_id = None;
+                    true
+                }
+                CenterTabKind::Browser | CenterTabKind::Terminal => {
+                    tab.ref_id.as_deref().is_some_and(&resource_exists)
+                }
+            };
+            if valid {
+                tabs.push(tab);
+            }
+        }
+        if tabs.is_empty() {
+            tabs.push(CenterTab::launcher("center-1"));
+        }
+        let active = snapshot
+            .center_active_tab_id
+            .filter(|id| tabs.iter().any(|tab| tab.id == *id))
+            .or_else(|| tabs.first().map(|tab| tab.id.clone()));
+        let highest_numeric = tabs
+            .iter()
+            .filter_map(|tab| tab.id.strip_prefix("center-")?.parse::<u64>().ok())
+            .max()
+            .unwrap_or(0);
+        let next = snapshot.next_center_tab.max(highest_numeric + 1).max(2);
+        Self {
+            left_collapsed: snapshot.left_collapsed,
+            right_collapsed: snapshot.right_collapsed,
+            left_width: if snapshot.left_width.is_finite() && snapshot.left_width > 0.0 {
+                snapshot
+                    .left_width
+                    .clamp(crate::design::LEFT_MIN, crate::design::LEFT_MAX)
+            } else {
+                crate::design::LEFT_WIDTH
+            },
+            right_width: if snapshot.right_width.is_finite() && snapshot.right_width > 0.0 {
+                snapshot
+                    .right_width
+                    .clamp(crate::design::RIGHT_MIN, crate::design::RIGHT_MAX)
+            } else {
+                crate::design::RIGHT_WIDTH
+            },
+            active_tool: ToolId::from_key(&snapshot.active_tool).unwrap_or_default(),
+            settings_group: SettingsGroup::from_key(&snapshot.settings_group).unwrap_or_default(),
+            center_has_workspace: false,
+            center_tabs: tabs,
+            center_active_tab_id: active,
+            next_center_tab: next,
+            title_menu: None,
+            toolbar_collapsed: snapshot
+                .toolbar_collapsed
+                .into_iter()
+                .filter_map(|(key, collapsed)| ToolId::from_key(&key).map(|tool| (tool, collapsed)))
+                .collect(),
+            tool_badges: BTreeMap::new(),
+            right_maximized: snapshot.right_maximized,
+            settings_nav_collapsed: snapshot.settings_nav_collapsed,
+            sysmon_collapsed: snapshot.sysmon_collapsed,
         }
     }
 }
@@ -194,6 +422,7 @@ pub struct BootstrapData {
     pub health: HealthResponse,
     pub preferences: Preferences,
     pub env: EnvStatusResponse,
+    pub ui_state: UiState,
 }
 
 /// Toast severity.
@@ -350,7 +579,21 @@ pub struct AppState {
     pub screen: Screen,
     pub shell: ShellState,
     pub environment: EnvironmentUiState,
+    pub clipboard: ClipboardUiState,
+    pub sysmon: SysmonUiState,
+    pub terminal: TerminalUiState,
+    pub changes: ChangesUiState,
+    pub files: FilesUiState,
     pub gallery_input: TextEdit,
+    pub settings_search: TextEdit,
+    /// Whether the legacy settings header search field is expanded.
+    pub settings_search_open: bool,
+    /// Last center tab whose strip position was revealed by the poll loop.
+    pub revealed_center_tab: Option<String>,
+    /// Server-owned shell UI state revision; each local change increments it.
+    pub ui_state_revision: u64,
+    /// Whether the persisted shell snapshot has been applied once at boot.
+    pub ui_state_initialized: bool,
     pub toasts: Vec<ToastMessage>,
     next_toast_id: u64,
     pub tx: Sender<AppEvent>,
@@ -391,7 +634,17 @@ impl AppState {
             screen: Screen::Shell,
             shell: ShellState::default(),
             environment: EnvironmentUiState::default(),
+            clipboard: ClipboardUiState::default(),
+            sysmon: SysmonUiState::default(),
+            terminal: TerminalUiState::default(),
+            changes: ChangesUiState::default(),
+            files: FilesUiState::default(),
             gallery_input: TextEdit::new(""),
+            settings_search: TextEdit::new(""),
+            settings_search_open: false,
+            revealed_center_tab: None,
+            ui_state_revision: 0,
+            ui_state_initialized: false,
             toasts: Vec::new(),
             next_toast_id: 1,
             tx,
@@ -490,5 +743,154 @@ mod tests {
         assert_send::<AppEvent>();
         assert_send::<EventEnvelope>();
         assert_send::<EnvTask>();
+    }
+
+    #[test]
+    fn shell_snapshot_round_trips_json_and_restores_saved_state() {
+        let shell = ShellState {
+            left_collapsed: true,
+            left_width: 500.0,
+            right_width: 5000.0,
+            active_tool: ToolId::Settings,
+            settings_group: SettingsGroup::Environment,
+            center_tabs: vec![
+                CenterTab::launcher("center-1"),
+                CenterTab {
+                    id: "browser-tab".to_string(),
+                    kind: CenterTabKind::Browser,
+                    ref_id: Some("browser-1".to_string()),
+                },
+            ],
+            center_active_tab_id: Some("browser-tab".to_string()),
+            next_center_tab: 8,
+            toolbar_collapsed: BTreeMap::from([(ToolId::Files, true), (ToolId::Settings, true)]),
+            right_maximized: true,
+            settings_nav_collapsed: true,
+            ..ShellState::default()
+        };
+
+        let json = serde_json::to_string(&shell.snapshot()).unwrap();
+        let snapshot: ShellSnapshot = serde_json::from_str(&json).unwrap();
+        let restored = ShellState::restore(snapshot, |id| id == "browser-1");
+        assert!(restored.left_collapsed);
+        assert_eq!(restored.left_width, crate::design::LEFT_MAX);
+        assert_eq!(restored.right_width, crate::design::RIGHT_MAX);
+        assert_eq!(restored.active_tool, ToolId::Settings);
+        assert_eq!(restored.settings_group, SettingsGroup::Environment);
+        assert_eq!(restored.center_tabs.len(), 2);
+        assert_eq!(
+            restored.center_active_tab_id.as_deref(),
+            Some("browser-tab")
+        );
+        assert_eq!(restored.next_center_tab, 8);
+        assert!(restored.toolbar_is_collapsed(ToolId::Files));
+        assert!(restored.toolbar_is_collapsed(ToolId::Settings));
+        assert!(restored.right_maximized);
+        assert!(restored.settings_nav_collapsed);
+        assert!(restored.title_menu.is_none());
+    }
+
+    #[test]
+    fn shell_restore_prunes_dangling_and_duplicate_tabs_and_repairs_active_id() {
+        let snapshot = ShellSnapshot {
+            active_tool: "unknown-tool".to_string(),
+            settings_group: "unknown-group".to_string(),
+            left_width: f32::NAN,
+            right_width: f32::NAN,
+            center_tabs: vec![
+                CenterTab::launcher(""),
+                CenterTab::launcher("launcher-1"),
+                CenterTab::launcher("launcher-1"),
+                CenterTab {
+                    id: "browser-ok".to_string(),
+                    kind: CenterTabKind::Browser,
+                    ref_id: Some("b1".to_string()),
+                },
+                CenterTab {
+                    id: "browser-gone".to_string(),
+                    kind: CenterTabKind::Browser,
+                    ref_id: Some("b2".to_string()),
+                },
+                CenterTab {
+                    id: "terminal-no-ref".to_string(),
+                    kind: CenterTabKind::Terminal,
+                    ref_id: None,
+                },
+                CenterTab {
+                    id: "terminal-ok".to_string(),
+                    kind: CenterTabKind::Terminal,
+                    ref_id: Some("t1".to_string()),
+                },
+            ],
+            center_active_tab_id: Some("missing".to_string()),
+            toolbar_collapsed: BTreeMap::from([
+                ("files".to_string(), true),
+                ("not-a-tool".to_string(), true),
+            ]),
+            next_center_tab: 1,
+            ..ShellSnapshot {
+                left_collapsed: false,
+                right_collapsed: false,
+                left_width: 0.0,
+                right_width: 0.0,
+                active_tool: String::new(),
+                settings_group: String::new(),
+                center_tabs: Vec::new(),
+                center_active_tab_id: None,
+                next_center_tab: 1,
+                toolbar_collapsed: BTreeMap::new(),
+                right_maximized: false,
+                settings_nav_collapsed: false,
+                sysmon_collapsed: true,
+                clipboard_scroll_y: 0.0,
+                terminal: Default::default(),
+            }
+        };
+        let restored = ShellState::restore(snapshot, |id| id == "b1" || id == "t1");
+        let ids: Vec<&str> = restored
+            .center_tabs
+            .iter()
+            .map(|tab| tab.id.as_str())
+            .collect();
+        assert_eq!(ids, ["launcher-1", "browser-ok", "terminal-ok"]);
+        assert_eq!(restored.center_active_tab_id.as_deref(), Some("launcher-1"));
+        assert_eq!(restored.active_tool, ToolId::Files);
+        assert_eq!(restored.settings_group, SettingsGroup::General);
+        assert_eq!(restored.left_width, crate::design::LEFT_WIDTH);
+        assert_eq!(restored.right_width, crate::design::RIGHT_WIDTH);
+        assert_eq!(restored.toolbar_collapsed.len(), 1);
+        assert!(restored.toolbar_is_collapsed(ToolId::Files));
+
+        let empty = ShellState::restore(
+            ShellSnapshot {
+                center_tabs: Vec::new(),
+                center_active_tab_id: None,
+                left_width: 0.0,
+                right_width: 0.0,
+                next_center_tab: 0,
+                ..ShellSnapshot {
+                    left_collapsed: false,
+                    right_collapsed: false,
+                    left_width: 0.0,
+                    right_width: 0.0,
+                    active_tool: String::new(),
+                    settings_group: String::new(),
+                    center_tabs: Vec::new(),
+                    center_active_tab_id: None,
+                    next_center_tab: 0,
+                    toolbar_collapsed: BTreeMap::new(),
+                    right_maximized: false,
+                    settings_nav_collapsed: false,
+                    sysmon_collapsed: true,
+                    clipboard_scroll_y: 0.0,
+                    terminal: Default::default(),
+                }
+            },
+            |_| false,
+        );
+        assert_eq!(empty.center_tabs.len(), 1);
+        assert_eq!(empty.center_tabs[0].kind, CenterTabKind::Launcher);
+        assert_eq!(empty.center_active_tab_id.as_deref(), Some("center-1"));
+        assert_eq!(empty.next_center_tab, 2);
     }
 }

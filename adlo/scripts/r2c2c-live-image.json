@@ -1,0 +1,1 @@
+{"events":[{"t":0.1,"type":"tap","key":"file-node-logo.png"},{"t":0.2,"type":"wait","key":"files-preview-image","wait_s":4.0},{"t":0.8,"type":"mark","name":"end"}]}

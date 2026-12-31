@@ -10,17 +10,45 @@ use rune::{El, col, el, row};
 
 use crate::app::state::{AppState, ConnectionState, Screen, ToastKind};
 use crate::app::update::{Action, dispatch};
-use crate::design::theme::{AdloTokens, LEFT_WIDTH, RIGHT_MIN, RIGHT_WIDTH};
+use crate::design::theme::{AdloTokens, CENTER_MIN, LEFT_WIDTH, RIGHT_MAX, RIGHT_MIN, RIGHT_WIDTH};
+use crate::features::changes;
+use crate::features::clipboard;
 use crate::features::environment::view::wizard;
 use crate::kit::widgets::txt;
 
-/// Root shell view.
-pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32) -> El {
+/// Root shell view, using the legacy slot-2 docked/overlay geometry.
+pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maximized: bool) -> El {
     let root_key = if state.screen == Screen::Base {
         "base-root"
     } else {
         "shell-root"
     };
+    let left_width = if state.shell.left_collapsed {
+        0.0
+    } else {
+        state
+            .shell
+            .left_width
+            .clamp(crate::design::LEFT_MIN, crate::design::LEFT_MAX)
+    };
+    let right_max = RIGHT_MIN.max(width - left_width);
+    let overlay_threshold = RIGHT_MIN.max(right_max - CENTER_MIN);
+    let overlay_expanded = !state.shell.right_collapsed && state.shell.right_maximized;
+    let overlay_partial = !state.shell.right_collapsed
+        && !overlay_expanded
+        && state.shell.right_width >= overlay_threshold;
+    let overlay_active = overlay_expanded || overlay_partial;
+    let panel_width = if overlay_expanded {
+        right_max
+    } else {
+        state
+            .shell
+            .right_width
+            .clamp(RIGHT_MIN, RIGHT_MAX)
+            .min(right_max)
+    };
+    let panel_left = (width - panel_width).max(0.0);
+
     let mut body = row()
         .key("shell-body")
         .w_full()
@@ -32,22 +60,70 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32) -> El
         body = body.child(leftbar::view(state, tokens));
     }
     body = body.child(center::view(state, tokens));
-    let panel_width = RIGHT_WIDTH.min(width * 0.5).max(RIGHT_MIN);
-    body = body.child(right_panel::view(state, tokens, panel_width));
+    if !state.shell.right_collapsed {
+        if !overlay_active {
+            body = body.child(el().key("rightpanel-dock-spacer").w(panel_width).h_full());
+        }
+        body = body.child(right_panel::view(
+            state,
+            tokens,
+            panel_width,
+            Some(panel_left),
+        ));
+    }
 
     let mut root = col()
         .key(root_key)
         .w_full()
         .h_full()
         .fill(tokens.bg)
-        .child(titlebar::view(state, tokens, width))
+        .child(titlebar::view(state, tokens, width, maximized))
         .child(body);
     if !state.toasts.is_empty() {
         root = root.child(toasts_overlay(state, tokens, width));
     }
+    if let Some(menu) = titlebar::menu_overlay(state, tokens, width, height) {
+        root = root.child(menu);
+    }
     if state.environment.wizard_visible && state.screen != Screen::Gallery {
         root = root.child(wizard::overlay(state, tokens, width, height));
     }
+    if let Some(viewer) = clipboard::view::viewer_overlay(state, tokens, width, height) {
+        root = root.child(viewer);
+    }
+    if let Some(dialog) = changes::view::overlay(state, tokens, width, height) {
+        root = root.child(dialog);
+    }
+    root = root.on_key(
+        |s: &mut AppState, event: &rune::KeyEvent, tx: &mut rune::Tx| {
+            if event.key == rune::Key::Escape && s.shell.title_menu.is_some() {
+                dispatch(s, Action::CloseTitleMenu);
+                true
+            } else if event.key == rune::Key::Escape && s.clipboard.viewer_id.is_some() {
+                let return_key = s
+                    .clipboard
+                    .viewer_id
+                    .as_ref()
+                    .map(|id| format!("clipboard-item-{id}"));
+                dispatch(s, Action::ClipboardViewerClose);
+                if let Some(key) = return_key {
+                    tx.focus(key, true);
+                }
+                true
+            } else if event.key == rune::Key::Escape && s.changes.discard_file_confirm.is_some() {
+                dispatch(s, Action::ChangesDiscardFileCancelled);
+                true
+            } else if event.key == rune::Key::Escape && s.changes.discard_all_confirm {
+                dispatch(s, Action::ChangesDiscardAllCancelled);
+                true
+            } else if event.key == rune::Key::Escape && s.changes.commit_open {
+                dispatch(s, Action::ChangesCommitDialogClose);
+                true
+            } else {
+                false
+            }
+        },
+    );
     root
 }
 
@@ -110,4 +186,9 @@ pub fn spacer() -> El {
 #[allow(dead_code)]
 fn _left_width_marker() -> f32 {
     LEFT_WIDTH
+}
+
+#[allow(dead_code)]
+fn _right_width_marker() -> f32 {
+    RIGHT_WIDTH
 }

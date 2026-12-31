@@ -1,0 +1,174 @@
+{
+  "url": "http://127.0.0.1:5175/",
+  "theme": "dark",
+  "reducedMotion": false,
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "results": [
+    {
+      "selector": ".adl-tool-panel--changes",
+      "values": {
+        "display": "flex",
+        "position": "relative",
+        "width": "377px",
+        "height": "733px",
+        "min-height": "0px",
+        "padding": "0px",
+        "gap": "normal",
+        "background-color": "rgba(0, 0, 0, 0)",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "16px",
+        "font-weight": "400",
+        "border-bottom-color": "rgb(216, 216, 216)",
+        "border-right-color": "rgb(216, 216, 216)"
+      }
+    },
+    {
+      "selector": ".adl-tool-context--files",
+      "values": {
+        "display": "flex",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "min-height": "40px",
+        "padding": "6px 8px",
+        "gap": "12px",
+        "background-color": "rgb(20, 20, 20)",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "16px",
+        "font-weight": "400",
+        "border-bottom-color": "rgba(255, 255, 255, 0.08)",
+        "border-right-color": "rgb(216, 216, 216)"
+      }
+    },
+    {
+      "selector": ".adl-tool-navigator",
+      "values": {
+        "display": "flex",
+        "position": "relative",
+        "width": "180px",
+        "height": "auto",
+        "min-height": "0px",
+        "padding": "0px",
+        "gap": "normal",
+        "background-color": "rgb(20, 20, 20)",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "16px",
+        "font-weight": "400",
+        "border-bottom-color": "rgb(216, 216, 216)",
+        "border-right-color": "rgba(255, 255, 255, 0.08)"
+      }
+    },
+    {
+      "selector": ".adl-tool-navigator__context",
+      "values": {
+        "display": "flex",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "min-height": "34px",
+        "padding": "4px 4px 4px 6px",
+        "gap": "4px",
+        "background-color": "rgb(20, 20, 20)",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "16px",
+        "font-weight": "400",
+        "border-bottom-color": "rgb(216, 216, 216)",
+        "border-right-color": "rgb(216, 216, 216)"
+      }
+    },
+    {
+      "selector": ".adl-tool-navigator__summary",
+      "values": {
+        "display": "grid",
+        "position": "static",
+        "width": "179px",
+        "height": "61px",
+        "min-height": "auto",
+        "padding": "8px",
+        "gap": "6px",
+        "background-color": "rgba(0, 0, 0, 0)",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "16px",
+        "font-weight": "400",
+        "border-bottom-color": "rgba(255, 255, 255, 0.08)",
+        "border-right-color": "rgb(216, 216, 216)"
+      }
+    },
+    {
+      "selector": ".adl-tool-navigator__summary-stat",
+      "values": {
+        "display": "flex",
+        "position": "static",
+        "width": "50.3281px",
+        "height": "44px",
+        "min-height": "40px",
+        "padding": "6px",
+        "gap": "4px",
+        "background-color": "rgb(20, 20, 20)",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "16px",
+        "font-weight": "400",
+        "border-bottom-color": "rgb(216, 216, 216)",
+        "border-right-color": "rgb(216, 216, 216)"
+      }
+    },
+    {
+      "selector": ".adl-filetree__row",
+      "values": {
+        "display": "flex",
+        "position": "relative",
+        "width": "calc(100% + 4px)",
+        "height": "auto",
+        "min-height": "24px",
+        "padding": "2px 7px 2px 12px",
+        "gap": "2px",
+        "background-color": "rgba(0, 0, 0, 0)",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "16px",
+        "font-weight": "400",
+        "border-bottom-color": "rgb(216, 216, 216)",
+        "border-right-color": "rgb(216, 216, 216)"
+      }
+    },
+    {
+      "selector": ".adl-filetree__status-badge",
+      "values": {
+        "display": "flex",
+        "position": "static",
+        "width": "21.4531px",
+        "height": "16px",
+        "min-height": "auto",
+        "padding": "0px 5px",
+        "gap": "normal",
+        "background-color": "rgba(160, 134, 106, 0.16)",
+        "color": "rgb(211, 185, 149)",
+        "font-size": "10px",
+        "font-weight": "600",
+        "border-bottom-color": "rgba(0, 0, 0, 0)",
+        "border-right-color": "rgba(0, 0, 0, 0)"
+      }
+    },
+    {
+      "selector": ".adl-tool-primary",
+      "values": {
+        "display": "flex",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "min-height": "0px",
+        "padding": "0px",
+        "gap": "normal",
+        "background-color": "rgb(20, 20, 20)",
+        "color": "rgb(216, 216, 216)",
+        "font-size": "16px",
+        "font-weight": "400",
+        "border-bottom-color": "rgb(216, 216, 216)",
+        "border-right-color": "rgb(216, 216, 216)"
+      }
+    }
+  ],
+  "screenshot": "E:\\AI-DIGITAL-LIFE\\SourceWorkspace-worktrees\\slot-1\\adlo\\docs\\parity\\oracle\\changes-old-dark.png"
+}

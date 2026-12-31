@@ -21,6 +21,44 @@ export const goldenCases = [
   { scene: 'gallery', theme: 'dark', width: 1280, height: 1400 },
   { scene: 'shell', theme: 'light', width: 1280, height: 800 },
   { scene: 'shell', theme: 'dark', width: 1280, height: 800 },
+  { scene: 'shell', theme: 'light', width: 640, height: 480, name: 'shell-640x480-light.png' },
+  { scene: 'shell', theme: 'dark', width: 640, height: 480, name: 'shell-640x480-dark.png' },
+  { scene: 'shell', theme: 'light', width: 1280, height: 800, name: 'shell-overlay-light.png', script: 'scripts/r0-shell-overlay.json' },
+  { scene: 'shell', theme: 'dark', width: 1280, height: 800, name: 'shell-overlay-dark.png', script: 'scripts/r0-shell-overlay.json' },
+  { scene: 'shell', theme: 'light', width: 1280, height: 800, name: 'shell-menu-light.png', script: 'scripts/r0-shell-menu.json' },
+  { scene: 'shell', theme: 'light', width: 1280, height: 800, name: 'shell-menu-view-light.png', script: 'scripts/r0-shell-menu-view.json' },
+  { scene: 'shell', theme: 'light', width: 1280, height: 800, name: 'shell-tabs-light.png', script: 'scripts/r0-shell-tabs.json' },
+  { scene: 'leftbar', theme: 'light', width: 1280, height: 800, name: 'leftbar-light.png' },
+  { scene: 'leftbar', theme: 'dark', width: 1280, height: 800, name: 'leftbar-dark.png' },
+  { scene: 'leftbar', theme: 'light', width: 1280, height: 800, name: 'leftbar-sysmon-expanded-light.png', script: 'scripts/r1-leftbar-sysmon.json' },
+  { scene: 'leftbar', theme: 'light', width: 1280, height: 800, name: 'leftbar-viewer-light.png', script: 'scripts/r1-leftbar-viewer.json' },
+  { scene: 'leftbar', theme: 'light', width: 1280, height: 800, name: 'leftbar-image-viewer-light.png', script: 'scripts/r1-leftbar-image-viewer.json' },
+  { scene: 'files', theme: 'light', width: 1280, height: 800, name: 'files-light.png' },
+  { scene: 'files', theme: 'dark', width: 1280, height: 800, name: 'files-dark.png' },
+  { scene: 'files', theme: 'light', width: 1280, height: 800, name: 'files-expanded-light.png', script: 'scripts/r2-files-expand.json' },
+  { scene: 'files-search', theme: 'light', width: 1280, height: 800, name: 'files-search-light.png' },
+  { scene: 'files-search', theme: 'dark', width: 1280, height: 800, name: 'files-search-dark.png' },
+  { scene: 'files-preview', theme: 'light', width: 1280, height: 800, name: 'files-preview-light.png' },
+  { scene: 'files-preview', theme: 'light', width: 1280, height: 800, name: 'files-editor-dirty-light.png', script: 'scripts/r2c-files-dirty.json' },
+  { scene: 'files-preview', theme: 'light', width: 1280, height: 800, name: 'files-nav-collapsed-light.png', script: 'scripts/r2c2-files-nav-collapsed.json' },
+  { scene: 'files-preview', theme: 'light', width: 1280, height: 800, name: 'files-preview-code-light.png', script: 'scripts/r2c2-files-preview-toggle.json' },
+  { scene: 'files-markdown-preview', theme: 'light', width: 1280, height: 800, name: 'files-markdown-preview-light.png' },
+  { scene: 'files-image-preview', theme: 'light', width: 1280, height: 800, name: 'files-image-preview-light.png' },
+  { scene: 'files-outline', theme: 'light', width: 1280, height: 800, name: 'files-outline-light.png' },
+  { scene: 'files', theme: 'light', width: 1280, height: 800, name: 'files-operation-light.png', script: 'scripts/r2b-files-operation.json' },
+  { scene: 'changes', theme: 'light', width: 1280, height: 800, name: 'changes-light.png' },
+  { scene: 'changes', theme: 'dark', width: 1280, height: 800, name: 'changes-dark.png' },
+  { scene: 'changes-diff', theme: 'light', width: 1280, height: 800, name: 'changes-diff-light.png' },
+  { scene: 'changes-diff', theme: 'dark', width: 1280, height: 800, name: 'changes-diff-dark.png' },
+  { scene: 'changes-diff', theme: 'light', width: 1280, height: 800, name: 'changes-side-by-side-light.png', script: 'scripts/r3b-changes-side-by-side.json' },
+  { scene: 'changes-diff', theme: 'light', width: 1280, height: 800, name: 'changes-preview-light.png', script: 'scripts/r3b-changes-preview.json' },
+  { scene: 'changes-commit', theme: 'light', width: 1280, height: 800, name: 'changes-commit-light.png' },
+  { scene: 'changes-discard-file', theme: 'light', width: 1280, height: 800, name: 'changes-discard-file-light.png' },
+  { scene: 'terminal', theme: 'light', width: 1280, height: 800, name: 'terminal-light.png' },
+  { scene: 'terminal', theme: 'dark', width: 1280, height: 800, name: 'terminal-dark.png' },
+  { scene: 'terminal', theme: 'light', width: 1280, height: 800, name: 'terminal-groups-collapsed-light.png', script: 'scripts/r4b-terminal-groups-collapsed.json' },
+  { scene: 'center-terminal', theme: 'light', width: 1280, height: 800, name: 'center-terminal-light.png' },
+  { scene: 'center-terminal', theme: 'dark', width: 1280, height: 800, name: 'center-terminal-dark.png' },
   { scene: 'settings-general', theme: 'light', width: 1280, height: 800 },
   { scene: 'settings-general', theme: 'dark', width: 1280, height: 800 },
   { scene: 'settings-environment', theme: 'light', width: 1280, height: 800 },
@@ -78,7 +116,7 @@ export function run(argv = process.argv.slice(2)) {
   try {
     for (const testCase of goldenCases) {
       if (options.only && testCase.scene !== options.only) continue;
-      const name = `${testCase.scene}-${testCase.theme}.png`;
+      const name = testCase.name ?? `${testCase.scene}-${testCase.theme}.png`;
       const target = path.join(options.dir, name);
       const fresh = path.join(temp, name);
       const result = spawnSync(
@@ -89,6 +127,7 @@ export function run(argv = process.argv.slice(2)) {
           '--size', `${testCase.width}x${testCase.height}`,
           '--scale', '1',
           '--snap', fresh,
+          ...(testCase.script ? ['--script', path.join(ADLO_ROOT, testCase.script)] : []),
         ],
         { encoding: 'utf8', timeout: 180000 },
       );

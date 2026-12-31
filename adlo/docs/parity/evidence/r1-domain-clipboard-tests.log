@@ -1,0 +1,12 @@
+   Compiling adlo-domain v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\crates\adlo-domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.95s
+     Running unittests src\lib.rs (target\debug\deps\adlo_domain-5687af072dc4dde8.exe)
+
+running 4 tests
+test clipboard::tests::retention_and_paging_constants_match_the_legacy_ui ... ok
+test clipboard::tests::duplicate_window_and_edit_rules_are_explicit ... ok
+test clipboard::tests::kind_counts_keep_the_legacy_order ... ok
+test clipboard::tests::filters_by_kind_and_legacy_search_options ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
+

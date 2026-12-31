@@ -74,6 +74,14 @@ pub fn bootstrap(state: &mut AppState) {
         {
             let connected = transport::probe_events(&base);
             let _ = update(state, Action::WsConnected(connected));
+            execute_blocking(
+                state,
+                vec![
+                    Effect::FetchClipboard { silent: false },
+                    Effect::FetchSysmon,
+                    Effect::FetchWorkspace,
+                ],
+            );
         }
     }
     start_event_stream(state);

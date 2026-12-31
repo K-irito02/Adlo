@@ -5,11 +5,12 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use adlo_protocol::{Preferences, WizardState};
+use adlo_protocol::{Preferences, UiState, WizardState};
 
 const PREFERENCES_FILE: &str = "preferences.json";
 const ENV_CONFIG_FILE: &str = "env-config.json";
 const WIZARD_FILE: &str = "wizard.json";
+const UI_STATE_FILE: &str = "ui-state.json";
 
 /// Saved custom source paths, keyed by dependency.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -27,7 +28,9 @@ struct WizardFile {
     dismissed: bool,
 }
 
-fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
+pub(crate) fn read_json<T: serde::de::DeserializeOwned + Default>(
+    path: &Path,
+) -> Result<T, String> {
     match fs::read_to_string(path) {
         Ok(text) => {
             serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))
@@ -37,7 +40,7 @@ fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> Result<T,
     }
 }
 
-fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {
+pub(crate) fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|error| format!("create {}: {error}", parent.display()))?;
@@ -91,6 +94,16 @@ pub fn save_wizard(data_dir: &Path, wizard: &WizardState) -> Result<(), String> 
             dismissed: wizard.dismissed,
         },
     )
+}
+
+/// Load persisted shell UI state; absent file means the fresh default.
+pub fn load_ui_state(data_dir: &Path) -> Result<UiState, String> {
+    read_json(&data_dir.join(UI_STATE_FILE))
+}
+
+/// Persist shell UI state inside the new data root.
+pub fn save_ui_state(data_dir: &Path, state: &UiState) -> Result<(), String> {
+    write_json(&data_dir.join(UI_STATE_FILE), state)
 }
 
 /// Ensure the data and log directories exist.
@@ -160,5 +173,21 @@ mod tests {
                 dismissed: true
             }
         );
+    }
+
+    #[test]
+    fn ui_state_round_trip_inside_temp_data_root() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(load_ui_state(dir.path()).unwrap(), UiState::default());
+        let state = UiState {
+            revision: 7,
+            shell: Some(serde_json::json!({
+                "leftCollapsed": true,
+                "centerTabs": [{"id": "center-1", "kind": "launcher"}]
+            })),
+        };
+        save_ui_state(dir.path(), &state).unwrap();
+        assert_eq!(load_ui_state(dir.path()).unwrap(), state);
+        assert!(dir.path().join("ui-state.json").is_file());
     }
 }

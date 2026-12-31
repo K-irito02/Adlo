@@ -164,6 +164,497 @@ pub struct PreferencesPatch {
     pub reset: Option<bool>,
 }
 
+/// Server-owned shell UI state. `shell` is an opaque JSON snapshot produced by
+/// the Rune shell (`ShellSnapshot`); `revision` lets concurrent saves from
+/// worker threads be ordered without an older write winning.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiState {
+    #[serde(default)]
+    pub revision: u64,
+    #[serde(default)]
+    pub shell: Option<serde_json::Value>,
+}
+
+/// Clipboard payload type. The wire values match the legacy history schema.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClipboardKind {
+    Text,
+    Image,
+    Html,
+    Rtf,
+}
+
+impl ClipboardKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Image => "image",
+            Self::Html => "html",
+            Self::Rtf => "rtf",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "text" => Some(Self::Text),
+            "image" => Some(Self::Image),
+            "html" => Some(Self::Html),
+            "rtf" => Some(Self::Rtf),
+            _ => None,
+        }
+    }
+}
+
+/// Public clipboard history entry. Stored asset paths stay server-side; clients
+/// address images/rich sidecars through the id-based asset routes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardItem {
+    pub id: String,
+    pub kind: ClipboardKind,
+    #[serde(default)]
+    pub content: Option<String>,
+    #[serde(default)]
+    pub digest: Option<String>,
+    #[serde(default)]
+    pub image_width: Option<u32>,
+    #[serde(default)]
+    pub image_height: Option<u32>,
+    #[serde(default)]
+    pub image_bytes: Option<u64>,
+    #[serde(default)]
+    pub source_app: Option<String>,
+    pub created_at: i64,
+}
+
+/// Query for `GET /api/v1/clipboard/list`. Search flags mirror the legacy
+/// search panel: case-insensitive by default, escaped literal unless
+/// `useRegex`, optional whole-word boundaries; invalid regex yields no matches.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardListQuery {
+    #[serde(default)]
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub offset: Option<usize>,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub query: Option<String>,
+    #[serde(default)]
+    pub match_case: Option<bool>,
+    #[serde(default)]
+    pub whole_word: Option<bool>,
+    #[serde(default)]
+    pub use_regex: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardListResponse {
+    pub items: Vec<ClipboardItem>,
+    pub total: usize,
+    pub limit: usize,
+    pub offset: usize,
+    pub has_more: bool,
+    pub kind_counts: BTreeMap<String, usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardIdRequest {
+    pub id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardUpdateRequest {
+    pub id: String,
+    pub content: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClipboardChangeOperation {
+    Added,
+    Updated,
+    Removed,
+    Cleared,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardChanged {
+    pub operation: ClipboardChangeOperation,
+    #[serde(default)]
+    pub item_id: Option<String>,
+}
+
+/// Disk/network stat row for the system monitor.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskStat {
+    pub mount: String,
+    pub total: u64,
+    pub available: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetStat {
+    pub name: String,
+    pub rx_bps: u64,
+    pub tx_bps: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessStat {
+    pub pid: u32,
+    pub name: String,
+    pub cpu_usage: f32,
+    pub memory: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemSnapshot {
+    pub cpu_total: f32,
+    pub cpu_per_core: Vec<f32>,
+    pub memory_used: u64,
+    pub memory_total: u64,
+    pub swap_used: u64,
+    pub swap_total: u64,
+    pub disks: Vec<DiskStat>,
+    pub networks: Vec<NetStat>,
+    pub processes: Vec<ProcessStat>,
+    pub uptime_secs: u64,
+}
+
+/// Persisted workspace identity returned by the workspace endpoints.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceMeta {
+    pub id: String,
+    pub path: String,
+    pub root_path: String,
+    pub name: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub last_opened_at: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspacePathRequest {
+    pub workspace_path: String,
+    #[serde(default)]
+    pub create: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceTreeNode {
+    pub path: String,
+    pub name: String,
+    pub kind: String,
+    #[serde(default)]
+    pub children: Vec<WorkspaceTreeNode>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceTreeQuery {
+    #[serde(default)]
+    pub workspace_path: Option<String>,
+    #[serde(default)]
+    pub relative_path: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceMediaQuery {
+    pub relative_path: String,
+    #[serde(default)]
+    pub workspace_path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceTreeResponse {
+    pub root: String,
+    pub relative_path: String,
+    pub children: Vec<WorkspaceTreeNode>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFileDocument {
+    pub path: String,
+    pub content: String,
+    pub last_modified_at: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceEntryRequest {
+    pub relative_path: String,
+    #[serde(default)]
+    pub workspace_path: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceCreateFileRequest {
+    pub relative_path: String,
+    #[serde(default)]
+    pub content: Option<String>,
+    #[serde(default)]
+    pub workspace_path: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceUpdateFileRequest {
+    pub relative_path: String,
+    pub content: String,
+    #[serde(default)]
+    pub expected_modified_at: Option<i64>,
+    #[serde(default)]
+    pub workspace_path: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceRenameRequest {
+    pub relative_path: String,
+    pub new_name: String,
+    #[serde(default)]
+    pub workspace_path: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspacePathPairRequest {
+    pub relative_path: String,
+    pub new_path: String,
+    #[serde(default)]
+    pub workspace_path: Option<String>,
+    /// Optional destination workspace for cross-workspace copy/move. When
+    /// absent, source and destination share `workspace_path`.
+    #[serde(default)]
+    pub target_workspace_path: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFileSearchRequest {
+    pub query: String,
+    #[serde(default)]
+    pub excluded_paths: Vec<String>,
+    #[serde(default)]
+    pub match_case: bool,
+    #[serde(default)]
+    pub whole_word: bool,
+    #[serde(default)]
+    pub use_regex: bool,
+    #[serde(default)]
+    pub offset: Option<usize>,
+    #[serde(default)]
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub workspace_path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFileNameHit {
+    pub path: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFileNameSearchResponse {
+    pub hits: Vec<WorkspaceFileNameHit>,
+    pub has_more: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceSearchHit {
+    pub path: String,
+    pub line: usize,
+    pub preview: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceSearchResponse {
+    pub hits: Vec<WorkspaceSearchHit>,
+    pub has_more: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceOutlineItem {
+    pub id: String,
+    pub label: String,
+    pub kind: String,
+    pub line: usize,
+}
+
+/// Git status snapshot for one workspace (camelCase over HTTP). Non-repository
+/// workspaces are a valid snapshot with `is_repo = false`; command failures
+/// are returned as errors instead of an empty "clean" snapshot.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitSnapshot {
+    pub is_repo: bool,
+    pub branch: Option<String>,
+    pub head: Option<String>,
+    pub ahead: Option<i32>,
+    pub behind: Option<i32>,
+    pub staged: Vec<String>,
+    pub unstaged: Vec<String>,
+    pub untracked: Vec<String>,
+    pub conflicts: Vec<String>,
+    pub captured_at: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceGitRequest {
+    #[serde(default)]
+    pub workspace_path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceGitInitRequest {
+    pub workspace_path: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceGitFileRequest {
+    pub relative_path: String,
+    #[serde(default)]
+    pub workspace_path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceGitRepoRequest {
+    pub workspace_path: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceGitCommitRequest {
+    pub workspace_path: String,
+    pub message: String,
+    #[serde(default)]
+    pub stage_all: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceChangeKind {
+    Added,
+    Modified,
+    Deleted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceChangeStatus {
+    Staged,
+    Modified,
+    Untracked,
+    Conflicted,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceChangePreview {
+    pub path: String,
+    pub change_kind: WorkspaceChangeKind,
+    pub status: WorkspaceChangeStatus,
+    pub base_exists: bool,
+    pub current_exists: bool,
+    pub base_content: String,
+    pub current_content: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalCreateRequest {
+    #[serde(default)]
+    pub shell: Option<String>,
+    #[serde(default)]
+    pub cwd: Option<String>,
+    #[serde(default)]
+    pub cols: Option<u16>,
+    #[serde(default)]
+    pub rows: Option<u16>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalSessionInfo {
+    pub session_id: String,
+    pub shell: String,
+    pub cwd: String,
+    pub cols: u16,
+    pub rows: u16,
+    pub running: bool,
+    pub exit_code: Option<i32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalInputRequest {
+    pub session_id: String,
+    pub data: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalResizeRequest {
+    pub session_id: String,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalSessionRequest {
+    pub session_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalSnapshotQuery {
+    pub session_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalSnapshot {
+    pub session_id: String,
+    pub revision: u64,
+    pub running: bool,
+    pub exit_code: Option<i32>,
+    pub cols: u16,
+    pub rows: u16,
+    pub lines: Vec<String>,
+    pub cursor_row: u16,
+    pub cursor_col: u16,
+}
+
 /// Response of `GET /api/v1/health`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -187,6 +678,7 @@ pub enum ErrorCode {
     UnsupportedSource,
     InvalidPath,
     TaskConflict,
+    Conflict,
 }
 
 impl ErrorCode {
@@ -201,6 +693,7 @@ impl ErrorCode {
             Self::UnsupportedSource => "unsupported_source",
             Self::InvalidPath => "invalid_path",
             Self::TaskConflict => "task_conflict",
+            Self::Conflict => "conflict",
         }
     }
 
@@ -212,7 +705,7 @@ impl ErrorCode {
             | Self::UnsupportedSource
             | Self::InvalidPath => 400,
             Self::NotFound => 404,
-            Self::TaskConflict => 409,
+            Self::TaskConflict | Self::Conflict => 409,
             Self::Internal => 500,
             Self::Unavailable => 503,
         }

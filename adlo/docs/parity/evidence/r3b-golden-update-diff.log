@@ -1,0 +1,5 @@
+UPDATED changes-diff-light.png sha256=4d1928c80aeff97832a96796830bdae624549de11217d9e7dce5a8b88b43d892
+UPDATED changes-diff-dark.png sha256=21ab5d95235dc80ec71d2bc34942510356f1e5c38d0a04f48225e63f54044a18
+UPDATED changes-side-by-side-light.png sha256=c5f51b91b5bbd04ffa7a492effd22cc7532e5433f7d81a58ca43a378517df1d3
+UPDATED changes-preview-light.png sha256=6b933c6233b75e4e8585e260f6b2fa97d41a42adae04a2312ea38c3f1d11961f
+golden update complete. Visual changes need an explanation in adlo/docs/parity/feature-ledger.md.

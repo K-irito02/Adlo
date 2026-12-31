@@ -1,0 +1,50 @@
+    Updating crates.io index
+     Locking 13 packages to highest compatible versions
+      Adding bitflags v1.3.2
+      Adding filetime v0.2.30
+      Adding fsevent-sys v4.1.0
+      Adding inotify v0.10.2
+      Adding inotify-sys v0.1.8
+      Adding instant v0.1.13
+      Adding kqueue v1.2.1
+      Adding kqueue-sys v1.1.2
+      Adding notify v7.0.0 (available: v9.0.1)
+      Adding notify-types v1.0.1
+      Adding same-file v1.0.6
+      Adding walkdir v2.5.1
+      Adding winapi-util v0.1.11
+ Downloading crates ...
+  Downloaded walkdir v2.5.1
+  Downloaded filetime v0.2.30
+    Checking windows-sys v0.61.2
+   Compiling windows_x86_64_msvc v0.52.6
+   Compiling filetime v0.2.30
+    Checking instant v0.1.13
+    Checking adlo-protocol v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\crates\adlo-protocol)
+    Checking notify-types v1.0.1
+    Checking windows-targets v0.52.6
+    Checking windows-sys v0.52.0
+    Checking adlo-domain v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\crates\adlo-domain)
+    Checking mio v1.2.6
+    Checking socket2 v0.6.7
+    Checking winapi-util v0.1.11
+    Checking rustls-platform-verifier v0.7.1
+    Checking tempfile v3.27.0
+    Checking same-file v1.0.6
+    Checking walkdir v2.5.1
+    Checking tokio v1.55.1
+    Checking notify v7.0.0
+    Checking adlo-adapters v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\crates\adlo-adapters)
+    Checking hyper v1.13.1
+    Checking tower v0.5.3
+    Checking tokio-util v0.7.20
+    Checking tokio-rustls v0.26.6
+    Checking tokio-tungstenite v0.24.0
+    Checking async-compression v0.4.57
+    Checking tower-http v0.7.1
+    Checking hyper-util v0.1.23
+    Checking hyper-rustls v0.27.11
+    Checking axum v0.7.9
+    Checking reqwest v0.13.6
+    Checking adlo-server v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\crates\adlo-server)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 20.50s

@@ -1,0 +1,26 @@
+{
+  "revision": 2,
+  "shell": {
+    "activeTool": "changes",
+    "centerActiveTabId": "center-9",
+    "centerTabs": [
+      {
+        "id": "center-9",
+        "kind": "launcher",
+        "refId": null
+      }
+    ],
+    "leftCollapsed": true,
+    "leftWidth": 200.0,
+    "nextCenterTab": 10,
+    "rightCollapsed": false,
+    "rightMaximized": false,
+    "rightWidth": 420.0,
+    "settingsGroup": "general",
+    "settingsNavCollapsed": false,
+    "toolbarCollapsed": {
+      "changes": true,
+      "files": true
+    }
+  }
+}

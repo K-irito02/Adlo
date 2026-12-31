@@ -1,0 +1,11 @@
+   Compiling adlo-protocol v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\crates\adlo-protocol)
+   Compiling adlo-domain v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\crates\adlo-domain)
+   Compiling adlo-adapters v0.1.0 (E:\AI-DIGITAL-LIFE\SourceWorkspace-worktrees\slot-1\adlo\crates\adlo-adapters)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.93s
+     Running unittests src\lib.rs (target\debug\deps\adlo_adapters-b60f389468630c44.exe)
+
+running 1 test
+test workspace_files::tests::text_file_ops_search_outline_and_conflict_round_trip ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.03s
+

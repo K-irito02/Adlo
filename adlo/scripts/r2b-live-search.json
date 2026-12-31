@@ -1,0 +1,1 @@
+{"events":[{"t":0.1,"type":"tap","key":"files-search-toggle"},{"t":0.2,"type":"tap","key":"files-search-input"},{"t":0.3,"type":"type","text":"main","every":0.01},{"t":0.5,"type":"tap","key":"files-search-submit"},{"t":0.6,"type":"wait","key":"files-search-hit-0","wait_s":4.0},{"t":0.8,"type":"mark","name":"end"}]}

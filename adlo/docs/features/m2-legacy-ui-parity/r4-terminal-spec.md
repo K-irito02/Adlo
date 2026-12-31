@@ -1,0 +1,49 @@
+# R4 终端与中心终端规格
+
+## 目标
+
+把右侧 Terminal 占位替换为真实 PTY 终端，并逐步对齐旧版终端面板与中心终端：真实 shell 会话、输入输出、窗口尺寸、profile/工作区选择、多标签与分屏、中心终端宿主、主题与可见性，以及旧版 CDP/截图/golden/契约证据。
+
+## 旧版参考（只读）
+
+- `frontend/src/app/features/terminal/`：`TerminalPanel.tsx`、`terminalPtyRuntime.ts`、`terminalSessionRegistry.ts`、`TerminalShellSelector.tsx`、`TerminalTabBar.tsx` 与 `renderer/`。
+- `frontend/src/app/features/workspace-terminal/`：按工作区的终端树、菜单与标签。
+- `frontend/src/shared/ipc/pty.ts`、`pty-ws.ts`、`terminal-protocol.ts`：`create/input/key/mouse/focus/paste/resize/theme/search/scroll/visibility/kill` 与渲染帧协议。
+- 旧 Rust：`crates/pty`、`crates/server/src/pty_ws.rs`、`terminal_engine.rs`。新实现只按协议/行为重写，不复用整段旧代码。
+
+## 切片与工单
+
+### R4a 真实 PTY 与右侧单终端（`issues/17`，已完成）
+
+- `adlo-adapters::pty`：基于缓存的 `rust-pty 0.6`（Windows ConPTY / Unix PTY）实现会话管理器；固定 shell profile（`powershell`/`pwsh`/`cmd`/`bash`/`sh`），会话 ID、真实输入、resize、kill、list 与屏幕快照。
+- 内置有界 VT 屏幕子集：UTF-8 增量解码、光标移动、换行/回车/制表、滚动、清屏/清行、插入删除行列、私有模式 1049 清屏；暂不保留滚动历史、颜色/SGR 样式、鼠标/选区/搜索/图片。
+- 服务端 HTTP：`POST /api/v1/pty/create`、`/input`、`/resize`、`/kill`，`GET /api/v1/pty/list`、`/snapshot?sessionId=`；会话由服务端全局管理器持有，错误显式返回（不支持 profile/不存在会话等）。
+- Rune `features/terminal`：会话状态、输入框、Enter/发送、结束/新建、离线/启动中/已退出/错误态；终端工具激活时自动创建一次会话，150ms 轮询快照，失焦/隐藏时暂停轮询；不伪造终端输出。
+- 证据：真实 PTY 适配器测试（echo 输入/输出、resize、kill）、真实服务端契约、Rune reducer/场景测试、`terminal-{light,dark}.png`（golden 47）与真实 `r4a-terminal-live.*`（PowerShell 命令输出 `adlo-rune-pty-ok`）。
+- 明确限制：单会话、无旧版左侧终端目录/多标签/分屏、无中心终端、无 profile 选择器、无动态几何 resize 同步、无完整 VT 渲染/scrollback/复制粘贴/搜索/主题/WSL/会话重启恢复；由 R4b（`issues/18`）继续。
+
+### R4b 多标签/分屏、profile/工作区与中心终端（`issues/18`，当前前沿）
+
+- 共享 PTY 会话注册表：右面板与中心终端共享同一真实会话，切换工具/隐藏面板不销毁会话；多标签、分屏、焦点与尺寸同步。
+- 旧版终端目录导航器（每工作区/独立终端）与 profile/workspace 选择器；入口页“打开终端”切换到真实终端标签。
+- 中心终端中心标签宿主；动态 resize（按面板/分屏几何计算 cols/rows）；复制粘贴、搜索、主题、滚动历史与更完整 VT 渲染（颜色/选区/鼠标/图片/WebGL 或等效原生渲染）。
+- 旧版 TerminalPanel CDP 基线采集与对齐；场景/golden/契约/真实端到端证据。
+- 已交付首段：入口页“打开终端”启用，launcher 转中心终端标签；中心终端与右面板共享同一真实 PTY 会话/快照/输入；新增 `center-terminal` 场景与亮暗 golden（总计 49），真实端到端 `r4b-center-terminal-live.*` 通过；其余多标签/分屏/目录/profile/动态 resize/完整 VT/旧版基线仍在进行。
+- 已交付多标签：Rune `TerminalUiState.sessions/snapshots/active_session_id` 支持多个真实 PTY（新建标签、切换保留屏幕、关闭标签触发结束并回退活动标签），中心终端共享当前活动会话；调度器轮询全部运行中会话。`terminal` 场景以双会话目录展示多标签，`center-terminal` 标题栏显示活动会话名，四张相关 golden 刷新（总计仍 49）；真实端到端 `r4b-terminal-tabs-live.*` 验证两个服务端会话独立输出，`r4b-terminal-close-live.*` 验证关闭标签结束对应 PTY；Rune 75 项测试通过。剩余分屏、标签重命名/批量关闭、目录/profile、动态 resize、完整 VT 与旧版基线。
+- 已交付旧版基线：R4b 采集 `docs/parity/oracle/terminal-old-{light,dark}.png`/`terminal-old-styles-{light,dark}.json`/`terminal-old-layout.json` 与 `center-terminal-old-*`，旧实例 localStorage 已还原并停止。实测右终端 41.3125px 上下文、180px 终端目录、28px 目录行、200px 终端主管与 Shell/工作区选择、均分/自由、自动布局、增加终端、自定义布局、更多等控件；中心终端 31px 工具条、720px 画布和创建前选择卡。该基线随后驱动了右侧目录/工具栏与中心 31px 工具条对齐；中心创建前选择卡/独立中心标签等仍待后续。
+- 已交付布局对齐段：右侧 41px 上下文工具条 + 180px 终端目录（34/33px 上下文头、24px 工作区组头、28px 会话行、按工作区/默认目录分组）；Shell/工作区选择器与浮层菜单驱动真实新建会话的 `shell`/`cwd`（Windows powershell/cmd，非 Windows bash/sh）；目录支持整体折叠、会话切换/关闭与清空全部会话。中心改为 31px 工具条、无目录、标题栏显示活动会话名；未实现的分屏/自动布局/增加终端/自定义布局/更多/最大化均禁用并给出后续切片原因。Rune 75→78 项测试、49 张 golden（刷新四张）与真实 `cmd` 选择器端到端通过；中心创建前选择卡、独立中心标签、pwsh/WSL 检测与分屏等仍待后续（偏好随后续持久化段完成）。
+- 已交付目录分组交互：`collapsed_groups` 支持分组展开/折叠，组头保留计数与“在此新建终端”按钮；默认目录组新建发送独立 `cwd: None` 的真实 PTY，工作区组新建使用该工作区 `root_path` 并更新绑定的工作区偏好，新会话自动展开所在组。新增折叠态 golden `terminal-groups-collapsed-light.png`（49→50），Rune 78→79 项测试；真实端到端 `r4b-terminal-default-directory-live.*` 验证默认组折叠后点击 + 自动展开并创建第二个默认目录会话、输出 `adlo-default-dir-ok`。
+- 已交付终端偏好持久化：`TerminalPreferences` 写入 `UiState.shell.terminal`，保存 `preferredShell`、`preferredWorkspace`、`navigatorCollapsed` 与 `collapsedGroups`；选择/折叠动作发出 `PersistUiState`，Bootstrap 恢复 Shell 后校验平台 Shell 列表并应用终端偏好。真实 PTY 会话/屏幕不跨重启恢复，不伪造会话。Rune 79→80 项测试、golden 保持 50；删除旧 `adlo/target` 约 178,957 MB 后从零全量构建 4m27s，重建后 target 约 12,596 MB、E 盘剩余 171.35 GB，全量 check 通过（`r4b-clean-check.log`）。
+
+## 状态与边界
+
+- 会话归 `adlo-adapters::pty`/`adlo-server` 拥有；Rune 只保存 UI 状态（会话列表、按会话快照、活动会话、输入/错误与新建偏好），新建偏好通过 `UiState.shell.terminal` 持久化但不持久化真实会话，不本地模拟 PTY。`wasm` 端无原生 PTY 时明确离线/不可用。
+- 终端工具与 Files/Changes/Settings 一样由右侧单工具宿主承载；后续中心终端复用共享注册表，不建立第二套 PTY。
+- 禁止自动执行外部/网络命令；PTY 只运行用户在当前工作目录/默认 shell 中显式输入的会话，测试使用临时/受控命令并及时 kill。
+
+## 测试与证据
+
+- 适配器：VT 子集解析、真实 PTY echo/resize/kill、无效 profile/不存在会话。
+- 服务端契约：真实 `adlo-server` 进程、真实 shell、输入→快照轮询→resize→list→kill；无伪造成功。
+- Rune：reducer/Effect 状态机、输入失败恢复、忙碌/结束/新建/清空、Shell 与工作区偏好、目录折叠、UI 状态持久化/恢复、场景 smoke 与亮暗 golden；真实端到端脚本验证实际 PTY 输出。
+- 旧版基线：R4b 已采集 TerminalPanel/中心终端 CDP 亮暗截图、computed style 与 DOM 几何，见 `docs/parity/oracle/README.md`；新版已按基线实现右侧终端目录/上下文工具条/Shell 与工作区选择、分组折叠/组内新建、偏好持久化及中心 31px 工具条，但中心创建前选择卡、独立中心标签、profile 检测/可用 Shell 动态菜单等仍未对齐，不声称已收口。

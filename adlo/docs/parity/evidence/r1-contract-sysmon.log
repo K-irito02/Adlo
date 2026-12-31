@@ -1,0 +1,8 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.46s
+     Running tests\contract.rs (target\debug\deps\contract-5f28452bdd909075.exe)
+
+running 1 test
+test sysmon_snapshot_returns_real_cpu_memory_disk_network_process_data ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 2.99s
+

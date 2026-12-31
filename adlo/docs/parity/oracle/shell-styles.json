@@ -1,0 +1,297 @@
+{
+  "viewport": [
+    1280,
+    800
+  ],
+  "theme": "dark",
+  "body": {
+    "className": "adl-shell__body",
+    "rect": {
+      "x": 0,
+      "y": 36,
+      "width": 1280,
+      "height": 764,
+      "top": 36,
+      "right": 1280,
+      "bottom": 800,
+      "left": 0
+    },
+    "columns": "180px 720px 380px"
+  },
+  "titlebar": {
+    "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 36,
+      "top": 0,
+      "right": 1280,
+      "bottom": 36,
+      "left": 0
+    },
+    "height": "36px",
+    "background": "rgb(20, 20, 20)",
+    "borderBottom": "1px solid rgba(255, 255, 255, 0.08)"
+  },
+  "titlebarLeft": {
+    "x": 0,
+    "y": 0,
+    "width": 40,
+    "height": 35,
+    "top": 0,
+    "right": 40,
+    "bottom": 35,
+    "left": 0
+  },
+  "titlebarRight": {
+    "x": 988,
+    "y": 0,
+    "width": 292,
+    "height": 35,
+    "top": 0,
+    "right": 1280,
+    "bottom": 35,
+    "left": 988
+  },
+  "dragLane": {
+    "x": 964,
+    "y": 0,
+    "width": 24,
+    "height": 35,
+    "top": 0,
+    "right": 988,
+    "bottom": 35,
+    "left": 964
+  },
+  "centerTabStrip": {
+    "rect": {
+      "x": 40,
+      "y": 0,
+      "width": 924,
+      "height": 35,
+      "top": 0,
+      "right": 964,
+      "bottom": 35,
+      "left": 40
+    },
+    "scroll": {
+      "x": 40,
+      "y": 0,
+      "width": 924,
+      "height": 35,
+      "top": 0,
+      "right": 964,
+      "bottom": 35,
+      "left": 40
+    },
+    "tab": {
+      "x": 44,
+      "y": 4.5,
+      "width": 180,
+      "height": 26,
+      "top": 4.5,
+      "right": 224,
+      "bottom": 30.5,
+      "left": 44
+    },
+    "tabLabel": "新建入口页",
+    "add": {
+      "x": 236,
+      "y": 6.5,
+      "width": 22,
+      "height": 22,
+      "top": 6.5,
+      "right": 258,
+      "bottom": 28.5,
+      "left": 236
+    }
+  },
+  "leftbar": {
+    "rect": {
+      "x": 0,
+      "y": 36,
+      "width": 180,
+      "height": 764,
+      "top": 36,
+      "right": 180,
+      "bottom": 800,
+      "left": 0
+    },
+    "width": "180px",
+    "background": "rgb(20, 20, 20)",
+    "borderRight": "1px solid rgba(255, 255, 255, 0.08)"
+  },
+  "center": {
+    "rect": {
+      "x": 180,
+      "y": 36,
+      "width": 720,
+      "height": 764,
+      "top": 36,
+      "right": 900,
+      "bottom": 800,
+      "left": 180
+    },
+    "background": "rgb(20, 20, 20)"
+  },
+  "rightpanel": {
+    "rect": {
+      "x": 900,
+      "y": 36,
+      "width": 380,
+      "height": 764,
+      "top": 36,
+      "right": 1280,
+      "bottom": 800,
+      "left": 900
+    },
+    "className": "adl-rightpanel",
+    "background": "rgb(20, 20, 20)",
+    "borderLeft": "3px solid rgba(0, 0, 0, 0)"
+  },
+  "toolswitcher": {
+    "rect": {
+      "x": 903,
+      "y": 36,
+      "width": 377,
+      "height": 31,
+      "top": 36,
+      "right": 1280,
+      "bottom": 67,
+      "left": 903
+    },
+    "height": "31px",
+    "borderBottom": "1px solid rgba(255, 255, 255, 0.08)",
+    "background": "rgb(20, 20, 20)"
+  },
+  "toolTabs": [
+    {
+      "label": "文件",
+      "selected": "true",
+      "rect": {
+        "x": 903,
+        "y": 36,
+        "width": 30,
+        "height": 30,
+        "top": 36,
+        "right": 933,
+        "bottom": 66,
+        "left": 903
+      }
+    },
+    {
+      "label": "变更",
+      "selected": "false",
+      "rect": {
+        "x": 933,
+        "y": 36,
+        "width": 30,
+        "height": 30,
+        "top": 36,
+        "right": 963,
+        "bottom": 66,
+        "left": 933
+      }
+    },
+    {
+      "label": "浏览器",
+      "selected": "false",
+      "rect": {
+        "x": 963,
+        "y": 36,
+        "width": 30,
+        "height": 30,
+        "top": 36,
+        "right": 993,
+        "bottom": 66,
+        "left": 963
+      }
+    },
+    {
+      "label": "终端",
+      "selected": "false",
+      "rect": {
+        "x": 993,
+        "y": 36,
+        "width": 30,
+        "height": 30,
+        "top": 36,
+        "right": 1023,
+        "bottom": 66,
+        "left": 993
+      }
+    },
+    {
+      "label": "插件",
+      "selected": "false",
+      "rect": {
+        "x": 1023,
+        "y": 36,
+        "width": 30,
+        "height": 30,
+        "top": 36,
+        "right": 1053,
+        "bottom": 66,
+        "left": 1023
+      }
+    },
+    {
+      "label": "设置",
+      "selected": "false",
+      "rect": {
+        "x": 1053,
+        "y": 36,
+        "width": 30,
+        "height": 30,
+        "top": 36,
+        "right": 1083,
+        "bottom": 66,
+        "left": 1053
+      }
+    }
+  ],
+  "sysmon": {
+    "rect": {
+      "x": 0,
+      "y": 727,
+      "width": 180,
+      "height": 73,
+      "top": 727,
+      "right": 180,
+      "bottom": 800,
+      "left": 0
+    },
+    "className": "adl-sysmon"
+  },
+  "leftHandle": {
+    "x": 173,
+    "y": 36,
+    "width": 8,
+    "height": 764,
+    "top": 36,
+    "right": 181,
+    "bottom": 800,
+    "left": 173
+  },
+  "rightHandle": {
+    "x": 900,
+    "y": 36,
+    "width": 3,
+    "height": 764,
+    "top": 36,
+    "right": 903,
+    "bottom": 800,
+    "left": 900
+  },
+  "vars": {
+    "--titlebar-height": "36px",
+    "--leftbar-width": "180px",
+    "--leftbar-min-width": "",
+    "--leftbar-max-width": "",
+    "--rightpanel-width": "380px",
+    "--bg": "#141414",
+    "--border-subtle": "rgba(255, 255, 255, 0.08)",
+    "--text-primary": "#d8d8d8",
+    "--accent": "#60a5fa"
+  }
+}
