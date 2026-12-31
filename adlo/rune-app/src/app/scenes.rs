@@ -543,6 +543,16 @@ pub fn scene_terminal_more_menu(state: &mut AppState) {
     state.terminal.more_menu_host = Some("terminal".into());
 }
 
+/// R4b tab context menu fixture: the first session's right-click menu is open.
+pub fn scene_terminal_tab_menu(state: &mut AppState) {
+    scene_terminal(state);
+    state.terminal.tab_menu = Some(crate::features::terminal::TerminalTabMenu {
+        session_id: "term-fixture".into(),
+        x: 912.0,
+        y: 200.0,
+    });
+}
+
 /// R4b inline rename fixture: the first session directory row is in edit mode.
 pub fn scene_terminal_rename(state: &mut AppState) {
     scene_terminal(state);

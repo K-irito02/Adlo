@@ -139,6 +139,12 @@ const SCENES = {
     'terminal-more-active-highlight', 'terminal-more-font-increase',
     'terminal-more-font-decrease', 'terminal-more-font-reset', 'terminal-more-kill',
   ],
+  'terminal-tab-menu': [
+    'shell-root', 'rightpanel', 'terminal-panel', 'terminal-toolbar', 'terminal-navigator',
+    'terminal-tabs', 'terminal-tab-0', 'terminal-tab-1', 'terminal-screen', 'terminal-input',
+    'terminal-tab-menu', 'terminal-tab-menu-scrim', 'terminal-tab-menu-rename',
+    'terminal-tab-menu-center', 'terminal-tab-menu-delete',
+  ],
   'terminal-rename': [
     'shell-root', 'rightpanel', 'terminal-panel', 'terminal-navigator',
     'terminal-tabs', 'terminal-tab-0', 'terminal-rename-input', 'terminal-tab-1',

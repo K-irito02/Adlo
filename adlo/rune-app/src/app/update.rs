@@ -21,7 +21,7 @@ use crate::features::files::{
 };
 use crate::features::terminal::{
     TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN,
-    TerminalResizePending, TerminalRestartPending,
+    TerminalResizePending, TerminalRestartPending, TerminalTabMenu,
 };
 use crate::i18n;
 
@@ -281,6 +281,12 @@ pub enum Action {
     TerminalToggleMoreMenu {
         prefix: String,
     },
+    TerminalOpenTabMenu {
+        session_id: String,
+        x: f32,
+        y: f32,
+    },
+    TerminalCloseTabMenu,
     TerminalTogglePaneBorders,
     TerminalToggleActiveHighlight,
     TerminalFontIncrease,
@@ -2590,23 +2596,45 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.navigator_collapsed = !state.terminal.navigator_collapsed;
             state.terminal.selector_menu_open = false;
             state.terminal.close_more_menu();
+            state.terminal.close_tab_menu();
             persist_ui(state)
         }
         Action::TerminalToggleSelectorMenu => {
             finish_terminal_rename(state, true);
             state.terminal.selector_menu_open = !state.terminal.selector_menu_open;
             state.terminal.close_more_menu();
+            state.terminal.close_tab_menu();
             Vec::new()
         }
         Action::TerminalToggleMoreMenu { prefix } => {
             finish_terminal_rename(state, true);
             state.terminal.selector_menu_open = false;
+            state.terminal.close_tab_menu();
             if state.terminal.more_menu_open_for(&prefix) {
                 state.terminal.close_more_menu();
             } else {
                 state.terminal.more_menu_open = true;
                 state.terminal.more_menu_host = Some(prefix);
             }
+            Vec::new()
+        }
+        Action::TerminalOpenTabMenu { session_id, x, y } => {
+            finish_terminal_rename(state, true);
+            if !state
+                .terminal
+                .sessions
+                .iter()
+                .any(|session| session.session_id == session_id)
+            {
+                return Vec::new();
+            }
+            state.terminal.selector_menu_open = false;
+            state.terminal.close_more_menu();
+            state.terminal.tab_menu = Some(TerminalTabMenu { session_id, x, y });
+            Vec::new()
+        }
+        Action::TerminalCloseTabMenu => {
+            state.terminal.close_tab_menu();
             Vec::new()
         }
         Action::TerminalTogglePaneBorders => {
@@ -2655,6 +2683,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 return Vec::new();
             };
             state.terminal.close_more_menu();
+            state.terminal.close_tab_menu();
             state.terminal.selector_menu_open = false;
             if state.base_url.is_none() {
                 state.terminal.error =
@@ -2741,6 +2770,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::TerminalCloseAll => {
             state.terminal.close_more_menu();
+            state.terminal.close_tab_menu();
             if state.terminal.sessions.is_empty() {
                 state.terminal.selector_menu_open = false;
                 return Vec::new();
@@ -2873,6 +2903,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.rename_input = rune::TextEdit::new(title);
             state.terminal.selector_menu_open = false;
             state.terminal.close_more_menu();
+            state.terminal.close_tab_menu();
             Vec::new()
         }
         Action::TerminalRenameSubmit => {
@@ -2901,6 +2932,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.next_poll_at = None;
             state.terminal.selector_menu_open = false;
             state.terminal.close_more_menu();
+            state.terminal.close_tab_menu();
             let needs_snapshot = !state.terminal.snapshots.contains_key(&session_id);
             state.terminal.loading = needs_snapshot;
             if let Some(active) = state.shell.center_active_tab_id.clone()
@@ -2979,6 +3011,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             state.terminal.selector_menu_open = false;
             state.terminal.close_more_menu();
+            state.terminal.close_tab_menu();
             state.terminal.loading = state.terminal.active_session().is_some()
                 && state.terminal.active_snapshot().is_none()
                 && state.terminal.running();

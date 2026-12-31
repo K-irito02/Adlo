@@ -192,6 +192,11 @@ stroke_icon!(
     r#"<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>"#
 );
 stroke_icon!(
+    ARROW_UP_LEFT,
+    "adlo-arrow-up-left",
+    r#"<path d="m17 17-10-10"/><path d="M7 17V7h10"/>"#
+);
+stroke_icon!(
     ARROW_RIGHT,
     "adlo-arrow-right",
     r#"<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>"#

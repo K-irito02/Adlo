@@ -739,6 +739,7 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             let close_id = session.session_id.clone();
             let rename_id = session.session_id.clone();
             let rename_button_id = session.session_id.clone();
+            let menu_id = session.session_id.clone();
             let rename_input_key = format!("{prefix}-rename-input");
             let rename_input_key_button = rename_input_key.clone();
             if terminal.renaming_session_id.as_deref() == Some(session.session_id.as_str()) {
@@ -861,6 +862,20 @@ fn navigator(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                         .on_press(move |s: &mut AppState| {
                             dispatch(s, Action::TerminalSelectSession(select_id.clone()));
                         })
+                        .on_secondary_press(
+                            move |s: &mut AppState,
+                                  press: rune::PointerPress,
+                                  _tx: &mut rune::Tx| {
+                                dispatch(
+                                    s,
+                                    Action::TerminalOpenTabMenu {
+                                        session_id: menu_id.clone(),
+                                        x: press.x,
+                                        y: press.y,
+                                    },
+                                );
+                            },
+                        )
                         .on_double_press(move |s: &mut AppState, tx: &mut rune::Tx| {
                             dispatch(s, Action::TerminalBeginRename(rename_id.clone()));
                             tx.focus(rename_input_key.clone(), true);
@@ -1110,6 +1125,123 @@ fn more_menu(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             Action::TerminalRestartSession,
         ));
     menu
+}
+
+#[allow(clippy::too_many_arguments)]
+fn tab_menu_item(
+    tokens: AdloTokens,
+    key: String,
+    label: String,
+    glyph: &'static rune::Icon,
+    enabled: bool,
+    help: Option<String>,
+    action: Action,
+    focus_input: Option<String>,
+    danger: bool,
+) -> El {
+    let color = if danger { tokens.danger } else { tokens.text };
+    let mut item = row()
+        .key(key)
+        .role("menuitem")
+        .label(label.clone())
+        .focusable(enabled)
+        .aria_disabled(!enabled)
+        .w_full()
+        .h(28.0)
+        .min_h(28.0)
+        .px(8.0)
+        .gap(8.0)
+        .items_center()
+        .radius(4.0)
+        .fill(rune::Color::TRANSPARENT)
+        .hover_fill(if danger {
+            tokens.danger_soft
+        } else {
+            tokens.hover
+        })
+        .press_fill(if danger {
+            tokens.danger_soft
+        } else {
+            tokens.pressed
+        })
+        .layer_opacity(if enabled { 1.0 } else { 0.5 })
+        .child(icon(glyph, 14.0).color(color))
+        .child(txt(label, color, 12.0, 400.0).grow(1.0).truncate());
+    if let Some(help) = help {
+        item = item.help(help);
+    }
+    if enabled {
+        item.on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+            dispatch(s, action.clone());
+            if let Some(input) = focus_input.clone() {
+                tx.focus(input.clone(), true);
+                tx.select_all_text(input);
+            }
+        })
+    } else {
+        item.aria_disabled_pressable(true)
+            .on_press(|_s: &mut AppState| {})
+    }
+}
+
+fn tab_menu(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
+    let language = state.language;
+    let Some(menu) = state.terminal.tab_menu.as_ref() else {
+        return col();
+    };
+    let rename_input = format!("{prefix}-rename-input");
+    let session_id = menu.session_id.clone();
+    col()
+        .key(format!("{prefix}-tab-menu"))
+        .role("menu")
+        .label(t(language, "terminal.moreActions").to_string())
+        .anchored_rect(
+            [menu.x, menu.y, 0.0, 0.0],
+            rune::Side::Bottom,
+            rune::Align::Start,
+            2.0,
+        )
+        .w(176.0)
+        .padding(4.0)
+        .gap(2.0)
+        .radius(6.0)
+        .fill(tokens.surface)
+        .border(1.0, tokens.border)
+        .shadow(10.0, 15.0, rune::Color::BLACK.alpha(0.35))
+        .child(tab_menu_item(
+            tokens,
+            format!("{prefix}-tab-menu-rename"),
+            t(language, "terminal.rename").to_string(),
+            &icons::EDIT,
+            true,
+            None,
+            Action::TerminalBeginRename(session_id.clone()),
+            Some(rename_input),
+            false,
+        ))
+        .child(tab_menu_item(
+            tokens,
+            format!("{prefix}-tab-menu-center"),
+            t(language, "terminal.centerTabShow").to_string(),
+            &icons::ARROW_UP_LEFT,
+            false,
+            Some(t(language, "terminal.centerPending").to_string()),
+            Action::TerminalCloseTabMenu,
+            None,
+            false,
+        ))
+        .child(row().w_full().h(1.0).my(4.0).fill(tokens.border_subtle))
+        .child(tab_menu_item(
+            tokens,
+            format!("{prefix}-tab-menu-delete"),
+            t(language, "terminal.delete").to_string(),
+            &icons::TRASH,
+            true,
+            None,
+            Action::TerminalCloseSession(session_id),
+            None,
+            true,
+        ))
 }
 
 fn selector_menu(state: &AppState, tokens: AdloTokens, prefix: &str, x: f32, y: f32) -> El {
@@ -1500,6 +1632,16 @@ pub fn view(state: &AppState, tokens: AdloTokens) -> El {
                 }),
         );
         root = root.child(more_menu(state, tokens, prefix));
+    }
+    if state.terminal.tab_menu.is_some() {
+        root = root.child(
+            el().key(format!("{prefix}-tab-menu-scrim"))
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .on_press(|s: &mut AppState| dispatch(s, Action::TerminalCloseTabMenu)),
+        );
+        root = root.child(tab_menu(state, tokens, prefix));
     }
     root
 }

@@ -80,6 +80,13 @@ pub struct TerminalRestartPending {
     pub title: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct TerminalTabMenu {
+    pub session_id: String,
+    pub x: f32,
+    pub y: f32,
+}
+
 #[derive(Default)]
 pub struct TerminalUiState {
     pub sessions: Vec<TerminalSessionInfo>,
@@ -98,6 +105,8 @@ pub struct TerminalUiState {
     pub selector_menu_open: bool,
     pub more_menu_open: bool,
     pub more_menu_host: Option<String>,
+    /// Legacy tab context menu anchored at the secondary-click position.
+    pub tab_menu: Option<TerminalTabMenu>,
     pub navigator_collapsed: bool,
     pub collapsed_groups: BTreeSet<String>,
     pub center_chooser_open: bool,
@@ -302,6 +311,10 @@ impl TerminalUiState {
         self.more_menu_host = None;
     }
 
+    pub fn close_tab_menu(&mut self) {
+        self.tab_menu = None;
+    }
+
     pub fn restore_preferences(&mut self, preferences: TerminalPreferences) {
         self.preferred_shell = preferences
             .preferred_shell
@@ -328,6 +341,7 @@ impl TerminalUiState {
         self.viewport_rect = None;
         self.resize_pending = None;
         self.close_more_menu();
+        self.close_tab_menu();
         self.restarting = None;
         self.discard_next_create = false;
         self.next_poll_at = None;

@@ -899,6 +899,12 @@ const ENTRIES: &[(&str, &str, &str)] = &[
     ("terminal.collapseGroup", "折叠分组", "Collapse group"),
     ("terminal.newInGroup", "在此新建终端", "New terminal here"),
     ("terminal.rename", "重命名", "Rename"),
+    ("terminal.delete", "删除", "Delete"),
+    (
+        "terminal.centerTabShow",
+        "在「中间区」显示",
+        "Show in middle area",
+    ),
     (
         "terminal.renameHint",
         "双击重命名",
@@ -945,6 +951,11 @@ const ENTRIES: &[(&str, &str, &str)] = &[
         "terminal.splitPending",
         "分屏布局将在后续切片接入",
         "Split panes arrive in a later slice",
+    ),
+    (
+        "terminal.centerPending",
+        "在「中间区」显示将在后续切片接入",
+        "Showing in the middle area arrives in a later slice",
     ),
     (
         "terminal.morePending",
