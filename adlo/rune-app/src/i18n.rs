@@ -893,6 +893,16 @@ const ENTRIES: &[(&str, &str, &str)] = &[
     ("terminal.expandGroup", "展开分组", "Expand group"),
     ("terminal.collapseGroup", "折叠分组", "Collapse group"),
     ("terminal.newInGroup", "在此新建终端", "New terminal here"),
+    (
+        "terminal.profilesEmpty",
+        "未检测到可用 Shell",
+        "No available shell detected",
+    ),
+    (
+        "terminal.profilesFallback",
+        "Shell 检测失败，显示平台默认列表",
+        "Shell detection failed; showing platform defaults",
+    ),
     ("terminal.layoutEqual", "均分", "Equal"),
     ("terminal.layoutFree", "自由", "Free"),
     ("terminal.autoLayout", "恢复自动布局", "Restore auto layout"),

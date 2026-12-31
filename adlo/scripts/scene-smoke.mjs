@@ -119,6 +119,12 @@ const SCENES = {
     'terminal-clear-all', 'terminal-screen', 'terminal-line-0', 'terminal-region-actions',
     'terminal-maximize', 'terminal-kill', 'terminal-input', 'terminal-send',
   ],
+  'terminal-profile-menu': [
+    'shell-root', 'rightpanel', 'terminal-panel', 'terminal-toolbar',
+    'terminal-shell-menu', 'terminal-shell-option-powershell',
+    'terminal-shell-option-pwsh', 'terminal-shell-option-cmd',
+    'terminal-workspace-option-0', 'terminal-workspace-option-1',
+  ],
   'center-terminal': [
     'center-pane', 'center-tab-center-terminal', 'center-terminal-panel',
     'center-terminal-toolbar', 'center-terminal-layout-toggle', 'center-terminal-layout-equal',

@@ -507,6 +507,29 @@ pub fn scene_terminal(state: &mut AppState) {
     state.terminal.auto_started = true;
 }
 
+/// R4b terminal profile menu fixture: detected shell list with the selector
+/// menu open. The scene stays offline; real detection is exercised live.
+pub fn scene_terminal_profile_menu(state: &mut AppState) {
+    scene_terminal(state);
+    if let Some(current) = state.files.current.clone() {
+        state.files.workspaces = vec![
+            current,
+            WorkspaceMeta {
+                id: "workspace-second".into(),
+                path: "E:/workspaces/second".into(),
+                root_path: "E:/workspaces/second".into(),
+                name: "second".into(),
+                created_at: 1,
+                updated_at: 1,
+                last_opened_at: 1,
+            },
+        ];
+    }
+    state.terminal.profiles_loaded = true;
+    state.terminal.available_profiles = vec!["powershell".into(), "pwsh".into(), "cmd".into()];
+    state.terminal.selector_menu_open = true;
+}
+
 /// R4b center-terminal fixture: right panel remains on Files while the active
 /// center tab hosts the same shared PTY fixture.
 pub fn scene_center_terminal(state: &mut AppState) {

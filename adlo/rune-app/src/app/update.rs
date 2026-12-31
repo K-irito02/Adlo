@@ -268,6 +268,9 @@ pub enum Action {
         generation: u64,
     },
     TerminalEnsureSession,
+    TerminalProfilesRequest,
+    TerminalProfilesLoaded(Vec<String>),
+    TerminalProfilesFailed(String),
     TerminalNewSession,
     TerminalToggleNavigator,
     TerminalToggleSelectorMenu,
@@ -373,6 +376,7 @@ pub enum Effect {
         action: GitAction,
         generation: u64,
     },
+    TerminalProfiles,
     TerminalCreate {
         shell: Option<String>,
         cwd: Option<String>,
@@ -2420,6 +2424,36 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 begin_terminal_create(state)
             }
         }
+        Action::TerminalProfilesRequest => {
+            if state.base_url.is_none()
+                || state.terminal.profiles_loaded
+                || state.terminal.profiles_loading
+            {
+                return Vec::new();
+            }
+            state.terminal.profiles_loading = true;
+            state.terminal.profiles_error = None;
+            vec![Effect::TerminalProfiles]
+        }
+        Action::TerminalProfilesLoaded(profiles) => {
+            let profiles: Vec<String> = profiles
+                .into_iter()
+                .filter(|profile| {
+                    crate::features::terminal::supported_shell_ids().contains(&profile.as_str())
+                })
+                .collect();
+            let reset = state.terminal.apply_detected_profiles(profiles);
+            if state.terminal.available_profiles.is_empty() {
+                state.terminal.profiles_error =
+                    Some(i18n::t(state.language, "terminal.profilesEmpty").to_string());
+            }
+            if reset { persist_ui(state) } else { Vec::new() }
+        }
+        Action::TerminalProfilesFailed(message) => {
+            state.terminal.profiles_loading = false;
+            state.terminal.profiles_error = Some(message);
+            Vec::new()
+        }
         Action::TerminalNewSession => {
             if state.terminal.creating {
                 return Vec::new();
@@ -2436,10 +2470,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             Vec::new()
         }
         Action::TerminalSelectPreferredShell(shell) => {
-            if !crate::features::terminal::shell_profiles()
-                .iter()
-                .any(|(id, _)| *id == shell)
-            {
+            if !state.terminal.profile_available(&shell) {
                 return Vec::new();
             }
             state.terminal.preferred_shell = Some(shell);

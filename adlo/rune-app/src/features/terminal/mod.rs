@@ -42,6 +42,10 @@ pub struct TerminalUiState {
     pub navigator_collapsed: bool,
     pub collapsed_groups: BTreeSet<String>,
     pub center_chooser_open: bool,
+    pub available_profiles: Vec<String>,
+    pub profiles_loaded: bool,
+    pub profiles_loading: bool,
+    pub profiles_error: Option<String>,
 }
 
 pub fn shell_display_name(shell: &str) -> String {
@@ -61,6 +65,10 @@ pub fn shell_profiles() -> &'static [(&'static str, &'static str)] {
     } else {
         &[("bash", "bash"), ("sh", "sh")]
     }
+}
+
+pub fn supported_shell_ids() -> &'static [&'static str] {
+    &["powershell", "pwsh", "cmd", "bash", "sh"]
 }
 
 impl TerminalUiState {
@@ -119,6 +127,48 @@ impl TerminalUiState {
             })
     }
 
+    pub fn profile_ids(&self) -> Vec<String> {
+        if self.profiles_loaded {
+            self.available_profiles.clone()
+        } else {
+            shell_profiles()
+                .iter()
+                .map(|(profile, _)| (*profile).to_string())
+                .collect()
+        }
+    }
+
+    pub fn profile_choices(&self) -> Vec<(String, String)> {
+        self.profile_ids()
+            .into_iter()
+            .map(|profile| {
+                let label = shell_display_name(&profile);
+                (profile, label)
+            })
+            .collect()
+    }
+
+    pub fn profile_available(&self, profile: &str) -> bool {
+        self.profile_ids()
+            .iter()
+            .any(|available| available == profile)
+    }
+
+    pub fn apply_detected_profiles(&mut self, profiles: Vec<String>) -> bool {
+        self.available_profiles = profiles;
+        self.profiles_loaded = true;
+        self.profiles_loading = false;
+        self.profiles_error = None;
+        let reset = self
+            .preferred_shell
+            .as_deref()
+            .is_some_and(|shell| !self.profile_available(shell));
+        if reset {
+            self.preferred_shell = None;
+        }
+        reset
+    }
+
     pub fn session_label(&self, session_id: &str) -> Option<String> {
         let index = self
             .sessions
@@ -151,11 +201,9 @@ impl TerminalUiState {
     }
 
     pub fn restore_preferences(&mut self, preferences: TerminalPreferences) {
-        self.preferred_shell = preferences.preferred_shell.filter(|shell| {
-            shell_profiles()
-                .iter()
-                .any(|(available, _)| *available == shell)
-        });
+        self.preferred_shell = preferences
+            .preferred_shell
+            .filter(|shell| supported_shell_ids().contains(&shell.as_str()));
         self.preferred_workspace = preferences.preferred_workspace;
         self.navigator_collapsed = preferences.navigator_collapsed;
         self.collapsed_groups = preferences.collapsed_groups.into_iter().collect();

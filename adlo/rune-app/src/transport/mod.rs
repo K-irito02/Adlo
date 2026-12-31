@@ -53,6 +53,7 @@ fn failure_action(effect: &Effect, message: String) -> Action {
             operation: action.clone(),
             generation: *generation,
         },
+        Effect::TerminalProfiles => Action::TerminalProfilesFailed(message),
         Effect::TerminalCreate { .. } => Action::TerminalCreateFailed(message),
         Effect::TerminalInput { .. } => Action::TerminalInputFailed(message),
         Effect::TerminalSnapshot { .. } => Action::TerminalSnapshotFailed(message),
@@ -683,6 +684,10 @@ mod native {
                     operation: action.clone(),
                     generation: *generation,
                 }])
+            }
+            Effect::TerminalProfiles => {
+                let profiles: Vec<String> = get(base, "/pty/profiles")?;
+                Ok(vec![Action::TerminalProfilesLoaded(profiles)])
             }
             Effect::TerminalCreate {
                 shell,

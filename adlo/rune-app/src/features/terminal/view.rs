@@ -14,7 +14,7 @@ use crate::i18n::t;
 use crate::icons;
 use crate::kit::widgets::{hint, txt};
 
-use super::{shell_display_name, shell_profiles};
+use super::shell_display_name;
 
 fn terminal_button(
     tokens: AdloTokens,
@@ -842,14 +842,23 @@ fn selector_menu(state: &AppState, tokens: AdloTokens, prefix: &str, x: f32, y: 
             11.0,
             600.0,
         ));
-    for &(profile, label) in shell_profiles() {
+    if let Some(error) = &state.terminal.profiles_error {
+        let message =
+            if state.terminal.profiles_loaded && state.terminal.available_profiles.is_empty() {
+                error.clone()
+            } else {
+                format!("{}: {error}", t(language, "terminal.profilesFallback"))
+            };
+        menu = menu.child(row().w_full().px(8.0).py(4.0).child(hint(tokens, message)));
+    }
+    for (profile, label) in state.terminal.profile_choices() {
         let selected = profile == selected_shell;
-        let profile_id = profile.to_string();
+        let profile_id = profile.clone();
         menu = menu.child(
             row()
                 .key(format!("{prefix}-shell-option-{profile}"))
                 .role("menuitem")
-                .label(label.to_string())
+                .label(label.clone())
                 .focusable(true)
                 .w_full()
                 .h(28.0)
@@ -865,7 +874,7 @@ fn selector_menu(state: &AppState, tokens: AdloTokens, prefix: &str, x: f32, y: 
                 })
                 .hover_fill(tokens.hover)
                 .child(txt(
-                    label,
+                    label.clone(),
                     tokens.text,
                     12.0,
                     if selected { 600.0 } else { 400.0 },

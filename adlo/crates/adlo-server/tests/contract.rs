@@ -996,6 +996,33 @@ async fn terminal_pty_create_input_resize_snapshot_kill_work_against_real_proces
 }
 
 #[tokio::test]
+async fn terminal_pty_profiles_endpoint_reports_available_shells() {
+    let temp = tempfile::tempdir().unwrap();
+    let client = Client::new();
+    let server = spawn_server(&temp.path().join("data"), vec![]);
+    let api = format!("{}/api/v1/pty", server.base);
+    let (status, profiles) = get_json(&client, &format!("{api}/profiles")).await;
+    assert_eq!(status, 200);
+    let list = profiles
+        .as_array()
+        .expect("profiles response must be an array")
+        .iter()
+        .map(|value| value.as_str().expect("profile id must be a string"))
+        .collect::<Vec<_>>();
+    assert!(!list.is_empty(), "no shell profile detected");
+    for profile in &list {
+        assert!(
+            ["powershell", "pwsh", "cmd", "bash", "sh"].contains(profile),
+            "unexpected profile advertised: {profile}"
+        );
+    }
+    #[cfg(windows)]
+    assert!(list.contains(&"cmd"), "cmd.exe must be detected on Windows");
+    #[cfg(not(windows))]
+    assert!(list.contains(&"sh"), "sh must be detected on Unix");
+}
+
+#[tokio::test]
 async fn workspace_file_ops_search_outline_conflict_and_events_work() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");

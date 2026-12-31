@@ -57,6 +57,8 @@ export const goldenCases = [
   { scene: 'terminal', theme: 'light', width: 1280, height: 800, name: 'terminal-light.png' },
   { scene: 'terminal', theme: 'dark', width: 1280, height: 800, name: 'terminal-dark.png' },
   { scene: 'terminal', theme: 'light', width: 1280, height: 800, name: 'terminal-groups-collapsed-light.png', script: 'scripts/r4b-terminal-groups-collapsed.json' },
+  { scene: 'terminal-profile-menu', theme: 'light', width: 1280, height: 800, name: 'terminal-profile-menu-light.png' },
+  { scene: 'terminal-profile-menu', theme: 'dark', width: 1280, height: 800, name: 'terminal-profile-menu-dark.png' },
   { scene: 'center-terminal', theme: 'light', width: 1280, height: 800, name: 'center-terminal-light.png' },
   { scene: 'center-terminal', theme: 'dark', width: 1280, height: 800, name: 'center-terminal-dark.png' },
   { scene: 'center-terminal-chooser', theme: 'light', width: 1280, height: 800, name: 'center-terminal-chooser-light.png' },

@@ -120,14 +120,23 @@ pub fn poll_state(state: &mut AppState, _seconds: f64, tx: &mut rune::Tx) -> boo
         tx.cancel_wake(SYSMON_WAKE);
     }
     const TERMINAL_WAKE: rune::WakeKey = rune::WakeKey::new(2);
-    let center_terminal = state.screen == Screen::Shell
-        && !state.terminal.center_chooser_open
+    let center_terminal_visible = state.screen == Screen::Shell
         && state
             .shell
             .active_center_tab()
             .is_some_and(|tab| tab.kind == crate::app::state::CenterTabKind::Terminal);
+    let center_terminal = center_terminal_visible && !state.terminal.center_chooser_open;
     let terminal_active = state.screen != Screen::Gallery
         && (state.shell.active_tool == ToolId::Terminal || center_terminal);
+    if state.screen != Screen::Gallery
+        && state.base_url.is_some()
+        && (state.shell.active_tool == ToolId::Terminal || center_terminal_visible)
+        && !state.terminal.profiles_loaded
+        && !state.terminal.profiles_loading
+    {
+        dispatch(state, Action::TerminalProfilesRequest);
+        reschedule = true;
+    }
     if terminal_active {
         if state.terminal.sessions.is_empty()
             && !state.terminal.creating
@@ -213,6 +222,10 @@ pub fn start() {
             app::scenes::scene_changes_discard_file,
         ),
         ("terminal", app::scenes::scene_terminal),
+        (
+            "terminal-profile-menu",
+            app::scenes::scene_terminal_profile_menu,
+        ),
         ("center-terminal", app::scenes::scene_center_terminal),
         (
             "center-terminal-chooser",
@@ -3480,6 +3493,87 @@ mod tests {
         click(&mut rt, "terminal-shell-toggle");
         click(&mut rt, &format!("terminal-shell-option-{profile}"));
         assert_eq!(rt.state.terminal.preferred_shell.as_deref(), Some(profile));
+        assert!(rt.find("terminal-shell-menu").is_none());
+    }
+
+    #[test]
+    fn r4b_terminal_profiles_load_dynamic_choices_and_fallback_on_failure() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut state);
+        state.terminal.preferred_shell = Some("powershell".into());
+        let effects = update(&mut state, Action::TerminalProfilesRequest);
+        assert!(matches!(effects.as_slice(), [Effect::TerminalProfiles]));
+        assert!(state.terminal.profiles_loading);
+        assert!(update(&mut state, Action::TerminalProfilesRequest).is_empty());
+
+        let effects = update(
+            &mut state,
+            Action::TerminalProfilesLoaded(vec!["pwsh".into(), "cmd".into(), "bogus".into()]),
+        );
+        assert!(
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::PersistUiState(_)))
+        );
+        assert!(state.terminal.profiles_loaded);
+        assert!(!state.terminal.profiles_loading);
+        assert_eq!(
+            state.terminal.available_profiles,
+            vec!["pwsh".to_string(), "cmd".to_string()]
+        );
+        assert!(state.terminal.preferred_shell.is_none());
+        assert!(state.terminal.profile_available("pwsh"));
+        assert!(!state.terminal.profile_available("powershell"));
+        assert!(
+            update(
+                &mut state,
+                Action::TerminalSelectPreferredShell("powershell".into())
+            )
+            .is_empty()
+        );
+        let effects = update(
+            &mut state,
+            Action::TerminalSelectPreferredShell("pwsh".into()),
+        );
+        assert!(matches!(effects.as_slice(), [Effect::PersistUiState(_)]));
+        assert_eq!(state.terminal.preferred_shell.as_deref(), Some("pwsh"));
+
+        let mut failed = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut failed);
+        let effects = update(&mut failed, Action::TerminalProfilesRequest);
+        assert!(matches!(effects.as_slice(), [Effect::TerminalProfiles]));
+        update(
+            &mut failed,
+            Action::TerminalProfilesFailed("network down".into()),
+        );
+        assert!(!failed.terminal.profiles_loaded);
+        assert!(!failed.terminal.profiles_loading);
+        assert_eq!(
+            failed.terminal.profiles_error.as_deref(),
+            Some("network down")
+        );
+        let fallback: Vec<String> = crate::features::terminal::shell_profiles()
+            .iter()
+            .map(|(profile, _)| (*profile).to_string())
+            .collect();
+        assert_eq!(failed.terminal.profile_ids(), fallback);
+    }
+
+    #[test]
+    fn r4b_terminal_profile_menu_renders_detected_options_only() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut state);
+        state.terminal.profiles_loaded = true;
+        state.terminal.available_profiles = vec!["pwsh".into(), "cmd".into()];
+        state.terminal.preferred_shell = None;
+        let mut rt = runtime(state, 1280.0, 800.0);
+        click(&mut rt, "terminal-shell-toggle");
+        assert!(rt.find("terminal-shell-option-pwsh").is_some());
+        assert!(rt.find("terminal-shell-option-cmd").is_some());
+        assert!(rt.find("terminal-shell-option-powershell").is_none());
+        assert!(rt.find("terminal-shell-option-bash").is_none());
+        click(&mut rt, "terminal-shell-option-pwsh");
+        assert_eq!(rt.state.terminal.preferred_shell.as_deref(), Some("pwsh"));
         assert!(rt.find("terminal-shell-menu").is_none());
     }
 

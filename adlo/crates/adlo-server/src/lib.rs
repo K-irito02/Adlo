@@ -1183,6 +1183,10 @@ async fn pty_list(
     Ok(Json(list))
 }
 
+async fn pty_profiles() -> Json<Vec<String>> {
+    Json(adlo_adapters::pty::available_shell_profiles())
+}
+
 async fn pty_snapshot(
     State(state): State<ServerState>,
     Query(query): Query<TerminalSnapshotQuery>,
@@ -1786,6 +1790,7 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/api/v1/pty/resize", post(pty_resize))
         .route("/api/v1/pty/kill", post(pty_kill))
         .route("/api/v1/pty/list", get(pty_list))
+        .route("/api/v1/pty/profiles", get(pty_profiles))
         .route("/api/v1/pty/snapshot", get(pty_snapshot))
         .route(
             "/api/v1/workspace/search-file-names",

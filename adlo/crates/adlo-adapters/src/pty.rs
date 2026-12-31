@@ -455,6 +455,59 @@ fn shell_spec(profile: Option<&str>) -> Result<(String, Vec<String>, String), St
     }
 }
 
+fn executable_in_path(name: &str) -> bool {
+    let Some(paths) = std::env::var_os("PATH") else {
+        return false;
+    };
+    for dir in std::env::split_paths(&paths) {
+        #[cfg(windows)]
+        {
+            for extension in ["exe", "cmd", "bat"] {
+                if dir.join(format!("{name}.{extension}")).is_file() {
+                    return true;
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            if dir.join(name).is_file() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Detect shell profiles that can actually be launched on this platform.
+pub fn available_shell_profiles() -> Vec<String> {
+    let mut profiles = Vec::new();
+    #[cfg(windows)]
+    {
+        if executable_in_path("powershell") {
+            profiles.push("powershell".into());
+        }
+        if executable_in_path("pwsh") {
+            profiles.push("pwsh".into());
+        }
+        if executable_in_path("cmd") {
+            profiles.push("cmd".into());
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if executable_in_path("bash") {
+            profiles.push("bash".into());
+        }
+        if executable_in_path("pwsh") {
+            profiles.push("pwsh".into());
+        }
+        if executable_in_path("sh") {
+            profiles.push("sh".into());
+        }
+    }
+    profiles
+}
+
 fn default_cwd() -> String {
     if let Ok(path) = std::env::current_dir() {
         return path.to_string_lossy().into_owned();
@@ -701,6 +754,23 @@ mod tests {
         assert_eq!(screen.lines()[2], "line4");
         screen.resize(2, 10);
         assert_eq!(screen.lines().len(), 2);
+    }
+
+    #[test]
+    fn available_shell_profiles_are_supported_and_unique() {
+        let profiles = available_shell_profiles();
+        let mut seen = std::collections::BTreeSet::new();
+        for profile in &profiles {
+            assert!(seen.insert(profile.clone()), "duplicate profile: {profile}");
+            assert!(
+                ["powershell", "pwsh", "cmd", "bash", "sh"].contains(&profile.as_str()),
+                "unsupported profile advertised: {profile}"
+            );
+            assert!(
+                shell_spec(Some(profile)).is_ok(),
+                "advertised profile cannot be launched: {profile}"
+            );
+        }
     }
 
     #[tokio::test]
