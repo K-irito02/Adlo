@@ -138,6 +138,52 @@ pub enum Effect {
         width: u32,
         height: u32,
     },
+    BrowserFetchLibrary {
+        generation: u64,
+    },
+    BrowserBookmarksAdd(BrowserAddBookmarkRequest),
+    BrowserBookmarkToggle {
+        url: String,
+        title: String,
+    },
+    BrowserBookmarkRemoveUrl(String),
+    BrowserBookmarkUpdate {
+        id: String,
+        url: String,
+        title: String,
+    },
+    BrowserBookmarkRemove {
+        id: String,
+        url: String,
+    },
+    BrowserBookmarksDeleteAll,
+    BrowserFolderCreate {
+        name: String,
+        parent_id: Option<String>,
+        parent_type: Option<String>,
+    },
+    BrowserFolderUpdate {
+        id: String,
+        name: String,
+    },
+    BrowserFolderDelete(String),
+    BrowserHistoryRecord {
+        url: String,
+        title: String,
+    },
+    BrowserHistoryDelete(String),
+    BrowserHistoryDeleteLevel {
+        level: String,
+        key: String,
+    },
+    BrowserHistoryClear,
+    BrowserSearchEngineSelect(String),
+    BrowserSearchEngineSave {
+        id: Option<String>,
+        name: String,
+        url_template: String,
+    },
+    BrowserSearchEngineDelete(String),
     WorkspaceSaveFile {
         relative_path: String,
         content: String,

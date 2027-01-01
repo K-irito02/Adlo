@@ -3,7 +3,8 @@
 use super::Effect;
 
 pub(super) use adlo_protocol::{
-    BrowserCreateTabRequest, BrowserFrameMeta, BrowserState, BrowserTab, ClipboardKind,
+    BrowserAddBookmarkRequest, BrowserBookmarksSnapshot, BrowserCreateTabRequest, BrowserFrameMeta,
+    BrowserHistoryResponse, BrowserSearchEnginesSnapshot, BrowserState, BrowserTab, ClipboardKind,
     ClipboardListResponse, EnvStatusChanged, EnvStatusKind, EnvStatusResponse, EnvTask,
     EventEnvelope, GitSnapshot, Language, PluginBuiltin, PluginStatus, PluginSummary, Preferences,
     PreferencesPatch, ServerStatusPayload, SourceMode, SystemSnapshot, TaskStatus,
@@ -21,6 +22,7 @@ pub(super) use crate::app::state::{
     AppState, BootstrapData, CenterTab, CenterTabKind, ConnectionState, DEP_ORDER, HealthInfo,
     SettingsGroup, ShellSnapshot, ShellState, ToastKind, ToolId, WizardRunState,
 };
+pub(super) use crate::features::browser::{BrowserNavMode, BrowserOpenMode, BrowserSearchScope};
 pub(super) use crate::features::changes::{ChangeState, ChangesMode, DiffLayout, GitAction};
 pub(super) use crate::features::files::{
     FileEditor, FileOpKind, FilesNavigatorMode, FilesSearchMode, WorkspaceMutation,

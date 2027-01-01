@@ -14,6 +14,7 @@ use adlo_adapters::browser::{
     BrowserError as AdapterBrowserError, BrowserErrorKind, BrowserEvent, BrowserRuntime,
     BrowserRuntimeConfig,
 };
+use adlo_adapters::browser_data::{BrowserDataError, BrowserDataErrorKind, BrowserDataStore};
 use adlo_adapters::clipboard::{
     ClipboardAsset, ClipboardStore, SharedClipboardStore, spawn_monitor, write_item_to_clipboard,
 };
@@ -46,13 +47,21 @@ use adlo_domain::environment::{DEPS, is_known_dep};
 use adlo_domain::settings::{apply_patch, default_preferences};
 use adlo_domain::task::{start_task, task_cancel, task_fail, task_progress, task_succeed};
 use adlo_protocol::{
-    APP_VERSION, ApiError, BrowserCreateTabRequest, BrowserFrameQuery, BrowserNavigateRequest,
-    BrowserResizeRequest, BrowserState, BrowserTab, BrowserTabClosed, BrowserTabRequest,
-    ClipboardChangeOperation, ClipboardChanged, ClipboardIdRequest, ClipboardListQuery,
-    ClipboardListResponse, ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS, EnvStatusChanged,
-    EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot, HealthResponse,
-    PROTOCOL_VERSION, Preferences, PreferencesPatch, RecheckRequest, SelectSourceRequest,
-    ServerStatusPayload, SetCustomPathRequest, SourceMode, SystemSnapshot, TaskAction, TaskStatus,
+    APP_VERSION, ApiError, BrowserAddBookmarkRequest, BrowserBookmarksExportResponse,
+    BrowserBookmarksImportRequest, BrowserBookmarksImportResponse, BrowserBookmarksSnapshot,
+    BrowserCreateFolderRequest, BrowserCreateTabRequest, BrowserDeleteFolderRequest,
+    BrowserFrameQuery, BrowserHistoryDeleteRequest, BrowserHistoryQuery,
+    BrowserHistoryRecordRequest, BrowserHistoryResponse, BrowserHistoryTitleRequest,
+    BrowserHistoryUrlRequest, BrowserNavigateRequest, BrowserRemoveBookmarkRequest,
+    BrowserRemoveBookmarkUrlRequest, BrowserResizeRequest, BrowserSearchEngineDeleteRequest,
+    BrowserSearchEngineSaveRequest, BrowserSearchEngineSelectRequest, BrowserSearchEnginesSnapshot,
+    BrowserState, BrowserTab, BrowserTabClosed, BrowserTabRequest, BrowserToggleBookmarkRequest,
+    BrowserUpdateBookmarkRequest, BrowserUpdateFolderRequest, ClipboardChangeOperation,
+    ClipboardChanged, ClipboardIdRequest, ClipboardListQuery, ClipboardListResponse,
+    ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS, EnvStatusChanged, EnvStatusResponse, EnvTask,
+    ErrorCode, EventEnvelope, GitSnapshot, HealthResponse, PROTOCOL_VERSION, Preferences,
+    PreferencesPatch, RecheckRequest, SelectSourceRequest, ServerStatusPayload,
+    SetCustomPathRequest, SourceMode, SystemSnapshot, TaskAction, TaskStatus,
     TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse, TerminalFocusRequest,
     TerminalGraphicsResponse, TerminalInputRequest, TerminalKeyRequest, TerminalMouseRequest,
     TerminalPasteRequest, TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest,
@@ -63,7 +72,8 @@ use adlo_protocol::{
     WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
     WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
     WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery,
-    WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
+    WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult, is_history_candidate,
+    strip_token_param,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
@@ -155,6 +165,7 @@ pub struct ServerState {
     pub sysmon: Arc<std::sync::Mutex<SystemMonitor>>,
     pub pty_manager: Arc<tokio::sync::Mutex<TerminalManager>>,
     pub browser: BrowserRuntime,
+    pub browser_data: Arc<std::sync::Mutex<BrowserDataStore>>,
     pub workspace_registry: Arc<std::sync::Mutex<WorkspaceRegistry>>,
     pub workspace_watcher: Arc<std::sync::Mutex<Option<WorkspaceWatcher>>>,
     pub tasks: Arc<std::sync::Mutex<HashMap<String, EnvTask>>>,
@@ -1545,6 +1556,197 @@ async fn browser_frame(
     }
 }
 
+fn browser_data_error(error: BrowserDataError) -> ServerError {
+    let code = match error.kind {
+        BrowserDataErrorKind::InvalidRequest => ErrorCode::InvalidRequest,
+        BrowserDataErrorKind::NotFound => ErrorCode::NotFound,
+        BrowserDataErrorKind::Conflict => ErrorCode::Conflict,
+        BrowserDataErrorKind::Internal => ErrorCode::Internal,
+    };
+    ServerError::new(code, error.message)
+}
+
+fn with_browser_data<T>(
+    state: &ServerState,
+    action: impl FnOnce(&mut BrowserDataStore) -> Result<T, BrowserDataError>,
+) -> Result<Json<T>, ServerError> {
+    let mut guard = state
+        .browser_data
+        .lock()
+        .map_err(|_| internal("browser data lock poisoned"))?;
+    let value = action(&mut guard).map_err(browser_data_error)?;
+    Ok(Json(value))
+}
+
+async fn browser_bookmarks_get(
+    State(state): State<ServerState>,
+) -> Result<Json<BrowserBookmarksSnapshot>, ServerError> {
+    with_browser_data(&state, |data| Ok(data.bookmarks_snapshot()))
+}
+
+async fn browser_bookmarks_add(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserBookmarksSnapshot>, ServerError> {
+    let request: BrowserAddBookmarkRequest = parse_body(body)?;
+    with_browser_data(&state, |data| data.add_bookmark(request, now_ms()))
+}
+
+async fn browser_bookmarks_toggle(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserBookmarksSnapshot>, ServerError> {
+    let request: BrowserToggleBookmarkRequest = parse_body(body)?;
+    with_browser_data(&state, |data| data.toggle_bookmark(request, now_ms()))
+}
+
+async fn browser_bookmarks_update(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserBookmarksSnapshot>, ServerError> {
+    let request: BrowserUpdateBookmarkRequest = parse_body(body)?;
+    with_browser_data(&state, |data| data.update_bookmark(request, now_ms()))
+}
+
+async fn browser_bookmarks_remove(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserBookmarksSnapshot>, ServerError> {
+    let request: BrowserRemoveBookmarkRequest = parse_body(body)?;
+    with_browser_data(&state, |data| data.remove_bookmark(request))
+}
+
+async fn browser_bookmarks_remove_url(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserBookmarksSnapshot>, ServerError> {
+    let request: BrowserRemoveBookmarkUrlRequest = parse_body(body)?;
+    with_browser_data(&state, |data| data.remove_bookmarks_for_url(request))
+}
+
+async fn browser_bookmarks_delete_all(
+    State(state): State<ServerState>,
+) -> Result<Json<BrowserBookmarksSnapshot>, ServerError> {
+    with_browser_data(&state, |data| data.delete_all_bookmarks())
+}
+
+async fn browser_bookmarks_import(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserBookmarksImportResponse>, ServerError> {
+    let request: BrowserBookmarksImportRequest = parse_body(body)?;
+    with_browser_data(&state, |data| {
+        data.import_bookmarks(&request.html, now_ms())
+    })
+}
+
+async fn browser_bookmarks_export(
+    State(state): State<ServerState>,
+) -> Result<Json<BrowserBookmarksExportResponse>, ServerError> {
+    with_browser_data(&state, |data| Ok(data.export_bookmarks()))
+}
+
+async fn browser_folder_create(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserBookmarksSnapshot>, ServerError> {
+    let request: BrowserCreateFolderRequest = parse_body(body)?;
+    with_browser_data(&state, |data| data.create_folder(request, now_ms()))
+}
+
+async fn browser_folder_update(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserBookmarksSnapshot>, ServerError> {
+    let request: BrowserUpdateFolderRequest = parse_body(body)?;
+    with_browser_data(&state, |data| data.update_folder(request))
+}
+
+async fn browser_folder_delete(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserBookmarksSnapshot>, ServerError> {
+    let request: BrowserDeleteFolderRequest = parse_body(body)?;
+    with_browser_data(&state, |data| data.delete_folder(request))
+}
+
+async fn browser_history_get(
+    State(state): State<ServerState>,
+    Query(query): Query<BrowserHistoryQuery>,
+) -> Result<Json<BrowserHistoryResponse>, ServerError> {
+    with_browser_data(&state, |data| {
+        Ok(data.history_response(query.query.as_deref()))
+    })
+}
+
+async fn browser_history_record(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserHistoryResponse>, ServerError> {
+    let request: BrowserHistoryRecordRequest = parse_body(body)?;
+    with_browser_data(&state, |data| data.record_history(request, now_ms()))
+}
+
+async fn browser_history_title(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserHistoryResponse>, ServerError> {
+    let request: BrowserHistoryTitleRequest = parse_body(body)?;
+    with_browser_data(&state, |data| data.update_history_title(request))
+}
+
+async fn browser_history_url(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserHistoryResponse>, ServerError> {
+    let request: BrowserHistoryUrlRequest = parse_body(body)?;
+    with_browser_data(&state, |data| data.update_history_url(request))
+}
+
+async fn browser_history_delete(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserHistoryResponse>, ServerError> {
+    let request: BrowserHistoryDeleteRequest = parse_body(body)?;
+    with_browser_data(&state, |data| data.delete_history(request))
+}
+
+async fn browser_history_clear(
+    State(state): State<ServerState>,
+) -> Result<Json<BrowserHistoryResponse>, ServerError> {
+    with_browser_data(&state, |data| data.clear_history())
+}
+
+async fn browser_search_engines_get(
+    State(state): State<ServerState>,
+) -> Result<Json<BrowserSearchEnginesSnapshot>, ServerError> {
+    with_browser_data(&state, |data| Ok(data.search_engines_snapshot()))
+}
+
+async fn browser_search_engines_select(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserSearchEnginesSnapshot>, ServerError> {
+    let request: BrowserSearchEngineSelectRequest = parse_body(body)?;
+    with_browser_data(&state, |data| data.select_search_engine(&request.id))
+}
+
+async fn browser_search_engines_save(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserSearchEnginesSnapshot>, ServerError> {
+    let request: BrowserSearchEngineSaveRequest = parse_body(body)?;
+    with_browser_data(&state, |data| data.save_search_engine(request))
+}
+
+async fn browser_search_engines_delete(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserSearchEnginesSnapshot>, ServerError> {
+    let request: BrowserSearchEngineDeleteRequest = parse_body(body)?;
+    with_browser_data(&state, |data| data.delete_search_engine(request))
+}
+
 async fn select_source(
     State(state): State<ServerState>,
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
@@ -2100,6 +2302,76 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/api/v1/browser/close", post(browser_close))
         .route("/api/v1/browser/resize", post(browser_resize))
         .route("/api/v1/browser/frame", get(browser_frame))
+        .route("/api/v1/browser/bookmarks", get(browser_bookmarks_get))
+        .route("/api/v1/browser/bookmarks/add", post(browser_bookmarks_add))
+        .route(
+            "/api/v1/browser/bookmarks/toggle",
+            post(browser_bookmarks_toggle),
+        )
+        .route(
+            "/api/v1/browser/bookmarks/update",
+            post(browser_bookmarks_update),
+        )
+        .route(
+            "/api/v1/browser/bookmarks/remove",
+            post(browser_bookmarks_remove),
+        )
+        .route(
+            "/api/v1/browser/bookmarks/remove-url",
+            post(browser_bookmarks_remove_url),
+        )
+        .route(
+            "/api/v1/browser/bookmarks/delete-all",
+            post(browser_bookmarks_delete_all),
+        )
+        .route(
+            "/api/v1/browser/bookmarks/import",
+            post(browser_bookmarks_import),
+        )
+        .route(
+            "/api/v1/browser/bookmarks/export",
+            get(browser_bookmarks_export),
+        )
+        .route(
+            "/api/v1/browser/folders/create",
+            post(browser_folder_create),
+        )
+        .route(
+            "/api/v1/browser/folders/update",
+            post(browser_folder_update),
+        )
+        .route(
+            "/api/v1/browser/folders/delete",
+            post(browser_folder_delete),
+        )
+        .route("/api/v1/browser/history", get(browser_history_get))
+        .route(
+            "/api/v1/browser/history/record",
+            post(browser_history_record),
+        )
+        .route("/api/v1/browser/history/title", post(browser_history_title))
+        .route("/api/v1/browser/history/url", post(browser_history_url))
+        .route(
+            "/api/v1/browser/history/delete",
+            post(browser_history_delete),
+        )
+        .route("/api/v1/browser/history/clear", post(browser_history_clear))
+        .route(
+            "/api/v1/browser/search-engines",
+            get(browser_search_engines_get),
+        )
+        .route(
+            "/api/v1/browser/search-engines/select",
+            post(browser_search_engines_select),
+        )
+        .route(
+            "/api/v1/browser/search-engines/save",
+            post(browser_search_engines_save),
+        )
+        .route(
+            "/api/v1/browser/search-engines/delete",
+            post(browser_search_engines_delete),
+        )
         .route("/api/v1/pty/create", post(pty_create))
         .route("/api/v1/pty/input", post(pty_input))
         .route("/api/v1/pty/key", post(pty_key))
@@ -2246,10 +2518,56 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
             let _ = events.send(EventEnvelope::new("clipboard.changed", json!(change)));
         }
     });
+    let browser_data = Arc::new(std::sync::Mutex::new(
+        BrowserDataStore::open(&config.data_dir).unwrap_or_else(|error| {
+            log.log(
+                LogLevel::Warn,
+                "config",
+                &format!("browser data fallback: {error}"),
+            );
+            BrowserDataStore::fallback(&config.data_dir)
+        }),
+    ));
     let browser = BrowserRuntime::new(BrowserRuntimeConfig::new(config.data_dir.clone()));
     {
         let events = events.clone();
+        let history_store = Arc::clone(&browser_data);
+        let history_seen: Arc<
+            std::sync::Mutex<std::collections::HashMap<String, (String, String)>>,
+        > = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
         browser.set_event_sink(move |event| {
+            if let BrowserEvent::TabUpdated(tab) = &event
+                && is_history_candidate(&tab.url)
+            {
+                let url = strip_token_param(&tab.url);
+                let title = tab.title.clone();
+                let should_record = match history_seen.lock() {
+                    Ok(mut seen) => {
+                        let changed = match seen.get(&tab.id) {
+                            Some((last_url, last_title)) => {
+                                *last_url != url
+                                    || (last_title != &title
+                                        && !adlo_protocol::is_placeholder_title(&title, &url))
+                            }
+                            None => true,
+                        };
+                        if changed {
+                            seen.insert(tab.id.clone(), (url.clone(), title.clone()));
+                        }
+                        changed
+                    }
+                    Err(_) => true,
+                };
+                if should_record && let Ok(mut data) = history_store.lock() {
+                    let _ = data.record_history(
+                        BrowserHistoryRecordRequest {
+                            url: url.clone(),
+                            title,
+                        },
+                        now_ms(),
+                    );
+                }
+            }
             let envelope = match event {
                 BrowserEvent::StateChanged(state) => EventEnvelope::new(
                     "browser.state.changed",
@@ -2283,6 +2601,7 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
         sysmon: Arc::new(std::sync::Mutex::new(SystemMonitor::new())),
         pty_manager: Arc::new(tokio::sync::Mutex::new(TerminalManager::new())),
         browser,
+        browser_data,
         workspace_registry: Arc::new(std::sync::Mutex::new(workspace_registry)),
         workspace_watcher: Arc::new(std::sync::Mutex::new(None)),
         tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),

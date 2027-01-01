@@ -9,6 +9,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub mod browser;
+pub use browser::*;
+
 /// The only protocol version served under `/api/v1`.
 pub const PROTOCOL_VERSION: u32 = 1;
 /// Application version reported by `/api/v1/health`.

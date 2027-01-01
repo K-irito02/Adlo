@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::terminal_runtime::TerminalRuntimeState;
 use crate::app::update::Action;
-use crate::features::browser::BrowserUiState;
+use crate::features::browser::{BrowserNavMode, BrowserUiState};
 use crate::features::changes::ChangesUiState;
 use crate::features::clipboard::ClipboardUiState;
 use crate::features::files::FilesUiState;
@@ -243,10 +243,20 @@ pub struct ShellSnapshot {
     pub clipboard_scroll_y: f32,
     #[serde(default)]
     pub terminal: TerminalPreferences,
+    #[serde(default)]
+    pub browser_navigator_collapsed: bool,
+    #[serde(default = "default_browser_navigator_mode")]
+    pub browser_navigator_mode: String,
+    #[serde(default)]
+    pub browser_selected_folder_id: Option<String>,
 }
 
 fn default_sysmon_collapsed() -> bool {
     true
+}
+
+fn default_browser_navigator_mode() -> String {
+    "tabs".to_string()
 }
 
 /// Shell-region state.
@@ -268,6 +278,9 @@ pub struct ShellState {
     pub right_maximized: bool,
     pub settings_nav_collapsed: bool,
     pub sysmon_collapsed: bool,
+    pub browser_navigator_collapsed: bool,
+    pub browser_navigator_mode: BrowserNavMode,
+    pub browser_selected_folder_id: Option<String>,
 }
 
 impl Default for ShellState {
@@ -290,6 +303,9 @@ impl Default for ShellState {
             right_maximized: false,
             settings_nav_collapsed: false,
             sysmon_collapsed: true,
+            browser_navigator_collapsed: false,
+            browser_navigator_mode: BrowserNavMode::Tabs,
+            browser_selected_folder_id: None,
         }
     }
 }
@@ -326,6 +342,9 @@ impl ShellState {
             sysmon_collapsed: self.sysmon_collapsed,
             clipboard_scroll_y: 0.0,
             terminal: TerminalPreferences::default(),
+            browser_navigator_collapsed: self.browser_navigator_collapsed,
+            browser_navigator_mode: self.browser_navigator_mode.as_str().to_string(),
+            browser_selected_folder_id: self.browser_selected_folder_id.clone(),
         }
     }
 
@@ -398,6 +417,10 @@ impl ShellState {
             right_maximized: snapshot.right_maximized,
             settings_nav_collapsed: snapshot.settings_nav_collapsed,
             sysmon_collapsed: snapshot.sysmon_collapsed,
+            browser_navigator_collapsed: snapshot.browser_navigator_collapsed,
+            browser_navigator_mode: BrowserNavMode::parse(&snapshot.browser_navigator_mode)
+                .unwrap_or_default(),
+            browser_selected_folder_id: snapshot.browser_selected_folder_id,
         }
     }
 }
@@ -869,6 +892,9 @@ mod tests {
                 sysmon_collapsed: true,
                 clipboard_scroll_y: 0.0,
                 terminal: Default::default(),
+                browser_navigator_collapsed: false,
+                browser_navigator_mode: "tabs".to_string(),
+                browser_selected_folder_id: None,
             }
         };
         let restored = ShellState::restore(snapshot, |id| id == "b1" || id == "t1");
@@ -909,6 +935,9 @@ mod tests {
                     sysmon_collapsed: true,
                     clipboard_scroll_y: 0.0,
                     terminal: Default::default(),
+                    browser_navigator_collapsed: false,
+                    browser_navigator_mode: "tabs".to_string(),
+                    browser_selected_folder_id: None,
                 }
             },
             |_| false,

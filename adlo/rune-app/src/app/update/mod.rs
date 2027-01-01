@@ -117,7 +117,58 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::BrowserFrameUpdated(..)
         | Action::BrowserFrameLoaded { .. }
         | Action::BrowserFrameFailed { .. }
-        | Action::BrowserLayoutMeasured { .. } => browser::reduce(state, action),
+        | Action::BrowserLayoutMeasured { .. }
+        | Action::BrowserFetchLibrary { .. }
+        | Action::BrowserLibraryLoaded { .. }
+        | Action::BrowserLibraryFailed { .. }
+        | Action::BrowserBookmarksUpdated(..)
+        | Action::BrowserBookmarksAdd(..)
+        | Action::BrowserBookmarkToggle { .. }
+        | Action::BrowserBookmarkRemoveUrl(..)
+        | Action::BrowserBookmarkUpdate { .. }
+        | Action::BrowserBookmarkRemove { .. }
+        | Action::BrowserBookmarksDeleteAll
+        | Action::BrowserFolderCreate { .. }
+        | Action::BrowserFolderRenameStart(..)
+        | Action::BrowserFolderRenameSubmit
+        | Action::BrowserFolderRenameCancel
+        | Action::BrowserFolderDelete(..)
+        | Action::BrowserNewFolderStart { .. }
+        | Action::BrowserNewFolderSubmit
+        | Action::BrowserNewFolderCancel
+        | Action::BrowserHistoryUpdated(..)
+        | Action::BrowserHistoryRecord { .. }
+        | Action::BrowserHistoryDelete(..)
+        | Action::BrowserHistoryDeleteLevel { .. }
+        | Action::BrowserHistoryClear
+        | Action::BrowserSearchEnginesUpdated(..)
+        | Action::BrowserSelectSearchEngine(..)
+        | Action::BrowserSearchEngineMenuToggle
+        | Action::BrowserSearchEngineMenuClose
+        | Action::BrowserSearchEngineAddStart
+        | Action::BrowserSearchEngineEditStart(..)
+        | Action::BrowserSearchEngineFormCancel
+        | Action::BrowserSearchEngineFormSave
+        | Action::BrowserSearchEngineDelete(..)
+        | Action::BrowserNavigatorToggle
+        | Action::BrowserNavigatorModeSelected(..)
+        | Action::BrowserNavScopeSelected(..)
+        | Action::BrowserNavFolderToggle(..)
+        | Action::BrowserNavFolderSelect(..)
+        | Action::BrowserNavExpandAll
+        | Action::BrowserNavCollapseAll
+        | Action::BrowserOpenUrl { .. }
+        | Action::BrowserCloseOthers { .. }
+        | Action::BrowserCloseAll
+        | Action::BrowserBookmarkDialogOpen
+        | Action::BrowserBookmarkDialogClose
+        | Action::BrowserBookmarkDialogSelectFolder(..)
+        | Action::BrowserBookmarkDialogNewFolderToggle
+        | Action::BrowserBookmarkDialogSubmit { .. }
+        | Action::BrowserDeleteAllBookmarksRequest
+        | Action::BrowserDeleteAllBookmarksCancel
+        | Action::BrowserDeleteAllBookmarksConfirm
+        | Action::BrowserLibraryActionFailed(..) => browser::reduce(state, action),
         Action::WorkspaceLoaded(..)
         | Action::WorkspaceListLoaded(..)
         | Action::WorkspaceFailed(..)

@@ -202,6 +202,10 @@ pub fn poll_state(state: &mut AppState, _seconds: f64, tx: &mut rune::Tx) -> boo
             dispatch(state, Action::BrowserNewTab);
             reschedule = true;
         }
+        if !state.browser.library_loaded && !state.browser.library_loading {
+            dispatch(state, Action::BrowserFetchLibrary { silent: false });
+            reschedule = true;
+        }
     }
     const GROUP_MENU_WAKE: rune::WakeKey = rune::WakeKey::new(3);
     let pending_hide = state
