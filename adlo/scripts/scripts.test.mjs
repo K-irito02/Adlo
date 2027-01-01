@@ -21,6 +21,15 @@ import {
 import { defaultJobs, parseJobs, runPool } from './lib/process.mjs';
 import { goldenCases, parseArgs as parseGoldenArgs } from './golden.mjs';
 import { parseArgs as parseSmokeArgs, SCENES, validateScene } from './scene-smoke.mjs';
+import {
+  budgetWarning,
+  isManagedWorkerPath,
+  parseArgs as parseGcArgs,
+  parseWorktreePorcelain,
+  workerEntries,
+} from './worktree-gc.mjs';
+import { evaluateFileSize } from './check-file-size.mjs';
+import { parseRunArgs, runLogged, tailLines } from './run-logged.mjs';
 
 const ADLO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -240,4 +249,82 @@ test('process helpers parse jobs and run pooled work in input order', async () =
   }, { concurrency: 3, onResult(result, index) { completion.push([index, result]); } });
   assert.deepEqual(ordered, [0, 1, 2]);
   assert.equal(completion.length, 3);
+});
+
+test('worktree gc normalizes paths, parses porcelain and budgets active workers', () => {
+  const entries = parseWorktreePorcelain(
+    [
+      'worktree E:/Work/slot-1',
+      'branch refs/heads/slot-1',
+      '',
+      'worktree E:/Work/slot-1-r5e',
+      'branch refs/heads/adlo-r5e',
+      '',
+      'worktree E:/Work/slot-2',
+      'branch refs/heads/slot-2',
+    ].join('\n'),
+  );
+  assert.equal(entries.length, 3);
+  assert.equal(entries[1].branch, 'adlo-r5e');
+  assert.equal(isManagedWorkerPath('E:/Work/slot-1-r5e', 'E:\\Work'), true);
+  assert.equal(isManagedWorkerPath('E:\\Work\\slot-1-r5e', 'E:/Work'), true);
+  assert.equal(isManagedWorkerPath('E:/Work/slot-1', 'E:/Work'), false);
+  assert.equal(isManagedWorkerPath('E:/Work/slot-2', 'E:/Work'), false);
+  assert.equal(isManagedWorkerPath('E:/Other/slot-1-r5e', 'E:/Work'), false);
+  assert.equal(workerEntries(entries, 'E:/Work').length, 1);
+  assert.equal(budgetWarning(2, 2), null);
+  assert.match(budgetWarning(3, 2), /3 active slot-1 worker worktrees/);
+  const options = parseGcArgs(['--apply', '--keep=a,b', '--max-workers=3']);
+  assert.equal(options.apply, true);
+  assert.equal(options.keep.has('b'), true);
+  assert.equal(options.maxWorkers, 3);
+  assert.throws(() => parseGcArgs(['--max-workers', '0']), /positive integer/);
+});
+
+test('file size guard freezes baseline files and rejects new oversized production files', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'adlo-file-size-test-'));
+  try {
+    const src = path.join(temp, 'rune-app', 'src');
+    const tests = path.join(src, 'tests');
+    const crateSrc = path.join(temp, 'crates', 'demo', 'src');
+    fs.mkdirSync(tests, { recursive: true });
+    fs.mkdirSync(crateSrc, { recursive: true });
+    const lines = (count) => Array.from({ length: count }, () => '// line').join('\n');
+    fs.writeFileSync(path.join(src, 'ok.rs'), lines(800));
+    fs.writeFileSync(path.join(src, 'too_big.rs'), lines(801));
+    fs.writeFileSync(path.join(src, 'frozen.rs'), lines(801));
+    fs.writeFileSync(path.join(tests, 'ignored.rs'), lines(1200));
+    fs.writeFileSync(path.join(crateSrc, 'test_support.rs'), lines(1200));
+    const baseline = { 'rune-app/src/frozen.rs': 801 };
+    const result = evaluateFileSize(temp, 800, baseline);
+    assert.deepEqual(result.violations.map((item) => item.file), ['rune-app/src/too_big.rs']);
+    assert.deepEqual(result.violations[0].reason, 'over 800 lines');
+    fs.writeFileSync(path.join(src, 'frozen.rs'), lines(802));
+    const grown = evaluateFileSize(temp, 800, baseline);
+    assert.equal(grown.violations.find((item) => item.file === 'rune-app/src/frozen.rs')?.reason, 'baseline growth');
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test('run-logged keeps full output on disk and prints only the requested tail', () => {
+  const options = parseRunArgs(['--name', 'demo', '--tail', '2', '--timeout', '30', '--', process.execPath, '-e', 'console.log("one");console.log("two");console.error("three")']);
+  assert.equal(options.name, 'demo');
+  assert.equal(options.tail, 2);
+  assert.deepEqual(options.command.slice(0, 2), [process.execPath, '-e']);
+  assert.equal(tailLines('a\nb\nc\n', 2), 'b\nc');
+  assert.equal(tailLines('a\nb', 0), '');
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'adlo-run-logged-test-'));
+  try {
+    const logFile = path.join(temp, 'run.log');
+    options.logFile = logFile;
+    const result = runLogged(options);
+    assert.equal(result.status, 0);
+    const log = fs.readFileSync(logFile, 'utf8');
+    assert.match(log, /one/);
+    assert.match(log, /two/);
+    assert.match(log, /three/);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
 });

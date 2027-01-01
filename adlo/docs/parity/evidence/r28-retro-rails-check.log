@@ -1,0 +1,1170 @@
+
+== source file size guard ==
+check-file-size: OK (<= 800 lines for new files; existing oversized files frozen in baseline)
+
+== cargo fmt --all -- --check ==
+
+== cargo clippy --workspace --all-targets -- -D warnings ==
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.29s
+
+== cargo test --workspace ==
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.38s
+     Running unittests src\lib.rs (target\debug\deps\adlo_adapters-6cd5e1a44bbe1497.exe)
+
+running 268 tests
+test browser::wire::tests::base64_round_trips_and_rejects_invalid_input ... ok
+test browser::wire::tests::cpu_frame_decodes_base64_bgra_to_rgba ... ok
+test browser::wire::tests::host_messages_are_newline_framed_snake_case_json ... ok
+test browser::wire::tests::engine_messages_parse_ready_tab_and_error_shapes ... ok
+test browser_data::tests::search_engine_management_validates_and_persists ... ok
+test clipboard::native::tests::plan_formats_keeps_unicode_with_rich_payload_and_requires_payload ... ok
+test browser_data::tests::netscape_import_export_round_trips_and_skips_duplicates ... ok
+test clipboard::native::tests::image_and_rich_builders_write_assets_without_exposing_paths ... ok
+test browser_data::tests::workspace_bookmarks_toggle_and_remove_url_are_consistent ... ok
+test browser_data::tests::bookmark_folders_validation_and_cascade_persist_across_reopen ... ok
+test browser::tests::runtime_forwards_page_pointer_wheel_key_ime_and_focus_wire_messages ... ok
+test default_browser::tests::adlo_handles_target_covers_http_https_and_html_files ... ok
+test default_browser::tests::extracts_only_adlo_open_flag_value ... ok
+test default_browser::tests::normalize_accepts_http_https_html_and_rejects_other_targets ... ok
+test default_browser::tests::open_external_smart_falls_back_to_settings_without_alternative_browser ... ok
+test default_browser::tests::open_external_smart_rejects_invalid_url ... ok
+test config::tests::env_config_and_wizard_round_trip ... ok
+test default_browser::tests::open_external_smart_uses_other_browser_when_adlo_is_default ... ok
+test default_browser::tests::open_external_smart_uses_shell_when_adlo_is_not_default ... ok
+test default_browser::tests::progid_matching_is_case_insensitive_and_requires_value ... ok
+test default_browser::tests::register_failure_stops_before_notify_and_settings ... ok
+test default_browser::tests::registry_paths_and_settings_uri_stay_linked_to_app_name ... ok
+test config::tests::preferences_round_trip_inside_temp_data_root ... ok
+test default_browser::tests::register_writes_registry_then_notifies_then_opens_settings_then_reads_status ... ok
+test default_browser::tests::status_does_not_fall_back_when_latest_is_present_and_reports_partial ... ok
+test default_browser::tests::status_prefers_user_choice_latest_and_falls_back_to_user_choice ... ok
+test default_browser::tests::unsupported_status_is_all_false ... ok
+test download_source::tests::auto_proxy_prefers_scheme_env_then_registry_then_all_proxy ... ok
+test download_source::tests::child_proxy_env_exports_manual_values_and_normalizes_no_proxy ... ok
+test download_source::tests::child_proxy_env_none_mode_clears_proxy_and_sets_no_proxy_star ... ok
+test download_source::tests::config_roundtrip_serde ... ok
+test download_source::tests::config_serde_flavored_json ... ok
+test download_source::tests::build_http_client_rejects_invalid_manual_proxy ... ok
+test download_source::tests::default_config_has_expected_values ... ok
+test download_source::tests::default_proxy_mode_serializes_as_snake_case ... ok
+test download_source::tests::external_no_proxy_normalizes_commas_and_semicolons ... ok
+test download_source::tests::invalidate_proxy_health_cache_drops_entry ... ok
+test download_source::tests::manual_proxy_resolution_respects_no_proxy ... ok
+test download_source::tests::missing_source_mode_defaults_to_auto ... ok
+test config::tests::ui_state_round_trip_inside_temp_data_root ... ok
+test download_source::tests::missing_version_source_defaults_to_auto ... ok
+test download_source::tests::no_proxy_env_value_normalizes_newlines ... ok
+test download_source::tests::no_proxy_matching_is_exact_or_suffix ... ok
+test download_source::tests::normalize_proxy_url_adds_default_scheme_and_validates ... ok
+test download_source::tests::proxy_health_none_mode_is_direct ... ok
+test download_source::tests::load_returns_default_when_missing ... ok
+test download_source::tests::proxy_override_is_converted_to_no_proxy_syntax ... ok
+test download_source::tests::redact_proxy_endpoint_strips_credentials ... ok
+test download_source::tests::resolve_registry_prefers_mirror ... ok
+test download_source::tests::resolve_registry_returns_npm_when_no_mirror ... ok
+test download_source::tests::proxy_health_manual_dead_proxy_does_not_fall_back ... ok
+test download_source::tests::source_mode_serializes_snake_case ... ok
+test browser::tests::resolve_launch_uses_env_overrides_and_cef_distribution ... ok
+test browser::tests::runtime_connects_to_fake_engine_maps_tabs_frames_and_actions ... ok
+test download_source::tests::load_reports_config_error_for_invalid_json ... ok
+test download_source::tests::save_and_load_roundtrip ... ok
+test browser_data::tests::history_strips_token_coalesces_dedupes_and_prunes_retention ... ok
+test download_source::tests::test_source_classifies_non_success_http_status ... ok
+test download_source::tests::version_source_defaults_to_auto_and_serializes_snake_case ... ok
+test download_source::tests::test_source_none_mode_bypasses_configured_proxy ... ok
+test download_source::tests::windows_proxy_settings_read_is_non_panicking ... ok
+test download_source::tests::test_source_success_reports_latency_without_proxy ... ok
+test dsh_runtime::tests::launch_url_parser_prefers_loopback_and_handles_plain_urls ... ok
+test default_browser::tests::candidate_browsers_in_finds_only_existing_files ... ok
+test dsh_runtime::tests::loopback_patch_and_web_args_match_legacy_shape ... ok
+test dsh_runtime::tests::loopback_url_detection_covers_bracket_ports_and_credentials ... ok
+test dsh_runtime::tests::netstat_parse_and_occupant_classification_are_strict ... ok
+test dsh_runtime::tests::ensure_loopback_patch_writes_exact_content_and_rewrites_on_change ... ok
+test browser::tests::non_cef_ready_and_missing_engine_report_unavailable ... ok
+test clipboard::tests::list_search_remove_clear_and_edit_round_trip ... ok
+test environment::tests::auto_priority_and_custom_invalid_do_not_silently_succeed ... ok
+test browser::tests::runtime_tracks_engine_downloads_persists_migrates_and_opens_files ... ok
+test dsh_runtime::tests::open_rejects_occupied_port_without_killing ... ok
+test dsh_runtime::tests::spawn_failure_is_reported_truthfully ... ok
+test environment::tests::cef_validation_requires_all_files_and_version ... ok
+test environment::tests::probe_all_returns_six_in_order_and_respects_preferences ... ok
+test environment::tests::missing_source_is_a_retryable_error_and_cancel_prevents_install ... ok
+test harness_version::hosted::tests::abort_with_keeps_error_and_unblocks_next_begin ... ok
+test harness_version::hosted::tests::begin_update_set_version_set_error_finish ... ok
+test harness_version::hosted::tests::begin_with_sets_cancellable_false_for_env_tasks ... ok
+test harness_version::hosted::tests::clear_errored_only_drops_failed_snapshots ... ok
+test environment::tests::host_install_and_uninstall_change_real_files_and_status ... ok
+test environment::tests::system_source_reports_version_or_missing_without_fallback ... ok
+test harness_version::hosted::tests::ignores_empty_dirs_and_non_semver ... ok
+test harness_version::hosted::tests::second_begin_while_running_returns_false_and_cancel_marks ... ok
+test harness_version::hosted::tests::selected_file_path_lands_under_name_dir ... ok
+test harness_version::hosted::tests::read_selected_rejects_non_semver_values ... ok
+test harness_version::hosted::tests::snapshot_serializes_snake_case_for_caller_dto ... ok
+test harness_version::hosted::tests::installed_versions_sorts_by_semver_not_lexicographic ... ok
+test environment::tests::cef_host_and_custom_sources_use_the_versioned_distribution_directory ... ok
+test environment::tests::cef_system_probe_uses_env_fixture_and_reports_missing_or_invalid ... ok
+test harness_version::install::tests::apply_proxy_env_covers_lowercase_vars ... ok
+test harness_version::hosted::tests::swap_creates_missing_target_parent ... ok
+test harness_version::hosted::tests::warn_stale_backups_keeps_old_residue ... ok
+test harness_version::install::tests::dry_run_args_include_json_and_dry_run ... ok
+test harness_version::install::tests::install_rejects_invalid_semver_offline ... ok
+test harness_version::hosted::tests::stable_outranks_prerelease_but_prerelease_sorts_first ... ok
+test harness_version::install::tests::parse_dry_run_total_reads_added ... ok
+test harness_version::install::tests::npm_args_include_prefix_registry_and_version ... ok
+test harness_version::install::tests::tail_keeps_last_chars ... ok
+test harness_version::hosted::tests::swap_replaces_target_and_keeps_old_on_nothing_else ... ok
+test harness_version::install::tests::swap_replaces_existing_directory ... ok
+test harness_version::install::tests::count_installed_packages_counts_package_json_holders_like_dry_run_added ... ok
+test harness_version::install::tests::uninstall_rejects_path_traversal_and_leaves_disk_untouched ... ok
+test harness_version::install::tests::collect_for_removal_caps_depth_and_skips_out_of_scope ... ok
+test harness_version::install::tests::uninstall_cancel_restores_directory_and_selected ... ok
+test harness_version::install_opencode::tests::cancelled_opencode_install_returns_cancelled_without_network ... ok
+test harness_version::install_opencode::tests::entries_outside_the_package_dir_are_ignored ... ok
+test harness_version::install_opencode::tests::extracts_only_the_platform_binary ... ok
+test harness_version::install_opencode::tests::installs_from_a_local_registry_and_selects_the_version ... ok
+test dsh_runtime::tests::force_open_kills_confirmed_occupant_then_spawns ... ok
+test harness_version::install_opencode::tests::missing_binary_is_not_found ... ok
+test harness_version::install_opencode::tests::scoped_tarball_url_drops_scope_from_filename ... ok
+test harness_version::install_opencode::tests::tarball_url_is_registry_relative ... ok
+test harness_version::spec::tests::arm64_has_a_single_candidate ... ok
+test harness_version::spec::tests::dsh_is_an_unlimited_npm_harness ... ok
+test harness_version::spec::tests::opencode_is_a_limited_tarball_harness ... ok
+test harness_version::install_opencode::tests::installs_scoped_opencode_v2_package_from_a_local_registry ... ok
+test harness_version::spec::tests::opencode_v2_uses_the_scoped_cli_package ... ok
+test harness_version::spec::tests::scoped_platform_prefixes_keep_the_scope ... ok
+test harness_version::spec::tests::x64_with_avx2_prefers_the_regular_package ... ok
+test harness_version::spec::tests::x64_without_avx2_tries_the_baseline_package_first ... ok
+test harness_version::tests::dsh_response_fingerprint ... ok
+test harness_version::tests::dsh_status_reports_prerelease_update_from_catalog_bucket ... ok
+test harness_version::tests::error_codes_match_legacy_kinds ... ok
+test harness_version::tests::fetch_catalog_for_lines_merges_v1_and_v2_packages ... ok
+test harness_version::tests::fetch_catalog_for_with_client_parses_local_stub ... ok
+test harness_version::tests::frontend_harness_rules_fixture_parity ... ok
+test harness_version::tests::detect_system_bin_at_probes_fake_executable ... ok
+test harness_version::tests::get_version_status_catalog_failure_marks_prerelease_unknown ... ok
+test harness_version::tests::get_version_status_offline_error_path ... ok
+test harness_version::tests::host_installed_requires_bin_js ... ok
+test harness_version::tests::hosted_paths_match_legacy_layout ... ok
+test harness_version::tests::install_version_rejects_invalid_semver_offline ... ok
+test harness_version::tests::latest_is_newer_comparisons ... ok
+test harness_version::tests::list_installed_missing_dir_returns_empty ... ok
+test harness_version::tests::max_semver_picks_the_higher_version ... ok
+test harness_version::tests::merge_catalog_orders_both_package_lines_and_dedupes ... ok
+test harness_version::tests::one_failed_line_keeps_the_other_catalog ... ok
+test harness_version::tests::opencode_catalog_keeps_latest_50_stable_and_latest_50_beta ... ok
+test harness_version::tests::opencode_status_lists_installed_and_selected_by_opencode_marker ... ok
+test harness_version::tests::parse_catalog_prefers_dist_tags_with_bucket_fallback ... ok
+test harness_version::tests::parse_catalog_splits_stable_and_prerelease_desc ... ok
+test harness_version::tests::parse_catalog_uses_newest_prerelease_even_when_dist_tags_lag ... ok
+test harness_version::tests::parse_dsh_version_output_table ... ok
+test harness_version::tests::parse_version_token_table ... ok
+test harness_version::tests::partial_catalog_failure_keeps_the_dist_tag_latest_from_the_failed_line ... ok
+test dsh_runtime::tests::missing_source_is_a_truthful_not_found_error ... ok
+test harness_version::tests::read_selected_missing_file_returns_none ... ok
+test harness_version::tests::read_selected_returns_none_when_selected_dangles ... ok
+test harness_version::tests::resolve_source_modes ... ok
+test harness_version::tests::resolve_stable_latest_prefers_catalog_bucket ... ok
+test harness_version::tests::revert_installed_writes_selected ... ok
+test harness_version::tests::revert_invalid_version_is_invalid_input ... ok
+test harness_version::tests::revert_uninstalled_is_not_found ... ok
+test harness_version::tests::probe_dsh_version_runs_fake_executable ... ok
+test harness_version::tests::semver_is_newer_handles_prerelease_ordering ... ok
+test harness_version::tests::single_line_catalog_ignores_stale_dist_tag_for_prerelease ... ok
+test harness_version::tests::system_probe_candidates_cmd_fallback_windows ... ok
+test harness_version::tests::system_probe_candidates_single_or_fallback ... ok
+test harness_version::tests::task_kind_constants_pin_wire_values ... ok
+test harness_version::tests::select_dsh_source_respects_priority_and_markers ... ok
+test harness_version::install::tests::uninstall_plain_version ... ok
+test harness_version::tests::uninstall_missing_is_not_found ... ok
+test harness_version::tests::ver_tokens_ignores_prerelease ... ok
+test harness_version::tests::version_catalog_serializes_camel_case ... ok
+test harness_version::tests::version_exists_with_client_handles_published_and_missing ... ok
+test harness_version::tests::version_status_matches_shared_frontend_fixture ... ok
+test harness_version::tests::version_status_serializes_camel_case ... ok
+test logging::tests::log_level_filters_and_writes_file ... ok
+test logging::tests::redact_keeps_ordinary_words ... ok
+test logging::tests::redact_masks_credentials_and_bearer_tokens ... ok
+test port_scan::tests::collect_port_processes_reports_netstat_failure ... ok
+test port_scan::tests::collect_port_processes_uses_injected_runner ... ok
+test harness_version::install::tests::uninstall_current_selects_highest_remaining ... ok
+test harness_version::install::tests::uninstall_selected_but_incomplete_version_clears_selection ... ok
+test port_scan::tests::normalize_ports_dedupes_and_sorts ... ok
+test port_scan::tests::parses_lsof_processes_once_per_pid ... ok
+test port_scan::tests::parses_windows_netstat_listening_pids_for_exact_port ... ok
+test port_scan::tests::parses_windows_tasklist_csv_name ... ok
+test port_scan::tests::port_details_serde_round_trip ... ok
+test dsh_runtime::tests::fake_process_open_status_restart_and_stop_lifecycle ... ok
+test port_scan::tests::scan_ports_rejects_invalid_input ... ok
+test harness_version::install::tests::uninstall_updates_progress_snapshot ... ok
+test port_scan::tests::scan_single_port_localhost_server ... ok
+test port_scan::tests::serde_camel_case ... ok
+test port_scan::tests::serde_round_trip ... ok
+test port_scan::tests::validate_ports_matches_legacy_limits ... ok
+test pty::terminal_input::tests::encodes_cursor_navigation_function_keys_and_decckm ... ok
+test pty::terminal_input::tests::encodes_mouse_reports_for_tracking_modes_and_encodings ... ok
+test pty::terminal_input::tests::encodes_printable_ctrl_alt_and_editing_keys ... ok
+test pty::terminal_input::tests::encodes_win32_input_mode_records_when_enabled ... ok
+test pty::terminal_input::tests::focus_reporting_only_emits_when_dec_1004_is_enabled ... ok
+test pty::terminal_input::tests::paste_strips_controls_converts_newlines_and_wraps_when_bracketed ... ok
+test download_source::tests::test_source_redacts_proxy_credentials ... ok
+test download_source::tests::test_source_reports_proxy_unreachable_for_dead_manual_proxy ... ok
+test pty::tests::focus_request_only_writes_escape_sequences_when_mode_1004_enabled ... ok
+test pty::tests::parser_suppresses_dcs_apc_sos_pm_until_st_and_never_leaks_payloads ... ok
+test pty::tests::parses_kitty_and_sixel_graphics_without_leaking_text ... ok
+test pty::tests::parses_osc_metadata_events_hyperlinks_colors_and_clipboard ... ok
+test pty::tests::parses_terminal_modes_origin_autowrap_insert_and_reset ... ok
+test pty::tests::replies_to_device_attributes_status_reports_and_color_queries ... ok
+test pty::tests::resize_reflows_long_lines_and_keeps_history_without_dropping_columns ... ok
+test pty::tests::screen_handles_alternate_screen_scroll_regions_cursor_and_common_sequences ... ok
+test pty::tests::screen_handles_cursor_erase_scroll_and_utf8 ... ok
+test pty::tests::screen_parses_extended_sgr_attributes_colon_subparams_and_underline_colors ... ok
+test pty::tests::screen_records_sgr_colors_attributes_reset_and_styled_scrollback ... ok
+test pty::tests::available_shell_profiles_are_supported_and_unique ... ok
+test pty::tests::screen_resets_sgr_with_empty_and_bright_color_codes ... ok
+test pty::tests::screen_tracks_wide_emoji_combining_cells_and_column_runs ... ok
+test pty::tests::shared_feed_drains_query_replies_for_pty_writeback ... ok
+test pty::tests::styled_rows_preserve_trailing_background_blanks_and_width ... ok
+test pty::tests::wsl_profiles_preserve_distro_case_and_reject_empty_names ... ok
+test storage::tests::missing_root_reports_empty_categories_without_error ... ok
+test pty::tests::scrollback_keeps_scrolled_rows_oldest_first_and_bounds_history ... ok
+test storage::tests::status_scans_real_categories_and_reports_foreign_files ... ok
+test update::tests::decide_fails_only_when_every_source_is_unavailable ... ok
+test update::tests::decide_keeps_up_to_date_when_another_source_fails ... ok
+test update::tests::decide_picks_highest_version_across_sources ... ok
+test update::tests::decide_prefers_update_over_unavailable ... ok
+test update::tests::evaluate_update_check_picks_newest_and_summarizes_notes_by_language ... ok
+test update::tests::evaluate_update_check_reports_up_to_date_for_equal_or_newer_current ... ok
+test update::tests::evaluate_update_check_treats_missing_target_as_unavailable_and_merges_up_to_date ... ok
+test update::tests::is_newer_compares_semver_not_string_order ... ok
+test update::tests::newest_candidate_picks_highest_semver_across_sources ... ok
+test update::tests::newest_candidate_tolerates_v_prefix_and_skips_garbage ... ok
+test update::tests::parse_manifest_reads_version_notes_and_target_entry ... ok
+test update::tests::parse_manifest_rejects_missing_target_and_invalid_payloads ... ok
+test update::tests::summarize_notes_falls_back_to_whole_text_without_language_section ... ok
+test update::tests::summarize_notes_handles_empty_input ... ok
+test update::tests::summarize_notes_keeps_all_paragraphs_with_line_breaks ... ok
+test update::tests::summarize_notes_matches_local_bilingual_fixture ... ok
+test update::tests::summarize_notes_picks_language_section_by_heading ... ok
+test update::tests::summarize_notes_strips_inline_markdown ... ok
+test update::tests::summarize_notes_truncates_on_char_boundary ... ok
+test update::tests::target_key_accepts_known_platforms ... ok
+test update::tests::target_key_rejects_unknown_arch_instead_of_guessing ... ok
+test update::tests::update_sources_keep_gitee_then_github_order ... ok
+test update::tests::validate_target_key_accepts_known_keys_and_rejects_unknown ... ok
+test workspace::tests::remove_workspace_clears_current_and_leaves_other_entries ... ok
+test workspace::tests::workspace_registry_round_trips_and_tree_is_sorted_and_confined ... ok
+test pty::tests::real_pty_echoes_input_and_kill_terminates ... ok
+test workspace_files::tests::text_file_ops_search_outline_and_conflict_round_trip ... ok
+test port_scan::tests::get_port_details_closed_port_skips_process_lookup ... ok
+test workspace_git::tests::detached_and_unborn_headers_are_explicit ... ok
+test port_scan::tests::get_port_details_open_port_sets_is_open ... ok
+test port_scan::tests::scan_ports_dedupes_and_sorts ... ok
+test port_scan::tests::scan_single_port_closed_returns_not_open ... ok
+test workspace_git::tests::porcelain_matrix_handles_conflicts_untracked_and_renames ... ok
+test workspace_git::tests::preview_rejects_non_repositories ... ok
+test download_source::tests::test_source_classifies_network_error_when_port_closed ... ok
+test harness_version::tests::uninstall_current_clears_selected ... ok
+test harness_version::tests::uninstall_current_selects_highest_remaining ... ok
+test wsl::tests::decodes_utf16_and_utf8_wsl_output ... ok
+test wsl::tests::detect_output_handles_empty_localized_notice_and_failures ... ok
+test wsl::tests::empty_or_error_output_yields_no_distros ... ok
+test wsl::tests::parses_default_named_and_spaced_distros_once ... ok
+warning: in the working copy of 'clean.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'deleted.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tracked.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'modified.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'conflict.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'packages/demo/a.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tracked.txt', LF will be replaced by CRLF the next time Git touches it
+test workspace_git::tests::non_repo_is_an_empty_snapshot_and_init_is_idempotent ... ok
+warning: in the working copy of 'staged.txt', LF will be replaced by CRLF the next time Git touches it
+test workspace_git::tests::discard_all_restores_tracked_and_removes_untracked_directories ... ok
+warning: in the working copy of 'conflict.txt', LF will be replaced by CRLF the next time Git touches it
+test workspace_git::tests::status_reports_staged_unstaged_untracked_and_branch ... ok
+test workspace_git::tests::nested_workspace_paths_are_relative_to_the_workspace_root ... ok
+warning: in the working copy of 'conflict.txt', LF will be replaced by CRLF the next time Git touches it
+Auto-merging conflict.txt
+CONFLICT (content): Merge conflict in conflict.txt
+Automatic merge failed; fix conflicts and then commit the result.
+test sysmon::tests::snapshot_is_well_formed_and_capped ... ok
+test harness_version::tests::get_version_status_offline_marks_unknown ... ok
+test workspace_git::tests::conflicts_are_reported_and_staging_a_resolution_clears_them ... ok
+test workspace_git::tests::unborn_repo_file_and_all_git_actions_are_safe ... ok
+test workspace_git::tests::change_preview_covers_added_modified_deleted_and_invalid_paths ... ok
+test workspace_git::tests::stage_unstage_discard_and_commit_round_trip ... ok
+test browser_data::tests::history_caps_entries_at_maximum ... ok
+
+test result: ok. 268 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.16s
+
+     Running unittests src\main.rs (target\debug\deps\adlo_browser_engine-13b988d8df7e6884.exe)
+
+running 46 tests
+test browser_data::tests::cdp_ledger_tracks_pending_and_events_with_limits ... ok
+test downloads::tests::sanitize_download_name_strips_paths_and_reserved_chars ... ok
+test engine_state::tests::cdp_results_and_events_update_ledger_and_emit_wire_lines ... ok
+test engine_state::tests::cef_callback_events_update_loading_and_close_tabs ... ok
+test engine_state::tests::cpu_frame_line_validates_dimensions_and_encodes_bgra ... ok
+test engine_state::tests::apply_tab_event_updates_title_address_and_history_snapshot ... ok
+test engine_state::tests::hello_and_unknown_tab_commands_are_safe ... ok
+test engine_state::tests::load_verified_extension_rejects_invalid_crx_without_registering ... ok
+test engine_state::tests::list_extensions_returns_registered_actions ... ok
+test engine_state::tests::open_navigate_resize_close_emit_tab_lifecycle_messages ... ok
+test engine_state::tests::set_audio_muted_updates_tab_snapshot ... ok
+test downloads::tests::ledger_tracks_progress_completion_and_failure ... ok
+test extensions::tests::crx3_header_requires_rsa_or_ecdsa_proof_and_signed_header_data ... ok
+test downloads::tests::ledger_cancels_downloads_over_the_size_cap ... ok
+test extensions::tests::crx_header_validation_accepts_v2_v3_and_rejects_bad_archives ... ok
+test extensions::tests::extension_id_is_derived_from_public_key_sha256 ... ok
+test extensions::tests::extension_id_must_be_32_chromium_letters ... ok
+test extensions::tests::manifest_from_chrome_json_parses_permissions_action_and_options ... ok
+test engine_state::tests::install_extension_crx_rejects_bad_payload_without_extracting ... ok
+test extensions::tests::registry_registers_lists_and_unregisters_extensions ... ok
+test extensions::tests::registry_rejects_unknown_permissions ... ok
+test protocol::tests::base64_encodes_frame_payloads ... ok
+test protocol::tests::enums_use_snake_case_wire_names ... ok
+test engine_state::tests::address_records_empty_title_and_ignores_unknown_tabs ... ok
+test protocol::tests::line_framing_roundtrips_newline_delimited_json ... ok
+test protocol::tests::wire_constants_match_reference_protocol ... ok
+test server::tests::ready_message_reports_cef_capabilities_when_enabled ... ok
+test server::tests::hello_returns_ready_with_identity ... ok
+test server::tests::unknown_type_is_an_error_and_unimplemented_command_has_no_reply ... ok
+test tests::describe_json_exposes_engine_identity ... ok
+test tests::identity_matches_bundled_env_baseline ... ok
+test browser_data::tests::corrupt_browser_data_files_are_ignored_without_panicking ... ok
+test wire::tests::engine_ready_serializes_type_tag_and_capabilities ... ok
+test wire::tests::host_hello_decodes_via_borrowed_type_tag ... ok
+test wire::tests::host_navigate_decodes_required_fields ... ok
+test extensions::tests::crx3_identity_binds_public_key_crx_id_and_signed_payload ... ok
+test engine_state::tests::install_extension_crx_verifies_unpacks_and_registers ... ok
+test browser_data::tests::bookmarks_upsert_remove_and_persist ... ok
+test server::tests::socket_listener_serves_hello_handshake ... ok
+test browser_data::tests::site_rules_upsert_remove_sync_and_persist ... ok
+test extensions::tests::production_verifier_accepts_real_ecdsa_crx3_and_registers_manifest ... ok
+test browser_data::tests::history_dedupes_consecutive_visits_and_persists ... ok
+test tests::verify_stage_reports_missing_and_complete_bundles ... ok
+test engine_state::tests::browser_data_and_cdp_ledger_wire_commands_roundtrip ... ok
+test engine_state::tests::reload_extension_crx_reverifies_swaps_files_and_updates_manifest ... ok
+test extensions::tests::crx3_field_binding_rsa_positive_and_multi_proof ... ok
+
+test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.63s
+
+     Running unittests src\lib.rs (target\debug\deps\adlo_domain-f8177feba3bb3d32.exe)
+
+running 31 tests
+test clipboard::tests::retention_and_paging_constants_match_the_legacy_ui ... ok
+test clipboard::tests::duplicate_window_and_edit_rules_are_explicit ... ok
+test config::tests::explicit_override_wins_and_trims ... ok
+test environment::tests::outdated_candidate_is_not_ready_and_auto_continues_search ... ok
+test clipboard::tests::kind_counts_keep_the_legacy_order ... ok
+test environment::tests::auto_prefers_host_then_system_then_custom ... ok
+test config::tests::default_is_the_fresh_adlo_directory_under_platform_data ... ok
+test environment::tests::auto_uses_custom_only_after_the_first_two_miss ... ok
+test environment::tests::explicit_modes_never_fall_back ... ok
+test environment::tests::fixed_six_dependencies_are_in_wizard_order ... ok
+test config::tests::log_dir_defaults_under_the_data_root_or_uses_override ... ok
+test environment::tests::version_baseline_comparison_handles_v_prefix_and_non_semver_cef ... ok
+test settings::tests::browser_preferences_validate_normalize_and_reset ... ok
+test settings::tests::defaults_match_the_product_baseline ... ok
+test settings::tests::empty_patch_is_rejected ... ok
+test settings::tests::general_reset_preserves_language_and_theme_baseline ... ok
+test settings::tests::language_detection_uses_priority_and_understands_posix_locales ... ok
+test settings::tests::partial_patch_only_changes_given_fields ... ok
+test settings::tests::patch_updates_new_settings_fields ... ok
+test settings::tests::reset_all_patch_resets_workspace_shortcuts_and_general_but_keeps_personal_baseline ... ok
+test settings::tests::reset_restores_every_factory_default ... ok
+test settings::tests::workspace_reset_preserves_natural_order ... ok
+test settings::tests::validation_bounds_and_invariants_are_enforced ... ok
+test sysmon::tests::ranks_cpu_then_memory_then_pid_and_caps_to_top_n ... ok
+test task::tests::failure_records_error_and_cancel_is_terminal ... ok
+test task::tests::invalid_progress_is_rejected ... ok
+test task::tests::lifecycle_runs_progress_succeeds ... ok
+test task::tests::running_task_blocks_same_dependency ... ok
+test workspace::tests::relative_paths_reject_traversal_and_absolute_forms ... ok
+test workspace::tests::tree_nodes_sort_dirs_first_then_case_insensitive_name ... ok
+test clipboard::tests::filters_by_kind_and_legacy_search_options ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\lib.rs (target\debug\deps\adlo_plugin-608d6698619f2b3f.exe)
+
+running 127 tests
+test assets::tests::unknown_extension_is_octet_stream ... ok
+test builtin::tests::builtin_catalog_contains_translate_only ... ok
+test capability::tests::capability_ids_are_stable_strings ... ok
+test assets::tests::rejects_parent_traversal ... ok
+test assets::tests::rejects_unknown_plugin_id ... ok
+test assets::tests::rejects_missing_asset ... ok
+test assets::tests::resolved_asset_carries_csp_and_nosniff_metadata ... ok
+test assets::tests::serves_a_nested_asset_with_content_type ... ok
+test content::tests::case_insensitive_host_and_scheme ... ok
+test content::tests::config_eval_broadcasts_host_env_for_live_repaint ... ok
+test content::tests::config_eval_has_no_bare_identifier_placeholders ... ok
+test content::tests::config_eval_is_repeatable_and_does_not_mark_injected ... ok
+test content::tests::config_eval_rejects_malformed_json ... ok
+test content::tests::host_wildcard_matches_any_host ... ok
+test content::tests::malformed_patterns_never_match ... ok
+test content::tests::matches_scheme_host_and_path ... ok
+test content::tests::only_http_pages_are_injectable ... ok
+test content::tests::path_glob_and_query_are_handled ... ok
+test content::tests::port_is_part_of_the_match ... ok
+test content::tests::restore_script_clears_the_mark_and_calls_the_per_plugin_hook ... ok
+test content::tests::subdomain_wildcard_excludes_the_bare_domain ... ok
+test content::tests::wildcard_scheme_covers_http_and_https_only ... ok
+test content::tests::wrapping_carries_the_host_language_and_theme ... ok
+test content::tests::wrapping_embeds_null_config_when_absent ... ok
+test content::tests::wrapping_injects_css_before_js_and_escapes_css ... ok
+test content::tests::wrapping_keeps_a_trailing_line_comment_from_swallowing_the_closure ... ok
+test content::tests::wrapping_sanitises_malformed_config_instead_of_breaking_the_wrapper ... ok
+test content::tests::wrapping_writes_the_global_config_only_inside_run_before_the_plugin_code ... ok
+test copy::tests::cleanup_keeps_fresh_orphans ... ok
+test copy::tests::cleanup_removes_orphans_older_than_threshold ... ok
+test copy::tests::declared_files_all_present_passes ... ok
+test copy::tests::declared_files_missing_css_is_reported ... ok
+test copy::tests::declared_files_missing_entry_is_reported ... ok
+test copy::tests::declared_files_missing_js_is_reported ... ok
+test error::tests::displays_messages_and_maps_kinds ... ok
+test ids::tests::accepts_nested_relative_path ... ok
+test ids::tests::accepts_reverse_domain_identifier ... ok
+test ids::tests::rejects_absolute_and_windows_paths ... ok
+test ids::tests::rejects_escaping_relative_path ... ok
+test ids::tests::rejects_identifier_without_dot ... ok
+test ids::tests::rejects_uppercase_identifier ... ok
+test manifest::tests::accepts_case_insensitive_schemes ... ok
+test manifest::tests::parses_minimal_valid_manifest ... ok
+test manifest::tests::rejects_content_script_without_matches_or_js ... ok
+test manifest::tests::rejects_duplicate_capability ... ok
+test manifest::tests::rejects_entry_without_panel_ui ... ok
+test manifest::tests::rejects_escaping_paths ... ok
+test manifest::tests::rejects_extra_scope_on_panel_ui ... ok
+test manifest::tests::rejects_icon_with_bad_extension ... ok
+test manifest::tests::rejects_invalid_identifier ... ok
+test manifest::tests::rejects_match_patterns_without_a_supported_scheme ... ok
+test manifest::tests::rejects_panel_ui_without_entry ... ok
+test manifest::tests::rejects_storage_quota_out_of_range ... ok
+test manifest::tests::rejects_the_removed_domain_field ... ok
+test manifest::tests::rejects_unknown_capability ... ok
+test manifest::tests::rejects_unknown_manifest_field ... ok
+test manifest::tests::rejects_unsupported_spec ... ok
+test manifest::tests::storage_quota_is_optional ... ok
+test content::registry_tests::config_of_returns_none_when_key_absent ... ok
+test content::registry_tests::config_of_reads_the_reserved_key ... ok
+test content::registry_tests::injects_only_after_consent_and_enable ... ok
+test content::registry_tests::enabled_but_not_granted_is_rejected ... ok
+test content::registry_tests::config_of_returns_none_without_storage_grant ... ok
+test content::registry_tests::each_declared_origin_is_decided_independently ... ok
+test content::registry_tests::non_http_pages_are_never_injected ... ok
+test content::registry_tests::missing_script_file_is_reported_not_silently_skipped ... ok
+test content::registry_tests::unmatched_origin_is_not_injected ... ok
+test content::registry_tests::stopped_plugin_is_not_injected ... ok
+test content::registry_tests::each_plugin_is_evaluated_independently_by_id ... ok
+test registry::tests::builtin_tombstone_table_matches_declared_shape ... ok
+test registry::tests::enabling_an_unknown_plugin_is_rejected ... ok
+test registry::tests::builtin_mark_round_trips_through_the_registry ... ok
+test registry::tests::enabling_without_a_copy_is_rejected ... ok
+test registry::tests::disable_keeps_grants_and_copy_then_reenable_restores ... ok
+test registry::tests::enabling_after_import_needs_no_extra_consent ... ok
+test registry::tests::ensure_builtin_does_not_override_user_lifecycle_choice ... ok
+test registry::tests::ensure_builtin_registers_consented_and_enabled ... ok
+test registry::tests::ensure_builtin_is_idempotent_for_same_version ... ok
+test registry::tests::ensure_builtin_skips_a_dismissed_plugin ... ok
+test registry::tests::expanding_grants_needs_no_second_confirmation ... ok
+test registry::tests::ensure_builtin_does_not_claim_a_plain_plugin_on_the_same_id ... ok
+test registry::tests::fresh_staging_directories_survive_open ... ok
+test registry::tests::ensure_builtin_upgrades_and_restores_the_builtin_state ... ok
+test registry::tests::host_older_than_min_host_is_rejected ... ok
+test registry::tests::freshly_installed_plugin_is_not_builtin ... ok
+test registry::tests::invalid_manifest_leaves_no_trace ... ok
+test registry::tests::failed_restore_keeps_the_tombstone ... ok
+test registry::tests::failed_upgrade_keeps_previous_install ... ok
+test registry::tests::install_copies_files_and_registers_plugin ... ok
+test registry::tests::legacy_column_set_is_rebuilt_on_open ... ok
+test registry::tests::grants_and_status_survive_reopen ... ok
+test registry::tests::oversized_icon_is_rejected_without_trace ... ok
+test registry::tests::rebuilt_schema_drops_builtin_tombstones_too ... ok
+test registry::tests::reimport_same_version_is_rejected ... ok
+test registry::tests::revoking_grant_keeps_consent ... ok
+test registry::tests::plain_reimport_keeps_an_existing_builtin_row ... ok
+test registry::tests::restore_builtin_rejects_a_mismatched_source ... ok
+test registry::tests::reinstall_after_uninstall_does_not_inherit_storage ... ok
+test registry::tests::same_version_unchanged_source_keeps_the_copy_untouched ... ok
+test registry::tests::stopping_after_import_needs_no_extra_consent ... ok
+test registry::tests::restore_builtin_brings_a_dismissed_plugin_back ... ok
+test registry::tests::summary_projects_declared_origins ... ok
+test registry::tests::undeclared_grant_is_rejected ... ok
+test registry::tests::same_version_source_change_refreshes_the_copy ... ok
+test registry::tests::uninstall_removes_copy_but_keeps_source ... ok
+test registry::tests::uninstalling_an_unknown_plugin_leaves_no_tombstone ... ok
+test registry::tests::uninstalling_a_builtin_writes_the_tombstone ... ok
+test registry::tests::uninstalling_a_plain_plugin_leaves_no_tombstone ... ok
+test storage::tests::concurrent_writes_cannot_exceed_quota ... ok
+test storage::tests::delete_reports_whether_a_row_existed ... ok
+test registry::tests::upgrade_keeps_a_user_disabled_builtin_disabled ... ok
+test registry::tests::version_change_disables_and_clears_grants ... ok
+test registry::tests::version_change_resets_grants_but_allows_enabling ... ok
+test storage::tests::disabled_plugin_cannot_write ... ok
+test storage::tests::column_rebuild_also_drops_storage ... ok
+test storage::tests::data_survives_reopen ... ok
+test registry::tests::upgrade_keeps_a_user_stopped_builtin_stopped ... ok
+test storage::tests::key_at_the_length_limit_is_accepted ... ok
+test storage::tests::namespaces_are_isolated ... ok
+test storage::tests::omitted_quota_uses_host_default ... ok
+test storage::tests::quota_is_enforced_without_partial_write ... ok
+test storage::tests::rejects_unusable_keys ... ok
+test storage::tests::storage_clear_removes_every_key_but_keeps_the_plugin ... ok
+test storage::tests::storage_clear_reports_zero_and_rejects_unknown_plugin ... ok
+test storage::tests::ungranted_plugin_cannot_read_or_write ... ok
+test storage::tests::stopped_plugin_can_still_write ... ok
+test storage::tests::uninstall_drops_storage ... ok
+
+test result: ok. 127 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.82s
+
+     Running unittests src\lib.rs (target\debug\deps\adlo_protocol-5ccc75678f618334.exe)
+
+running 24 tests
+test browser::tests::address_query_routing_distinguishes_urls_from_searches ... ok
+test browser::tests::search_engine_template_validation_and_default_lookup ... ok
+test tests::app_info_wire_shape_has_no_fake_shell_fields ... ok
+test tests::download_source_dtos_use_camel_case_and_defaults ... ok
+test browser::tests::url_identity_helpers_strip_token_and_normalize_tracking ... ok
+test tests::error_codes_map_to_expected_http_statuses ... ok
+test tests::browser_url_normalization_and_port_dtos_round_trip ... ok
+test tests::event_envelope_has_protocol_version_and_type_name ... ok
+test tests::browser_download_dtos_round_trip_camel_case_with_defaults ... ok
+test tests::browser_landing_dtos_round_trip_and_sanitize_invalid_entries ... ok
+test browser::tests::netscape_html_parser_handles_nested_folders_and_invalid_links ... ok
+test tests::browser_dtos_round_trip_camel_case_with_defaults ... ok
+test tests::harness_dtos_roundtrip_with_defaults ... ok
+test tests::language_and_source_mode_round_trip_on_the_wire ... ok
+test tests::legacy_preferences_without_new_fields_load_with_defaults ... ok
+test tests::old_terminal_snapshot_json_defaults_new_mode_and_event_fields ... ok
+test tests::plugin_dtos_round_trip_camel_case_and_keep_status_strings ... ok
+test tests::preferences_defaults_cover_exactly_the_six_dependencies ... ok
+test tests::source_test_result_uses_camel_case_fields ... ok
+test tests::r8b_preferences_storage_and_default_browser_dtos_round_trip ... ok
+test tests::terminal_key_paste_mouse_and_event_dtos_round_trip_camel_case ... ok
+test tests::terminal_focus_request_and_extended_style_and_graphics_round_trip ... ok
+test tests::terminal_snapshot_round_trips_new_fields_and_omits_empty_optional_data ... ok
+test tests::ui_state_plugins_section_is_defaults_compatible_and_round_trips ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\adlo_rune-563e7a2924e89788.exe)
+
+running 278 tests
+test app::state::tests::helper_types_are_sendable_for_worker_boundaries ... ok
+test design::theme::tests::layout_constants_match_the_locked_baseline ... ok
+test app::state::tests::twelve_settings_groups_are_stable_and_keyed ... ok
+test design::theme::tests::light_and_dark_tokens_follow_the_design_baseline ... ok
+test app::state::tests::shell_restore_prunes_dangling_and_duplicate_tabs_and_repairs_active_id ... ok
+test features::browser::downloads::tests::active_progress_aggregates_totals ... ok
+test features::browser::downloads::tests::speed_and_eta_are_computed_from_progress_samples ... ok
+test app::state::tests::six_dependency_order_matches_the_wizard ... ok
+test design::theme::tests::kit_carries_adlo_tokens_and_extension_tokens ... ok
+test features::browser::downloads::tests::visible_records_filter_and_sort_newest_first ... ok
+test features::changes::tests::entries_merge_states_with_legacy_priority_and_badge_order ... ok
+test app::state::tests::toasts_are_bounded_and_removable ... ok
+test features::changes::tests::line_diff_pairs_changes_for_inline_and_side_by_side ... ok
+test app::state::tests::shell_snapshot_round_trips_json_and_restores_saved_state ... ok
+test features::changes::tests::reset_invalidates_inflight_status_and_clears_selection ... ok
+test features::changes::tests::preview_generation_and_status_pruning_stay_consistent ... ok
+test features::changes::tests::status_filters_and_stale_generation_are_safe ... ok
+test features::files::tests::file_operation_defaults_and_mutations_stay_relative ... ok
+test features::changes::tests::tree_aggregates_directories_and_rows_respect_expansion ... ok
+test features::notifications::tests::relative_time_matches_legacy_buckets ... ok
+test features::notifications::tests::update_notification_replaces_older_versions_and_keeps_single_card ... ok
+test features::plugins::dnd::tests::blank_drop_moves_category_to_top_level_and_ignores_plugins ... ok
+test features::plugins::dnd::tests::gap_target_finds_nearest_row_and_pointer_outside_tree_is_ignored ... ok
+test features::notifications::tests::conflict_sync_creates_dedupes_and_clears ... ok
+test features::plugins::dnd::tests::parse_and_zone_thresholds_use_25_percent_bands ... ok
+test features::plugins::dnd::tests::resolves_before_middle_after_nested_and_invalid ... ok
+test features::plugins::model::tests::delete_category_cascades_and_moves_plugins_to_default ... ok
+test features::plugins::model::tests::move_nested_category_and_plugin_into_and_after_anchor ... ok
+test features::settings::about::tests::curated_notices_are_non_empty_and_cover_core_runtime ... ok
+test features::settings::browser::tests::default_browser_summary_maps_supported_partial_default_none ... ok
+test features::plugins::model::tests::preferences_restore_validates_stale_categories_and_ids ... ok
+test features::settings::about::tests::license_text_matches_legacy_mit_document ... ok
+test features::settings::browser::tests::origins_are_normalized_to_http_https_origin ... ok
+test features::settings::browser::tests::suspend_unit_seeding_and_formatting_are_stable ... ok
+test features::settings::browser::tests::suspend_custom_conversion_clamps_and_rejects_bad_values ... ok
+test features::plugins::model::tests::tree_list_and_search_follow_same_ordering ... ok
+test features::settings::search::tests::history_dedupes_keeps_recent_and_bounds_length ... ok
+test features::settings::storage::tests::byte_formatting_is_stable ... ok
+test features::settings::storage::tests::category_keys_map_to_copy_keys ... ok
+test features::terminal::graphics::tests::base64_decodes_standard_alphabet_and_rejects_garbage ... ok
+test i18n::tests::both_languages_have_distinct_translations_for_key_navigation ... ok
+test kit::preview::tests::markdown_inline_links_and_preview_categories_are_stable ... ok
+test features::environment::diagnostic::tests::diagnostic_includes_real_status_json_and_error ... ok
+test kit::widgets::tests::badge_tone_uses_semantic_token_pairs ... ok
+test tests::browser::r5a_center_tab_close_closes_browser_tab_and_keeps_others ... ok
+test tests::browser::r5a_browser_events_update_tabs_metadata_and_frames ... ok
+test tests::browser::r5a_frame_bytes_decode_to_pixels_and_stale_frames_are_ignored ... ok
+test tests::browser::r5a_layout_measures_viewport_and_sends_resize_only_on_change ... ok
+test features::settings::search::tests::index_searches_rows_blocks_commands_and_groups ... ok
+test tests::browser::r5c_page_input_actions_map_to_effects_and_clear_focus_on_switch_or_close ... ok
+test tests::browser_data::r5d_custom_search_engine_form_validates_and_saves ... ok
+test tests::browser_data::r5d_bookmark_dialog_folder_actions_and_delete_all_confirmation ... ok
+test tests::browser_data::r5d_history_records_tab_url_title_changes_and_delete_actions ... ok
+test tests::browser_data::r5d_library_load_generation_and_error_states_are_guarded ... ok
+test tests::browser_data::r5d_navigator_persistence_hydrates_open_mode_and_selection ... ok
+test tests::browser_data::r5d_navigator_search_orders_sources_and_filters_scopes ... ok
+test tests::browser_data::r5d_open_url_center_and_bulk_close_actions ... ok
+test tests::browser_data::r5d_search_engine_selection_and_address_routing ... ok
+test tests::browser_downloads::r5e_download_actions_dispatch_effects_and_pause_confirmation ... ok
+test tests::browser::r5a_panel_and_center_browser_hosts_render_real_frames_and_isolate_display ... ok
+test tests::browser_downloads::r5e_download_toggle_fetch_generations_and_events_update_state ... ok
+test tests::browser::r5c_address_bar_focus_does_not_send_page_keys_and_blur_reports_focus_false ... ok
+test tests::browser::r5a_panel_browser_tool_replaces_placeholder_and_renders_new_tab_landing ... ok
+test tests::browser::r5c_frame_focus_click_pointer_buttons_and_leave_forward_events ... ok
+test tests::browser::r5a_address_submit_dispatches_navigate_and_nav_actions_map_to_effects ... ok
+test tests::browser::r5c_ime_composition_commit_cancel_and_blur_cancel_forward ... ok
+test tests::browser_data::r5d_navigator_empty_loading_and_error_states ... ok
+test tests::browser_landing::r5b_manual_port_validation_add_rename_remove_and_scan_effects ... ok
+test tests::browser::r5c_wheel_and_keyboard_input_forward_to_focused_page ... ok
+test tests::browser_downloads::r5e_download_settings_mode_path_picker_and_migration_effect ... ok
+test tests::browser_landing::r5b_shortcut_open_and_center_effects ... ok
+test tests::browser::r5a_launcher_open_browser_converts_center_tab_and_creates_real_tab ... ok
+test tests::browser::r5a_missing_cef_renders_real_error_without_fake_page ... ok
+test tests::browser_landing::r5b_center_browser_landing_uses_center_prefix_and_toolbar_stays_above ... ok
+test tests::center::legacy_center_tab_drag_reorders_the_real_tab_order ... ok
+test tests::center::center_tabs_add_select_close_and_keep_a_launcher ... ok
+test tests::browser_landing::r5b_new_tab_detection_and_shortcut_dialog_validation ... ok
+test tests::changes::r3_changes_workspace_lifecycle_refresh_and_init_dispatch_real_effects ... ok
+test tests::browser_landing::r5b_copy_pid_details_and_open_local_port_effects ... ok
+test tests::browser_data::r5d_navigator_renders_modes_badges_dialogs_and_engine_menu ... ok
+test tests::changes::r3b_changes_preview_effects_guard_stale_responses_and_refresh_after_status ... ok
+test tests::browser_downloads::r5e_download_ui_pause_dialog_toolbar_toggle_and_center_button ... ok
+test tests::changes::r3_changes_non_repo_clean_error_loading_and_no_workspace_states_render ... ok
+test tests::changes::r3c_changes_git_actions_emit_real_effects_guard_busy_and_refresh_preview ... ok
+test tests::changes::r3_changes_navigator_filters_modes_collapse_and_select_files ... ok
+test tests::browser_landing::r5b_port_scan_results_update_health_merge_and_render_states ... ok
+test tests::center::legacy_tool_switcher_and_center_tabs_rove_with_keyboard_and_select_on_focus ... ok
+test tests::dsh_runtime::open_failures_map_to_localized_warning_toasts ... ok
+test tests::dsh_runtime::launcher_dsh_open_dispatches_effect_and_opened_opens_center_browser_tab ... ok
+test tests::center::legacy_center_tab_strip_reveals_the_active_tab_when_it_overflows ... ok
+test tests::changes::r3b_changes_renders_inline_side_by_side_diff_and_markdown_preview ... ok
+test tests::dsh_runtime::running_poll_updates_runtime_state_and_generation_guards ... ok
+test tests::changes::r3b_changes_more_menu_copies_paths_and_toggles_display_options ... ok
+test tests::dsh_runtime::snapshot_and_opencode_status_keep_runtime_fields_truthful ... ok
+test tests::browser_downloads::r5e_downloads_list_renders_statuses_progress_speed_eta_and_search ... ok
+test tests::files::r2_workspace_actions_emit_real_backend_effects_with_server_and_require_it ... ok
+test tests::browser_downloads::r5e_download_ui_empty_state_and_primary_actions_render ... ok
+test tests::files::r2b_search_operations_outline_and_events_dispatch_real_effects ... ok
+test tests::files::r2c2_file_history_records_truncates_and_autosaves_before_navigation ... ok
+test tests::dsh_runtime::port_conflict_with_no_identified_processes_warns_without_dialog ... ok
+test tests::changes::r3c_changes_file_discard_dialog_and_commit_validation_render ... ok
+test tests::changes::r3b_changes_more_menu_toggles_line_numbers_and_word_wrap ... ok
+test tests::changes::r3c_changes_workspace_menu_opens_commit_and_discard_all_dialogs ... ok
+test tests::files::r2_files_tree_expands_locally_selects_files_and_keeps_editor_pending_visible ... ok
+test tests::files::r2c2d_search_load_more_appends_pages_and_requests_next_offset ... ok
+test tests::files::r2c2c_image_selection_uses_media_route_decodes_and_renders_preview ... ok
+test tests::dsh_runtime::launcher_open_dispatches_restart_confirm_and_busy_or_unavailable_guards ... ok
+test tests::files::r2c_editor_save_conflict_autosave_switch_and_reload_are_safe ... ok
+test tests::files::r2c2d_editor_find_selects_next_match_and_font_zoom_clamps ... ok
+test tests::files::r2c2d_cross_workspace_operation_form_selects_target_workspace ... ok
+test tests::harness_settings::harness_snapshot_lazy_load_generation_and_source_mode_confirm ... ok
+test tests::dsh_runtime::port_conflict_dialog_lists_occupants_and_confirm_retries_with_force ... ok
+test tests::files::r2c2d_workspace_switcher_lists_registered_workspaces_and_opens_selected ... ok
+test tests::harness_settings::network_status_lazy_loads_with_generation_and_preserves_dirty_draft ... ok
+test tests::files::r2c_editor_renders_dirty_marker_save_button_and_offline_error ... ok
+test tests::files::r2c2d_files_context_menu_copies_paths_and_toggles_word_wrap ... ok
+test tests::files::r2c2_old_files_header_toggles_navigator_search_and_primary_preview ... ok
+test tests::files::r2b_files_panel_renders_search_results_outline_preview_and_op_forms ... ok
+test tests::harness_settings::network_page_renders_edits_saves_tests_and_rolls_back ... ok
+test tests::leftbar::r1_leftbar_actions_emit_real_backend_effects_only_with_a_server ... ok
+test tests::leftbar::r1_clipboard_image_pixels_load_and_zoom_controls_change_the_view ... ok
+test tests::notifications::conflict_notifications_follow_real_status_dedupe_and_clear ... ok
+test tests::notifications::notification_store_unread_read_expand_remove_clear_and_relative_time ... ok
+test tests::notifications::preferences_persist_skip_and_last_checked_through_bootstrap_and_patch ... ok
+test tests::browser_landing::r5b_background_pick_fit_adjust_clear_render_and_restore ... ok
+test tests::harness_settings::harness_version_actions_dispatch_effects_and_handle_tasks_and_errors ... ok
+test tests::notifications::update_check_result_creates_notification_persists_and_honors_skip ... ok
+test tests::leftbar::legacy_leftbar_clipboard_filters_opens_viewer_and_starts_editing ... ok
+test tests::harness_settings::dsh_page_renders_rows_menu_confirm_and_navigates_to_network ... ok
+test tests::leftbar::r1_sysmon_poll_schedule_pauses_when_unfocused_or_leftbar_collapsed ... ok
+test tests::leftbar::r1_clipboard_viewer_edit_undo_restores_the_previous_draft ... ok
+test tests::notifications::titlebar_bell_dropdown_empty_conflict_card_and_actions ... ok
+test tests::plugin_tree::r7b_navigator_mode_switch_persists_and_restores_with_validation ... ok
+test tests::harness_settings::harness_error_and_snapshot_unavailable_states_render_truthfully ... ok
+test tests::plugins::r7a_plugins_actions_dispatch_real_effects_and_guards ... ok
+test tests::plugin_tree::r7b_category_menu_add_plugin_and_toolbar_toggle_persist ... ok
+test tests::dsh_runtime::restart_confirm_dialog_dispatches_cancel_and_result_toasts ... ok
+test tests::plugin_tree::r7b_tree_shows_nested_categories_counts_empty_hints_and_clears_on_blank_click ... ok
+test tests::plugin_tree::r7b_search_mode_filters_by_query_status_and_keeps_selection ... ok
+test tests::harness_settings::opencode_page_renders_isolated_toggle_and_handles_reset_and_errors ... ok
+test tests::plugin_tree::r7b_category_create_rename_delete_cascade_and_default_protection ... ok
+test tests::plugins::r7a_plugins_panel_opens_via_select_tool_and_renders_grouped_list ... ok
+test tests::plugin_tree::r7b_tombstone_restore_integration_confirm_flow_and_import_target ... ok
+test tests::plugin_tree::r7b_pointer_drag_moves_plugin_and_category_with_threshold_and_invalid_rejection ... ok
+test tests::plugins::r7a_plugins_empty_offline_loading_error_and_unavailable_states ... ok
+test tests::settings_r8b::browser_group_reset_and_row_reset_patches_are_complete ... ok
+test tests::notifications::update_card_titlebar_and_about_row_render_real_check_states ... ok
+test tests::leftbar::legacy_leftbar_sysmon_collapses_persists_and_renders_details ... ok
+test tests::settings_r8b::browser_suspend_custom_whitelist_and_download_path_validate_and_persist ... ok
+test tests::settings_r8b::default_browser_status_and_register_effects_are_guarded ... ok
+test tests::settings_r8b::storage_and_browser_search_entries_and_wizard_state_defaults ... ok
+test tests::settings_r8b::storage_group_reset_defaults_download_preferences ... ok
+test tests::dsh_runtime::settings_runtime_card_reflects_real_status_and_restart_confirms ... ok
+test tests::settings_r8b::storage_refresh_statuses_guard_generations_and_errors ... ok
+test tests::settings_ext::workspace_lists_validation_debounce_rollback_and_reset ... ok
+test tests::shell::bootstrap_restores_ui_state_and_shell_changes_persist_with_revision ... ok
+test tests::plugins::r7a_plugins_ui_actions_confirm_uninstall_and_restore ... ok
+test tests::shell::base_scene_exposes_connection_success_and_gallery_is_its_own_screen ... ok
+test tests::plugins::r7a_plugins_icon_asset_loads_and_falls_back_truthfully ... ok
+test tests::settings_r8b::storage_page_renders_real_status_copies_paths_and_navigates ... ok
+test tests::settings_ext::group_reset_defaults_confirmation_and_reset_all_plan_failure_rollback ... ok
+test tests::shell::legacy_overlay_geometry_initial_state ... ok
+test tests::settings_ext::shortcuts_capture_conflict_reserved_persist_reset_and_dispatch ... ok
+test tests::shell::gallery_contains_every_component_state_key_and_checked_accessibility ... ok
+test tests::shell::environment_scene_shows_six_rows_cef_error_custom_input_and_task_progress ... ok
+test tests::shell::source_selection_theme_and_reset_return_pure_effects ... ok
+test tests::shell::shell_regions_fit_and_do_not_overlap_at_640x480 ... ok
+test tests::shell::wizard_runner_advances_after_failure_and_skips_ready_dependencies ... ok
+test tests::shell::legacy_titlebar_menu_opens_navigates_and_escape_dismisses ... ok
+test tests::shell::shell_scene_exposes_all_regions_and_panel_controls_collapse_and_expand ... ok
+test tests::shell::general_theme_language_and_reset_change_immediately ... ok
+test tests::settings_ext::about_page_renders_info_dialogs_links_and_shell_menu_wiring ... ok
+test tests::shell::legacy_settings_header_toggles_search_and_reset_all ... ok
+test tests::terminal::center::r4b_center_session_drafts_snapshots_and_kill_are_host_scoped ... ok
+test tests::shell::legacy_panel_controls_resize_maximize_and_collapse_toolbar ... ok
+test tests::terminal::core::r4a_terminal_session_actions_poll_input_kill_and_recovery ... ok
+test tests::terminal::core::r4b_terminal_ansi_spans_use_ghostty_palette_byte_ranges_and_attributes ... ok
+test tests::settings_r8b::environment_blocks_diagnostics_copy_block_refresh_group_reset_and_wizard_resume ... ok
+test tests::shell::tools_and_settings_navigation_switch_placeholder_and_real_pages ... ok
+test tests::terminal::core::r4b_terminal_viewport_resize_dedupes_tracks_pending_and_follows_session_changes ... ok
+test tests::terminal::core::r4b_terminal_weblinks_detect_lowercase_http_ranges_in_utf8_bytes ... ok
+test tests::settings_ext::settings_search_results_keyboard_jump_and_history_persist ... ok
+test tests::terminal::input::r4b_terminal_cwd_normalization_and_effective_cwd_helpers ... ok
+test tests::terminal::input::r4b_terminal_events_loaded_updates_seq_dropped_cwd_bell_title_and_clipboard ... ok
+test tests::terminal::input::r4b_terminal_focus_action_emits_focus_request_and_maps_failures ... ok
+test tests::terminal::input::r4b_terminal_key_action_emits_key_request_and_ignores_inactive_sessions ... ok
+test tests::terminal::input::r4b_terminal_mouse_action_emits_mouse_request_with_geometry ... ok
+test tests::terminal::input::r4b_terminal_paste_text_action_emits_paste_request_without_changing_legacy_paste ... ok
+test tests::terminal::input::r4b_terminal_poll_events_action_passes_since_cursor_and_validates_session ... ok
+test tests::terminal::input::r4b_terminal_snapshot_metadata_seeds_runtime_state ... ok
+test tests::terminal::input::r4b_terminal_transport_failures_map_to_session_scoped_actions_and_clear_on_success ... ok
+test tests::terminal::center::r4b_center_chooser_create_and_return_entry_use_real_preferences ... ok
+test tests::terminal::center::r4b_center_close_return_and_tab_title_are_independent_from_panel ... ok
+test tests::terminal::center::r4b_center_open_terminal_converts_launcher_and_shares_session_views ... ok
+test tests::terminal::center::r4b_entry_terminal_button_is_enabled_and_converts_active_tab ... ok
+test tests::shell::wizard_scene_lists_six_ordered_steps_failures_and_actions ... ok
+test tests::terminal::core::r4b_terminal_scrollback_scene_prepends_history_before_screen_lines ... ok
+test tests::terminal::interactions::r4b_terminal_graphics_fetch_decode_and_render_placement ... ok
+test tests::terminal::interactions::r4b_terminal_extended_sgr_full_width_background_and_color_overrides ... ok
+test tests::terminal::interactions::r4b_terminal_osc8_hyperlinks_combine_with_weblinks_visible_only ... ok
+test tests::terminal::core::r4a_terminal_scene_renders_screen_input_and_controls ... ok
+test tests::terminal::interactions::r4b_terminal_mouse_tracking_reports_buttons_motion_wheel_and_cursor ... ok
+rune: `on_key` re-ran the view 8 times in a row and nothing changed: call `tx.live_only()` when the handler changes nothing the view reads. (debug builds only; RUNE_PERF_WARN=0 silences)
+test tests::terminal::core::r4b_terminal_weblinks_open_on_plain_click_not_drag_or_scrollback ... ok
+test tests::terminal::interactions::r4b_terminal_split_pane_screen_uses_same_keyboard_and_focus_wiring ... ok
+test tests::terminal::core::r4b_terminal_cursor_theme_position_focus_visibility_and_blink ... ok
+test tests::terminal::layout::r4b_add_pane_button_hover_tooltip_pointer_quadrants_and_explicit_host ... ok
+test tests::terminal::interactions::r4b_terminal_screen_focus_reports_dec_1004_and_ime_composition ... ok
+test tests::terminal::layout::r4b_terminal_equal_divider_drag_clamps_nested_ratios_and_auto_resets ... ok
+test tests::terminal::layout::r4b_terminal_free_layout_drag_clamps_and_preserves_other_panes_on_split ... ok
+test tests::settings_r8b::browser_page_renders_default_profile_suspend_download_and_open_method ... ok
+test tests::terminal::interactions::r4b_terminal_screen_paste_uses_bracketed_snapshot_mode ... ok
+test tests::terminal::more::r4b_terminal_more_menu_close_all_discards_an_inflight_restart ... ok
+test tests::terminal::more::r4b_terminal_more_menu_persists_display_toggles_and_reflows_font ... ok
+test tests::terminal::more::r4b_terminal_more_menu_restart_replaces_active_pty_and_keeps_title ... ok
+test tests::terminal::more::r4b_terminal_more_menu_belongs_to_one_host_and_center_menu_closes ... ok
+test tests::terminal::interactions::r4b_terminal_screen_dispatches_keys_shortcuts_and_release ... ok
+test tests::terminal::layout::r4b_layout_card_drag_swaps_and_click_is_suppressed ... ok
+test tests::terminal::layout::r4b_layout_card_opens_from_the_panel_toolbar_and_closes_on_scrim ... ok
+test tests::terminal::layout::r4b_add_pane_menu_keyboard_cycle_activate_escape_and_pointer_item ... ok
+test tests::terminal::navigator::r4b_terminal_group_default_profiles_persist_and_drive_group_creation ... ok
+test tests::terminal::layout::r4b_terminal_layout_controls_switch_modes_and_drag_real_dividers_and_handles ... ok
+test tests::terminal::layout::r4b_add_pane_shortcuts_require_terminal_focus_and_skip_composer ... ok
+test tests::terminal::layout::r4b_layout_card_labels_commit_clamp_cancel_and_close ... ok
+test tests::terminal::layout::r4b_layout_card_modes_select_swap_revert_and_auto_close ... ok
+test tests::terminal::persist::r4b_pane_layout_actions_persist_and_single_pane_hydrates_on_session_created ... ok
+test tests::terminal::persist::r4b_pane_layout_auto_grid_fallback_and_invalid_entries_are_filtered ... ok
+test tests::terminal::persist::r4b_pane_layouts_persist_equal_ratio_and_free_rects_and_hydrate ... ok
+test tests::terminal::persist::r4b_terminal_preferences_persist_in_ui_state_and_restore ... ok
+test tests::terminal::rename_menus::r4b_terminal_rename_commits_trims_cancels_and_cleans_closed_session ... ok
+test tests::terminal::navigator::r4b_navigator_group_context_menu_uses_pointer_and_submenu_delays_close ... ok
+test tests::terminal::navigator::r4b_navigator_group_header_selects_toggles_persists_and_clears_outside ... ok
+test tests::terminal::more::r4b_terminal_more_menu_scene_toggles_font_and_closes_on_actions ... ok
+test tests::terminal::navigator::r4b_terminal_group_menu_scene_uses_legacy_metrics_and_flips_at_viewport_edge ... ok
+test tests::terminal::restore::r4b_saved_terminal_tab_restore_failure_kills_partial_sessions_and_clears_plan ... ok
+test tests::terminal::restore::r4b_saved_terminal_tabs_filter_invalid_entries_and_skip_unavailable_profiles ... ok
+test tests::terminal::restore::r4b_saved_terminal_tabs_restore_panel_and_center_with_layout_metadata ... ok
+test tests::terminal::search::r4b_terminal_search_matching_handles_case_unicode_and_scrollback ... ok
+test tests::terminal::navigator::r4b_terminal_group_menu_opens_profiles_and_clears_workspace_sessions ... ok
+test tests::terminal::rename_menus::r4b_terminal_rename_scene_renders_inline_input_without_close_button ... ok
+test tests::terminal::rename_menus::r4b_terminal_tab_menu_closes_from_scrim_and_other_terminal_menus ... ok
+test tests::terminal::selection::r4b_terminal_paste_action_targets_running_sessions_and_keeps_composer ... ok
+test tests::terminal::rename_menus::r4b_terminal_tab_menu_targets_inactive_tab_and_delete_uses_close_flow ... ok
+test tests::terminal::selection::r4b_terminal_selection_colors_match_the_legacy_editor_selection_rgba ... ok
+test tests::terminal::split::r4b_center_terminal_split_keeps_panel_tabs_and_host_input_independent ... ok
+test tests::terminal::split::r4b_terminal_split_close_promotes_root_pane_and_kills_only_that_session ... ok
+test tests::terminal::split::r4b_terminal_split_creates_independent_pane_and_routes_focus_input_resize ... ok
+test tests::terminal::rename_menus::r4b_terminal_tab_menu_moves_to_center_and_rename_stays_panel_only ... ok
+test tests::terminal::interactions::r4b_terminal_scroll_metrics_move_cursor_show_scrollbar_and_query_scrolls ... ok
+test tests::terminal::pane::r4b_recent_clicked_pane_drives_kill_target_and_action_buttons_do_not_activate ... ok
+test tests::terminal::tabs::r4b_terminal_profiles_load_dynamic_choices_and_fallback_on_failure ... ok
+test tests::terminal::tabs::r4b_terminal_selector_drives_real_create_shell_workspace_and_collapse ... ok
+test tests::terminal::pane::r4b_clicking_an_exited_pane_focuses_and_respawns_the_same_pane ... ok
+test tests::terminal::tabs::r4b_terminal_tabs_create_switch_preserve_and_close_sessions ... ok
+test tests::terminal::workspace::r4b_terminal_group_new_sessions_use_default_or_selected_workspace_cwd ... ok
+test tests::terminal::navigator::r4b_empty_directory_group_launcher_creates_in_the_group_workspace ... ok
+test tests::terminal::workspace::r4b_workspace_remove_failure_keeps_workspace_and_reports_error ... ok
+test tests::terminal::workspace::r4b_workspace_remove_non_current_keeps_current_content_and_only_kills_its_sessions ... ok
+test tests::terminal::workspace::r4b_workspace_remove_warns_on_failed_save_and_still_removes ... ok
+test tests::terminal::wsl::r4b_terminal_group_default_wsl_requires_probe_and_blocks_stale_without_fallback ... ok
+test tests::terminal::wsl::r4b_terminal_wsl_detection_guards_generations_offline_and_failure ... ok
+test tests::terminal::wsl::r4b_terminal_wsl_guard_blocks_stale_select_open_and_restart_without_fallback ... ok
+test tests::terminal::wsl::r4b_terminal_wsl_probe_failure_and_midflight_missing_never_fall_back ... ok
+test tests::terminal::wsl::r4b_terminal_wsl_profiles_require_manual_injection_and_probe_before_create ... ok
+test tests::terminal::navigator::r4b_navigator_header_actions_create_and_clear_and_tab_center_action ... ok
+test transport::tests::browser_input_failures_map_to_browser_action_failed ... ok
+test transport::tests::failures_map_to_the_right_state_bucket ... ok
+test transport::tests::server_url_normalization_and_event_url_are_stable ... ok
+test tests::terminal::split::r4b_terminal_split_scene_renders_two_panes_and_measures_resize ... ok
+test tests::terminal::tabs::r4b_terminal_close_all_kills_only_panel_sessions_and_preserves_center_tab ... ok
+test tests::terminal::selection::r4b_terminal_root_paste_routes_only_from_a_focused_screen ... ok
+test tests::terminal::tabs::r4b_terminal_profile_menu_renders_detected_options_only ... ok
+test tests::terminal::selection::r4b_terminal_native_selection_copies_only_selected_rows_with_trimmed_ends ... ok
+test tests::terminal::tabs::r4b_terminal_selector_menu_renders_profiles_workspaces_and_clicks ... ok
+test tests::terminal::search::r4b_terminal_search_scene_highlights_navigates_wraps_and_closes ... ok
+test tests::terminal::search::r4b_terminal_search_shortcut_targets_active_host_and_closes_on_navigation ... ok
+test tests::terminal::workspace::r4b_workspace_remove_dialog_traps_escape_and_flushes_dirty_editor_first ... ok
+test tests::terminal::wsl::r4b_terminal_wsl_settings_scene_renders_rows_and_dispatches_controls ... ok
+test tests::settings_ext::general_controls_persist_fonts_and_reset_semantics ... ok
+
+test result: ok. 278 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.97s
+
+     Running unittests src\main.rs (target\debug\deps\adlo-4ef2929dd2f806b2.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\adlo_server-e098b8a906468605.exe)
+
+running 5 tests
+test tests::config_rejects_bad_ports_and_unknown_flags ... ok
+test tests::unknown_environment_sources_are_dropped_and_missing_ones_default_to_auto ... ok
+test update::tests::sources_env_parses_lists_and_falls_back_to_builtin_order ... ok
+test update::tests::language_normalization_maps_english_locales ... ok
+test tests::config_prefers_cli_over_environment_and_supports_random_port ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\main.rs (target\debug\deps\adlo_server-da1c9bebb4709dfa.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\contract.rs (target\debug\deps\contract-11b5e4becd0cc553.exe)
+
+running 35 tests
+test browser_missing_engine_reports_unavailable_state_and_errors ... ok
+test app_info_reports_real_runtime_paths_and_current_workspace ... ok
+test browser_default_status_is_read_only_and_never_registers ... ok
+test browser_routes_frames_and_events_work_with_fake_engine_socket ... ok
+test browser_download_events_and_controls_follow_real_fake_engine_stream ... ok
+test browser_port_scan_routes_probe_real_local_sockets_and_report_details ... ok
+test cef_system_missing_is_reported_without_silent_fallback_to_host_or_custom ... ok
+test browser_library_routes_persist_validation_history_and_search_engines ... ok
+test browser_preferences_validate_persist_across_restart_and_reset ... ok
+test browser_landing_settings_persist_in_ui_state_and_filter_invalid_entries ... ok
+test clipboard_search_assets_edit_events_and_clear_work_against_real_process ... ok
+test external_workspace_file_changes_emit_external_event ... ok
+test browser_download_routes_persist_settings_and_manage_files_without_launching_apps ... ok
+test health_errors_websocket_envelope_and_ping_work_against_real_process ... ok
+test env_status_has_six_deps_and_four_source_modes_with_cef_fixture_validation ... ok
+test extended_preferences_validate_persist_across_restart_and_reset ... ok
+test terminal_key_paste_mouse_events_and_snapshot_modes_work_against_real_process ... ok
+test terminal_pty_profiles_endpoint_reports_available_shells ... ok
+test terminal_pty_create_input_resize_snapshot_kill_work_against_real_process ... ok
+test sysmon_snapshot_returns_real_cpu_memory_disk_network_process_data ... ok
+test install_uninstall_tasks_emit_progress_conflict_cancel_and_failure ... ok
+test terminal_wsl_detection_returns_structured_result ... ok
+warning: in the working copy of 'tracked.txt', LF will be replaced by CRLF the next time Git touches it
+test update_check_merges_mock_sources_notes_language_and_unavailable_truthfully ... ok
+test storage_status_reports_real_data_layout_and_is_read_only ... ok
+test workspace_file_ops_search_outline_conflict_and_events_work ... ok
+test workspace_media_returns_bytes_mime_and_rejects_traversal ... ok
+test ui_state_survives_restart_and_ignores_older_revisions ... ok
+warning: in the working copy of 'readme.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'staged.txt', LF will be replaced by CRLF the next time Git touches it
+test preferences_survive_restart_and_reset_restores_defaults ... ok
+test update_check_reports_all_sources_unavailable_and_survives_another_source_failing ... ok
+test update_preferences_validate_persist_across_restart_and_reset ... ok
+test workspace_open_add_tree_persist_and_reject_traversal ... ok
+test workspace_remove_clears_current_and_persists_without_deleting_files ... ok
+test workspace_git_status_and_local_init_follow_real_repository_state ... ok
+test workspace_git_mutations_stage_unstage_discard_and_commit_work ... ok
+test wizard_dismissed_and_completed_state_persists_across_restarts ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.35s
+
+     Running tests\dsh_runtime.rs (target\debug\deps\dsh_runtime-8076c32a8d6f0818.exe)
+
+running 2 tests
+test dsh_running_route_is_truthful_when_stopped_and_offline_source_fails_cleanly ... ok
+test dsh_runtime_routes_open_poll_restart_and_port_conflict_contract ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.83s
+
+     Running tests\harness.rs (target\debug\deps\harness-ab5029aed03db758.exe)
+
+running 3 tests
+test harness_task_and_mutation_validation_errors_are_consistent ... ok
+test source_config_persists_and_probes_classify_failures ... ok
+test harness_version_status_catalog_and_source_routes_use_real_roots_and_fixture ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.80s
+
+     Running tests\plugin.rs (target\debug\deps\plugin-9fe5a7dbe5228e31.exe)
+
+running 5 tests
+test plugin_import_rejects_invalid_sources_and_conflicts_on_same_version ... ok
+test builtin_restore_reports_missing_host_source_truthfully ... ok
+test plugin_assets_are_sandboxed_and_uninstall_removes_only_the_copy ... ok
+test builtin_catalog_uses_host_source_and_tombstone_survives_restart ... ok
+test plugin_lifecycle_grants_storage_quota_and_restart_persistence ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.46s
+
+   Doc-tests adlo_adapters
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests adlo_domain
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests adlo_plugin
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests adlo_protocol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests adlo_rune
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests adlo_server
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+== node --test scripts/*.test.mjs ==
+鉁?DSH local/current and compressed logs preserve real call/result pairing, without exporting bodies (19.9979ms)
+鉁?host text export is summarized without writing a transcript or executing its content (7.8012ms)
+鉁?DSH integration selects only a matching session, and a truncated log fails closed (15.5899ms)
+鉁?normalized DSH messages retain names, failed scripts and real shell calls (0.931ms)
+鉁?DSH-native normalized shape is counted once without a legacy sanitized flag (3.4958ms)
+鉁?retro export writes only a redacted summary and summary reuses native shell counts (113.088ms)
+鉁?parseArgs defaults to the DSH session environment and accepts explicit host export (0.3315ms)
+鉁?parseMarks extracts rune-mark lines with decimal times (2.7835ms)
+鉁?theme suffix mapping and artifact filenames match live evidence names (0.7467ms)
+鉁?normalizeSuffix enforces leading hyphen and safe characters (0.2956ms)
+鉁?validateSpec applies defaults and normalizes workspace/themes/assertions (1.8514ms)
+鉁?validateSpec rejects malformed specs with clear errors (1.7364ms)
+鉁?tree helpers tolerate array and object shapes and path fallbacks (1.4847ms)
+鉁?evaluateTree checks has, absent, rects, labels, and focus/hover (0.9799ms)
+鉁?evaluateSessions checks count, running, and shell (0.6068ms)
+鉁?evaluateUiState resolves dot/bracket paths and value matchers (0.9921ms)
+鉁?evaluateMarks requires every named mark (0.5032ms)
+鉁?evaluateArtifacts checks presence and non-empty sizes (0.437ms)
+鉁?evaluateAssertions combines tree, sessions, uiState, marks, and artifacts (0.9081ms)
+鉁?parseArgs supports legacy and declarative CLI options (0.7731ms)
+鉁?checked-in declarative specs validate (3.9554ms)
+鉁?parseArgs reads the session id, --out, --force and ignores the pnpm -- separator (1.1734ms)
+鉁?parseArgs rejects unknown flags (0.6426ms)
+鉁?exportPath honours --out and otherwise lands under the temp opencode dir (0.6226ms)
+鉁?assertExportTargetAvailable rejects another session and malformed files without --force (9.0987ms)
+鉁?commandKey groups repeated commands by head, not per-argument values (2.7629ms)
+鉁?commandKey strips the automatic shell-utf8 prefix (1.1336ms)
+鉁?collectShellCallWindows and summarizeShellOutputsWithMeta isolate concurrent sessions (13.0621ms)
+鉁?summarizeShellOutputs counts repeated commands and their byte volume (9.875ms)
+鉁?summarizeShellOutputs filters project-level shell outputs by session time (8.5913ms)
+鉁?summarizeShellOutputsWithMeta pairs .out files within tolerance and honors until/fallback (14.3496ms)
+鉁?candidateShellDirs includes local share and OPENCODE_SHELL_DIR candidates (0.5391ms)
+鉁?summarizeShellOutputsWithMeta reports no candidates when a shell output directory is empty (2.6127ms)
+鉁?resolveShellOutputDir falls back from a stale explicit dir to a local-dir with outputs (18.7677ms)
+鉁?parses an export with a leading session-id line (1.4183ms)
+鉁?summarizes messages, tools, durations, errors and token peaks (1.649ms)
+鉁?detects repeated same-tool runs (0.5142ms)
+鉁?groups truncated first-line error messages without dumping tool bodies (15.3359ms)
+鉁?caps grouped error messages at 12 distinct headlines (0.6965ms)
+鉁?caps the error id list and groups error counts by tool (0.4646ms)
+鉁?counts direct codegraph_explore tool calls without emitting gap flags (0.686ms)
+鉁?sanitized summaries preserve measurements, count shells and reject unverifiable time slices (0.656ms)
+鉁?filters messages and tools by epoch milliseconds (0.2646ms)
+base/light: new 64x64, diff=1
+visual-parity: complete; report C:\Users\31432\AppData\Local\Temp\adlo-parity-test-RihLEJ\out\report.json
+base/light: new 64x64, oracle unavailable (degraded)
+  The old Tauri desktop Oracle has no automated headless screenshot endpoint in this workspace. Pass --manual-old DIR (files named <scene>-<theme>.png), --oracle-url BASE (GET BASE/<scene>-<theme>.png), or --oracle-cmd CMD (use {scene} {theme} {size} {width} {height} {out} placeholders).
+visual-parity: degraded; report C:\Users\31432\AppData\Local\Temp\adlo-parity-degraded-HRc0Mg\out\report.json
+visual-parity: --size must be WxH, received "bad"
+鉁?png round-trips RGBA pixels (3.9842ms)
+鉁?pixel diff reports identical and changed pixels (1.5146ms)
+鉁?size parsing rejects malformed values (1.0253ms)
+鉁?visual parity success path writes old/new/diff and a complete report (42.8177ms)
+鉁?missing oracle is an explicit degraded report, not a silent success (20.0823ms)
+鉁?bad CLI configuration exits non-zero (0.5193ms)
+鉁?scene manifest carries 36 scenes and 82 golden cases with smoke coverage (1.6022ms)
+鉁?golden and smoke arg parsing support jobs, domain, list and only patterns (1.3409ms)
+鉁?only filtering keeps exact scene matches and accepts comma-separated substrings (1.3282ms)
+鉁?smoke validation keeps manifest keys and special hook ordering (0.6095ms)
+three
+
+run-logged: full log C:\Users\31432\AppData\Local\Temp\adlo-run-logged-test-NFe239\run.log (exit 0, 0.1s)
+鉁?process helpers parse jobs and run pooled work in input order (92.3119ms)
+鉁?worktree gc normalizes paths, parses porcelain and budgets active workers (0.9876ms)
+鉁?file size guard freezes baseline files and rejects new oversized production files (22.8986ms)
+鉁?run-logged keeps full output on disk and prints only the requested tail (67.2202ms)
+鈩?tests 57
+鈩?suites 0
+鈩?pass 57
+鈩?fail 0
+鈩?cancelled 0
+鈩?skipped 0
+鈩?todo 0
+鈩?duration_ms 428.3226
+
+== cargo check -p adlo-rune --target wasm32-unknown-unknown ==
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.31s
+
+== headless scene smoke ==
+ok base: 138 elements
+ok gallery: 111 elements
+ok shell: 145 elements
+ok leftbar: 176 elements
+ok files: 189 elements
+ok files-search: 199 elements
+ok files-preview: 204 elements
+ok files-outline: 200 elements
+ok files-markdown-preview: 208 elements
+ok files-image-preview: 195 elements
+ok changes: 254 elements
+ok changes-diff: 331 elements
+ok changes-commit: 345 elements
+ok changes-discard-file: 342 elements
+ok terminal: 265 elements
+ok terminal-profile-menu: 294 elements
+ok terminal-search: 314 elements
+ok terminal-more-menu: 284 elements
+ok terminal-scrollback: 305 elements
+ok terminal-tab-menu: 277 elements
+ok terminal-group-menu: 298 elements
+ok workspace-remove-confirm: 277 elements
+ok terminal-rename: 259 elements
+ok center-terminal: 221 elements
+ok center-terminal-chooser: 173 elements
+ok terminal-split: 270 elements
+ok terminal-split-free: 288 elements
+ok terminal-layout-card: 288 elements
+ok terminal-layout-card-swap: 294 elements
+ok terminal-add-pane-menu: 292 elements
+ok terminal-add-pane-tooltip: 230 elements
+ok settings-general: 301 elements
+ok settings-environment: 347 elements
+ok settings-terminal-wsl: 246 elements
+ok settings-terminal-wsl-empty: 203 elements
+ok wizard: 429 elements
+
+== screenshot golden regression ==
+ok base-light.png sha256=367c50a0e823157022ed718f8c21076371a951f422086e7865098401ae793206
+ok base-dark.png sha256=518bb4033d1121d3313f268596a68d47afa82574fd9f808069b62b66c695d4a1
+ok gallery-light.png sha256=6b8271ed2ecb2d395fbc565fd0022fd551178a6c1a72c060af212a09477e77fa
+ok gallery-dark.png sha256=e34f8cda0ade2da5244bd483a446e7f73b7a025c1b9bde92a8e803e7f6765678
+ok shell-light.png sha256=a366fba567c3fbb191445c38dee4429ed6fb8e020efb9a33a99fdc8be432bace
+ok shell-dark.png sha256=be1a1931f8c07715879209e7ce334a213ce5c837b18328cacd83fcfd11fe393b
+ok shell-640x480-light.png sha256=6db8d35e88d77ce5dd1576124f2142d37f7d60995ae62fd0a2b52f87bc18531c
+ok shell-640x480-dark.png sha256=12345a9f664d84a2952a9484046c731565c35113a9fff7cc16dbbc502f8d3c9d
+ok shell-overlay-light.png sha256=3a69f44ed4ff7d9f2ee73105e461e41bf028fc24bc7a79b21d00ad1a6364a6be
+ok shell-overlay-dark.png sha256=2717e970261cf6bb189651ca12c4ee7b4ef116e40b4906eadc6d068a4435ff31
+ok shell-menu-light.png sha256=4179f2e77b5187538c3c2e03ca48f3d6e1a21c038e01bb0e682a6d8f1c04ccfa
+ok shell-menu-view-light.png sha256=e106591e3482386bcc3d92211aaac3ab972cd301662b38981ea7867307ae10cc
+ok shell-tabs-light.png sha256=ec237f2c0e3656af4651c7764d3735805ea43842f44dbc6739a9c3b94cc89d39
+ok leftbar-light.png sha256=061af977b3bd0d25a1f7d65d5ddf54cae7be3ca5fd6ae9884c5b1cc0cc4c70b6
+ok leftbar-dark.png sha256=dd77bd5595ef55ae7e73ce7ea0e48ac63baff4370f62a8f8df9857d8f4d77085
+ok leftbar-sysmon-expanded-light.png sha256=92a266a2917a010f3588b1786a1cab4f78c263e8fbdc8cd65a947c0a8c648522
+ok leftbar-viewer-light.png sha256=fc177838afb14fb6b8e515f2dce0501e10645dd6416281c7c45ebd2804e11faf
+ok leftbar-image-viewer-light.png sha256=27f20ae2033ba08e54a4d77b7efe551b64e9189cdc4188a37297ff2f73b70cac
+ok files-light.png sha256=2f6b45e31438e7650e5c95cf6f5fb811924a8746c5ce539caa62c82bc2968859
+ok files-dark.png sha256=1afd100388bdc58bc2f794c3eb3d4ac073a93938147f5ebe0bac30f72b4e45b4
+ok files-expanded-light.png sha256=4d421f1464c25fe71ff475c4bc15f0964e2ac236998054ce7910523393aa64ce
+ok files-search-light.png sha256=92184e3fafd4c39e15e0e2e0dab3c9eddbf3a1af3d270ed405b77c983dc77a82
+ok files-search-dark.png sha256=1cee48de704f1a1e425aaf4bc773da433ffb9235962c22ca58e368d07bca604b
+ok files-preview-light.png sha256=f0f2f61c67706a2a212b7d56e1d97d4bf75fcfd2de1edbbe4f40702f076d25b6
+ok files-editor-dirty-light.png sha256=51cff9a5608546ba9f3ab5813c43fc793c4bd3a68d3572ab6273baa6b3001d59
+ok files-nav-collapsed-light.png sha256=32a05bd6207021b4e12429b5a6ea2f7ead973774fa34180ab502838193913364
+ok files-preview-code-light.png sha256=1ebf52091e2e35adb938b430880120fb7ffe1635f1b21ea41461136a68266f8c
+ok files-markdown-preview-light.png sha256=8a7cfdeddcfdc368db06897b6f9c3bcec48b9bbf238a38d6763702b940c32ba7
+ok files-image-preview-light.png sha256=61802b2bcf1fbfda8dd5296c000a4e1e39c5863a38d30a70c3f0f4f35b76fb65
+ok files-outline-light.png sha256=007f37d63f4703472f3b2c048c0eeb9fe94633855b1161d3e8c21c928773bf93
+ok files-operation-light.png sha256=6d055619c59a7028314f5768f9352d4b45734976cbc8fa19884ea4e505393839
+ok changes-light.png sha256=41dd209af77f10e512709f90a0529b1ede552042bf23c897957a4583a47003c9
+ok changes-dark.png sha256=160082750cc0ed18f658373c53adbb34c5d8385831f52a9797b6fd104b9b243d
+ok changes-diff-light.png sha256=55e3d7f13e4caa67045b2c5d82dd72e1fa294522229f1fcadfd69f4061ad97bf
+ok changes-diff-dark.png sha256=ac55867ca9a135a057aaf99dc74a6c44353b089ddd492c17545feba89d2f0f18
+ok changes-side-by-side-light.png sha256=30b8676c8e39f3885d815c1a106bc544e87e42fde129c9282ed2eb5b53697424
+ok changes-preview-light.png sha256=3464e455f8a97c1583896910454f75830ddbc54752db4115dda89a5852759a52
+ok changes-commit-light.png sha256=37645106c50d6fe3736d6bb39cb3c6368808db334608038d1d0e11a23a4b720c
+ok changes-discard-file-light.png sha256=52fd7ac7ed57dab53eb76bc116ad6fe48ae910f61907e282a59a483893b86774
+ok terminal-light.png sha256=249d6dd2ea40a7cf37d53b6e4970539cee4477f539024d8343f6d85926120827
+ok terminal-dark.png sha256=f6378d81131075facb64c76311c3ca265e91547da80c60d63334ae9e475a3c43
+ok terminal-groups-collapsed-light.png sha256=1c444e6ce804b6bd56b0b6be0dc374aaabd59a064492561b48067f87ad63a6b8
+ok terminal-profile-menu-light.png sha256=87b960b14980edc6729c9114944d5f6117677b6b590d176a7e8f714140225c2b
+ok terminal-profile-menu-dark.png sha256=7b1c070d7a6c72917ae50abc2a212bffddf1bfe8a142b35e7ba0b6a5bca60234
+ok terminal-more-menu-light.png sha256=201466be1b1e94b71417a2f9e848d10fdfe5db7b5ba40c8e578100921d89c8bd
+ok terminal-more-menu-dark.png sha256=b41512499fd9c304b5cdef34bd2c39f9b016cd6f6f640fd5f316933c606ae22c
+ok terminal-search-light.png sha256=104550e7b6a0c8413d6d9a9da6589378e48b8210290ae2d6806605a56537ec61
+ok terminal-search-dark.png sha256=d2d4091891167738e5ea3d610a5551d44f7bd156d6c6e2a6030e60f8f0b3e6a6
+ok terminal-tab-menu-light.png sha256=8dca4c107000e803160539720d8c3d80a0b0d2cf008698442c679c55f99ebad0
+ok terminal-tab-menu-dark.png sha256=f056d954af4f543290e2eef0ff1efb6a3d4214722ee4985bd997213611de8dae
+ok terminal-group-menu-light.png sha256=9ceb78811ebda1ba3af33655fe46a67299ee0d52fe5be69f10ffd327a999c3aa
+ok terminal-group-menu-dark.png sha256=921417d25ab8bccf33b5f434b6e1ec28271a40e3d94c52283ae7778358dff123
+ok workspace-remove-confirm-light.png sha256=459d61079d42b464dd75ba0dbdf985c799ae38fb90f0045b24dc0677efab358f
+ok workspace-remove-confirm-dark.png sha256=b380def6b2a24c03cbaa8f1b89f16d71ebef4ef0aebfa6569e5d5d5bfae019d0
+ok terminal-rename-light.png sha256=25768a929f35b08ee11c329979218cafacaeb33a95e2b1ea122a0fedd28c3a6c
+ok terminal-rename-dark.png sha256=fa1c20c34def6640410d8bf5614c12faea627cd0af3be67b7fa6e357077ebad2
+ok center-terminal-light.png sha256=f9ec4f902f6454903cde6f95a27fd931623835bfdcddf88090e1f9dc93876c00
+ok center-terminal-dark.png sha256=5b5b681be52ad36a9e89e78c4d222814a127b41dbbbf98034d74646e215d3a53
+ok center-terminal-chooser-light.png sha256=2413e83baf808d5a2d90753e9fc8ab2e2fa58870f3726d5c92d26ce92ff6f532
+ok center-terminal-chooser-dark.png sha256=58a60ecfc8b756dddd68d184ab03706e684f03a4750d3459e3c41f9bcea79e0a
+ok terminal-split-light.png sha256=cd45c929db7028d5d4a2ef7884baf0c318e6d195ab6b6f4a542c13b6b5ce4327
+ok terminal-split-dark.png sha256=6155f82249a0a24ff917e659e5d0503c685f9907026b7e682d8f8121b72d924c
+ok terminal-split-free-light.png sha256=29f05954b8d2d48cf7627673554ed6a81c9f853ac3b78103ef97f1b878831993
+ok terminal-split-free-dark.png sha256=47c024c31df7b8dc42fdb91f22ed07b9ea3a17435ac81fbdf3b5d4bacf370faa
+ok terminal-layout-card-light.png sha256=7493122322b7c1653f66f33f8bbbd1026f4b30e540ebea1c0d7dbe5afee1ea6b
+ok terminal-layout-card-dark.png sha256=84b654bdd6f426cf514e09728e593cb312038172628f8b0685e1d5d8c13c22f7
+ok terminal-layout-card-swap-light.png sha256=4be22c7c6fde3d3a62549e1a41fb910f307bac59549c6201ae85ee517b9f759d
+ok terminal-layout-card-swap-dark.png sha256=c0e391d15e7fabea956702d6f9ddbac98594c54e99cb7f0a8c015410460597cd
+ok terminal-add-pane-menu-light.png sha256=c027f5d1686c7d8a31ca4e6a280de9a61e62b77e53b30ffc7f2b67e581c2952e
+ok terminal-add-pane-menu-dark.png sha256=63023adc1a669833491b7c430014d3204dda896d236fb366954719ccee1d37dd
+ok terminal-add-pane-tooltip-light.png sha256=6ae077bf2042288cfed62be37336a680a7658617126b7f8bafc3ca00ced1547e
+ok terminal-add-pane-tooltip-dark.png sha256=8b7eb8139e801e9bd265595fa2e4333222c0cb174a991722ae6ccd380ac8868f
+ok settings-general-light.png sha256=67588c235a1b8a1a830ba4fab00ebfcb5d2336192db275c8a74eafc5b2db57c2
+ok settings-general-dark.png sha256=1a39b5ec67595704a50c1d5c4db6f79c6307f00c74f1dd9158312d14be4d1357
+ok settings-environment-light.png sha256=7fb9393af1dda7d23d9ed00cc5d6139fa4cd41bdc590cec74f7d3f09abbc04a3
+ok settings-environment-dark.png sha256=06280b8a7800fa3feba43c2545fea3bb3bd7b1ca82b4f9ce5cde710ab4946524
+ok settings-terminal-wsl-light.png sha256=63cb0ea82e0204006d029f1324c0306733aea8b0f3fff4af85feff1f06dce69d
+ok settings-terminal-wsl-dark.png sha256=ddb9e65bf6f2c4a49b33a9f0753a571228f57381cc773464429c19bf310582bc
+ok settings-terminal-wsl-empty-light.png sha256=e08cd2aeb3307d38d81370c971c96f00a32ca47492809cc508746980af11fbb3
+ok settings-terminal-wsl-empty-dark.png sha256=9730bdbe2b7bbc692e723dbc536da60d0dd4bb02ab63402db39803c7edd64ba8
+ok wizard-light.png sha256=7f7da8010f2092c334a7fd492947f3b91e8ee2f2baba1383876ae1abe0b62544
+ok wizard-dark.png sha256=a64b8905418ba9cbc64c5a005694bbe29901fdf78013924d5b467dd9b6e3bd51
+golden: all selected cases match
+
+check: all steps passed

@@ -1,0 +1,13 @@
+{
+  "name": "adlo",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "retro:export": "node ./scripts/retro-export.mjs",
+    "retro:summary": "node ./scripts/retro-summary.mjs",
+    "check": "node ./scripts/check.mjs",
+    "check:fast": "node ./scripts/check.mjs --fast",
+    "check:file-size": "node ./scripts/check-file-size.mjs",
+    "worktree:gc": "node ./scripts/worktree-gc.mjs"
+  }
+}

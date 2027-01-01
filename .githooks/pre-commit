@@ -1,0 +1,4 @@
+#!/bin/sh
+set -e
+node adlo/scripts/check.mjs --fast
+node --test adlo/scripts/*.test.mjs

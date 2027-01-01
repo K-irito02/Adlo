@@ -6,11 +6,15 @@
 - `golden.mjs`：用无头 `--scene/--theme/--size/--scale/--snap` 生成场景截图并与 `rune-app/tests/golden` 的 golden 比较；`--update` 显式更新 golden，视觉变化需在功能对等账本说明。支持 `--only SCENE[,CASE...]`（逗号分隔子串，兼容完整场景名）、`--domain NAME`、`--jobs N`（默认 `min(4, availableParallelism())`，`--jobs 1` 串行）与 `--list`；并行时输出仍按清单顺序打印，失败信息与退出码不变。
 - `scene-smoke.mjs`：无头场景树与 accessibility 断言。支持 `--only`、`--domain`、`--jobs N`（同上）与 `--list`；输出按场景清单顺序打印。
 - `visual-parity.mjs`：生成旧 Oracle / 新版 / 差异图与 `report.json`。旧 Oracle 不可自动运行时显式输出 `degraded` 报告；可用 `--manual-old DIR`、`--oracle-url BASE` 或 `--oracle-cmd CMD` 提供旧截图。像素差异仅报告不阻断，`--strict` 可让降级失败。
-- `check.mjs`：依次运行格式检查、clippy、workspace 测试、脚本测试、wasm32 check、场景 smoke 与 golden 回归。`--skip-wasm` / `--skip-tests` / `--skip-smoke` / `--skip-golden` 用于跳过对应步骤；`--fast` 是快速 Rust 回路（仅 fmt + clippy + `cargo test -p adlo-rune --lib`，跳过 workspace 测试、脚本测试、wasm、smoke、golden），默认全量门禁步骤不变。
+- `check.mjs`：依次运行源码文件大小 guard、格式检查、clippy、workspace 测试、脚本测试、wasm32 check、场景 smoke 与 golden 回归。`--skip-wasm` / `--skip-tests` / `--skip-smoke` / `--skip-golden` 用于跳过对应步骤；`--fast` 是快速 Rust 回路（file-size guard + fmt + clippy + `cargo test -p adlo-rune --lib`，跳过 workspace 测试、脚本测试、wasm、smoke、golden），默认全量门禁步骤不变。
+- `check-file-size.mjs` + `file-size-baseline.json`：执行 module-layout 的 ≤800 行规则；新建生产 `.rs` 文件超限失败，现有超限文件 frozen in baseline 只能减小不能增长；`--list` 列出超限文件，`--max N` 调整阈值。
+- `run-logged.mjs`：长命令落盘包装；完整 stdout/stderr 写到 `adlo/target/logs/<name>.log`，终端只回显最后 `--tail` 行，支持 `--timeout`/`--log-file`/`--shell`。
+- `retro-export.mjs` + `retro-summary.mjs` + `dsh-retro.mjs`：会话脱敏导出与摘要（`pnpm --dir adlo run retro:export` / `retro:summary`；见 `adlo/docs/agents/session-evidence.md`）。
 - `lib/process.mjs`：异步子进程封装与并发 promise 池（默认 4 路以内），供 golden/smoke 并行执行。
 - `lib/png.mjs`：零依赖的 8 位 PNG 编解码/像素差分，供视觉脚本与脚本测试共用。
 - `live.mjs` + `lib/evidence.mjs` + `live/*.json`：可复用真实服务 live 证据 runner（隔离 data/workspace、临时端口服务、真实 PowerShell/CEF 会话、截图/树/ui-state/sessions 归档、marks 与断言），支持旧 `r*-live-*.json` 脚本模式和声明式 spec；`--list`、`--spec NAME[,NAME]`、`--only`、`--jobs N`、`--out DIR`、`--keep`、`--timeout N`、`--no-build`。`live.test.mjs` 覆盖纯函数与 spec 校验。
-- `worktree-gc.mjs`：并行 worktree 磁盘回收。默认 dry-run 列出 `slot-1-*` 中分支已合并进 `slot-1` 且工作树干净的临时 worktree 及其 `adlo/target` 占用；`--apply` 删除 worktree（含 target）与已合并分支，`--keep=name1,name2` 保留，`--force` 丢弃未提交改动。策略：最多保留少量可复用 worker worktree（复用其 `adlo/target` 避免全量重编译），不再使用的切片 worktree 合并后立即清理。
+- `worktree-gc.mjs`：并行 worktree 磁盘回收。默认 dry-run 列出 `slot-1-*` 中分支已合并进 `slot-1` 且工作树干净的临时 worktree 及其 `adlo/target` 占用；`--apply` 删除 worktree（含 target）与已合并分支，`--keep=name1,name2` 保留，`--force` 丢弃未提交改动；`--max-workers N`（默认 2）超出时在 stderr 警告。策略：最多保留 2 个可复用 worker worktree（复用其 `adlo/target` 避免全量重编译），不再使用的切片 worktree 合并后立即清理。
+- 护栏：`.github/workflows/check.yml` 在 push/PR 运行全量 `node adlo/scripts/check.mjs`；`.githooks/pre-commit` 运行 `check --fast` + 脚本测试，执行 `git config core.hooksPath .githooks` 启用。并行/多代理/输出与文档编辑约定见 `adlo/docs/agents/parallel-worktrees.md`。
 
 常用命令：
 
@@ -22,4 +26,9 @@ node scripts/scene-smoke.mjs --only files,leftbar
 node scripts/visual-parity.mjs --scene base --theme light,dark --manual-old .screenshots/oracle-old
 node scripts/check.mjs
 node scripts/check.mjs --fast
+node scripts/check-file-size.mjs --list
+node scripts/run-logged.mjs --name check -- node scripts/check.mjs
+node scripts/worktree-gc.mjs --apply
+pnpm run retro:export
+pnpm run retro:summary -- "$env:TEMP\opencode\retro-session-$env:OPENCODE_SESSION_ID.json"
 ```
