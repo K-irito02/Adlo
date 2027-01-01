@@ -144,6 +144,14 @@ pub fn ime_message(tab_id: u64, commit: Option<&str>, preedit: Option<&str>) -> 
     })
 }
 
+pub fn paste_text_message(tab_id: u64, text: &str) -> Value {
+    json!({ "type": "paste_text", "tab_id": tab_id, "text": text })
+}
+
+pub fn copy_selection_message(tab_id: u64, cut: bool) -> Value {
+    json!({ "type": "copy_selection", "tab_id": tab_id, "cut": cut })
+}
+
 pub fn close_tab_message(tab_id: u64) -> Value {
     json!({ "type": "close_tab", "tab_id": tab_id })
 }
@@ -288,6 +296,10 @@ pub enum EngineInbound {
         height: u32,
         bgra: Vec<u8>,
     },
+    CopiedText {
+        tab_id: u64,
+        text: String,
+    },
     Error {
         message: String,
     },
@@ -395,6 +407,18 @@ pub fn parse_engine_line(line: &str) -> Result<EngineInbound, String> {
                 height,
                 bgra,
             })
+        }
+        "copied_text" => {
+            let tab_id = value
+                .get("tab_id")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| "copied_text is missing tab_id".to_string())?;
+            let text = value
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            Ok(EngineInbound::CopiedText { tab_id, text })
         }
         "error" => {
             let message = value
@@ -579,6 +603,14 @@ mod tests {
         assert_eq!(ime["type"], "ime");
         assert_eq!(ime["commit"], Value::Null);
         assert_eq!(ime["preedit"], "ni");
+        let paste = paste_text_message(5, "hello");
+        assert_eq!(paste["type"], "paste_text");
+        assert_eq!(paste["tab_id"], 5);
+        assert_eq!(paste["text"], "hello");
+        let copy = copy_selection_message(5, false);
+        assert_eq!(copy["type"], "copy_selection");
+        assert_eq!(copy["tab_id"], 5);
+        assert_eq!(copy["cut"], false);
         assert_eq!(close_tab_message(3)["type"], "close_tab");
         let resize = resize_message(3, 640.0, 480.0, 2.0);
         assert_eq!(resize["type"], "resize");
@@ -716,6 +748,15 @@ mod tests {
                     error: None,
                     source_url: Some("https://x.test/a.bin".into()),
                 }
+            }
+        );
+        let copied =
+            parse_engine_line(r#"{"type":"copied_text","tab_id":4,"text":"hello"}"#).unwrap();
+        assert_eq!(
+            copied,
+            EngineInbound::CopiedText {
+                tab_id: 4,
+                text: "hello".into(),
             }
         );
         let failed = parse_engine_line(

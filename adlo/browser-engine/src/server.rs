@@ -67,7 +67,7 @@ pub fn ready_message(info: EngineInfo, software_frames_requested: bool) -> Engin
         menu_extras: false,
         tab_lifecycle: false,
         tab_hibernation: false,
-        host_clipboard: false,
+        host_clipboard: cef,
         x11_clipboard: false,
         retain_hidden_frame: false,
         os_sandbox: false,

@@ -12,6 +12,8 @@ mod cef_runtime;
 mod downloads;
 mod engine_state;
 mod extensions;
+#[cfg(feature = "cef")]
+mod input;
 mod protocol;
 mod server;
 #[cfg(all(windows, feature = "cef"))]

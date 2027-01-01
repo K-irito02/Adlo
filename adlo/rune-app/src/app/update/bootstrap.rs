@@ -126,6 +126,14 @@ pub(super) fn update_server_event(state: &mut AppState, event: EventEnvelope) ->
                 );
             }
         }
+        "browser.clipboard.copied" => {
+            if let Ok(copied) =
+                serde_json::from_value::<adlo_protocol::BrowserClipboardCopied>(event.payload)
+            {
+                let _ = copied.tab_id;
+                return update(state, Action::BrowserClipboardCopied(copied.text));
+            }
+        }
         _ => {}
     }
     Vec::new()

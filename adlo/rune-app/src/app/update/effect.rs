@@ -244,6 +244,7 @@ pub enum Effect {
     BrowserKeyInput(BrowserKeyInput),
     BrowserImeInput(BrowserImeInput),
     BrowserFocusInput(BrowserFocusInput),
+    BrowserClipboardInput(BrowserClipboardInput),
     WorkspaceSaveFile {
         relative_path: String,
         content: String,

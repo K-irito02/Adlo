@@ -310,6 +310,8 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::BrowserWheelInput(..)
         | Action::BrowserKeyInput(..)
         | Action::BrowserImeInput(..)
+        | Action::BrowserClipboardInput(..)
+        | Action::BrowserClipboardCopied(..)
         | Action::BrowserPageFocus { .. }
         | Action::BrowserShortcutDialogOpenAdd
         | Action::BrowserShortcutDialogOpenEdit(..)

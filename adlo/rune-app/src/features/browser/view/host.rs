@@ -249,6 +249,31 @@ pub(super) fn frame_view(
             if s.browser.ime_composing(&key_tab) || !s.browser.page_focused(&key_tab) {
                 return true;
             }
+            let primary = event.mods.ctrl || event.mods.cmd || event.mods.logo;
+            if primary && !event.mods.alt {
+                let letter = match &event.key {
+                    rune::Key::Command(ch) => Some(ch.to_ascii_lowercase()),
+                    rune::Key::Text(text) if text.chars().count() == 1 => {
+                        Some(text.chars().next().unwrap_or_default().to_ascii_lowercase())
+                    }
+                    _ => None,
+                };
+                match letter {
+                    Some('c') => {
+                        dispatch(
+                            s,
+                            Action::BrowserClipboardInput(BrowserClipboardInput {
+                                tab_id: key_tab.clone(),
+                                action: BrowserClipboardAction::Copy,
+                                text: None,
+                            }),
+                        );
+                        return true;
+                    }
+                    Some('v') => return false,
+                    _ => {}
+                }
+            }
             let Some((key, text)) = browser_key_fields(event) else {
                 return true;
             };

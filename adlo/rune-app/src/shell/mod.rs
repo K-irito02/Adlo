@@ -296,6 +296,24 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
             let Some(focused) = tx.focused().map(str::to_owned) else {
                 return;
             };
+            // Browser page frames paste host clipboard text through the engine's
+            // host-bridged clipboard wire instead of the PTY paste path.
+            if focused.ends_with("-frame")
+                && let Some(tab_id) = s.browser.page_focus_tab.clone()
+            {
+                let text = content.text().to_string();
+                if !text.is_empty() {
+                    dispatch(
+                        s,
+                        Action::BrowserClipboardInput(adlo_protocol::BrowserClipboardInput {
+                            tab_id,
+                            action: adlo_protocol::BrowserClipboardAction::Paste,
+                            text: Some(text),
+                        }),
+                    );
+                }
+                return;
+            }
             let Some(session_id) =
                 crate::features::terminal::view::paste_target_for_focus(s, &focused)
             else {

@@ -298,6 +298,25 @@ pub(super) fn reduce_part6(
             (|| -> Vec<Effect> { download_action_failed(state, id, message) })(),
             None,
         ),
+        Action::BrowserClipboardInput(input) => (
+            (|| -> Vec<Effect> {
+                if !page_input_allowed(state, &input.tab_id) {
+                    return Vec::new();
+                }
+                vec![Effect::BrowserClipboardInput(input)]
+            })(),
+            None,
+        ),
+        Action::BrowserClipboardCopied(text) => (
+            (|| -> Vec<Effect> {
+                if text.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![Effect::BrowserCopyText { text }]
+                }
+            })(),
+            None,
+        ),
         _ => (
             (|| -> Vec<Effect> { unreachable!("browser received an action outside its domain") })(),
             None,

@@ -230,6 +230,10 @@ fn perform_local(effect: &Effect) -> Option<Vec<Action>> {
 }
 
 fn perform_native(base: &str, effect: &Effect) -> Result<Vec<Action>, String> {
+    if let Effect::BrowserClipboardInput(input) = effect {
+        let _: bool = send(base, Method::POST, "/browser/clipboard", input)?;
+        return Ok(Vec::new());
+    }
     let mut handled = false;
     for part in [
         perform_native_part1 as fn(&str, &Effect, &mut bool) -> Result<Vec<Action>, String>,

@@ -7,11 +7,6 @@ use adlo_protocol::{
 use super::shared::*;
 use crate::features::harness::{HarnessChannel, HarnessKind, HarnessMutationOutcome};
 use crate::features::network::{NetworkResetKind, NetworkSourceChoice};
-use crate::features::settings::browser::SuspendUnit;
-use crate::features::settings::model::{
-    AboutDialogKind, LogModeKind, SettingsRow, WorkspaceListKind,
-};
-use crate::features::settings::shortcuts::CommandGroup;
 use adlo_protocol::{
     BrowserDefaultOpenLocation, BrowserDownloadMode, DefaultBrowserStatus, DownloadSourceStatus,
     DshOpenResponse, DshRestartResponse, DshRunningResponse, HarnessSettingsSnapshot,
@@ -840,6 +835,8 @@ pub enum Action {
     BrowserWheelInput(BrowserWheelInput),
     BrowserKeyInput(BrowserKeyInput),
     BrowserImeInput(BrowserImeInput),
+    BrowserClipboardInput(BrowserClipboardInput),
+    BrowserClipboardCopied(String),
     BrowserPageFocus {
         tab_id: String,
         focused: bool,

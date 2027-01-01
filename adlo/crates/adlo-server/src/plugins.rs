@@ -19,10 +19,12 @@ use adlo_protocol::{
     PluginStorageKeyRequest, PluginStorageSetRequest, PluginSummary,
 };
 use axum::Json;
+use axum::Router;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Query, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
 use serde_json::{Value, json};
 
 use super::{ServerError, ServerState, parse_body};
@@ -354,4 +356,21 @@ pub(super) async fn asset(
         asset.bytes,
     )
         .into_response())
+}
+
+/// Plugin routes merged into the main app router.
+pub(super) fn router() -> Router<ServerState> {
+    Router::new()
+        .route("/api/v1/plugin/list", get(list))
+        .route("/api/v1/plugin/import", post(import))
+        .route("/api/v1/plugin/status", post(status))
+        .route("/api/v1/plugin/grants", post(grants))
+        .route("/api/v1/plugin/uninstall", post(uninstall))
+        .route("/api/v1/plugin/storage/get", post(storage_get))
+        .route("/api/v1/plugin/storage/set", post(storage_set))
+        .route("/api/v1/plugin/storage/delete", post(storage_delete))
+        .route("/api/v1/plugin/storage/clear", post(storage_clear))
+        .route("/api/v1/plugin/builtin", get(builtin))
+        .route("/api/v1/plugin/restore", post(restore))
+        .route("/api/v1/plugin-asset", get(asset))
 }

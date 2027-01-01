@@ -174,7 +174,8 @@ fn failure_action(effect: &Effect, message: String) -> Action {
         | Effect::BrowserWheelInput(_)
         | Effect::BrowserKeyInput(_)
         | Effect::BrowserImeInput(_)
-        | Effect::BrowserFocusInput(_) => Action::BrowserActionFailed(message),
+        | Effect::BrowserFocusInput(_)
+        | Effect::BrowserClipboardInput(_) => Action::BrowserActionFailed(message),
         Effect::TerminalCreate { .. } => Action::TerminalCreateFailed(message),
         Effect::TerminalInput { .. } => Action::TerminalInputFailed(message),
         Effect::TerminalKey(request) => Action::TerminalKeyFailed {

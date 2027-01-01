@@ -103,6 +103,7 @@ fn normalize_extension_dir(path: &Path) -> String {
 use crate::browser_data::CdpCallEntry;
 use crate::downloads::{DownloadLedger, DownloadProgress};
 use crate::engine_state::{EngineState, TabEvent};
+use crate::input::*;
 use crate::server::EngineInfo;
 use crate::wire::{DownloadFile, HostMsg, PointerBtn};
 
@@ -1113,6 +1114,19 @@ impl CefTabManager {
         true
     }
 
+    /// Insert host clipboard plain text into the focused frame (never reads CEF's OS clipboard).
+    pub fn paste_text(&self, tab_id: u64, text: &str) -> bool {
+        let Some(browser) = self.tabs.get(&tab_id) else {
+            return false;
+        };
+        let Some(frame) = browser.focused_frame().or_else(|| browser.main_frame()) else {
+            return false;
+        };
+        let script = paste_text_script(text);
+        frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
+        true
+    }
+
     pub fn send_ime(&self, tab_id: u64, commit: Option<&str>, preedit: Option<&str>) -> bool {
         let Some(host) = self.host(tab_id) else {
             return false;
@@ -1138,65 +1152,8 @@ impl CefTabManager {
     }
 }
 
-fn key_event_fields(text: Option<&str>, named: Option<&str>) -> (i32, u16) {
-    let code = named.map(named_key_code).unwrap_or(0);
-    let character = text
-        .and_then(|value| value.encode_utf16().next())
-        .or_else(|| (code == 32).then_some(b' ' as u16))
-        .unwrap_or(0);
-    (code, character)
-}
-
-fn key_events(
-    down: bool,
-    text: Option<&str>,
-    named: Option<&str>,
-    mods: u8,
-) -> (cef::KeyEvent, Option<cef::KeyEvent>) {
-    let (windows_code, character) = key_event_fields(text, named);
-    let modifiers = cef_mods(mods);
-    let key_type = if down {
-        sys::cef_key_event_type_t::KEYEVENT_RAWKEYDOWN
-    } else {
-        sys::cef_key_event_type_t::KEYEVENT_KEYUP
-    };
-    let event = cef::KeyEvent {
-        type_: key_type.into(),
-        modifiers,
-        windows_key_code: windows_code,
-        native_key_code: windows_code,
-        character,
-        unmodified_character: character,
-        ..Default::default()
-    };
-    let char_event = (down && text.is_some() && character != 0).then(|| cef::KeyEvent {
-        type_: sys::cef_key_event_type_t::KEYEVENT_CHAR.into(),
-        modifiers,
-        windows_key_code: windows_code,
-        native_key_code: windows_code,
-        character,
-        unmodified_character: character,
-        ..Default::default()
-    });
-    (event, char_event)
-}
-
 fn closed_matches_generation(current: Option<&u64>, event: u64) -> bool {
     current.is_some_and(|generation| *generation == event)
-}
-
-fn key_sequence(
-    down: bool,
-    text: Option<&str>,
-    named: Option<&str>,
-    mods: u8,
-) -> Vec<cef::KeyEvent> {
-    let (main, char_event) = key_events(down, text, named, mods);
-    let mut events = vec![main];
-    if let Some(char_event) = char_event {
-        events.push(char_event);
-    }
-    events
 }
 
 fn prepare_open_tab_meta(
@@ -1212,41 +1169,6 @@ fn prepare_open_tab_meta(
     tabs.set_viewport(tab_id, width_pt, height_pt, scale);
 }
 
-fn named_key_code(named: &str) -> i32 {
-    match named.to_ascii_lowercase().as_str() {
-        "backspace" => 8,
-        "tab" => 9,
-        "enter" | "return" => 13,
-        "escape" | "esc" => 27,
-        "space" => 32,
-        "pageup" => 33,
-        "pagedown" => 34,
-        "end" => 35,
-        "home" => 36,
-        "arrowleft" | "left" => 37,
-        "arrowup" | "up" => 38,
-        "arrowright" | "right" => 39,
-        "arrowdown" | "down" => 40,
-        "delete" => 46,
-        _ => 0,
-    }
-}
-
-fn cef_mods(bits: u8) -> u32 {
-    let mut flags = 0u32;
-    for (bit, flag) in [
-        (1u8, sys::cef_event_flags_t::EVENTFLAG_SHIFT_DOWN),
-        (2u8, sys::cef_event_flags_t::EVENTFLAG_CONTROL_DOWN),
-        (4u8, sys::cef_event_flags_t::EVENTFLAG_ALT_DOWN),
-        (8u8, sys::cef_event_flags_t::EVENTFLAG_COMMAND_DOWN),
-    ] {
-        if bits & bit != 0 {
-            flags |= flag.0 as u32;
-        }
-    }
-    flags
-}
-
 /// Socket session binding `EngineState` (wire replies) to `CefTabManager`
 /// (real CEF browsers) and the CEF callback event pump.
 pub struct CefSession {
@@ -1257,6 +1179,8 @@ pub struct CefSession {
     next_frame_id: u64,
     profile_root: Option<std::path::PathBuf>,
     tab_generations: HashMap<u64, u64>,
+    pending_copy: HashMap<u64, u64>,
+    next_internal_id: u64,
 }
 
 impl CefSession {
@@ -1270,7 +1194,31 @@ impl CefSession {
             next_frame_id: 0,
             profile_root: None,
             tab_generations: HashMap::new(),
+            pending_copy: HashMap::new(),
+            next_internal_id: 900_000_000,
         }
+    }
+
+    fn begin_copy_selection(&mut self, tab_id: u64) {
+        let request_id = self.next_internal_id;
+        let Some(cdp_id) = i32::try_from(request_id).ok() else {
+            return;
+        };
+        if !self.tabs.send_dev_tools_message(
+            tab_id,
+            cdp_id,
+            "Runtime.evaluate",
+            serde_json::json!({
+                "expression": copy_selection_script(),
+                "returnByValue": true,
+                "awaitPromise": false,
+            }),
+            None,
+        ) {
+            return;
+        }
+        self.next_internal_id = self.next_internal_id.saturating_add(1);
+        self.pending_copy.insert(request_id, tab_id);
     }
 
     pub fn set_profile_root(&mut self, profile_root: std::path::PathBuf) {
@@ -1532,6 +1480,12 @@ impl CefSession {
                 self.tabs
                     .send_ime(*tab_id, commit.as_deref(), preedit.as_deref());
             }
+            HostMsg::PasteText { tab_id, text } => {
+                self.tabs.paste_text(*tab_id, text);
+            }
+            HostMsg::CopySelection { tab_id, .. } => {
+                self.begin_copy_selection(*tab_id);
+            }
             _ => {}
         }
         let mut out = self.state.handle(msg, info);
@@ -1686,6 +1640,20 @@ impl CefSession {
                     ok,
                     result,
                 } => {
+                    if let Some(copy_tab_id) = self.pending_copy.remove(&request_id) {
+                        if ok
+                            && let Ok(line) =
+                                crate::protocol::encode_line(&crate::wire::EngineMsg::CopiedText {
+                                    tab_id: copy_tab_id,
+                                    text: parse_copied_text(&result),
+                                    cut_token: None,
+                                    write_token: None,
+                                })
+                        {
+                            out.push(line);
+                        }
+                        continue;
+                    }
                     if !self.event_matches_generation(tab_id, generation) {
                         continue;
                     }

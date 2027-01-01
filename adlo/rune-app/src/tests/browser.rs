@@ -4,9 +4,10 @@ use crate::app::state::{AppState, CenterTab, CenterTabKind, ToolId};
 use crate::app::update::{Action, Effect, update};
 use crate::features::browser::BrowserTestTrace;
 use adlo_protocol::{
-    BrowserFocusInput, BrowserFrameMeta, BrowserImeAction, BrowserImeInput, BrowserKeyAction,
-    BrowserKeyInput, BrowserModifiers, BrowserPointerAction, BrowserPointerButton,
-    BrowserPointerInput, BrowserState, BrowserTab, BrowserWheelInput, EventEnvelope,
+    BrowserClipboardAction, BrowserClipboardInput, BrowserFocusInput, BrowserFrameMeta,
+    BrowserImeAction, BrowserImeInput, BrowserKeyAction, BrowserKeyInput, BrowserModifiers,
+    BrowserPointerAction, BrowserPointerButton, BrowserPointerInput, BrowserState, BrowserTab,
+    BrowserWheelInput, EventEnvelope,
 };
 
 fn tab_fixture(id: &str, url: &str, title: &str) -> BrowserTab {
@@ -923,6 +924,47 @@ fn trace_pointers(trace: &[BrowserTestTrace]) -> Vec<&BrowserPointerInput> {
 }
 
 #[test]
+fn r5c_page_clipboard_actions_emit_wire_effect_and_copy_to_host_clipboard() {
+    let mut state = browser_frame_state(
+        Some("http://127.0.0.1:9"),
+        vec![tab_fixture("browser-1", "https://page.test/", "Page")],
+        "browser-1",
+    );
+    let effects = update(
+        &mut state,
+        Action::BrowserClipboardInput(BrowserClipboardInput {
+            tab_id: "browser-1".into(),
+            action: BrowserClipboardAction::Paste,
+            text: Some("pasted text".into()),
+        }),
+    );
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserClipboardInput(input)]
+            if input.tab_id == "browser-1"
+                && input.action == BrowserClipboardAction::Paste
+                && input.text.as_deref() == Some("pasted text")
+    ));
+
+    let effects = update(
+        &mut state,
+        Action::BrowserClipboardInput(BrowserClipboardInput {
+            tab_id: "missing".into(),
+            action: BrowserClipboardAction::Copy,
+            text: None,
+        }),
+    );
+    assert!(effects.is_empty(), "unknown tabs never emit wire effects");
+
+    let effects = update(&mut state, Action::BrowserClipboardCopied("copied".into()));
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserCopyText { text }] if text == "copied"
+    ));
+    assert!(update(&mut state, Action::BrowserClipboardCopied(String::new())).is_empty());
+}
+
+#[test]
 fn r5c_frame_focus_click_pointer_buttons_and_leave_forward_events() {
     let state = browser_frame_state(
         None,
@@ -1178,7 +1220,7 @@ fn r5c_wheel_and_keyboard_input_forward_to_focused_page() {
         ),
         (
             rune::KeyEvent {
-                key: rune::Key::Command('c'),
+                key: rune::Key::Command('x'),
                 mods: rune::Mods {
                     ctrl: true,
                     cmd: true,
@@ -1186,7 +1228,7 @@ fn r5c_wheel_and_keyboard_input_forward_to_focused_page() {
                     ..rune::Mods::default()
                 },
             },
-            "c",
+            "x",
             None,
         ),
     ] {
@@ -1205,7 +1247,7 @@ fn r5c_wheel_and_keyboard_input_forward_to_focused_page() {
                     ..
                 })] if key == expect_key
                     && text.as_deref() == expect_text
-                    && if expect_key == "c" {
+                    && if expect_key == "x" {
                         modifiers.ctrl && modifiers.shift && !modifiers.super_key
                     } else {
                         modifiers.is_empty()
@@ -1214,6 +1256,18 @@ fn r5c_wheel_and_keyboard_input_forward_to_focused_page() {
             "key {expect_key} trace: {trace:?}"
         );
     }
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Command('c'),
+        mods: rune::Mods {
+            ctrl: true,
+            ..rune::Mods::default()
+        },
+    });
+    rt.frame(0.0);
+    assert!(
+        take_browser_trace(&mut rt).is_empty(),
+        "Ctrl+C is bridged through the host clipboard instead of reaching the page as a key"
+    );
     let _ = rt.key_up(rune::KeyEvent {
         key: rune::Key::Enter,
         mods: rune::Mods::default(),

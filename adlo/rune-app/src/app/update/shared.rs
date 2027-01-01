@@ -4,7 +4,7 @@ use super::Effect;
 
 pub(super) use adlo_protocol::{
     BrowserAddBookmarkRequest, BrowserBackgroundFit, BrowserBookmarksSnapshot,
-    BrowserCreateTabRequest, BrowserDownloadRecord, BrowserDownloadSettings,
+    BrowserClipboardInput, BrowserCreateTabRequest, BrowserDownloadRecord, BrowserDownloadSettings,
     BrowserDownloadSettingsRequest, BrowserDownloadState, BrowserDownloadsChanged,
     BrowserFocusInput, BrowserFrameMeta, BrowserHistoryResponse, BrowserImeAction, BrowserImeInput,
     BrowserKeyInput, BrowserModifiers, BrowserPointerAction, BrowserPointerButton,
@@ -35,6 +35,11 @@ pub(super) use crate::features::plugins::{
     CategoryDialogState, PluginCategoryMove, PluginDragPayload, PluginNavigatorMode,
     PluginStatusFilter, PluginToolbarSurface,
 };
+pub(super) use crate::features::settings::browser::SuspendUnit;
+pub(super) use crate::features::settings::model::{
+    AboutDialogKind, LogModeKind, SettingsRow, WorkspaceListKind,
+};
+pub(super) use crate::features::settings::shortcuts::CommandGroup;
 pub(super) use crate::features::terminal::{
     PaneLayoutMode, PaneNode, PaneRect, SavedTerminalLocation, SavedTerminalTab,
     TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN, TerminalFreeDrag,

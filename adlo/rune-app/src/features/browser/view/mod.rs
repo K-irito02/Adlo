@@ -4,8 +4,9 @@
 //! transport and frame-wait states are shown explicitly instead of a fake page.
 
 use adlo_protocol::{
-    BrowserImeAction, BrowserImeInput, BrowserKeyAction, BrowserKeyInput, BrowserModifiers,
-    BrowserPointerAction, BrowserPointerButton, BrowserPointerInput, BrowserWheelInput,
+    BrowserClipboardAction, BrowserClipboardInput, BrowserImeAction, BrowserImeInput,
+    BrowserKeyAction, BrowserKeyInput, BrowserModifiers, BrowserPointerAction,
+    BrowserPointerButton, BrowserPointerInput, BrowserWheelInput,
 };
 use rune::{El, Icon, PointerButton, ScrollSpec, TextStyle, col, el, icon, row, text_input};
 
