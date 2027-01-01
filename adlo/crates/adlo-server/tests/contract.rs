@@ -1245,6 +1245,38 @@ async fn terminal_key_paste_mouse_events_and_snapshot_modes_work_against_real_pr
     assert_eq!(status, 404);
     assert_eq!(error["code"], "not_found");
 
+    // Focus route follows DEC mode 1004: a live session with reporting off is
+    // a successful no-op, and missing sessions map to 404.
+    for focused in [true, false] {
+        let (status, ok) = post_json(
+            &client,
+            &format!("{api}/focus"),
+            json!({"sessionId": session_id, "focused": focused}),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(ok, true);
+    }
+    let (status, error) = post_json(
+        &client,
+        &format!("{api}/focus"),
+        json!({"sessionId": "missing", "focused": true}),
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert_eq!(error["code"], "not_found");
+
+    // Graphics endpoint returns bounded placement metadata + payloads; a new
+    // session has no images, and unknown sessions map to 404.
+    let (status, graphics) =
+        get_json(&client, &format!("{api}/graphics?sessionId={session_id}")).await;
+    assert_eq!(status, 200);
+    assert!(graphics["graphics"].as_array().is_some_and(Vec::is_empty));
+    assert!(graphics["nextSeq"].is_u64());
+    let (status, error) = get_json(&client, &format!("{api}/graphics?sessionId=missing")).await;
+    assert_eq!(status, 404);
+    assert_eq!(error["code"], "not_found");
+
     let (status, killed) = post_json(
         &client,
         &format!("{api}/kill"),

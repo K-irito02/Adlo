@@ -51,17 +51,17 @@ use adlo_protocol::{
     EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot, HealthResponse,
     PROTOCOL_VERSION, Preferences, PreferencesPatch, RecheckRequest, SelectSourceRequest,
     ServerStatusPayload, SetCustomPathRequest, SourceMode, SystemSnapshot, TaskAction, TaskStatus,
-    TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse, TerminalInputRequest,
-    TerminalKeyRequest, TerminalMouseRequest, TerminalPasteRequest, TerminalResizeRequest,
-    TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState,
-    WizardDoneAction, WizardDoneRequest, WizardState, WorkspaceChangePreview,
-    WorkspaceCreateFileRequest, WorkspaceEntryRequest, WorkspaceFileDocument,
-    WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest, WorkspaceGitCommitRequest,
-    WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest, WorkspaceGitRequest,
-    WorkspaceIdRequest, WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem,
-    WorkspacePathPairRequest, WorkspacePathRequest, WorkspaceRemovedResponse,
-    WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
-    WorkspaceUpdateFileRequest, WslDetectionResult,
+    TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse, TerminalFocusRequest,
+    TerminalGraphicsResponse, TerminalInputRequest, TerminalKeyRequest, TerminalMouseRequest,
+    TerminalPasteRequest, TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest,
+    TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction, WizardDoneRequest,
+    WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
+    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
+    WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
+    WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
+    WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
+    WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery,
+    WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
@@ -1294,6 +1294,33 @@ async fn pty_mouse(
     Ok(Json(ok))
 }
 
+async fn pty_focus(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: TerminalFocusRequest = parse_body(body)?;
+    let ok = state
+        .pty_manager
+        .lock()
+        .await
+        .focus(&request)
+        .map_err(pty_error)?;
+    Ok(Json(ok))
+}
+
+async fn pty_graphics(
+    State(state): State<ServerState>,
+    Query(query): Query<TerminalSnapshotQuery>,
+) -> Result<Json<TerminalGraphicsResponse>, ServerError> {
+    let response = state
+        .pty_manager
+        .lock()
+        .await
+        .graphics(&query.session_id)
+        .map_err(pty_error)?;
+    Ok(Json(response))
+}
+
 async fn pty_events(
     State(state): State<ServerState>,
     Query(query): Query<TerminalEventsQuery>,
@@ -2075,6 +2102,8 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/api/v1/pty/key", post(pty_key))
         .route("/api/v1/pty/paste", post(pty_paste))
         .route("/api/v1/pty/mouse", post(pty_mouse))
+        .route("/api/v1/pty/focus", post(pty_focus))
+        .route("/api/v1/pty/graphics", get(pty_graphics))
         .route("/api/v1/pty/resize", post(pty_resize))
         .route("/api/v1/pty/kill", post(pty_kill))
         .route("/api/v1/pty/list", get(pty_list))

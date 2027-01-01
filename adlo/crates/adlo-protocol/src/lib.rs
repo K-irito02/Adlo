@@ -655,6 +655,17 @@ pub struct TerminalSnapshotQuery {
     pub session_id: String,
 }
 
+/// Request for `POST /api/v1/pty/focus` (DEC mode 1004 focus reporting).
+/// Focus events write `ESC[I` / `ESC[O` to the PTY only while mode 1004 is
+/// enabled; otherwise the route is a successful no-op.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalFocusRequest {
+    pub session_id: String,
+    #[serde(default)]
+    pub focused: bool,
+}
+
 /// Key press lifecycle matching the legacy terminal key model. `down`/`up`
 /// are accepted as wire aliases for older clients.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -972,6 +983,11 @@ pub struct TerminalSnapshot {
     /// Latest transient event sequence allocated by this session.
     #[serde(default)]
     pub event_seq: u64,
+    /// Kitty/Sixel image placements anchored to the visible grid. Payload
+    /// bytes are served by `GET /api/v1/pty/graphics?sessionId=`; this list
+    /// carries placement metadata only and is omitted when no images exist.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub graphics: Vec<TerminalGraphicPlacement>,
 }
 
 impl Default for TerminalSnapshot {
@@ -1009,6 +1025,7 @@ impl Default for TerminalSnapshot {
             cursor_color: None,
             palette: BTreeMap::new(),
             event_seq: 0,
+            graphics: Vec::new(),
         }
     }
 }
@@ -1042,8 +1059,49 @@ pub enum TerminalColor {
     Rgb { r: u8, g: u8, b: u8 },
 }
 
+/// SGR 4 underline style (0..=5), matching the Kitty/Ghostty colon subparams.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TerminalUnderlineStyle {
+    #[default]
+    None,
+    Single,
+    Double,
+    Curly,
+    Dotted,
+    Dashed,
+}
+
+impl TerminalUnderlineStyle {
+    pub fn from_sgr(value: u8) -> Self {
+        match value {
+            1 => Self::Single,
+            2 => Self::Double,
+            3 => Self::Curly,
+            4 => Self::Dotted,
+            5 => Self::Dashed,
+            _ => Self::None,
+        }
+    }
+
+    pub fn as_sgr(self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::Single => 1,
+            Self::Double => 2,
+            Self::Curly => 3,
+            Self::Dotted => 4,
+            Self::Dashed => 5,
+        }
+    }
+}
+
 /// One styled run in a terminal row. `start` and `length` are character
-/// columns (not UTF-8 bytes); the UI maps them onto the row text.
+/// columns (not UTF-8 bytes); the UI maps them onto the row text. Wide
+/// graphemes occupy two columns; their column run spans both columns while
+/// `lines[row]` keeps the grapheme as a single UTF-8 scalar sequence.
+/// Runs cover trailing blank cells that carry a non-default style (for
+/// example SGR background fills) up to `TerminalStyledLine::width`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalStyleRun {
@@ -1057,20 +1115,120 @@ pub struct TerminalStyleRun {
     pub bold: bool,
     #[serde(default)]
     pub dim: bool,
+    /// SGR 2 faint; mirrors `dim` for peers that only understand one field.
+    #[serde(default)]
+    pub faint: bool,
     #[serde(default)]
     pub italic: bool,
     #[serde(default)]
     pub underline: bool,
+    /// SGR 4:0..4:5 underline style; `Single` mirrors the legacy `underline`.
+    #[serde(default)]
+    pub underline_style: TerminalUnderlineStyle,
+    /// SGR 58 underline color (independent of `foreground`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underline_color: Option<TerminalColor>,
+    /// SGR 5/6 slow or rapid blink; SGR 25 clears both.
+    #[serde(default)]
+    pub blink: bool,
+    /// SGR 9 crossed-out text.
+    #[serde(default)]
+    pub strikethrough: bool,
+    /// SGR 53 overline.
+    #[serde(default)]
+    pub overline: bool,
+    /// SGR 8 conceal/invisible text.
+    #[serde(default)]
+    pub invisible: bool,
     #[serde(default)]
     pub inverse: bool,
 }
 
 /// SGR runs for one terminal row; an empty run list is a default-styled row.
+/// `width` is the full grid column width of the row (0 for older peers) and
+/// lets renderers map column-addressed runs, including trailing background
+/// blanks, onto the row text.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalStyledLine {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs: Vec<TerminalStyleRun>,
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub width: u16,
+}
+
+fn is_zero_u16(value: &u16) -> bool {
+    *value == 0
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TerminalGraphicProtocol {
+    #[default]
+    Kitty,
+    Sixel,
+}
+
+/// Placement metadata for one kitty/Sixel image anchored at the visible grid.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalGraphicPlacement {
+    /// Kitty image id (or generated stable id for anonymous/Sixel images).
+    pub id: u32,
+    #[serde(default)]
+    pub placement_id: u32,
+    #[serde(default)]
+    pub protocol: TerminalGraphicProtocol,
+    /// 0-based cell anchor row/column on the visible screen.
+    #[serde(default)]
+    pub row: u16,
+    #[serde(default)]
+    pub col: u16,
+    /// Placement size in cells (0 when unspecified).
+    #[serde(default)]
+    pub cols: u16,
+    #[serde(default)]
+    pub rows: u16,
+    /// Pixel offset inside the anchor cell.
+    #[serde(default)]
+    pub x: u32,
+    #[serde(default)]
+    pub y: u32,
+    /// Source image dimensions in pixels when known.
+    #[serde(default)]
+    pub pixel_width: u32,
+    #[serde(default)]
+    pub pixel_height: u32,
+    /// Kitty pixel format (`png`/`rgb`/`rgba`/`gray`) or `sixel`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub format: String,
+}
+
+/// Full image payload for `GET /api/v1/pty/graphics`. `payloadBase64` is the
+/// original base64 payload for kitty direct transmissions (PNG/RGB/RGBA...)
+/// or the base64-encoded raw Sixel byte stream. Payloads are bounded to
+/// `GRAPHICS_BUFFER_LIMIT` bytes per/overall image.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalGraphic {
+    #[serde(flatten)]
+    pub placement: TerminalGraphicPlacement,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub payload_base64: String,
+    /// Decoded payload byte length (0 when unknown/truncated).
+    #[serde(default)]
+    pub byte_len: u64,
+}
+
+/// Response for `GET /api/v1/pty/graphics?sessionId=`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalGraphicsResponse {
+    #[serde(default)]
+    pub graphics: Vec<TerminalGraphic>,
+    /// Monotonic graphics revision for change detection.
+    #[serde(default)]
+    pub next_seq: u64,
 }
 
 fn default_browser_scale() -> f32 {
@@ -1816,5 +1974,119 @@ mod tests {
         assert!(empty.get("hyperlinks").is_none());
         assert!(empty.get("mouseShape").is_none());
         assert_eq!(empty["bracketedPaste"], false);
+    }
+    #[test]
+    fn terminal_focus_request_and_extended_style_and_graphics_round_trip() {
+        let focus: TerminalFocusRequest = serde_json::from_value(serde_json::json!({
+            "sessionId": "s1",
+            "focused": true
+        }))
+        .unwrap();
+        assert_eq!(focus.session_id, "s1");
+        assert!(focus.focused);
+        let focus_value = serde_json::to_value(&focus).unwrap();
+        assert_eq!(focus_value["sessionId"], "s1");
+        assert_eq!(focus_value["focused"], true);
+
+        // Older peers omit extended style fields; they default to off.
+        let legacy_style: TerminalStyleRun = serde_json::from_value(serde_json::json!({
+            "start": 0,
+            "length": 3,
+            "foreground": {"kind": "indexed", "index": 1},
+            "bold": true
+        }))
+        .unwrap();
+        assert!(!legacy_style.strikethrough);
+        assert!(!legacy_style.overline);
+        assert!(!legacy_style.invisible);
+        assert!(!legacy_style.faint);
+        assert!(!legacy_style.blink);
+        assert_eq!(legacy_style.underline_style, TerminalUnderlineStyle::None);
+        assert_eq!(legacy_style.underline_color, None);
+
+        let legacy_line: TerminalStyledLine =
+            serde_json::from_value(serde_json::json!({"runs": []})).unwrap();
+        assert_eq!(legacy_line.width, 0);
+
+        let style = TerminalStyleRun {
+            start: 2,
+            length: 4,
+            foreground: Some(TerminalColor::Rgb { r: 1, g: 2, b: 3 }),
+            background: Some(TerminalColor::Indexed { index: 4 }),
+            bold: true,
+            dim: true,
+            faint: true,
+            italic: true,
+            underline: true,
+            underline_style: TerminalUnderlineStyle::Curly,
+            underline_color: Some(TerminalColor::Rgb { r: 9, g: 8, b: 7 }),
+            blink: true,
+            strikethrough: true,
+            overline: true,
+            invisible: true,
+            inverse: true,
+        };
+        let line = TerminalStyledLine {
+            runs: vec![style.clone()],
+            width: 12,
+        };
+        let value = serde_json::to_value(&line).unwrap();
+        assert_eq!(value["width"], 12);
+        assert_eq!(value["runs"][0]["underlineStyle"], "curly");
+        assert_eq!(value["runs"][0]["strikethrough"], true);
+        let back: TerminalStyledLine = serde_json::from_value(value).unwrap();
+        assert_eq!(back, line);
+        assert_eq!(
+            TerminalUnderlineStyle::from_sgr(3),
+            TerminalUnderlineStyle::Curly
+        );
+        assert_eq!(
+            TerminalUnderlineStyle::from_sgr(9),
+            TerminalUnderlineStyle::None
+        );
+        assert_eq!(TerminalUnderlineStyle::Dashed.as_sgr(), 5);
+
+        let placement = TerminalGraphicPlacement {
+            id: 7,
+            placement_id: 2,
+            protocol: TerminalGraphicProtocol::Kitty,
+            row: 1,
+            col: 3,
+            cols: 4,
+            rows: 2,
+            x: 5,
+            y: 6,
+            pixel_width: 16,
+            pixel_height: 32,
+            format: "png".into(),
+        };
+        let graphic = TerminalGraphic {
+            placement: placement.clone(),
+            payload_base64: "QUJD".into(),
+            byte_len: 3,
+        };
+        let response = TerminalGraphicsResponse {
+            graphics: vec![graphic.clone()],
+            next_seq: 4,
+        };
+        let response_value = serde_json::to_value(&response).unwrap();
+        assert_eq!(response_value["graphics"][0]["id"], 7);
+        assert_eq!(response_value["graphics"][0]["payloadBase64"], "QUJD");
+        assert_eq!(response_value["graphics"][0]["byteLen"], 3);
+        assert_eq!(response_value["nextSeq"], 4);
+        let response_back: TerminalGraphicsResponse =
+            serde_json::from_value(response_value).unwrap();
+        assert_eq!(response_back, response);
+
+        let mut snapshot = TerminalSnapshot::default();
+        snapshot.graphics.push(placement);
+        let snapshot_value = serde_json::to_value(&snapshot).unwrap();
+        assert_eq!(snapshot_value["graphics"][0]["protocol"], "kitty");
+        assert!(snapshot_value["graphics"][0].get("payloadBase64").is_none());
+        let snapshot_back: TerminalSnapshot = serde_json::from_value(snapshot_value).unwrap();
+        assert_eq!(snapshot_back, snapshot);
+
+        let empty_snapshot = serde_json::to_value(TerminalSnapshot::default()).unwrap();
+        assert!(empty_snapshot.get("graphics").is_none());
     }
 }

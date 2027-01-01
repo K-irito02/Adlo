@@ -408,6 +408,19 @@ pub fn encode_terminal_key(
 /// NUL, DEL and non-whitespace C0/C1 controls are stripped (ESC cannot leak
 /// control sequences). Newlines are converted to carriage returns unless
 /// bracketed paste framing is active.
+/// Encode a DEC mode 1004 focus report. Returns an empty vec while focus
+/// reporting is disabled so callers can dispatch unconditionally.
+pub fn encode_terminal_focus(focused: bool, modes: &TerminalModes) -> Vec<u8> {
+    if !modes.focus_reporting {
+        return Vec::new();
+    }
+    if focused {
+        b"\x1b[I".to_vec()
+    } else {
+        b"\x1b[O".to_vec()
+    }
+}
+
 pub fn encode_terminal_paste(text: &str, bracketed: bool) -> Vec<u8> {
     let mut cleaned = String::with_capacity(text.len());
     for ch in text.chars() {
@@ -981,5 +994,14 @@ mod tests {
         );
         modes.mouse_tracking = MouseTrackingMode::None;
         assert!(encode_terminal_mouse(&press, &modes).is_empty());
+    }
+    #[test]
+    fn focus_reporting_only_emits_when_dec_1004_is_enabled() {
+        let mut modes = TerminalModes::default();
+        assert!(encode_terminal_focus(true, &modes).is_empty());
+        assert!(encode_terminal_focus(false, &modes).is_empty());
+        modes.focus_reporting = true;
+        assert_eq!(encode_terminal_focus(true, &modes), b"\x1b[I".to_vec());
+        assert_eq!(encode_terminal_focus(false, &modes), b"\x1b[O".to_vec());
     }
 }
