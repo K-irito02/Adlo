@@ -255,5 +255,16 @@ pub enum Effect {
     SetHarnessIsolatedSessionDb {
         enabled: bool,
     },
+    DshOpen {
+        force: bool,
+        generation: u64,
+    },
+    DshRestart {
+        force: bool,
+        generation: u64,
+    },
+    FetchDshRunning {
+        generation: u64,
+    },
     FetchAppInfo,
 }

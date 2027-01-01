@@ -2955,7 +2955,6 @@ async fn browser_landing_settings_persist_in_ui_state_and_filter_invalid_entries
 }
 
 #[tokio::test]
-#[tokio::test]
 async fn app_info_reports_real_runtime_paths_and_current_workspace() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");
@@ -3016,7 +3015,6 @@ async fn app_info_reports_real_runtime_paths_and_current_workspace() {
     drop(server);
 }
 
-#[tokio::test]
 #[tokio::test]
 async fn extended_preferences_validate_persist_across_restart_and_reset() {
     let temp = tempfile::tempdir().unwrap();

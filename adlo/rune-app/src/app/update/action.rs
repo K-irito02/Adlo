@@ -10,8 +10,8 @@ use crate::features::settings::model::{
 };
 use crate::features::settings::shortcuts::CommandGroup;
 use adlo_protocol::{
-    DownloadSourceStatus, HarnessSettingsSnapshot, HarnessSourceMode, HarnessVersionTask,
-    ProxyMode, SourceTestResult,
+    DownloadSourceStatus, DshOpenResponse, DshRestartResponse, DshRunningResponse,
+    HarnessSettingsSnapshot, HarnessSourceMode, HarnessVersionTask, ProxyMode, SourceTestResult,
 };
 
 /// Every user/system input is reduced through this enum.
@@ -1068,5 +1068,37 @@ pub enum Action {
     },
     HarnessIsolatedFailed {
         message: String,
+    },
+    DshOpenRequested,
+    DshOpenLoaded {
+        generation: u64,
+        response: DshOpenResponse,
+    },
+    DshOpenFailed {
+        generation: u64,
+        message: String,
+    },
+    DshPortConflictConfirm,
+    DshPortConflictCancel,
+    DshRestartRequested {
+        from_launcher: bool,
+    },
+    DshRestartConfirm,
+    DshRestartCancel,
+    DshRestartLoaded {
+        generation: u64,
+        response: DshRestartResponse,
+    },
+    DshRestartFailed {
+        generation: u64,
+        message: String,
+    },
+    DshPoll,
+    DshRunningLoaded {
+        generation: u64,
+        response: DshRunningResponse,
+    },
+    DshRunningFailed {
+        generation: u64,
     },
 }

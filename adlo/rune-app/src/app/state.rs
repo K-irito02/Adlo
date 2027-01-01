@@ -15,6 +15,7 @@ use crate::app::update::Action;
 use crate::features::browser::BrowserUiState;
 use crate::features::changes::ChangesUiState;
 use crate::features::clipboard::ClipboardUiState;
+use crate::features::dsh::DshUiState;
 use crate::features::files::FilesUiState;
 use crate::features::harness::HarnessUiState;
 use crate::features::network::NetworkUiState;
@@ -600,6 +601,7 @@ pub struct AppState {
     pub plugins: PluginsUiState,
     pub network: NetworkUiState,
     pub harness: HarnessUiState,
+    pub dsh: DshUiState,
     pub harness_task_next_poll: Option<f64>,
     pub gallery_input: TextEdit,
     pub settings_search: TextEdit,
@@ -667,6 +669,7 @@ impl AppState {
             plugins: PluginsUiState::default(),
             network: NetworkUiState::default(),
             harness: HarnessUiState::default(),
+            dsh: DshUiState::default(),
             harness_task_next_poll: None,
             gallery_input: TextEdit::new(""),
             settings_search: TextEdit::new(""),

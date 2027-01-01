@@ -8,6 +8,7 @@ mod bootstrap;
 mod browser;
 mod changes;
 mod clipboard;
+mod dsh;
 mod effect;
 mod environment;
 mod files;
@@ -138,6 +139,19 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::HarnessSetIsolatedSessionDb { .. }
         | Action::HarnessIsolatedSaved { .. }
         | Action::HarnessIsolatedFailed { .. } => harness::reduce(state, action),
+        Action::DshOpenRequested
+        | Action::DshOpenLoaded { .. }
+        | Action::DshOpenFailed { .. }
+        | Action::DshPortConflictConfirm
+        | Action::DshPortConflictCancel
+        | Action::DshRestartRequested { .. }
+        | Action::DshRestartConfirm
+        | Action::DshRestartCancel
+        | Action::DshRestartLoaded { .. }
+        | Action::DshRestartFailed { .. }
+        | Action::DshPoll
+        | Action::DshRunningLoaded { .. }
+        | Action::DshRunningFailed { .. } => dsh::reduce(state, action),
         Action::BootstrapLoaded(..)
         | Action::BootstrapFailed(..)
         | Action::RetryBootstrap

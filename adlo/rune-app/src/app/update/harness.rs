@@ -109,6 +109,15 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             page.version.loaded = true;
             page.version.loading = false;
             page.version.error = None;
+            if kind == HarnessKind::Dsh
+                && let Some(status) = page.source_status.as_ref()
+            {
+                state.dsh.running = status.running.clone();
+                state.dsh.starting = status.starting;
+                if let Some(info) = state.dsh.running.as_ref() {
+                    state.dsh.last_url = Some(info.url.clone());
+                }
+            }
             Vec::new()
         }
         Action::HarnessSnapshotFailed {

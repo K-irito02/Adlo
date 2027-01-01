@@ -266,6 +266,17 @@ fn failure_action(effect: &Effect, message: String) -> Action {
             message,
         },
         Effect::SetHarnessIsolatedSessionDb { .. } => Action::HarnessIsolatedFailed { message },
+        Effect::DshOpen { generation, .. } => Action::DshOpenFailed {
+            generation: *generation,
+            message,
+        },
+        Effect::DshRestart { generation, .. } => Action::DshRestartFailed {
+            generation: *generation,
+            message,
+        },
+        Effect::FetchDshRunning { generation } => Action::DshRunningFailed {
+            generation: *generation,
+        },
     }
 }
 
@@ -302,8 +313,9 @@ mod native {
         BrowserPortDetailsQuery, BrowserPortScanQuery, BrowserPortScanResponse,
         BrowserResizeRequest, BrowserState, BrowserTab, BrowserTabRequest, ClipboardIdRequest,
         ClipboardItem, ClipboardListResponse, ClipboardUpdateRequest, DepRequest,
-        DownloadSourceConfig, DownloadSourceStatus, EnvStatusResponse, EnvTask, GitSnapshot,
-        HarnessInstallVersionRequest, HarnessSettingsSnapshot, HarnessSourceMode,
+        DownloadSourceConfig, DownloadSourceStatus, DshOpenRequest, DshOpenResponse,
+        DshRestartRequest, DshRestartResponse, DshRunningResponse, EnvStatusResponse, EnvTask,
+        GitSnapshot, HarnessInstallVersionRequest, HarnessSettingsSnapshot, HarnessSourceMode,
         HarnessVersionRequest, HarnessVersionSourceRequest, HarnessVersionTaskResponse,
         HealthResponse, OpencodeIsolatedSessionDbRequest, OpencodeIsolatedSessionDbState,
         PluginAssetQuery, PluginBuiltin, PluginGrantsRequest, PluginIdRequest, PluginImportRequest,
@@ -1663,6 +1675,37 @@ mod native {
                 )?;
                 Ok(vec![Action::HarnessIsolatedSaved {
                     enabled: state.enabled,
+                }])
+            }
+            Effect::DshOpen { force, generation } => {
+                let response: DshOpenResponse = send(
+                    base,
+                    Method::POST,
+                    "/dsh/open",
+                    &DshOpenRequest { force: *force },
+                )?;
+                Ok(vec![Action::DshOpenLoaded {
+                    generation: *generation,
+                    response,
+                }])
+            }
+            Effect::DshRestart { force, generation } => {
+                let response: DshRestartResponse = send(
+                    base,
+                    Method::POST,
+                    "/dsh/restart",
+                    &DshRestartRequest { force: *force },
+                )?;
+                Ok(vec![Action::DshRestartLoaded {
+                    generation: *generation,
+                    response,
+                }])
+            }
+            Effect::FetchDshRunning { generation } => {
+                let response: DshRunningResponse = get(base, "/dsh/running")?;
+                Ok(vec![Action::DshRunningLoaded {
+                    generation: *generation,
+                    response,
                 }])
             }
             Effect::FetchAppInfo => {
