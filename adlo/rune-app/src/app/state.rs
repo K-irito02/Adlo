@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use adlo_protocol::{
-    ENV_DEP_KEYS, EnvDepStatus, EnvStatusResponse, EnvTask, HealthResponse, Language, Preferences,
-    TaskStatus, ThemeMode, UiState, WizardState,
+    AppInfo, ENV_DEP_KEYS, EnvDepStatus, EnvStatusResponse, EnvTask, HealthResponse, Language,
+    LanguagePreference, Preferences, TaskStatus, ThemeMode, UiState, WizardState,
 };
 use rune::{TextEdit, Waker};
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,7 @@ use crate::features::changes::ChangesUiState;
 use crate::features::clipboard::ClipboardUiState;
 use crate::features::files::FilesUiState;
 use crate::features::plugins::PluginsUiState;
+use crate::features::settings::model::SettingsUiState;
 use crate::features::sysmon::SysmonUiState;
 use crate::features::terminal::{TerminalPreferences, TerminalUiState};
 use crate::i18n;
@@ -243,6 +244,8 @@ pub struct ShellSnapshot {
     pub clipboard_scroll_y: f32,
     #[serde(default)]
     pub terminal: TerminalPreferences,
+    #[serde(default)]
+    pub settings_search_history: Vec<String>,
 }
 
 fn default_sysmon_collapsed() -> bool {
@@ -326,6 +329,7 @@ impl ShellState {
             sysmon_collapsed: self.sysmon_collapsed,
             clipboard_scroll_y: 0.0,
             terminal: TerminalPreferences::default(),
+            settings_search_history: Vec::new(),
         }
     }
 
@@ -596,6 +600,12 @@ pub struct AppState {
     pub settings_search: TextEdit,
     /// Whether the legacy settings header search field is expanded.
     pub settings_search_open: bool,
+    /// Settings page interaction state (history, jump target, dialogs, drafts,
+    /// key capture, reset plan and debounced workspace edits).
+    pub settings_ui: SettingsUiState,
+    pub app_info: Option<AppInfo>,
+    pub app_info_error: Option<String>,
+    pub app_info_loading: bool,
     /// Last center tab whose strip position was revealed by the poll loop.
     pub revealed_center_tab: Option<String>,
     /// Server-owned shell UI state revision; each local change increments it.
@@ -620,7 +630,7 @@ impl AppState {
         let theme_mode = theme_override.unwrap_or(env_theme);
         let preferences = Preferences {
             theme_mode,
-            language,
+            language: LanguagePreference::System,
             ..Preferences::default()
         };
         let (tx, rx) = mpsc::channel();
@@ -653,6 +663,10 @@ impl AppState {
             gallery_input: TextEdit::new(""),
             settings_search: TextEdit::new(""),
             settings_search_open: false,
+            settings_ui: SettingsUiState::default(),
+            app_info: None,
+            app_info_error: None,
+            app_info_loading: false,
             revealed_center_tab: None,
             ui_state_revision: 0,
             ui_state_initialized: false,
@@ -869,6 +883,7 @@ mod tests {
                 sysmon_collapsed: true,
                 clipboard_scroll_y: 0.0,
                 terminal: Default::default(),
+                settings_search_history: Vec::new(),
             }
         };
         let restored = ShellState::restore(snapshot, |id| id == "b1" || id == "t1");
@@ -909,6 +924,7 @@ mod tests {
                     sysmon_collapsed: true,
                     clipboard_scroll_y: 0.0,
                     terminal: Default::default(),
+                    settings_search_history: Vec::new(),
                 }
             },
             |_| false,

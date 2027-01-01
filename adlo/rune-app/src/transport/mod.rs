@@ -21,7 +21,10 @@ fn failure_action(effect: &Effect, message: String) -> Action {
         Effect::FetchClipboardThumb(id) => Action::ClipboardThumbFailed { id: id.clone() },
         Effect::FetchClipboardImage(_) => Action::ClipboardImageFailed(message),
         Effect::FetchSysmon => Action::SysmonFailed(message),
-        Effect::FetchWorkspace | Effect::WorkspaceOpen(_) => Action::WorkspaceFailed(message),
+        Effect::FetchWorkspace | Effect::WorkspaceOpen(_) | Effect::WorkspaceAdd(_) => {
+            Action::WorkspaceFailed(message)
+        }
+        Effect::FetchAppInfo => Action::AppInfoFailed(message),
         Effect::WorkspaceRemove(_) => Action::WorkspaceRemoveFailed(message),
         Effect::WorkspaceTree { relative_path } => Action::WorkspaceTreeFailed {
             relative_path: relative_path.clone(),
@@ -471,6 +474,19 @@ mod native {
                     Action::WorkspaceListLoaded(list),
                     Action::WorkspaceLoaded(Some(meta)),
                 ])
+            }
+            Effect::WorkspaceAdd(path) => {
+                let _meta: WorkspaceMeta = send(
+                    base,
+                    Method::POST,
+                    "/workspace/add",
+                    &WorkspacePathRequest {
+                        workspace_path: path.clone(),
+                        create: false,
+                    },
+                )?;
+                let list: Vec<WorkspaceMeta> = get(base, "/workspace/list")?;
+                Ok(vec![Action::WorkspaceListLoaded(list)])
             }
             Effect::WorkspaceRemove(id) => {
                 let response: WorkspaceRemovedResponse = send(
@@ -1272,6 +1288,10 @@ mod native {
                     id: id.clone(),
                     bytes,
                 }])
+            }
+            Effect::FetchAppInfo => {
+                let info: adlo_protocol::AppInfo = get(base, "/app/info")?;
+                Ok(vec![Action::AppInfoLoaded(info)])
             }
         }
     }

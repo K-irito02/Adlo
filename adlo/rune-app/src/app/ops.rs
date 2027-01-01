@@ -80,6 +80,7 @@ pub fn bootstrap(state: &mut AppState) {
                     Effect::FetchClipboard { silent: false },
                     Effect::FetchSysmon,
                     Effect::FetchWorkspace,
+                    Effect::FetchAppInfo,
                 ],
             );
         }

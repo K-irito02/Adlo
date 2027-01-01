@@ -27,6 +27,7 @@ pub enum Effect {
     FetchSysmon,
     FetchWorkspace,
     WorkspaceOpen(String),
+    WorkspaceAdd(String),
     WorkspaceRemove(String),
     WorkspaceTree {
         relative_path: Option<String>,
@@ -185,4 +186,5 @@ pub enum Effect {
         id: String,
         path: String,
     },
+    FetchAppInfo,
 }

@@ -9,12 +9,7 @@ pub(super) fn update_server_event(state: &mut AppState, event: EventEnvelope) ->
     match event.event_type.as_str() {
         "preferences.changed" => {
             if let Ok(preferences) = serde_json::from_value::<Preferences>(event.payload) {
-                state.theme_mode = preferences.theme_mode;
-                state.language = preferences.language;
-                state.preferences = preferences;
-                state.preferences_loaded = true;
-                state.preferences_error = None;
-                state.environment.set_sources(&state.preferences);
+                super::settings::on_preferences_patched(state, preferences);
             }
         }
         "env.status.changed" => {
@@ -131,11 +126,14 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                 version: health.version,
             });
             state.theme_mode = preferences.theme_mode;
-            state.language = preferences.language;
+            state.language = preferences.language.resolve(i18n::detect_system_language());
             state.preferences = preferences;
             state.preferences_loaded = true;
             state.preferences_error = None;
             state.environment.set_sources(&state.preferences);
+            state
+                .settings_ui
+                .sync_inputs_from_preferences(&state.preferences);
             apply_env(state, env, true);
             let mut effects = Vec::new();
             if !state.ui_state_initialized {
@@ -147,8 +145,10 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                     state.clipboard.scroll_y = snapshot.clipboard_scroll_y;
                     state.clipboard.scroll_restored = false;
                     let terminal_preferences = snapshot.terminal.clone();
+                    let history = snapshot.settings_search_history.clone();
                     state.shell = ShellState::restore(snapshot, |_| false);
                     state.terminal.restore_preferences(terminal_preferences);
+                    state.settings_ui.history = history;
                     effects.extend(begin_saved_terminal_restore(state));
                 }
                 state.ui_state_revision = ui_state.revision;
@@ -179,12 +179,7 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             preferences,
             refresh_env,
         } => {
-            state.theme_mode = preferences.theme_mode;
-            state.language = preferences.language;
-            state.preferences = preferences;
-            state.preferences_loaded = true;
-            state.preferences_error = None;
-            state.environment.set_sources(&state.preferences);
+            super::settings::on_preferences_patched(state, preferences);
             if refresh_env {
                 state.environment.loading = true;
                 vec![Effect::FetchEnv]
@@ -193,6 +188,7 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
         }
         Action::PreferencesFailed(message) => {
+            super::settings::on_preferences_failed(state, message.clone());
             state.preferences_error = Some(message.clone());
             toast(state, ToastKind::Error, message);
             Vec::new()
