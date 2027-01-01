@@ -1,35 +1,36 @@
 use std::time::Duration;
 
 use adlo_protocol::{
-    ApiError, BrowserBookmarksSnapshot, BrowserCreateFolderRequest, BrowserDeleteFolderRequest,
-    BrowserDownloadRecord, BrowserDownloadRedownloadRequest, BrowserDownloadRequest,
-    BrowserDownloadSettings, BrowserFrameQuery, BrowserHistoryDeleteRequest,
-    BrowserHistoryRecordRequest, BrowserHistoryResponse, BrowserNavigateRequest,
-    BrowserPortDetails, BrowserPortDetailsQuery, BrowserPortScanQuery, BrowserPortScanResponse,
-    BrowserRemoveBookmarkRequest, BrowserRemoveBookmarkUrlRequest, BrowserResizeRequest,
-    BrowserSearchEngineDeleteRequest, BrowserSearchEngineSaveRequest,
-    BrowserSearchEngineSelectRequest, BrowserSearchEnginesSnapshot, BrowserState, BrowserTab,
-    BrowserTabRequest, BrowserToggleBookmarkRequest, BrowserUpdateBookmarkRequest,
-    BrowserUpdateFolderRequest, ClipboardIdRequest, ClipboardItem, ClipboardListResponse,
-    ClipboardUpdateRequest, DefaultBrowserStatus, DepRequest, DownloadSourceConfig,
-    DownloadSourceStatus, DshOpenRequest, DshOpenResponse, DshRestartRequest, DshRestartResponse,
-    DshRunningResponse, EnvStatusResponse, EnvTask, GitSnapshot, HarnessInstallVersionRequest,
-    HarnessSettingsSnapshot, HarnessSourceMode, HarnessVersionRequest, HarnessVersionSourceRequest,
-    HarnessVersionTaskResponse, HealthResponse, OpencodeIsolatedSessionDbRequest,
-    OpencodeIsolatedSessionDbState, PluginAssetQuery, PluginBuiltin, PluginGrantsRequest,
-    PluginIdRequest, PluginImportRequest, PluginStatusRequest, PluginSummary, Preferences,
-    RecheckRequest, SelectSourceRequest, SetCustomPathRequest, SourceTestRequest, SourceTestResult,
-    StorageStatus, SystemSnapshot, TerminalCreateRequest, TerminalEventsQuery,
-    TerminalEventsResponse, TerminalGraphicsResponse, TerminalInputRequest, TerminalResizeRequest,
-    TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState,
-    UpdateCheckRequest, UpdateCheckResult, WizardDoneAction, WizardDoneRequest, WizardState,
-    WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
-    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceGitCommitRequest,
-    WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest, WorkspaceGitRequest,
-    WorkspaceIdRequest, WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem,
-    WorkspacePathPairRequest, WorkspacePathRequest, WorkspaceRemovedResponse,
-    WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
-    WorkspaceUpdateFileRequest, WslDetectionResult,
+    ApiError, BROWSER_BOOKMARK_IMPORT_LIMIT_BYTES, BrowserBookmarksExportResponse,
+    BrowserBookmarksImportRequest, BrowserBookmarksImportResponse, BrowserBookmarksSnapshot,
+    BrowserCreateFolderRequest, BrowserDeleteFolderRequest, BrowserDownloadRecord,
+    BrowserDownloadRedownloadRequest, BrowserDownloadRequest, BrowserDownloadSettings,
+    BrowserFrameQuery, BrowserHistoryDeleteRequest, BrowserHistoryRecordRequest,
+    BrowserHistoryResponse, BrowserNavigateRequest, BrowserPortDetails, BrowserPortDetailsQuery,
+    BrowserPortScanQuery, BrowserPortScanResponse, BrowserRemoveBookmarkRequest,
+    BrowserRemoveBookmarkUrlRequest, BrowserResizeRequest, BrowserSearchEngineDeleteRequest,
+    BrowserSearchEngineSaveRequest, BrowserSearchEngineSelectRequest, BrowserSearchEnginesSnapshot,
+    BrowserState, BrowserTab, BrowserTabRequest, BrowserToggleBookmarkRequest,
+    BrowserUpdateBookmarkRequest, BrowserUpdateFolderRequest, ClipboardIdRequest, ClipboardItem,
+    ClipboardListResponse, ClipboardUpdateRequest, DefaultBrowserStatus, DepRequest,
+    DownloadSourceConfig, DownloadSourceStatus, DshOpenRequest, DshOpenResponse, DshRestartRequest,
+    DshRestartResponse, DshRunningResponse, EnvStatusResponse, EnvTask, GitSnapshot,
+    HarnessInstallVersionRequest, HarnessSettingsSnapshot, HarnessSourceMode,
+    HarnessVersionRequest, HarnessVersionSourceRequest, HarnessVersionTaskResponse, HealthResponse,
+    OpencodeIsolatedSessionDbRequest, OpencodeIsolatedSessionDbState, PluginAssetQuery,
+    PluginBuiltin, PluginGrantsRequest, PluginIdRequest, PluginImportRequest, PluginStatusRequest,
+    PluginSummary, Preferences, RecheckRequest, SelectSourceRequest, SetCustomPathRequest,
+    SourceTestRequest, SourceTestResult, StorageStatus, SystemSnapshot, TerminalCreateRequest,
+    TerminalEventsQuery, TerminalEventsResponse, TerminalGraphicsResponse, TerminalInputRequest,
+    TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot,
+    TerminalSnapshotQuery, UiState, UpdateCheckRequest, UpdateCheckResult, WizardDoneAction,
+    WizardDoneRequest, WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest,
+    WorkspaceEntryRequest, WorkspaceFileDocument, WorkspaceFileNameSearchResponse,
+    WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
+    WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
+    WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
+    WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery,
+    WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
 };
 
 use futures::{SinkExt, StreamExt};
@@ -233,6 +234,34 @@ fn perform_native(base: &str, effect: &Effect) -> Result<Vec<Action>, String> {
     if let Effect::BrowserClipboardInput(input) = effect {
         let _: bool = send(base, Method::POST, "/browser/clipboard", input)?;
         return Ok(Vec::new());
+    }
+    if let Effect::BrowserBookmarksImportFile { path } = effect {
+        let metadata = std::fs::metadata(path)
+            .map_err(|error| format!("read bookmark import file: {error}"))?;
+        if metadata.len() > BROWSER_BOOKMARK_IMPORT_LIMIT_BYTES as u64 {
+            return Err(format!(
+                "bookmark import exceeds {} bytes",
+                BROWSER_BOOKMARK_IMPORT_LIMIT_BYTES
+            ));
+        }
+        let html = std::fs::read_to_string(path)
+            .map_err(|error| format!("read bookmark import file: {error}"))?;
+        let response: BrowserBookmarksImportResponse = send(
+            base,
+            Method::POST,
+            "/browser/bookmarks/import",
+            &BrowserBookmarksImportRequest { html },
+        )?;
+        return Ok(vec![Action::BrowserBookmarksImportLoaded(response)]);
+    }
+    if let Effect::BrowserBookmarksExportFile { path } = effect {
+        let response: BrowserBookmarksExportResponse = get(base, "/browser/bookmarks/export")?;
+        std::fs::write(path, response.html.as_bytes())
+            .map_err(|error| format!("write bookmark export file: {error}"))?;
+        return Ok(vec![Action::BrowserBookmarksExported(
+            path.clone(),
+            response.html.len(),
+        )]);
     }
     let mut handled = false;
     for part in [

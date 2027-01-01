@@ -178,10 +178,15 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                     state.clipboard.scroll_restored = false;
                     let terminal_preferences = snapshot.terminal.clone();
                     let history = snapshot.settings_search_history.clone();
-                    state.shell = ShellState::restore(snapshot, |_| false);
+                    let saved_browser_tabs = snapshot.browser_saved_tabs.clone();
+                    state.shell = ShellState::restore(snapshot, |id| {
+                        saved_browser_tabs.iter().any(|tab| tab.id == id)
+                    });
                     state.terminal.restore_preferences(terminal_preferences);
+                    state.browser.restore_saved_tabs(saved_browser_tabs);
                     state.settings_ui.history = history;
                     effects.extend(begin_saved_terminal_restore(state));
+                    effects.extend(super::browser::begin_saved_browser_restore(state));
                 }
                 state
                     .browser

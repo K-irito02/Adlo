@@ -3,24 +3,35 @@
 use super::Effect;
 
 pub(super) use adlo_protocol::{
-    BrowserAddBookmarkRequest, BrowserBackgroundFit, BrowserBookmarksSnapshot,
-    BrowserClipboardInput, BrowserCreateTabRequest, BrowserDownloadRecord, BrowserDownloadSettings,
-    BrowserDownloadSettingsRequest, BrowserDownloadState, BrowserDownloadsChanged,
-    BrowserFocusInput, BrowserFrameMeta, BrowserHistoryResponse, BrowserImeAction, BrowserImeInput,
-    BrowserKeyInput, BrowserModifiers, BrowserPointerAction, BrowserPointerButton,
-    BrowserPointerInput, BrowserPortDetails, BrowserPortScanResponse, BrowserSearchEnginesSnapshot,
-    BrowserState, BrowserTab, BrowserWheelInput, ClipboardKind, ClipboardListResponse,
-    EnvStatusChanged, EnvStatusKind, EnvStatusResponse, EnvTask, EventEnvelope, GitSnapshot,
-    Language, PluginBuiltin, PluginStatus, PluginSummary, Preferences, PreferencesPatch,
-    ServerStatusPayload, SourceMode, SystemSnapshot, TaskStatus, TerminalEventRecord,
-    TerminalFocusRequest, TerminalGraphic, TerminalKeyAction, TerminalKeyRequest,
-    TerminalMouseAction, TerminalMouseButton, TerminalMouseGeometry, TerminalMouseRequest,
-    TerminalPasteRequest, TerminalSessionInfo, TerminalSnapshot, TerminalWin32Key, ThemeMode,
-    UiState, WizardDoneAction, WizardState, WorkspaceChangePreview, WorkspaceFileDocument,
-    WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest, WorkspaceMeta,
-    WorkspaceOutlineItem, WorkspaceSearchResponse, WorkspaceTreeResponse, WslDetectionResult,
+    BrowserAddBookmarkRequest, BrowserBackgroundFit, BrowserBookmarksImportResponse,
+    BrowserBookmarksSnapshot, BrowserClipboardInput, BrowserCreateTabRequest,
+    BrowserDownloadRecord, BrowserDownloadSettings, BrowserDownloadSettingsRequest,
+    BrowserDownloadState, BrowserDownloadsChanged, BrowserFocusInput, BrowserFrameMeta,
+    BrowserHistoryResponse, BrowserImeAction, BrowserImeInput, BrowserKeyInput, BrowserModifiers,
+    BrowserPointerAction, BrowserPointerButton, BrowserPointerInput, BrowserPortDetails,
+    BrowserPortScanResponse, BrowserSearchEnginesSnapshot, BrowserState, BrowserTab,
+    BrowserWheelInput, ClipboardKind, ClipboardListResponse, EnvStatusChanged, EnvStatusKind,
+    EnvStatusResponse, EnvTask, EventEnvelope, GitSnapshot, Language, PluginBuiltin, PluginStatus,
+    PluginSummary, Preferences, PreferencesPatch, ServerStatusPayload, SourceMode, SystemSnapshot,
+    TaskStatus, TerminalEventRecord, TerminalFocusRequest, TerminalGraphic, TerminalKeyAction,
+    TerminalKeyRequest, TerminalMouseAction, TerminalMouseButton, TerminalMouseGeometry,
+    TerminalMouseRequest, TerminalPasteRequest, TerminalSessionInfo, TerminalSnapshot,
+    TerminalWin32Key, ThemeMode, UiState, WizardDoneAction, WizardState, WorkspaceChangePreview,
+    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
+    WorkspaceMeta, WorkspaceOutlineItem, WorkspaceSearchResponse, WorkspaceTreeResponse,
+    WslDetectionResult,
 };
 pub(super) use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) use crate::features::harness::{HarnessChannel, HarnessKind, HarnessMutationOutcome};
+pub(super) use crate::features::network::{NetworkResetKind, NetworkSourceChoice};
+pub(super) use adlo_protocol::{
+    AppInfo, BrowserDefaultOpenLocation, BrowserDownloadMode, DefaultBrowserStatus,
+    DownloadSourceStatus, DshOpenResponse, DshRestartResponse, DshRunningResponse,
+    HarnessSettingsSnapshot, HarnessSourceMode, HarnessVersionTask, LanguagePreference,
+    LinkOpenMethod, LogLevel, LogMode, ProxyMode, SourceTestResult, StorageStatus,
+    UpdateCheckResult,
+};
 
 pub(super) use crate::app::state::{
     AppState, BootstrapData, CenterTab, CenterTabKind, ConnectionState, DEP_ORDER, HealthInfo,
@@ -73,6 +84,7 @@ pub(super) fn persist_ui(state: &mut AppState) -> Vec<Effect> {
     let mut snapshot = state.shell.snapshot();
     snapshot.clipboard_scroll_y = state.clipboard.scroll_y;
     snapshot.settings_search_history = state.settings_ui.history.clone();
+    snapshot.browser_saved_tabs = state.browser.persisted_saved_tabs(&state.shell);
     let mut terminal_preferences = state.terminal.preferences();
     terminal_preferences.active_center_root = state
         .shell

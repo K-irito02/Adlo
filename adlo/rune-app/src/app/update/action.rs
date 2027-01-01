@@ -1,17 +1,6 @@
 //! Root action enum reduced by the update router.
 
-use adlo_protocol::{
-    AppInfo, LanguagePreference, LinkOpenMethod, LogLevel, LogMode, UpdateCheckResult,
-};
-
 use super::shared::*;
-use crate::features::harness::{HarnessChannel, HarnessKind, HarnessMutationOutcome};
-use crate::features::network::{NetworkResetKind, NetworkSourceChoice};
-use adlo_protocol::{
-    BrowserDefaultOpenLocation, BrowserDownloadMode, DefaultBrowserStatus, DownloadSourceStatus,
-    DshOpenResponse, DshRestartResponse, DshRunningResponse, HarnessSettingsSnapshot,
-    HarnessSourceMode, HarnessVersionTask, ProxyMode, SourceTestResult, StorageStatus,
-};
 
 /// Every user/system input is reduced through this enum.
 #[derive(Clone, Debug)]
@@ -768,6 +757,12 @@ pub enum Action {
         url: String,
     },
     BrowserBookmarksDeleteAll,
+    BrowserBookmarksImportFile(String),
+    BrowserBookmarksImportLoaded(BrowserBookmarksImportResponse),
+    BrowserBookmarksExportFile(String),
+    BrowserBookmarksExported(String, usize),
+    BrowserBookmarksTransferFailed(String),
+    BrowserBookmarksTransferDismiss,
     BrowserFolderCreate {
         name: String,
         parent_id: Option<String>,

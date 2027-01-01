@@ -748,4 +748,18 @@ pub(super) const ENTRIES: &[(&str, &str, &str)] = &[
         "服务不可用；浏览器设置按本地状态显示。",
         "Server unavailable; browser settings are shown from local state.",
     ),
+    ("browser.importBookmarks", "导入书签", "Import bookmarks"),
+    ("browser.exportBookmarks", "导出书签", "Export bookmarks"),
+    ("browser.bookmarksFileFilter", "书签 HTML", "Bookmarks HTML"),
+    (
+        "browser.bookmarkImportDone",
+        "已导入 {imported} 个书签（跳过 {skipped}，无效 {invalid}，新建文件夹 {folders}）",
+        "Imported {imported} bookmarks (skipped {skipped}, invalid {invalid}, new folders {folders})",
+    ),
+    (
+        "browser.bookmarkExportDone",
+        "已导出到 {path}（{bytes} 字节）",
+        "Exported to {path} ({bytes} bytes)",
+    ),
+    ("browser.bookmarkTransferDismiss", "关闭", "Dismiss"),
 ];

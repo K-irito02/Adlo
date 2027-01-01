@@ -43,6 +43,8 @@ impl Default for BrowserUiState {
             bookmark_dialog: None,
             bookmark_open_after: None,
             delete_all_confirm: false,
+            bookmark_transfer_summary: None,
+            bookmark_transfer_error: None,
             page_focus_tab: None,
             ime_preedit: None,
             ime_tab_id: None,
@@ -71,6 +73,9 @@ impl Default for BrowserUiState {
             background_dialog_open: false,
             copy_notice: None,
             downloads: downloads::BrowserDownloadsState::default(),
+            saved_tabs: Vec::new(),
+            restore_queue: VecDeque::new(),
+            restore_active: None,
         }
     }
 }

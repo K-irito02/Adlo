@@ -161,6 +161,73 @@ pub(super) fn navigator_actions(state: &AppState, tokens: AdloTokens) -> Option<
                         || !state.browser.workspace_bookmarks.is_empty(),
                     false,
                     |s: &mut AppState| dispatch(s, Action::BrowserDeleteAllBookmarksRequest),
+                ))
+                .child(link_button_tx(
+                    tokens,
+                    "browser-nav-import-bookmarks".into(),
+                    t(language, "browser.importBookmarks").to_string(),
+                    true,
+                    |s: &mut AppState, tx: &mut rune::Tx| {
+                        let title = t(s.language, "browser.importBookmarks").to_string();
+                        let filter = t(s.language, "browser.bookmarksFileFilter").to_string();
+                        tx.open_file(
+                            FileDialogOptions {
+                                title,
+                                filters: vec![(filter, vec!["html".into(), "htm".into()])],
+                                ..Default::default()
+                            },
+                            |state: &mut AppState,
+                             result: rune::FileDialogResult,
+                             _tx: &mut rune::Tx| match result {
+                                Ok(Some(path)) => dispatch(
+                                    state,
+                                    Action::BrowserBookmarksImportFile(
+                                        path.to_string_lossy().into_owned(),
+                                    ),
+                                ),
+                                Ok(None) => {}
+                                Err(error) => dispatch(
+                                    state,
+                                    Action::BrowserBookmarksTransferFailed(error.to_string()),
+                                ),
+                            },
+                        );
+                    },
+                ))
+                .child(link_button_tx(
+                    tokens,
+                    "browser-nav-export-bookmarks".into(),
+                    t(language, "browser.exportBookmarks").to_string(),
+                    !state.browser.bookmarks.is_empty()
+                        || !state.browser.folders.is_empty()
+                        || !state.browser.workspace_bookmarks.is_empty(),
+                    |s: &mut AppState, tx: &mut rune::Tx| {
+                        let title = t(s.language, "browser.exportBookmarks").to_string();
+                        let filter = t(s.language, "browser.bookmarksFileFilter").to_string();
+                        tx.save_file(
+                            FileDialogOptions {
+                                title,
+                                file_name: Some("bookmarks.html".into()),
+                                filters: vec![(filter, vec!["html".into(), "htm".into()])],
+                                ..Default::default()
+                            },
+                            |state: &mut AppState,
+                             result: rune::FileDialogResult,
+                             _tx: &mut rune::Tx| match result {
+                                Ok(Some(path)) => dispatch(
+                                    state,
+                                    Action::BrowserBookmarksExportFile(
+                                        path.to_string_lossy().into_owned(),
+                                    ),
+                                ),
+                                Ok(None) => {}
+                                Err(error) => dispatch(
+                                    state,
+                                    Action::BrowserBookmarksTransferFailed(error.to_string()),
+                                ),
+                            },
+                        );
+                    },
                 ));
         }
         BrowserNavMode::History => {

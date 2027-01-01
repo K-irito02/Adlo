@@ -167,6 +167,9 @@ fn failure_action(effect: &Effect, message: String) -> Action {
             id: Some(id.clone()),
             message,
         },
+        Effect::BrowserBookmarksImportFile { .. } | Effect::BrowserBookmarksExportFile { .. } => {
+            Action::BrowserBookmarksTransferFailed(message)
+        }
         Effect::BrowserDownloadClearHistory | Effect::BrowserDownloadOpenFolder => {
             Action::BrowserDownloadActionFailed { id: None, message }
         }

@@ -298,6 +298,68 @@ pub(super) fn reduce_part6(
             (|| -> Vec<Effect> { download_action_failed(state, id, message) })(),
             None,
         ),
+        Action::BrowserBookmarksImportFile(path) => (
+            (|| -> Vec<Effect> { vec![Effect::BrowserBookmarksImportFile { path }] })(),
+            None,
+        ),
+        Action::BrowserBookmarksExportFile(path) => (
+            (|| -> Vec<Effect> { vec![Effect::BrowserBookmarksExportFile { path }] })(),
+            None,
+        ),
+        Action::BrowserBookmarksImportLoaded(response) => (
+            (|| -> Vec<Effect> {
+                state.browser.bookmarks = response.snapshot.bookmarks;
+                state.browser.folders = response.snapshot.folders;
+                state.browser.workspace_bookmarks = response.snapshot.workspace_bookmarks;
+                state.browser.library_error = None;
+                state.browser.bookmark_transfer_error = None;
+                let imported = response.imported.to_string();
+                let skipped = response.skipped.to_string();
+                let invalid = response.invalid.to_string();
+                let folders = response.folders_created.to_string();
+                state.browser.bookmark_transfer_summary = Some(i18n::format_t(
+                    state.language,
+                    "browser.bookmarkImportDone",
+                    &[
+                        ("imported", &imported),
+                        ("skipped", &skipped),
+                        ("invalid", &invalid),
+                        ("folders", &folders),
+                    ],
+                ));
+                Vec::new()
+            })(),
+            None,
+        ),
+        Action::BrowserBookmarksExported(path, bytes) => (
+            (|| -> Vec<Effect> {
+                let size = bytes.to_string();
+                state.browser.bookmark_transfer_error = None;
+                state.browser.bookmark_transfer_summary = Some(i18n::format_t(
+                    state.language,
+                    "browser.bookmarkExportDone",
+                    &[("path", &path), ("bytes", &size)],
+                ));
+                Vec::new()
+            })(),
+            None,
+        ),
+        Action::BrowserBookmarksTransferFailed(message) => (
+            (|| -> Vec<Effect> {
+                state.browser.bookmark_transfer_summary = None;
+                state.browser.bookmark_transfer_error = Some(message);
+                Vec::new()
+            })(),
+            None,
+        ),
+        Action::BrowserBookmarksTransferDismiss => (
+            (|| -> Vec<Effect> {
+                state.browser.bookmark_transfer_summary = None;
+                state.browser.bookmark_transfer_error = None;
+                Vec::new()
+            })(),
+            None,
+        ),
         Action::BrowserClipboardInput(input) => (
             (|| -> Vec<Effect> {
                 if !page_input_allowed(state, &input.tab_id) {

@@ -160,6 +160,12 @@ pub enum Effect {
         url: String,
     },
     BrowserBookmarksDeleteAll,
+    BrowserBookmarksImportFile {
+        path: String,
+    },
+    BrowserBookmarksExportFile {
+        path: String,
+    },
     BrowserFolderCreate {
         name: String,
         parent_id: Option<String>,

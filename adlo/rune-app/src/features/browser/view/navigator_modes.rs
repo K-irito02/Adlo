@@ -121,6 +121,52 @@ pub(super) fn bookmarks_mode(state: &AppState, tokens: AdloTokens) -> El {
     if let Some(create_row) = new_folder_row(state, tokens) {
         content = content.child(create_row);
     }
+    if let Some(message) = state.browser.bookmark_transfer_summary.clone() {
+        content = content.child(
+            row()
+                .key("browser-bookmarks-transfer-summary")
+                .w_full()
+                .px(6.0)
+                .py(4.0)
+                .gap(4.0)
+                .items_center()
+                .radius(3.0)
+                .fill(tokens.accent_soft)
+                .child(txt(message, tokens.text, 11.0, 400.0).grow(1.0).wrap())
+                .child(small_icon_button(
+                    tokens,
+                    "browser-bookmarks-transfer-dismiss".into(),
+                    &icons::CLOSE,
+                    t(language, "browser.bookmarkTransferDismiss").to_string(),
+                    false,
+                    20.0,
+                    |s: &mut AppState| dispatch(s, Action::BrowserBookmarksTransferDismiss),
+                )),
+        );
+    }
+    if let Some(message) = state.browser.bookmark_transfer_error.clone() {
+        content = content.child(
+            row()
+                .key("browser-bookmarks-transfer-error")
+                .w_full()
+                .px(6.0)
+                .py(4.0)
+                .gap(4.0)
+                .items_center()
+                .radius(3.0)
+                .fill(tokens.danger_soft)
+                .child(txt(message, tokens.danger, 11.0, 400.0).grow(1.0).wrap())
+                .child(small_icon_button(
+                    tokens,
+                    "browser-bookmarks-transfer-error-dismiss".into(),
+                    &icons::CLOSE,
+                    t(language, "browser.bookmarkTransferDismiss").to_string(),
+                    false,
+                    20.0,
+                    |s: &mut AppState| dispatch(s, Action::BrowserBookmarksTransferDismiss),
+                )),
+        );
+    }
 
     let mut has_any = false;
     // Workspace bookmarks (grouped by workspace key).

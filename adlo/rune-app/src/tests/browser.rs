@@ -924,6 +924,230 @@ fn trace_pointers(trace: &[BrowserTestTrace]) -> Vec<&BrowserPointerInput> {
 }
 
 #[test]
+fn r5d_bookmark_import_export_actions_merge_snapshot_and_report_summary() {
+    use adlo_protocol::{
+        BrowserBookmarkFolder, BrowserBookmarkIndexEntry, BrowserBookmarksImportResponse,
+        BrowserBookmarksSnapshot,
+    };
+    let mut state = AppState::new(Some("http://127.0.0.1:9".into()), None);
+    let effects = update(
+        &mut state,
+        Action::BrowserBookmarksImportFile("C:/tmp/bookmarks.html".into()),
+    );
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserBookmarksImportFile { path }] if path == "C:/tmp/bookmarks.html"
+    ));
+    let effects = update(
+        &mut state,
+        Action::BrowserBookmarksExportFile("C:/tmp/export.html".into()),
+    );
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserBookmarksExportFile { path }] if path == "C:/tmp/export.html"
+    ));
+
+    let snapshot = BrowserBookmarksSnapshot {
+        bookmarks: vec![BrowserBookmarkIndexEntry {
+            url: "https://imported.test/".into(),
+            title: "Imported".into(),
+        }],
+        folders: vec![BrowserBookmarkFolder {
+            id: "folder-1".into(),
+            name: "Imported".into(),
+            created_at: 1,
+            is_user_created: true,
+            parent_id: None,
+            parent_type: None,
+            entries: Vec::new(),
+        }],
+        workspace_bookmarks: std::collections::BTreeMap::new(),
+    };
+    let effects = update(
+        &mut state,
+        Action::BrowserBookmarksImportLoaded(BrowserBookmarksImportResponse {
+            snapshot,
+            imported: 3,
+            skipped: 2,
+            invalid: 1,
+            folders_created: 1,
+        }),
+    );
+    assert!(effects.is_empty());
+    assert_eq!(state.browser.bookmarks.len(), 1);
+    assert_eq!(state.browser.folders.len(), 1);
+    let summary = state.browser.bookmark_transfer_summary.clone().unwrap();
+    assert!(summary.contains('3') && summary.contains('2') && summary.contains('1'));
+
+    update(
+        &mut state,
+        Action::BrowserBookmarksExported("C:/tmp/export.html".into(), 42),
+    );
+    assert!(
+        state
+            .browser
+            .bookmark_transfer_summary
+            .as_deref()
+            .is_some_and(|text| text.contains("C:/tmp/export.html") && text.contains("42"))
+    );
+    update(
+        &mut state,
+        Action::BrowserBookmarksTransferFailed("disk full".into()),
+    );
+    assert_eq!(
+        state.browser.bookmark_transfer_error.as_deref(),
+        Some("disk full")
+    );
+    assert!(state.browser.bookmark_transfer_summary.is_none());
+    update(&mut state, Action::BrowserBookmarksTransferDismiss);
+    assert!(state.browser.bookmark_transfer_error.is_none());
+    assert!(state.browser.bookmark_transfer_summary.is_none());
+}
+
+#[test]
+fn r5f_browser_tabs_persist_and_restore_against_the_real_engine() {
+    use crate::app::state::{BootstrapData, CenterTab, CenterTabKind, ShellSnapshot, ToolId};
+    use crate::features::browser::SavedBrowserTab;
+
+    let mut state = loaded_browser_state(
+        vec![
+            tab_fixture("browser-1", "https://one.test/", "One"),
+            tab_fixture("browser-2", "https://two.test/", "Two"),
+        ],
+        Some("browser-2"),
+    );
+    state.shell.center_tabs.push(CenterTab {
+        id: "center-2".into(),
+        kind: CenterTabKind::Browser,
+        ref_id: Some("browser-1".into()),
+    });
+    state.shell.next_center_tab = 3;
+    let saved = state.browser.persisted_saved_tabs(&state.shell);
+    assert_eq!(saved.len(), 2);
+    assert_eq!(saved[0].center_tab_id.as_deref(), Some("center-2"));
+    assert!(!saved[0].active);
+    assert_eq!(saved[1].center_tab_id, None);
+    assert!(saved[1].active);
+
+    let mut snapshot: ShellSnapshot = AppState::new(None, None).shell.snapshot();
+    snapshot.active_tool = ToolId::Browser.key().to_string();
+    snapshot.center_tabs = vec![
+        CenterTab::launcher("center-1"),
+        CenterTab {
+            id: "center-2".into(),
+            kind: CenterTabKind::Browser,
+            ref_id: Some("browser-1".into()),
+        },
+    ];
+    snapshot.center_active_tab_id = Some("center-2".into());
+    snapshot.next_center_tab = 3;
+    snapshot.browser_saved_tabs = saved;
+    let mut fresh = AppState::new(Some("http://127.0.0.1:9".into()), None);
+    let effects = update(
+        &mut fresh,
+        Action::BootstrapLoaded(BootstrapData {
+            health: adlo_protocol::HealthResponse {
+                ok: true,
+                protocol_version: adlo_protocol::PROTOCOL_VERSION,
+                version: "test".into(),
+                port: 9,
+                data_dir: "fixture".into(),
+            },
+            preferences: adlo_protocol::Preferences::default(),
+            env: adlo_protocol::EnvStatusResponse {
+                deps: Vec::new(),
+                tasks: Vec::new(),
+                wizard: adlo_protocol::WizardState::default(),
+            },
+            ui_state: adlo_protocol::UiState {
+                revision: 3,
+                shell: Some(serde_json::to_value(snapshot).unwrap()),
+                ..adlo_protocol::UiState::default()
+            },
+        }),
+    );
+    assert!(fresh.shell.center_tabs.iter().any(|tab| {
+        tab.id == "center-2" && tab.kind == CenterTabKind::Browser && tab.ref_id.is_some()
+    }));
+    let first_create = effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::BrowserCreateTab {
+                request,
+                center_tab_id,
+            } => Some((request.clone(), center_tab_id.clone())),
+            _ => None,
+        })
+        .expect("first saved browser tab is created against the engine");
+    assert_eq!(first_create.0.url.as_deref(), Some("https://one.test/"));
+    assert_eq!(first_create.1.as_deref(), Some("center-2"));
+    assert_eq!(fresh.browser.restore_queue.len(), 1);
+
+    let effects = update(
+        &mut fresh,
+        Action::BrowserTabCreated {
+            tab: tab_fixture("browser-10", "https://one.test/", "One"),
+            center_tab_id: first_create.1.clone(),
+        },
+    );
+    assert_eq!(
+        fresh
+            .shell
+            .center_tabs
+            .iter()
+            .find(|tab| tab.id == "center-2")
+            .and_then(|tab| tab.ref_id.as_deref()),
+        Some("browser-10")
+    );
+    let second_create = effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::BrowserCreateTab {
+                request,
+                center_tab_id,
+            } => Some((request.clone(), center_tab_id.clone())),
+            _ => None,
+        })
+        .expect("second saved panel tab is created");
+    assert_eq!(second_create.0.url.as_deref(), Some("https://two.test/"));
+    assert_eq!(second_create.1, None);
+
+    let effects = update(
+        &mut fresh,
+        Action::BrowserTabCreated {
+            tab: tab_fixture("browser-11", "https://two.test/", "Two"),
+            center_tab_id: None,
+        },
+    );
+    assert_eq!(fresh.browser.active_tab_id.as_deref(), Some("browser-11"));
+    assert!(fresh.browser.saved_tabs.is_empty());
+    assert!(fresh.browser.restore_queue.is_empty());
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::PersistUiState(_))),
+        "finished restore persists the concrete live tabs"
+    );
+
+    let mut failing = AppState::new(Some("http://127.0.0.1:9".into()), None);
+    failing.browser.restore_saved_tabs(vec![SavedBrowserTab {
+        id: "browser-1".into(),
+        url: "https://one.test/".into(),
+        title: "One".into(),
+        center_tab_id: None,
+        active: true,
+    }]);
+    let _ = update(&mut failing, Action::BrowserFetchState { silent: true });
+    let _ = update(
+        &mut failing,
+        Action::BrowserCreateFailed("engine unavailable".into()),
+    );
+    assert!(failing.browser.restore_queue.is_empty());
+    assert!(failing.browser.restore_active.is_none());
+    assert_eq!(failing.browser.error.as_deref(), Some("engine unavailable"));
+}
+
+#[test]
 fn r5c_page_clipboard_actions_emit_wire_effect_and_copy_to_host_clipboard() {
     let mut state = browser_frame_state(
         Some("http://127.0.0.1:9"),

@@ -81,6 +81,9 @@ pub(super) fn reduce_part1(
         ),
         Action::BrowserTabCreated { tab, center_tab_id } => (
             (|| -> Vec<Effect> {
+                if state.browser.restore_active.is_some() {
+                    return complete_restored_browser_tab(state, tab);
+                }
                 state.browser.creating = false;
                 state.browser.error = None;
                 let tab_id = tab.id.clone();
@@ -132,6 +135,7 @@ pub(super) fn reduce_part1(
         ),
         Action::BrowserCreateFailed(message) => (
             (|| -> Vec<Effect> {
+                let aborted_restore = fail_saved_browser_restore(state);
                 state.browser.creating = false;
                 if message.starts_with("unavailable") {
                     state.browser.connected = false;
@@ -140,7 +144,11 @@ pub(super) fn reduce_part1(
                     state.browser.resize_pending.clear();
                 }
                 state.browser.error = Some(message);
-                Vec::new()
+                if aborted_restore {
+                    persist_ui(state)
+                } else {
+                    Vec::new()
+                }
             })(),
             None,
         ),

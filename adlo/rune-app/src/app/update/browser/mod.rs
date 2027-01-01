@@ -10,7 +10,7 @@ use crate::features::browser::{
     BROWSER_HOST_CENTER, BROWSER_HOST_PANEL, BROWSER_RESIZE_EPSILON, BrowserBookmarkDialogState,
     BrowserFolderCreateState, BrowserFolderRenameState, BrowserFrame, BrowserFramePending,
     BrowserHostLayout, BrowserOpenMode, BrowserSearchEngineFormState, BrowserTestTrace,
-    display_title, is_new_tab_url,
+    SavedBrowserTab, display_title, is_new_tab_url,
 };
 use adlo_protocol::{
     BrowserAddBookmarkRequest, build_search_url, extract_search_query_from_url,
@@ -26,6 +26,7 @@ mod part3;
 mod part4;
 mod part5;
 mod part6;
+mod restore;
 
 pub(super) use actions::*;
 pub(super) use helpers::*;
@@ -35,6 +36,7 @@ use part3::*;
 use part4::*;
 use part5::*;
 use part6::*;
+pub(super) use restore::*;
 
 /// Reduce browser actions; returns effects for the root executor.
 pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {

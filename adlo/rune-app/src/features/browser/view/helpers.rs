@@ -107,6 +107,44 @@ pub(super) fn small_icon_button(
         .on_press(handler)
 }
 
+pub(super) fn link_button_tx(
+    tokens: AdloTokens,
+    key: String,
+    label: String,
+    enabled: bool,
+    handler: impl Fn(&mut AppState, &mut rune::Tx) + 'static,
+) -> El {
+    let button = row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(enabled)
+        .disabled(!enabled)
+        .h(26.0)
+        .px(8.0)
+        .items_center()
+        .justify_center()
+        .radius(3.0)
+        .fill(tokens.surface)
+        .border(1.0, tokens.border)
+        .hover_fill(tokens.hover)
+        .child(txt(
+            label,
+            if enabled {
+                tokens.text
+            } else {
+                tokens.text_muted
+            },
+            11.0,
+            500.0,
+        ));
+    if enabled {
+        button.on_press(handler)
+    } else {
+        button
+    }
+}
+
 pub(super) fn link_button(
     tokens: AdloTokens,
     key: String,

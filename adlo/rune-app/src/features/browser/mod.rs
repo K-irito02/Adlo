@@ -9,9 +9,11 @@ pub mod downloads;
 pub mod downloads_view;
 pub mod landing;
 pub mod landing_view;
+pub mod restore;
 pub mod view;
 
-use std::collections::BTreeMap;
+pub use restore::SavedBrowserTab;
+use std::collections::{BTreeMap, VecDeque};
 
 use adlo_protocol::{
     BROWSER_HISTORY_MAX_ENTRIES, BROWSER_HISTORY_RETENTION_DAYS, BrowserBackgroundMode,
@@ -324,6 +326,9 @@ pub struct BrowserUiState {
     pub bookmark_dialog: Option<BrowserBookmarkDialogState>,
     pub bookmark_open_after: Option<String>,
     pub delete_all_confirm: bool,
+    /// Result of the last bookmark HTML import/export or its error.
+    pub bookmark_transfer_summary: Option<String>,
+    pub bookmark_transfer_error: Option<String>,
     /// Tab whose page frame currently owns Rune keyboard/IME focus.
     pub page_focus_tab: Option<String>,
     /// Active IME preedit for the focused page frame (if composing).
@@ -359,6 +364,10 @@ pub struct BrowserUiState {
     pub copy_notice: Option<String>,
     /// R5e download ledger, settings, popover and progress samples.
     pub downloads: downloads::BrowserDownloadsState,
+    /// Cross-restart browser tab descriptors + startup restore queue.
+    pub saved_tabs: Vec<SavedBrowserTab>,
+    pub restore_queue: VecDeque<SavedBrowserTab>,
+    pub restore_active: Option<SavedBrowserTab>,
 }
 
 /// Free helper used by the reducer and tests: display title for rows.

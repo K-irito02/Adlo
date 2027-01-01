@@ -305,6 +305,12 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::BrowserDeleteAllBookmarksCancel
         | Action::BrowserDeleteAllBookmarksConfirm
         | Action::BrowserLibraryActionFailed(..)
+        | Action::BrowserBookmarksImportFile(..)
+        | Action::BrowserBookmarksImportLoaded(..)
+        | Action::BrowserBookmarksExportFile(..)
+        | Action::BrowserBookmarksExported(..)
+        | Action::BrowserBookmarksTransferFailed(..)
+        | Action::BrowserBookmarksTransferDismiss
         | Action::BrowserPointerInput(..)
         | Action::BrowserPointerLeave { .. }
         | Action::BrowserWheelInput(..)
