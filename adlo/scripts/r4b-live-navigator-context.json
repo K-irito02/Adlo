@@ -1,0 +1,14 @@
+{
+  "events": [
+    { "t": 0.1, "type": "tap", "key": "wizard-close" },
+    { "t": 0.2, "type": "tap", "key": "tool-tab-terminal" },
+    { "t": 0.3, "type": "wait", "key": "terminal-input", "wait_s": 20.0 },
+    { "t": 1.0, "type": "wait", "key": "terminal-tab-0", "wait_s": 20.0 },
+    { "t": 1.3, "type": "wait", "key": "terminal-group-name-1", "wait_s": 10.0 },
+    { "t": 1.6, "type": "secondary-click", "key": "terminal-group-name-1" },
+    { "t": 1.9, "type": "wait", "key": "terminal-group-menu", "wait_s": 5.0 },
+    { "t": 2.2, "type": "move", "key": "terminal-group-menu-default" },
+    { "t": 2.6, "type": "wait", "key": "terminal-group-menu-profiles", "wait_s": 5.0 },
+    { "t": 3.2, "type": "mark", "name": "submenu" }
+  ]
+}

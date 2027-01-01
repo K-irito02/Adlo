@@ -930,8 +930,8 @@ const ENTRIES: &[(&str, &str, &str)] = &[
     ),
     ("terminal.expandAll", "展开全部", "Expand all"),
     ("terminal.clearAll", "清空全部终端", "Clear all terminals"),
-    ("terminal.expandGroup", "展开分组", "Expand group"),
-    ("terminal.collapseGroup", "折叠分组", "Collapse group"),
+    ("terminal.expandGroup", "展开", "Expand"),
+    ("terminal.collapseGroup", "折叠", "Collapse"),
     ("terminal.newInGroup", "在此新建终端", "New terminal here"),
     ("terminal.newTerminal", "新建终端", "New terminal"),
     (

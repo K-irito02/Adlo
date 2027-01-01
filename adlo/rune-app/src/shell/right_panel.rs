@@ -283,13 +283,25 @@ pub fn view(
                 }
             },
         );
+    let tool_content = active_tool_content(state, tokens, toolbar_collapsed);
+    let tool_content = if state.shell.active_tool == ToolId::Terminal {
+        tool_content
+    } else {
+        tool_content.on_press_within(|s: &mut AppState| {
+            dispatch(s, Action::TerminalClearNavigatorActiveWorkspace);
+        })
+    };
     let content = col()
         .key("rightpanel-content")
         .grow(1.0)
         .min_w(0.0)
         .h_full()
         .fill(tokens.bg)
-        .child(tool_switcher(state, tokens))
+        .child(
+            tool_switcher(state, tokens).on_press_within(|s: &mut AppState| {
+                dispatch(s, Action::TerminalClearNavigatorActiveWorkspace);
+            }),
+        )
         .child(
             col()
                 .key("rightpanel-main")
@@ -298,7 +310,7 @@ pub fn view(
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .child(active_tool_content(state, tokens, toolbar_collapsed)),
+                .child(tool_content),
         );
     let mut root = row()
         .key("rightpanel")

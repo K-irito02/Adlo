@@ -451,14 +451,31 @@ pub enum Action {
     TerminalCenterCreate,
     TerminalCenterReturnEntry,
     TerminalToggleGroup(String),
+    TerminalClickGroupHeader {
+        group: String,
+        workspace_id: Option<String>,
+    },
+    TerminalClearNavigatorActiveWorkspace,
     TerminalNewSessionInGroup(Option<String>),
     TerminalOpenGroupMenu {
         group: String,
         workspace_id: Option<String>,
         anchor: String,
     },
+    TerminalOpenGroupContextMenu {
+        group: String,
+        workspace_id: Option<String>,
+        x: f32,
+        y: f32,
+    },
     TerminalCloseGroupMenu,
     TerminalGroupMenuDefaultHover(bool),
+    TerminalGroupMenuDefaultLeave {
+        due: f64,
+    },
+    TerminalGroupMenuDefaultHideDue {
+        clock: f64,
+    },
     TerminalSelectGroupDefaultProfile {
         workspace_id: Option<String>,
         profile: String,
@@ -5450,6 +5467,30 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             persist_ui(state)
         }
+        Action::TerminalClickGroupHeader {
+            group,
+            workspace_id,
+        } => {
+            finish_terminal_rename(state, true);
+            state.terminal.close_group_menu();
+            state.terminal.close_tab_menu();
+            state.terminal.close_more_menu();
+            state.terminal.selector_menu_open = false;
+            state.terminal.navigator_active_workspace = Some(workspace_id.unwrap_or_else(|| {
+                crate::features::terminal::TERMINAL_INDEPENDENT_GROUP_ID.into()
+            }));
+            if !state.terminal.collapsed_groups.remove(&group) {
+                state.terminal.collapsed_groups.insert(group);
+            }
+            persist_ui(state)
+        }
+        Action::TerminalClearNavigatorActiveWorkspace => {
+            if state.terminal.navigator_active_workspace.take().is_some() {
+                persist_ui(state)
+            } else {
+                Vec::new()
+            }
+        }
         Action::TerminalNewSessionInGroup(workspace_id) => match workspace_id {
             Some(id) => {
                 let Some(name) = state
@@ -5503,7 +5544,35 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
                 group,
                 workspace_id,
                 anchor,
+                pointer: None,
                 default_submenu_open: false,
+                default_submenu_hide_at: None,
+            });
+            Vec::new()
+        }
+        Action::TerminalOpenGroupContextMenu {
+            group,
+            workspace_id,
+            x,
+            y,
+        } => {
+            finish_terminal_rename(state, true);
+            if workspace_id.as_ref().is_some_and(|id| {
+                crate::features::terminal::view::workspace_by_id(state, id).is_none()
+            }) {
+                return Vec::new();
+            }
+            state.terminal.selector_menu_open = false;
+            state.terminal.close_more_menu();
+            state.terminal.close_group_menu();
+            state.terminal.close_tab_menu();
+            state.terminal.group_menu = Some(TerminalGroupMenu {
+                group,
+                workspace_id,
+                anchor: String::new(),
+                pointer: Some((x, y)),
+                default_submenu_open: false,
+                default_submenu_hide_at: None,
             });
             Vec::new()
         }
@@ -5514,6 +5583,25 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::TerminalGroupMenuDefaultHover(open) => {
             if let Some(menu) = state.terminal.group_menu.as_mut() {
                 menu.default_submenu_open = open;
+                menu.default_submenu_hide_at = None;
+            }
+            Vec::new()
+        }
+        Action::TerminalGroupMenuDefaultLeave { due } => {
+            if let Some(menu) = state.terminal.group_menu.as_mut()
+                && menu.default_submenu_open
+            {
+                menu.default_submenu_hide_at = Some(due);
+            }
+            Vec::new()
+        }
+        Action::TerminalGroupMenuDefaultHideDue { clock } => {
+            if let Some(menu) = state.terminal.group_menu.as_mut()
+                && menu.default_submenu_open
+                && menu.default_submenu_hide_at.is_some_and(|due| clock >= due)
+            {
+                menu.default_submenu_open = false;
+                menu.default_submenu_hide_at = None;
             }
             Vec::new()
         }

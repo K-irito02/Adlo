@@ -1,0 +1,542 @@
+{
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "theme": "dark",
+  "source": "slot-2 commit 5537c38cc dev + CDP (read-only oracle)",
+  "directory": {
+    "rect": [
+      903,
+      108.3125,
+      180,
+      691.6875
+    ]
+  },
+  "defaultState": {
+    "headerBackground": "rgba(0, 0, 0, 0)",
+    "countOpacity": "1",
+    "actionsOpacity": "0",
+    "actionsPointerEvents": "none"
+  },
+  "hoverHeader": {
+    "cls": "adl-multitree-entry",
+    "header": {
+      "rect": {
+        "x": 903,
+        "y": 238.3125,
+        "w": 179,
+        "h": 34
+      },
+      "background": "rgba(255, 255, 255, 0.08)",
+      "before": null
+    },
+    "expand": {
+      "rect": {
+        "x": 906,
+        "y": 244.3125,
+        "w": 22,
+        "h": 22
+      },
+      "color": "rgb(112, 112, 112)",
+      "background": "rgba(0, 0, 0, 0)"
+    },
+    "namezone": {
+      "rect": {
+        "x": 931,
+        "y": 238.3125,
+        "w": 151,
+        "h": 34
+      },
+      "mask": {
+        "opacity": "1",
+        "width": "180px",
+        "background": "linear-gradient(to right, rgba(0, 0, 0, 0) 0%, rgb(0, 0, 0) 60%, rgb(0, 0, 0) 100%)",
+        "right": "0px"
+      }
+    },
+    "name": {
+      "rect": {
+        "x": 931,
+        "y": 246.3125,
+        "w": 135,
+        "h": 18
+      },
+      "color": "rgb(216, 216, 216)",
+      "fontSize": "12px",
+      "fontWeight": "500"
+    },
+    "count": {
+      "rect": {
+        "x": 1070,
+        "y": 249.3125,
+        "w": 0,
+        "h": 12
+      },
+      "color": "rgb(112, 112, 112)",
+      "fontSize": "12px",
+      "fontWeight": "600",
+      "opacity": "0",
+      "width": "0px"
+    },
+    "actions": {
+      "rect": {
+        "x": 1004,
+        "y": 244.3125,
+        "w": 70,
+        "h": 22
+      },
+      "opacity": "1",
+      "pointerEvents": "auto"
+    },
+    "actionButtons": [
+      {
+        "label": "清空终端",
+        "rect": {
+          "x": 1004,
+          "y": 244.3125,
+          "w": 22,
+          "h": 22
+        },
+        "color": "rgb(154, 154, 154)",
+        "background": "rgba(0, 0, 0, 0)",
+        "opacity": "1"
+      },
+      {
+        "label": "新建终端",
+        "rect": {
+          "x": 1028,
+          "y": 244.3125,
+          "w": 22,
+          "h": 22
+        },
+        "color": "rgb(154, 154, 154)",
+        "background": "rgba(0, 0, 0, 0)",
+        "opacity": "1"
+      },
+      {
+        "label": "更多操作",
+        "rect": {
+          "x": 1052,
+          "y": 244.3125,
+          "w": 22,
+          "h": 22
+        },
+        "color": "rgb(154, 154, 154)",
+        "background": "rgba(0, 0, 0, 0)",
+        "opacity": "1"
+      }
+    ],
+    "treeGuide": {
+      "content": "\"\"",
+      "left": "13px",
+      "top": "0px",
+      "bottom": "0px",
+      "width": "1px",
+      "background": "color(srgb 1 1 1 / 0.110118)"
+    }
+  },
+  "hoverExpand": {
+    "expandColor": "rgb(216, 216, 216)",
+    "expandBackground": "rgba(255, 255, 255, 0.08)",
+    "actionsOpacity": "0",
+    "actionsPointerEvents": "none"
+  },
+  "hoverClear": {
+    "button": {
+      "label": "清空终端",
+      "rect": {
+        "x": 1004,
+        "y": 244.3125,
+        "w": 22,
+        "h": 22
+      },
+      "display": "flex",
+      "position": "static",
+      "padding": "0px",
+      "margin": "0px",
+      "gap": "normal",
+      "color": "rgb(216, 216, 216)",
+      "background": "rgba(255, 255, 255, 0.08)",
+      "fontSize": "16px",
+      "fontWeight": "400",
+      "lineHeight": "24px",
+      "cursor": "pointer",
+      "opacity": "1",
+      "pointerEvents": "auto",
+      "borderRadius": "2px",
+      "minHeight": "auto",
+      "width": "22px",
+      "height": "22px",
+      "html": "<svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"adl-icon\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M6 7V19C6 20.1046 6.89543 21 8 21H16C17.1046 21 18 20.1046 18 19V7\"></path><path d=\"M4 7H20\"></path><path d=\"M7 7L9 3H15L17 7\"></path></svg>"
+    }
+  },
+  "currentCollapsed": {
+    "cls": "adl-multitree-entry is-current",
+    "header": {
+      "rect": {
+        "x": 903,
+        "y": 238.3125,
+        "w": 179,
+        "h": 34
+      },
+      "background": "rgba(255, 255, 255, 0.12)",
+      "before": {
+        "content": "\"\"",
+        "left": "0px",
+        "top": "4px",
+        "bottom": "4px",
+        "width": "3px",
+        "borderRadius": "0px 2px 2px 0px",
+        "background": "rgb(216, 216, 216)"
+      }
+    },
+    "nameWeight": "600",
+    "activeWorkspace": "\"workspace_7fac2b60\"",
+    "expanded": "{\"__independent__\":true,\"workspace_7fac2b60\":false}"
+  },
+  "lightHoverHeader": {
+    "cls": "adl-multitree-entry",
+    "header": {
+      "rect": {
+        "x": 903,
+        "y": 238.3125,
+        "w": 179,
+        "h": 34
+      },
+      "background": "rgba(34, 34, 34, 0.06)",
+      "before": null
+    },
+    "expand": {
+      "rect": {
+        "x": 906,
+        "y": 244.3125,
+        "w": 22,
+        "h": 22
+      },
+      "color": "rgb(160, 160, 160)",
+      "background": "rgba(0, 0, 0, 0)"
+    },
+    "namezone": {
+      "rect": {
+        "x": 931,
+        "y": 238.3125,
+        "w": 151,
+        "h": 34
+      },
+      "mask": {
+        "opacity": "1",
+        "width": "180px",
+        "background": "linear-gradient(to right, rgba(0, 0, 0, 0) 0%, rgb(255, 255, 255) 60%, rgb(255, 255, 255) 100%)",
+        "right": "0px"
+      }
+    },
+    "name": {
+      "rect": {
+        "x": 931,
+        "y": 246.3125,
+        "w": 135,
+        "h": 18
+      },
+      "color": "rgb(34, 34, 34)",
+      "fontSize": "12px",
+      "fontWeight": "500"
+    },
+    "count": {
+      "rect": {
+        "x": 1070,
+        "y": 249.3125,
+        "w": 0,
+        "h": 12
+      },
+      "color": "rgb(160, 160, 160)",
+      "fontSize": "12px",
+      "fontWeight": "600",
+      "opacity": "0",
+      "width": "0px"
+    },
+    "actions": {
+      "rect": {
+        "x": 1004,
+        "y": 244.3125,
+        "w": 70,
+        "h": 22
+      },
+      "opacity": "1",
+      "pointerEvents": "auto"
+    },
+    "actionButtons": [
+      {
+        "label": "清空终端",
+        "rect": {
+          "x": 1004,
+          "y": 244.3125,
+          "w": 22,
+          "h": 22
+        },
+        "color": "rgb(118, 118, 118)",
+        "background": "rgba(0, 0, 0, 0)",
+        "opacity": "1"
+      },
+      {
+        "label": "新建终端",
+        "rect": {
+          "x": 1028,
+          "y": 244.3125,
+          "w": 22,
+          "h": 22
+        },
+        "color": "rgb(118, 118, 118)",
+        "background": "rgba(0, 0, 0, 0)",
+        "opacity": "1"
+      },
+      {
+        "label": "更多操作",
+        "rect": {
+          "x": 1052,
+          "y": 244.3125,
+          "w": 22,
+          "h": 22
+        },
+        "color": "rgb(118, 118, 118)",
+        "background": "rgba(0, 0, 0, 0)",
+        "opacity": "1"
+      }
+    ],
+    "treeGuide": {
+      "content": "\"\"",
+      "left": "13px",
+      "top": "0px",
+      "bottom": "0px",
+      "width": "1px",
+      "background": "color(srgb 0.133333 0.133333 0.133333 / 0.110118)"
+    }
+  },
+  "tabs": [
+    {
+      "row": {
+        "rect": {
+          "x": 903,
+          "y": 272.3125,
+          "w": 179,
+          "h": 28
+        },
+        "display": "flex",
+        "padding": "0px 8px 0px 14px",
+        "margin": "0px",
+        "gap": "2px",
+        "background": "rgba(0, 0, 0, 0)",
+        "color": "rgb(216, 216, 216)",
+        "fontSize": "16px",
+        "fontWeight": "400",
+        "lineHeight": "24px",
+        "borderRadius": "0px",
+        "alignItems": "center",
+        "position": "relative"
+      },
+      "button": {
+        "rect": {
+          "x": 917,
+          "y": 272.3125,
+          "w": 157,
+          "h": 28
+        },
+        "display": "flex",
+        "padding": "2px 4px",
+        "margin": "0px",
+        "gap": "6px",
+        "background": "rgba(0, 0, 0, 0)",
+        "color": "rgb(216, 216, 216)",
+        "fontSize": "16px",
+        "fontWeight": "400",
+        "lineHeight": "24px",
+        "borderRadius": "0px",
+        "alignItems": "center",
+        "position": "static"
+      },
+      "iconRect": {
+        "x": 921,
+        "y": 279.3125,
+        "w": 14,
+        "h": 14
+      },
+      "iconColor": "rgb(216, 216, 216)",
+      "title": {
+        "rect": {
+          "x": 941,
+          "y": 277.3125,
+          "w": 129,
+          "h": 18
+        },
+        "display": "block",
+        "padding": "0px",
+        "margin": "0px",
+        "gap": "6px",
+        "background": "rgba(0, 0, 0, 0)",
+        "color": "rgb(216, 216, 216)",
+        "fontSize": "12px",
+        "fontWeight": "400",
+        "lineHeight": "18px",
+        "borderRadius": "0px",
+        "alignItems": "center",
+        "position": "static"
+      },
+      "actions": {
+        "rect": {
+          "x": 1042,
+          "y": 278.3125,
+          "w": 34,
+          "h": 16
+        },
+        "display": "flex",
+        "padding": "0px",
+        "margin": "0px",
+        "gap": "2px",
+        "background": "rgba(0, 0, 0, 0)",
+        "color": "rgb(216, 216, 216)",
+        "fontSize": "16px",
+        "fontWeight": "400",
+        "lineHeight": "24px",
+        "borderRadius": "0px",
+        "alignItems": "center",
+        "position": "absolute"
+      }
+    },
+    {
+      "row": {
+        "rect": {
+          "x": 903,
+          "y": 301.3125,
+          "w": 179,
+          "h": 28
+        },
+        "display": "flex",
+        "padding": "0px 8px 0px 14px",
+        "margin": "0px",
+        "gap": "2px",
+        "background": "rgba(0, 0, 0, 0)",
+        "color": "rgb(216, 216, 216)",
+        "fontSize": "16px",
+        "fontWeight": "400",
+        "lineHeight": "24px",
+        "borderRadius": "0px",
+        "alignItems": "center",
+        "position": "relative"
+      },
+      "button": {
+        "rect": {
+          "x": 917,
+          "y": 301.3125,
+          "w": 157,
+          "h": 28
+        },
+        "display": "flex",
+        "padding": "2px 4px",
+        "margin": "0px",
+        "gap": "6px",
+        "background": "rgba(0, 0, 0, 0)",
+        "color": "rgb(216, 216, 216)",
+        "fontSize": "16px",
+        "fontWeight": "400",
+        "lineHeight": "24px",
+        "borderRadius": "0px",
+        "alignItems": "center",
+        "position": "static"
+      },
+      "iconRect": {
+        "x": 921,
+        "y": 308.3125,
+        "w": 14,
+        "h": 14
+      },
+      "iconColor": "rgb(216, 216, 216)",
+      "title": {
+        "rect": {
+          "x": 941,
+          "y": 306.3125,
+          "w": 129,
+          "h": 18
+        },
+        "display": "block",
+        "padding": "0px",
+        "margin": "0px",
+        "gap": "6px",
+        "background": "rgba(0, 0, 0, 0)",
+        "color": "rgb(216, 216, 216)",
+        "fontSize": "12px",
+        "fontWeight": "400",
+        "lineHeight": "18px",
+        "borderRadius": "0px",
+        "alignItems": "center",
+        "position": "static"
+      },
+      "actions": {
+        "rect": {
+          "x": 1042,
+          "y": 307.3125,
+          "w": 34,
+          "h": 16
+        },
+        "display": "flex",
+        "padding": "0px",
+        "margin": "0px",
+        "gap": "2px",
+        "background": "rgba(0, 0, 0, 0)",
+        "color": "rgb(216, 216, 216)",
+        "fontSize": "16px",
+        "fontWeight": "400",
+        "lineHeight": "24px",
+        "borderRadius": "0px",
+        "alignItems": "center",
+        "position": "absolute"
+      }
+    }
+  ],
+  "tabHover": {
+    "cls": "adl-tool-list__item adl-tool-list__item--terminal-tab adl-clip-tab",
+    "background": "rgba(255, 255, 255, 0.08)"
+  },
+  "contextMenu": {
+    "openRect": {
+      "x": 1005,
+      "y": 255,
+      "w": 200.265625,
+      "h": 139
+    },
+    "anchor": "pointer x + 4, y (top = clientY)",
+    "trigger": {
+      "x": 1000,
+      "y": 359,
+      "w": 190.265625,
+      "h": 30
+    },
+    "menu": {
+      "x": 995,
+      "y": 255,
+      "w": 200.265625,
+      "h": 139
+    },
+    "submenu": {
+      "openRect": {
+        "x": 1152,
+        "y": 359,
+        "w": 120,
+        "h": 100
+      },
+      "items": [
+        "PowerShell",
+        "Bash",
+        "CMD"
+      ],
+      "insideAfterMove": true,
+      "stillOpenAfter80ms": true,
+      "closedAfter210ms": false
+    }
+  },
+  "behavior": {
+    "clickNamezone": "selects the group (is-current) and toggles expand/collapse",
+    "clickOutside": "clears navigatorActiveWorkspace (localStorage adl:terminal.activeWorkspace = null)",
+    "rightClickNamezone": "opens the same group menu anchored at pointer+4, clientY",
+    "hoverDefaultProfile": "opens profile submenu; leaving closes after 150ms"
+  }
+}

@@ -168,6 +168,23 @@ pub fn poll_state(state: &mut AppState, _seconds: f64, tx: &mut rune::Tx) -> boo
         state.terminal.next_poll_at = None;
         tx.cancel_wake(TERMINAL_WAKE);
     }
+    const GROUP_MENU_WAKE: rune::WakeKey = rune::WakeKey::new(3);
+    let pending_hide = state
+        .terminal
+        .group_menu
+        .as_ref()
+        .and_then(|menu| menu.default_submenu_hide_at);
+    if let Some(due) = pending_hide {
+        let clock = tx.clock();
+        if clock >= due {
+            dispatch(state, Action::TerminalGroupMenuDefaultHideDue { clock });
+            reschedule = true;
+        } else {
+            tx.wake_at_key(GROUP_MENU_WAKE, due);
+        }
+    } else {
+        tx.cancel_wake(GROUP_MENU_WAKE);
+    }
     ops::poll(state) || reschedule
 }
 
@@ -3238,6 +3255,9 @@ mod tests {
             "terminal-tab-0",
             "terminal-tab-1",
             "terminal-tab-close-0",
+            "terminal-tab-center-0",
+            "terminal-group-clear-0",
+            "terminal-group-clear-1",
             "terminal-clear-all",
             "terminal-input",
             "terminal-send",
@@ -5044,7 +5064,7 @@ mod tests {
         assert!(rt.find("terminal-tab-0").is_some());
         assert!(rt.find("terminal-rename-input").is_some());
         assert!(rt.find("terminal-tab-1").is_some());
-        assert!(rt.find("terminal-tab-rename-0").is_none());
+        assert!(rt.find("terminal-tab-center-0").is_none());
         assert!(rt.find("terminal-tab-close-0").is_none());
     }
 
@@ -5314,6 +5334,262 @@ mod tests {
     }
 
     #[test]
+    fn r4b_navigator_group_header_selects_toggles_persists_and_clears_outside() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut state);
+        let effects = update(
+            &mut state,
+            Action::TerminalClickGroupHeader {
+                group: "adlo-demo".into(),
+                workspace_id: Some("workspace-demo".into()),
+            },
+        );
+        let ui = effects
+            .iter()
+            .find_map(|effect| match effect {
+                Effect::PersistUiState(ui) => Some(ui.clone()),
+                _ => None,
+            })
+            .expect("selecting a directory group persists");
+        assert_eq!(
+            ui.shell.as_ref().unwrap()["terminal"]["navigatorActiveWorkspace"],
+            "workspace-demo"
+        );
+        assert_eq!(
+            state.terminal.navigator_active_workspace.as_deref(),
+            Some("workspace-demo")
+        );
+        assert!(state.terminal.collapsed_groups.contains("adlo-demo"));
+        update(
+            &mut state,
+            Action::TerminalClickGroupHeader {
+                group: "adlo-demo".into(),
+                workspace_id: Some("workspace-demo".into()),
+            },
+        );
+        assert!(!state.terminal.collapsed_groups.contains("adlo-demo"));
+        let effects = update(&mut state, Action::TerminalClearNavigatorActiveWorkspace);
+        assert!(state.terminal.navigator_active_workspace.is_none());
+        assert!(
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::PersistUiState(_)))
+        );
+        assert!(update(&mut state, Action::TerminalClearNavigatorActiveWorkspace).is_empty());
+
+        let restored = crate::features::terminal::TerminalPreferences {
+            navigator_active_workspace: Some("workspace-demo".into()),
+            ..Default::default()
+        };
+        state.terminal.restore_preferences(restored);
+        assert_eq!(
+            state.terminal.navigator_active_workspace.as_deref(),
+            Some("workspace-demo")
+        );
+
+        let mut fresh = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut fresh);
+        let mut rt = runtime(fresh, 1280.0, 800.0);
+        let header = rect(&rt, "terminal-group-1");
+        assert_eq!(header[3], 34.0, "legacy group header height");
+        let clear = rect(&rt, "terminal-group-clear-1");
+        let new = rect(&rt, "terminal-group-new-1");
+        let more = rect(&rt, "terminal-group-more-1");
+        for button in [clear, new, more] {
+            assert_eq!(button[2], 22.0);
+            assert_eq!(button[3], 22.0);
+            assert!((button[1] - (header[1] + 6.0)).abs() < 0.01);
+        }
+        assert!((new[0] - (clear[0] + 24.0)).abs() < 0.01);
+        assert!((more[0] - (new[0] + 24.0)).abs() < 0.01);
+        assert!(rt.find("terminal-tab-rename-0").is_none());
+        assert!(rt.find("terminal-tab-center-0").is_some());
+        let tab = rect(&rt, "terminal-tab-0");
+        assert_eq!(tab[3], 28.0);
+        assert!((tab[1] - (header[1] + 34.0)).abs() < 0.01);
+        assert!((tab[0] - header[0]).abs() < 0.01);
+        let tab2 = rect(&rt, "terminal-tab-1");
+        assert!((tab2[1] - (tab[1] + 29.0)).abs() < 0.01);
+
+        let name_x = header[0] + 50.0;
+        let name_y = header[1] + header[3] / 2.0;
+        rt.pointer_down(name_x, name_y);
+        rt.pointer_up(name_x, name_y);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.terminal.navigator_active_workspace.as_deref(),
+            Some("workspace-demo")
+        );
+        assert!(rt.state.terminal.collapsed_groups.contains("adlo-demo"));
+        assert!(rt.find("terminal-group-current-1").is_some());
+        assert!(rt.find("terminal-tab-0").is_none());
+        click(&mut rt, "terminal-group-toggle-1");
+        rt.frame(0.0);
+        assert!(rt.find("terminal-tab-0").is_some());
+        assert_eq!(
+            rt.state.terminal.navigator_active_workspace.as_deref(),
+            Some("workspace-demo"),
+            "expanding a group does not change the selected folder"
+        );
+        let default_header = rect(&rt, "terminal-group-0");
+        let default_x = default_header[0] + 50.0;
+        let default_y = default_header[1] + default_header[3] / 2.0;
+        rt.pointer_down(default_x, default_y);
+        rt.pointer_up(default_x, default_y);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.terminal.navigator_active_workspace.as_deref(),
+            Some("__independent__")
+        );
+        assert!(rt.state.terminal.collapsed_groups.contains("默认终端目录"));
+        rt.pointer_down(default_x, default_y);
+        rt.pointer_up(default_x, default_y);
+        rt.frame(0.0);
+        assert!(rt.find("terminal-group-empty-0").is_some());
+        click(&mut rt, "leftbar");
+        rt.frame(0.0);
+        assert!(rt.state.terminal.navigator_active_workspace.is_none());
+        assert!(rt.find("terminal-group-current-1").is_none());
+    }
+
+    #[test]
+    fn r4b_navigator_group_context_menu_uses_pointer_and_submenu_delays_close() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        right_click(&mut rt, "terminal-group-name-1");
+        let menu = rt.state.terminal.group_menu.clone().expect("group menu");
+        assert_eq!(menu.group, "adlo-demo");
+        assert_eq!(menu.workspace_id.as_deref(), Some("workspace-demo"));
+        let pointer = menu.pointer.expect("context menu keeps the pointer anchor");
+        let menu_rect = rect(&rt, "terminal-group-menu");
+        assert!((menu_rect[0] - (pointer.0 + 4.0)).abs() < 0.51);
+        assert!((menu_rect[1] - pointer.1).abs() < 0.51);
+        assert!(rt.find("terminal-group-menu-profiles").is_none());
+
+        let (default_x, default_y) = rt
+            .find("terminal-group-menu-default")
+            .expect("default profile row");
+        rt.pointer_move(default_x, default_y);
+        rt.frame(0.0);
+        let opened = rt.state.terminal.group_menu.clone().expect("group menu");
+        assert!(opened.default_submenu_open);
+        assert!(opened.default_submenu_hide_at.is_none());
+        assert!(rt.find("terminal-group-menu-profiles").is_some());
+
+        rt.pointer_move(10.0, 400.0);
+        rt.frame(0.0);
+        let left = rt.state.terminal.group_menu.clone().expect("group menu");
+        assert!(
+            left.default_submenu_open,
+            "delayed leave keeps the submenu open"
+        );
+        let due = left.default_submenu_hide_at.expect("150ms hide deadline");
+        update(
+            &mut rt.state,
+            Action::TerminalGroupMenuDefaultHideDue { clock: due - 0.01 },
+        );
+        assert!(
+            rt.state
+                .terminal
+                .group_menu
+                .as_ref()
+                .unwrap()
+                .default_submenu_open
+        );
+        update(
+            &mut rt.state,
+            Action::TerminalGroupMenuDefaultHideDue { clock: due },
+        );
+        assert!(
+            !rt.state
+                .terminal
+                .group_menu
+                .as_ref()
+                .unwrap()
+                .default_submenu_open
+        );
+        assert!(
+            rt.state
+                .terminal
+                .group_menu
+                .as_ref()
+                .unwrap()
+                .default_submenu_hide_at
+                .is_none()
+        );
+        rt.pointer_move(12.0, 401.0);
+        rt.frame(0.0);
+        assert!(rt.find("terminal-group-menu-profiles").is_none());
+        assert!(rt.find("terminal-group-menu").is_some());
+
+        update(&mut rt.state, Action::TerminalGroupMenuDefaultHover(true));
+        update(
+            &mut rt.state,
+            Action::TerminalGroupMenuDefaultLeave { due: 2.0 },
+        );
+        assert!(
+            rt.state
+                .terminal
+                .group_menu
+                .as_ref()
+                .unwrap()
+                .default_submenu_open
+        );
+        update(&mut rt.state, Action::TerminalGroupMenuDefaultHover(true));
+        assert!(
+            rt.state
+                .terminal
+                .group_menu
+                .as_ref()
+                .unwrap()
+                .default_submenu_hide_at
+                .is_none()
+        );
+
+        click(&mut rt, "terminal-group-menu-scrim");
+        rt.frame(0.0);
+        assert!(rt.state.terminal.group_menu.is_none());
+    }
+
+    #[test]
+    fn r4b_navigator_header_actions_create_and_clear_and_tab_center_action() {
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut state);
+        if let Some(current) = state.files.current.clone() {
+            state.files.workspaces = vec![current];
+        }
+        let mut rt = runtime(state, 1280.0, 800.0);
+        click(&mut rt, "terminal-group-new-1");
+        rt.frame(0.0);
+        assert!(rt.state.terminal.creating);
+        assert_eq!(
+            rt.state.terminal.preferred_workspace.as_deref(),
+            Some("workspace-demo")
+        );
+        assert!(rt.state.terminal.split_pending.is_none());
+
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        click(&mut rt, "terminal-group-clear-1");
+        rt.frame(0.0);
+        assert!(rt.state.terminal.sessions.is_empty());
+        assert!(rt.state.terminal.active_session_id.is_none());
+
+        let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+        scenes::scene_terminal(&mut state);
+        let mut rt = runtime(state, 1280.0, 800.0);
+        click(&mut rt, "terminal-tab-center-0");
+        rt.frame(0.0);
+        assert!(rt.state.terminal.center_sessions.contains("term-fixture"));
+        assert_eq!(
+            rt.state.terminal.active_session_id.as_deref(),
+            Some("term-fixture-2")
+        );
+    }
+
+    #[test]
     fn r4b_terminal_group_menu_opens_profiles_and_clears_workspace_sessions() {
         let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
         scenes::scene_terminal(&mut state);
@@ -5342,7 +5618,7 @@ mod tests {
         let menu_rect = rect(&rt, "terminal-group-menu");
         // The empty default group now renders its launcher row above this
         // workspace group's header.
-        assert_eq!(more_rect, [1057.0, 235.0, 20.0, 20.0]);
+        assert_eq!(more_rect, [1053.0, 244.0, 22.0, 22.0]);
         assert_eq!(menu_rect[1], more_rect[1]);
         assert!(menu_rect[2] >= 200.0);
         assert!((more_rect[0] - (menu_rect[0] + menu_rect[2]) - 4.0).abs() < 0.01);

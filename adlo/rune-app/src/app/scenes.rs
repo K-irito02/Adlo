@@ -622,7 +622,9 @@ pub fn scene_terminal_group_menu(state: &mut AppState) {
         group: "adlo-demo".into(),
         workspace_id: Some("workspace-demo".into()),
         anchor: "terminal-group-more-1".into(),
+        pointer: None,
         default_submenu_open: true,
+        default_submenu_hide_at: None,
     });
 }
 

@@ -1,0 +1,94 @@
+Round 24 - legacy terminal navigator oracle capture (slot-2, read-only)
+
+Source references (slot-2/adlo):
+- frontend/src/app/features/workspace-terminal/WorkspaceTerminalEntry.tsx:158-226
+  group header: 28px expand zone with 22x22 folder/folder-open button
+  (IconFolder / IconFolderOpen 14px, muted -> text-primary on hover), namezone
+  role=button with name (12px/500, semibold 600 for is-current), count
+  (12px/600 muted, collapses to width 0 + opacity 0 on namezone hover), and an
+  absolutely positioned action row (right 8, gap 2, opacity 0 / pointer-events
+  none until namezone hover) containing clear (trash), new (plus) and more
+  (vertical dots) 22x22 `adl-icon-btn--xs` buttons (12px icons, secondary ->
+  text-primary on hover).
+- WorkspaceTerminalEntry.tsx:178-190, useTerminalMenu.ts:92-97,105-125
+  clicking the namezone selects that folder and toggles expand/collapse;
+  right-clicking the namezone opens the same group menu at
+  `{ top: clientY, left: clientX + 4 }`; the "默认终端" item opens the profile
+  submenu on hover and hides it 150ms after leaving trigger/submenu.
+- WorkspaceTerminalEntry.tsx:239-322
+  group menu items: remove workspace (! hint), separator, clear terminals,
+  new terminal, "默认为 {profile} 终端" submenu (menuitemradio + check).
+- MultiWorkspaceTerminal.tsx:90-128
+  `terminalNavigatorActiveWorkspaceId` (localStorage `adl:terminal.activeWorkspace`)
+  drives the current indicator; clicking outside (document click not matching
+  .adl-multitree-entry / header / empty-btn / terminal-tab /
+  .adl-tool-navigator__context / resize handle / menu / dialog) clears it.
+- frontend/src/styles/regions/rightpanel/file-tree-browser.css:75-90,155-240
+  and file-tree-core.css:137-314: header min-height 34, hover bg-hover,
+  is-current header bg-hover + 3px left bar top/bottom 4 with right radius 2,
+  is-current hover bg-active, namezone gradient fade (transparent -> #000 dark /
+  #fff light at 60% -> 100%), tree 1px vertical guide at left 13
+  (border 78% transparent), tab rows 28px with 1px gap.
+- TerminalTabBar.tsx:45-112 and terminal-profiles.tsx:
+  tab row 179x28, padding 0 8 0 14, inner button padding 2 4 + gap 6,
+  TerminalProfileIcon profile size 14 (powershell skewed terminal mark, bash /
+  cmd filled badges, other profiles generic IconTerminal), 12px/400 title;
+  hover actions absolute right 6 with 2 buttons (show in middle area arrow-up-left
+  and close, 16x16 buttons, 12px muted icons); double-click title renames.
+
+CDP observations (slot-2 dev:both, 1280x800, real Tauri app, CDP 9335):
+- The pre-probe localStorage backup had 93 keys; after probing it was restored
+  with all 93 keys and the dev instance was stopped; slot-2 worktree is clean.
+- Default group entry `903,175.3125,179,62`: header `903,175.3125,179,34`,
+  empty/tree row `903,209.3125,179,28`; workspace entry header
+  `903,238.3125,179,34`, tabs at y `272,301` (28px high, 1px gap).
+- Dark default header background transparent; hover header
+  `rgba(255,255,255,.08)`; light hover header `rgba(34,34,34,.06)`.
+  Expand button 22x22 at `906,244.3125`; default icon color dark
+  `rgb(112,112,112)` / light `rgb(160,160,160)`, hover fill
+  `rgba(255,255,255,.08)` and icon `rgb(216,216,216)`.
+- Namezone `931,244.3125,151,34`: name x=931 12px/500 (current 600), count
+  12px/600 muted at x=1063.3 w=6.67; on hover count width 0 / opacity 0 and
+  name width grows 128.3 -> 135; actions rect `1004,244.3125,70,22` opacity
+  0/pointer-events none -> 1/auto; buttons 22x22 at x 1004/1028/1052
+  (clear / new / more), icon color mid `rgb(154,154,154)` dark,
+  `rgb(118,118,118)` light, hover button fill `rgba(255,255,255,.08)` and
+  icon `rgb(216,216,216)`. Hover expand hides actions.
+- Clicking namezone at `x=950,y=255` set localStorage
+  `adl:terminal.activeWorkspace="workspace_7fac2b60"`, collapsed the group
+  (`workspaceExpanded[workspace_7fac2b60]=false`) and applied is-current:
+  header bg `rgba(255,255,255,.12)` (hover/current) + `::before` 3px left bar
+  top/bottom 4 rgb(216,216,216), name weight 600. Clicking outside cleared the
+  active workspace to null and removed the indicator.
+- Right-clicking the namezone opened `.adl-multitree-entry__menu` at
+  `1005,255` for pointer `(1001,255)` (left = clientX + 4, top = clientY),
+  width 200.27, height 139, padding 4, radius 6, bg rgb(26,26,26), border
+  rgba(255,255,255,.14), items 190.27x30. Hovering "默认值为 PowerShell 终端"
+  opened the 120x100 submenu at y=359 (trigger row x1000..1190); moving away
+  kept it open at 80ms and closed it by 210ms (150ms delayed hide).
+- Tab row computed: `903,272.3125,179,28`, padding `0 8 0 14`, inner button
+  `917,272.3125,157,28` padding `2 4`, gap 6; profile icon rect
+  `921,279.3125,14,14` color rgb(216,216,216); title `941,277.3125,129,18`
+  12px/400 rgb(216,216,216); actions span absolute x=1042 w=34 h=16 gap 2
+  with 16x16 buttons (icon 12, muted); hover non-active row bg
+  `rgba(255,255,255,.08)`.
+- Hover/current/context screenshots were cropped to the right navigator region
+  before saving (no clipboard content enters the repository baselines).
+
+Saved baselines (docs/parity/oracle):
+- terminal-navigator-old-dark.png / terminal-navigator-old-light.png
+- terminal-navigator-hover-old-dark.png / terminal-navigator-hover-old-light.png
+- terminal-navigator-old-styles-dark.json / terminal-navigator-old-styles-light.json
+- terminal-group-context-old-dark.png
+
+Rune live evidence (docs/parity/evidence):
+- r4b-terminal-navigator-hover-live.* (dark) and
+  r4b-terminal-navigator-hover-light-live.* (light): real PowerShell session,
+  header actions clear/new/more opacity 0 -> 1 on hover, rects 22x22 at
+  x=1005/1029/1053 y=244, tabs 180x28.
+- r4b-terminal-navigator-context-live.*: secondary-click opens the group menu
+  at pointer+4/clientY (1011,255), hover opens the profile submenu; UI state
+  keeps navigatorActiveWorkspace=null and the real PowerShell session running.
+- r4b-terminal-navigator-select-live.*: tap namezone selects the workspace
+  group (`navigatorActiveWorkspace=workspace-...`), collapses and expands
+  back, shows the 3x26 current bar; real PowerShell session running.

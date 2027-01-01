@@ -57,9 +57,17 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
         .shrink()
         .fill(tokens.bg);
     if !state.shell.left_collapsed {
-        body = body.child(leftbar::view(state, tokens));
+        body = body.child(
+            leftbar::view(state, tokens).on_press_within(|s: &mut AppState| {
+                dispatch(s, Action::TerminalClearNavigatorActiveWorkspace);
+            }),
+        );
     }
-    body = body.child(center::view(state, tokens));
+    body = body.child(
+        center::view(state, tokens).on_press_within(|s: &mut AppState| {
+            dispatch(s, Action::TerminalClearNavigatorActiveWorkspace);
+        }),
+    );
     if !state.shell.right_collapsed {
         if !overlay_active {
             body = body.child(el().key("rightpanel-dock-spacer").w(panel_width).h_full());
@@ -77,7 +85,11 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
         .w_full()
         .h_full()
         .fill(tokens.bg)
-        .child(titlebar::view(state, tokens, width, maximized))
+        .child(
+            titlebar::view(state, tokens, width, maximized).on_press_within(|s: &mut AppState| {
+                dispatch(s, Action::TerminalClearNavigatorActiveWorkspace);
+            }),
+        )
         .child(body);
     if !state.toasts.is_empty() {
         root = root.child(toasts_overlay(state, tokens, width));

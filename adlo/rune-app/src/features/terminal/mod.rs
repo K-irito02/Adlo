@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 pub const TERMINAL_FONT_SIZE_DEFAULT: u16 = 13;
 pub const TERMINAL_FONT_SIZE_MIN: u16 = 10;
 pub const TERMINAL_FONT_SIZE_MAX: u16 = 24;
+/// Legacy navigator id for the synthetic "default terminal directory" group.
+pub const TERMINAL_INDEPENDENT_GROUP_ID: &str = "__independent__";
 
 /// Legacy WebLinks: lowercase `http(s)://` spans in a visible terminal row,
 /// ending at whitespace or one of `"`, `'`, `<`, `>`. Ranges are UTF-8 byte
@@ -112,6 +114,11 @@ pub struct TerminalPreferences {
     pub workspace_default_profiles: BTreeMap<String, String>,
     #[serde(default)]
     pub navigator_collapsed: bool,
+    /// Legacy `adl:terminal.activeWorkspace`: the directory group the user
+    /// clicked to mark as the current folder. Kept even when the id is no
+    /// longer selectable; the navigator only paints a selectable indicator.
+    #[serde(default)]
+    pub navigator_active_workspace: Option<String>,
     #[serde(default)]
     pub collapsed_groups: Vec<String>,
     #[serde(flatten)]
@@ -1013,7 +1020,13 @@ pub struct TerminalGroupMenu {
     pub workspace_id: Option<String>,
     /// Element key of the group's more button, used to anchor the menu.
     pub anchor: String,
+    /// Right-click position (window points) when opened from the group name;
+    /// the legacy menu sits at x + 4, y instead of beside the more button.
+    pub pointer: Option<(f32, f32)>,
     pub default_submenu_open: bool,
+    /// Pending 150 ms hide deadline after leaving the default-profile row or
+    /// its submenu, matching the legacy delayed close.
+    pub default_submenu_hide_at: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1125,6 +1138,7 @@ pub struct TerminalUiState {
     pub tab_menu: Option<TerminalTabMenu>,
     pub group_menu: Option<TerminalGroupMenu>,
     pub navigator_collapsed: bool,
+    pub navigator_active_workspace: Option<String>,
     pub collapsed_groups: BTreeSet<String>,
     pub center_chooser_open: bool,
     /// The in-flight create belongs to the center terminal chooser.
@@ -1930,6 +1944,7 @@ impl TerminalUiState {
             default_terminal_profile: self.default_terminal_profile.clone(),
             workspace_default_profiles: self.workspace_default_profiles.clone(),
             navigator_collapsed: self.navigator_collapsed,
+            navigator_active_workspace: self.navigator_active_workspace.clone(),
             collapsed_groups: self.collapsed_groups.iter().cloned().collect(),
             display: self.display.clone().normalized(),
             injected_wsl_profiles: self.wsl_injected_profiles.clone(),
@@ -2314,6 +2329,7 @@ impl TerminalUiState {
             .filter(|(_, shell)| self.saved_profile_available(shell))
             .collect();
         self.navigator_collapsed = preferences.navigator_collapsed;
+        self.navigator_active_workspace = preferences.navigator_active_workspace;
         self.collapsed_groups = preferences.collapsed_groups.into_iter().collect();
         self.display = preferences.display.normalized();
         self.saved_pane_layouts = preferences.pane_layouts;

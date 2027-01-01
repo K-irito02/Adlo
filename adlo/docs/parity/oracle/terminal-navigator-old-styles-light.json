@@ -1,0 +1,125 @@
+{
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "theme": "light",
+  "source": "slot-2 commit 5537c38cc dev + CDP (read-only oracle)",
+  "hoverHeader": {
+    "cls": "adl-multitree-entry",
+    "header": {
+      "rect": {
+        "x": 903,
+        "y": 238.3125,
+        "w": 179,
+        "h": 34
+      },
+      "background": "rgba(34, 34, 34, 0.06)",
+      "before": null
+    },
+    "expand": {
+      "rect": {
+        "x": 906,
+        "y": 244.3125,
+        "w": 22,
+        "h": 22
+      },
+      "color": "rgb(160, 160, 160)",
+      "background": "rgba(0, 0, 0, 0)"
+    },
+    "namezone": {
+      "rect": {
+        "x": 931,
+        "y": 238.3125,
+        "w": 151,
+        "h": 34
+      },
+      "mask": {
+        "opacity": "1",
+        "width": "180px",
+        "background": "linear-gradient(to right, rgba(0, 0, 0, 0) 0%, rgb(255, 255, 255) 60%, rgb(255, 255, 255) 100%)",
+        "right": "0px"
+      }
+    },
+    "name": {
+      "rect": {
+        "x": 931,
+        "y": 246.3125,
+        "w": 135,
+        "h": 18
+      },
+      "color": "rgb(34, 34, 34)",
+      "fontSize": "12px",
+      "fontWeight": "500"
+    },
+    "count": {
+      "rect": {
+        "x": 1070,
+        "y": 249.3125,
+        "w": 0,
+        "h": 12
+      },
+      "color": "rgb(160, 160, 160)",
+      "fontSize": "12px",
+      "fontWeight": "600",
+      "opacity": "0",
+      "width": "0px"
+    },
+    "actions": {
+      "rect": {
+        "x": 1004,
+        "y": 244.3125,
+        "w": 70,
+        "h": 22
+      },
+      "opacity": "1",
+      "pointerEvents": "auto"
+    },
+    "actionButtons": [
+      {
+        "label": "清空终端",
+        "rect": {
+          "x": 1004,
+          "y": 244.3125,
+          "w": 22,
+          "h": 22
+        },
+        "color": "rgb(118, 118, 118)",
+        "background": "rgba(0, 0, 0, 0)",
+        "opacity": "1"
+      },
+      {
+        "label": "新建终端",
+        "rect": {
+          "x": 1028,
+          "y": 244.3125,
+          "w": 22,
+          "h": 22
+        },
+        "color": "rgb(118, 118, 118)",
+        "background": "rgba(0, 0, 0, 0)",
+        "opacity": "1"
+      },
+      {
+        "label": "更多操作",
+        "rect": {
+          "x": 1052,
+          "y": 244.3125,
+          "w": 22,
+          "h": 22
+        },
+        "color": "rgb(118, 118, 118)",
+        "background": "rgba(0, 0, 0, 0)",
+        "opacity": "1"
+      }
+    ],
+    "treeGuide": {
+      "content": "\"\"",
+      "left": "13px",
+      "top": "0px",
+      "bottom": "0px",
+      "width": "1px",
+      "background": "color(srgb 0.133333 0.133333 0.133333 / 0.110118)"
+    }
+  }
+}
