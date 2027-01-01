@@ -285,6 +285,47 @@ pub fn poll_state(state: &mut AppState, _seconds: f64, tx: &mut rune::Tx) -> boo
         state.harness_task_next_poll = None;
         tx.cancel_wake(HARNESS_WAKE);
     }
+    const UPDATE_WAKE: rune::WakeKey = rune::WakeKey::new(5);
+    let update_online = state.screen != Screen::Gallery
+        && state.base_url.is_some()
+        && matches!(
+            state.connection,
+            crate::app::state::ConnectionState::Connected(_)
+        );
+    if update_online {
+        let clock = tx.clock();
+        let due = match state.update_check.next_check_at {
+            Some(due) => due,
+            None => {
+                // The startup check is dispatched by `ops::bootstrap`; periodic
+                // re-checks follow the same six-hour cadence.
+                let due = clock + 6.0 * 3600.0;
+                state.update_check.next_check_at = Some(due);
+                due
+            }
+        };
+        if clock >= due {
+            let next = clock + 6.0 * 3600.0;
+            state.update_check.next_check_at = Some(next);
+            tx.wake_at_key(UPDATE_WAKE, next);
+            if !state.update_check.checking {
+                dispatch(state, Action::UpdateCheckRequested { manual: false });
+            }
+            reschedule = true;
+        } else {
+            tx.wake_at_key(UPDATE_WAKE, due);
+        }
+    } else {
+        state.update_check.next_check_at = None;
+        tx.cancel_wake(UPDATE_WAKE);
+    }
+    if state.notifications.panel_open {
+        let now = crate::features::notifications::system_now_ms();
+        if now / 60_000 != state.notifications.now_ms / 60_000 {
+            state.notifications.now_ms = now;
+            reschedule = true;
+        }
+    }
     const GROUP_MENU_WAKE: rune::WakeKey = rune::WakeKey::new(3);
     let pending_hide = state
         .terminal

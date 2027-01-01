@@ -97,6 +97,9 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
     if let Some(menu) = titlebar::menu_overlay(state, tokens, width, height) {
         root = root.child(menu);
     }
+    if let Some(panel) = titlebar::notifications_overlay(state, tokens, width, height) {
+        root = root.child(panel);
+    }
     if state.environment.wizard_visible && state.screen != Screen::Gallery {
         root = root.child(wizard::overlay(state, tokens, width, height));
     }
@@ -162,7 +165,9 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
             let focused = tx.focused().map(str::to_owned);
             let text_focused = tx.text_focused();
             let browser_page_focused = s.browser.page_focus_tab.is_some()
-                && focused.as_deref().is_some_and(|key| key.ends_with("-frame"));
+                && focused
+                    .as_deref()
+                    .is_some_and(|key| key.ends_with("-frame"));
             if !browser_page_focused
                 && let Some(command) =
                     setting_shortcuts::command_for_event(s, event, focused.as_deref(), text_focused)
@@ -200,6 +205,9 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
                 true
             } else if event.key == rune::Key::Escape && s.shell.title_menu.is_some() {
                 dispatch(s, Action::CloseTitleMenu);
+                true
+            } else if event.key == rune::Key::Escape && s.notifications.panel_open {
+                dispatch(s, Action::NotificationsClosePanel);
                 true
             } else if event.key == rune::Key::Escape && s.clipboard.viewer_id.is_some() {
                 let return_key = s

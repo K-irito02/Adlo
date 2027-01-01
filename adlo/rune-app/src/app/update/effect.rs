@@ -256,4 +256,8 @@ pub enum Effect {
         enabled: bool,
     },
     FetchAppInfo,
+    CheckUpdate {
+        current_version: String,
+        language: String,
+    },
 }

@@ -3,6 +3,7 @@
 mod harness;
 mod plugins;
 mod source;
+mod update;
 
 use std::collections::HashMap;
 use std::fs;
@@ -54,25 +55,25 @@ use adlo_protocol::{
     APP_VERSION, ApiError, AppInfo, AppRuntimeInfo, BrowserCreateTabRequest, BrowserFocusInput,
     BrowserFrameQuery, BrowserImeInput, BrowserKeyInput, BrowserNavigateRequest,
     BrowserPointerInput, BrowserPortDetails, BrowserPortProcess, BrowserPortScanEntry,
-    BrowserPortScanQuery, BrowserPortScanResponse, BrowserResizeRequest, BrowserState,
-    BrowserTab, BrowserTabClosed, BrowserTabRequest, BrowserWheelInput,
-    ClipboardChangeOperation, ClipboardChanged, ClipboardIdRequest, ClipboardListQuery,
-    ClipboardListResponse, ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS, EnvStatusChanged,
-    EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot, HealthResponse,
-    LogLevel as PreferenceLogLevel, PROTOCOL_VERSION, Preferences, PreferencesPatch,
-    RecheckRequest, SelectSourceRequest, ServerStatusPayload, SetCustomPathRequest, SourceMode,
-    SystemSnapshot, TaskAction, TaskStatus, TerminalCreateRequest, TerminalEventsQuery,
-    TerminalEventsResponse, TerminalFocusRequest, TerminalGraphicsResponse, TerminalInputRequest,
-    TerminalKeyRequest, TerminalMouseRequest, TerminalPasteRequest, TerminalResizeRequest,
-    TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState,
-    WizardDoneAction, WizardDoneRequest, WizardState, WorkspaceChangePreview,
-    WorkspaceCreateFileRequest, WorkspaceEntryRequest, WorkspaceFileDocument,
-    WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest, WorkspaceGitCommitRequest,
-    WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest, WorkspaceGitRequest,
-    WorkspaceIdRequest, WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem,
-    WorkspacePathPairRequest, WorkspacePathRequest, WorkspaceRemovedResponse,
-    WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
-    WorkspaceUpdateFileRequest, WslDetectionResult, default_browser_configured_ports,
+    BrowserPortScanQuery, BrowserPortScanResponse, BrowserResizeRequest, BrowserState, BrowserTab,
+    BrowserTabClosed, BrowserTabRequest, BrowserWheelInput, ClipboardChangeOperation,
+    ClipboardChanged, ClipboardIdRequest, ClipboardListQuery, ClipboardListResponse,
+    ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS, EnvStatusChanged, EnvStatusResponse, EnvTask,
+    ErrorCode, EventEnvelope, GitSnapshot, HealthResponse, LogLevel as PreferenceLogLevel,
+    PROTOCOL_VERSION, Preferences, PreferencesPatch, RecheckRequest, SelectSourceRequest,
+    ServerStatusPayload, SetCustomPathRequest, SourceMode, SystemSnapshot, TaskAction, TaskStatus,
+    TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse, TerminalFocusRequest,
+    TerminalGraphicsResponse, TerminalInputRequest, TerminalKeyRequest, TerminalMouseRequest,
+    TerminalPasteRequest, TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest,
+    TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction, WizardDoneRequest,
+    WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
+    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
+    WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
+    WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
+    WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
+    WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery,
+    WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
+    default_browser_configured_ports,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
@@ -179,6 +180,7 @@ pub struct ServerState {
     pub opencode_op_lock: Arc<tokio::sync::Mutex<()>>,
     pub dsh_task: Arc<harness::HarnessTaskSlot>,
     pub opencode_task: Arc<harness::HarnessTaskSlot>,
+    pub update_sources: Vec<String>,
 }
 
 impl ServerState {
@@ -2242,6 +2244,7 @@ pub fn build_router(state: ServerState) -> Router {
     Router::new()
         .route("/api/v1/health", get(health))
         .route("/api/v1/app/info", get(get_app_info))
+        .route("/api/v1/update/check", post(update::check))
         .route("/api/v1/events", get(ws_handler))
         .route(
             "/api/v1/preferences",
@@ -2607,6 +2610,7 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
         opencode_op_lock: Arc::new(tokio::sync::Mutex::new(())),
         dsh_task: Arc::new(harness::HarnessTaskSlot::new()),
         opencode_task: Arc::new(harness::HarnessTaskSlot::new()),
+        update_sources: update::sources_from_env(),
     };
     sync_workspace_watcher(&state);
     let router = build_router(state.clone());

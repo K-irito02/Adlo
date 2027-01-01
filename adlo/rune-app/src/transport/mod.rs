@@ -28,6 +28,7 @@ fn failure_action(effect: &Effect, message: String) -> Action {
             Action::WorkspaceFailed(message)
         }
         Effect::FetchAppInfo => Action::AppInfoFailed(message),
+        Effect::CheckUpdate { .. } => Action::UpdateCheckFailed(message),
         Effect::WorkspaceRemove(_) => Action::WorkspaceRemoveFailed(message),
         Effect::WorkspaceTree { relative_path } => Action::WorkspaceTreeFailed {
             relative_path: relative_path.clone(),
@@ -311,12 +312,13 @@ mod native {
         SetCustomPathRequest, SourceTestRequest, SourceTestResult, SystemSnapshot,
         TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse,
         TerminalGraphicsResponse, TerminalInputRequest, TerminalResizeRequest, TerminalSessionInfo,
-        TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction,
-        WizardDoneRequest, WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest,
-        WorkspaceEntryRequest, WorkspaceFileDocument, WorkspaceFileNameSearchResponse,
-        WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
-        WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
-        WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
+        TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState,
+        UpdateCheckRequest, UpdateCheckResult, WizardDoneAction, WizardDoneRequest, WizardState,
+        WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
+        WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceGitCommitRequest,
+        WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest,
+        WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery, WorkspaceMeta,
+        WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
         WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse,
         WorkspaceTreeQuery, WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
     };
@@ -1668,6 +1670,22 @@ mod native {
             Effect::FetchAppInfo => {
                 let info: adlo_protocol::AppInfo = get(base, "/app/info")?;
                 Ok(vec![Action::AppInfoLoaded(info)])
+            }
+            Effect::CheckUpdate {
+                current_version,
+                language,
+            } => {
+                let result: UpdateCheckResult = send(
+                    base,
+                    Method::POST,
+                    "/update/check",
+                    &UpdateCheckRequest {
+                        current_version: Some(current_version.clone()),
+                        language: Some(language.clone()),
+                        target: None,
+                    },
+                )?;
+                Ok(vec![Action::UpdateCheckLoaded(result)])
             }
         }
     }

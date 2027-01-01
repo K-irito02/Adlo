@@ -1,13 +1,15 @@
 //! Legacy slot-2 titlebar: hamburger menus, center tab strip, protected drag
 //! lane, add-workspace/notification entries, panel toggles and window controls.
 
-use rune::{Drag, El, Icon, Phase, col, el, icon, row};
+use rune::{Drag, El, Icon, Phase, ScrollSpec, col, el, icon, row};
 
 use crate::app::state::{AppState, CenterTab, CenterTabKind, TitleMenu, ToolId};
 use crate::app::update::{Action, dispatch};
 use crate::design::theme::{AdloTokens, TITLEBAR_HEIGHT};
+use crate::features::notifications::{NotificationItem, NotificationKind, format_relative_time};
 use crate::i18n::t;
 use crate::icons;
+use crate::kit::widgets::txt;
 
 fn bar_icon_button<S: 'static>(
     tokens: AdloTokens,
@@ -59,6 +61,54 @@ fn disabled_bar_button(
         .justify_center()
         .layer_opacity(0.4)
         .child(icon(glyph, 16.0).color(tokens.text_muted))
+}
+
+fn notification_button(state: &AppState, tokens: AdloTokens) -> El {
+    let language = state.language;
+    let open = state.notifications.panel_open;
+    let label = t(language, "notifTitle").to_string();
+    let mut button = row()
+        .key("titlebar-notifications")
+        .role("button")
+        .label(label.clone())
+        .help(t(language, "notifButtonTooltip"))
+        .focusable(true)
+        .focus_group_item(false)
+        .size(36.0, 36.0)
+        .items_center()
+        .justify_center()
+        .radius(2.0)
+        .fill(if open {
+            tokens.hover
+        } else {
+            rune::Color::TRANSPARENT
+        })
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .child(icon(&icons::BELL, 16.0).color(if open {
+            tokens.text
+        } else {
+            tokens.text_secondary
+        }))
+        .on_press(|s: &mut AppState| dispatch(s, Action::NotificationsTogglePanel));
+    if let Some(badge) = state.notifications.badge_text() {
+        button = button.child(
+            row()
+                .key("titlebar-notifications-count")
+                .role("status")
+                .label(badge.clone())
+                .absolute(18.0, 2.0)
+                .min_w(14.0)
+                .h(14.0)
+                .padding(2.0)
+                .items_center()
+                .justify_center()
+                .radius(7.0)
+                .fill(tokens.accent)
+                .child(txt(badge, tokens.on_accent, 9.0, 600.0)),
+        );
+    }
+    button
 }
 
 fn window_button(
@@ -389,12 +439,7 @@ pub fn view(state: &AppState, tokens: AdloTokens, _width: f32, maximized: bool) 
             t(language, "titlebar.addWorkspace"),
         ))
         .child(el().w(1.0).h_full().fill(tokens.border_subtle))
-        .child(disabled_bar_button(
-            tokens,
-            "titlebar-notifications",
-            &icons::BELL,
-            t(language, "titlebar.notifications"),
-        ))
+        .child(notification_button(state, tokens))
         .child(el().w(1.0).h_full().fill(tokens.border_subtle));
 
     let window_group = row()
@@ -828,4 +873,435 @@ pub fn menu_overlay(state: &AppState, tokens: AdloTokens, width: f32, height: f3
         );
     }
     Some(layer)
+}
+
+fn panel_text_button(
+    tokens: AdloTokens,
+    key: impl Into<String>,
+    label: impl Into<String>,
+    handler: impl Fn(&mut AppState) + 'static,
+) -> El {
+    let key = key.into();
+    let label = label.into();
+    row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .help(label.clone())
+        .focusable(true)
+        .h(22.0)
+        .px(5.0)
+        .items_center()
+        .justify_center()
+        .radius(2.0)
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .child(txt(label, tokens.text_secondary, 10.5, 500.0))
+        .on_press(handler)
+}
+
+fn card_icon_button(
+    tokens: AdloTokens,
+    key: impl Into<String>,
+    glyph: &'static Icon,
+    label: impl Into<String>,
+    handler: impl Fn(&mut AppState) + 'static,
+) -> El {
+    let key = key.into();
+    let label = label.into();
+    row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .help(label)
+        .focusable(true)
+        .size(20.0, 20.0)
+        .items_center()
+        .justify_center()
+        .radius(2.0)
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .child(icon(glyph, 12.0).color(tokens.text_secondary))
+        .on_press(handler)
+}
+
+fn disabled_unsupported_button(tokens: AdloTokens, key: &str, label: &str) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label.to_string())
+        .help(label.to_string())
+        .disabled(true)
+        .focusable(false)
+        .h(24.0)
+        .px(8.0)
+        .items_center()
+        .justify_center()
+        .radius(2.0)
+        .fill(tokens.hover)
+        .layer_opacity(0.5)
+        .child(txt(label, tokens.text_muted, 10.5, 600.0))
+}
+
+fn notification_header(
+    item: &NotificationItem,
+    state: &AppState,
+    tokens: AdloTokens,
+    title: String,
+) -> El {
+    let language = state.language;
+    let id = item.id.clone();
+    let time = format_relative_time(item.timestamp, state.notifications.now_ms, language);
+    row()
+        .w_full()
+        .gap(6.0)
+        .items_center()
+        .child(txt(title, tokens.text, 12.0, 600.0).grow(1.0).truncate())
+        .child(txt(time, tokens.text_muted, 10.0, 400.0))
+        .child(card_icon_button(
+            tokens,
+            format!("notification-close-{}", item.id),
+            &icons::CLOSE,
+            t(language, "notifClose"),
+            move |s: &mut AppState| dispatch(s, Action::NotificationClose(id.clone())),
+        ))
+}
+
+fn notification_body(
+    item: &NotificationItem,
+    state: &AppState,
+    tokens: AdloTokens,
+    summary: &str,
+    expanded_kind: &'static str,
+) -> El {
+    let language = state.language;
+    let expand_id = item.id.clone();
+    let copy_id = item.id.clone();
+    let mut card = col().w_full().gap(5.0);
+    card = card.child(
+        txt(summary.to_string(), tokens.text_secondary, 11.0, 400.0)
+            .key(format!("notification-summary-{}", item.id))
+            .wrap(),
+    );
+    if item.expanded {
+        let details = if item.full_info.trim().is_empty() {
+            summary.to_string()
+        } else {
+            item.full_info.clone()
+        };
+        card = card.child(
+            col()
+                .w_full()
+                .padding(6.0)
+                .radius(2.0)
+                .fill(tokens.bg)
+                .border(1.0, tokens.border_subtle)
+                .child(
+                    txt(details, tokens.text_secondary, 10.0, 400.0)
+                        .key(format!("notification-details-{}", item.id))
+                        .wrap(),
+                ),
+        );
+    }
+    let expand_label = match (expanded_kind, item.expanded) {
+        ("update", false) => t(language, "updateExpandNotes"),
+        ("update", true) => t(language, "updateCollapseNotes"),
+        (_, false) => t(language, "notifExpandDetails"),
+        (_, true) => t(language, "notifCollapseDetails"),
+    };
+    let expand_glyph = if item.expanded {
+        &icons::CHEVRON_UP
+    } else {
+        &icons::CHEVRON_DOWN
+    };
+    let footer = row()
+        .key(format!("notification-footer-{}", item.id))
+        .w_full()
+        .gap(4.0)
+        .items_center()
+        .child(card_icon_button(
+            tokens,
+            format!("notification-copy-{}", item.id),
+            &icons::CLIPBOARD,
+            t(language, "notifCopyFullInfo"),
+            move |s: &mut AppState| dispatch(s, Action::NotificationCopy(copy_id.clone())),
+        ))
+        .child(
+            txt(t(language, "notifCopyHint"), tokens.text_muted, 9.5, 400.0)
+                .grow(1.0)
+                .truncate(),
+        )
+        .child(
+            row()
+                .key(format!("notification-expand-{}", item.id))
+                .role("button")
+                .label(expand_label.to_string())
+                .help(expand_label.to_string())
+                .focusable(true)
+                .size(22.0, 22.0)
+                .items_center()
+                .justify_center()
+                .radius(2.0)
+                .hover_fill(tokens.hover)
+                .press_fill(tokens.pressed)
+                .child(icon(expand_glyph, 12.0).color(tokens.text_secondary))
+                .on_press(move |s: &mut AppState| {
+                    dispatch(s, Action::NotificationToggleExpand(expand_id.clone()));
+                }),
+        );
+    card.child(footer)
+}
+
+fn conflict_card(state: &AppState, tokens: AdloTokens, item: &NotificationItem) -> El {
+    let language = state.language;
+    let mark_id = item.id.clone();
+    let header = notification_header(
+        item,
+        state,
+        tokens,
+        t(language, "notifConflictTitle").to_string(),
+    );
+    let mut card = col()
+        .key(format!("notification-{}", item.id))
+        .role("article")
+        .label(t(language, "notifConflictTitle").to_string())
+        .w_full()
+        .gap(4.0)
+        .padding(8.0)
+        .radius(4.0)
+        .fill(tokens.surface_raised)
+        .border(
+            1.0,
+            if item.read {
+                tokens.border
+            } else {
+                tokens.border_strong
+            },
+        )
+        .hover_fill(tokens.hover)
+        .on_press(move |s: &mut AppState| {
+            dispatch(s, Action::NotificationMarkRead(mark_id.clone()));
+        })
+        .child(header);
+    card = card.child(notification_body(
+        item,
+        state,
+        tokens,
+        &item.summary,
+        "conflict",
+    ));
+    card
+}
+
+fn update_card(state: &AppState, tokens: AdloTokens, item: &NotificationItem) -> El {
+    let language = state.language;
+    let mark_id = item.id.clone();
+    let close_id = item.id.clone();
+    let version = item.version.as_deref().unwrap_or("—").to_string();
+    let time = format_relative_time(item.timestamp, state.notifications.now_ms, language);
+    let header = row()
+        .w_full()
+        .gap(6.0)
+        .items_center()
+        .child(
+            txt(
+                t(language, "updateAvailableShort"),
+                tokens.text,
+                12.0,
+                600.0,
+            )
+            .grow(1.0),
+        )
+        .child(
+            row()
+                .key(format!("notification-version-{}", item.id))
+                .padding(4.0)
+                .radius(3.0)
+                .fill(tokens.accent_soft)
+                .child(txt(format!("v{version}"), tokens.accent, 10.0, 600.0)),
+        )
+        .child(txt(time, tokens.text_muted, 10.0, 400.0))
+        .child(card_icon_button(
+            tokens,
+            format!("notification-close-{}", item.id),
+            &icons::CLOSE,
+            t(language, "notifClose"),
+            move |s: &mut AppState| dispatch(s, Action::NotificationClose(close_id.clone())),
+        ));
+    let summary = if item.summary.trim().is_empty() {
+        t(language, "updateNoNotes").to_string()
+    } else {
+        item.summary.clone()
+    };
+    col()
+        .key(format!("notification-{}", item.id))
+        .role("article")
+        .label(t(language, "updateAvailableShort").to_string())
+        .w_full()
+        .gap(5.0)
+        .padding(8.0)
+        .radius(4.0)
+        .fill(tokens.surface_raised)
+        .border(
+            1.0,
+            if item.read {
+                tokens.border
+            } else {
+                tokens.border_strong
+            },
+        )
+        .hover_fill(tokens.hover)
+        .on_press(move |s: &mut AppState| {
+            dispatch(s, Action::NotificationMarkRead(mark_id.clone()));
+        })
+        .child(header)
+        .child(notification_body(item, state, tokens, &summary, "update"))
+        .child(
+            row()
+                .w_full()
+                .gap(6.0)
+                .items_center()
+                .justify_end()
+                .child(panel_text_button(
+                    tokens,
+                    "notification-skip-version",
+                    t(language, "updateSkipVersion"),
+                    |s: &mut AppState| dispatch(s, Action::NotificationSkipVersion),
+                ))
+                .child(disabled_unsupported_button(
+                    tokens,
+                    "notification-download",
+                    t(language, "updateDownload"),
+                ))
+                .child(disabled_unsupported_button(
+                    tokens,
+                    "notification-install",
+                    t(language, "updateInstallNow"),
+                )),
+        )
+        .child(
+            txt(
+                t(language, "updateInstallUnavailable"),
+                tokens.text_muted,
+                9.5,
+                400.0,
+            )
+            .key("notification-install-note")
+            .wrap(),
+        )
+}
+
+fn notification_card(state: &AppState, tokens: AdloTokens, item: &NotificationItem) -> El {
+    match item.kind {
+        NotificationKind::Conflict => conflict_card(state, tokens, item),
+        NotificationKind::Update => update_card(state, tokens, item),
+    }
+}
+
+/// Root-level overlay for the notification center dropdown, anchored below the
+/// titlebar on the trailing edge.
+pub fn notifications_overlay(
+    state: &AppState,
+    tokens: AdloTokens,
+    width: f32,
+    height: f32,
+) -> Option<El> {
+    if !state.notifications.panel_open {
+        return None;
+    }
+    let language = state.language;
+    let scrim = el()
+        .key("notifications-scrim")
+        .absolute(0.0, 0.0)
+        .w(width)
+        .h(height)
+        .on_press(|s: &mut AppState| dispatch(s, Action::NotificationsClosePanel));
+    let header = row()
+        .key("notifications-header")
+        .w_full()
+        .h(36.0)
+        .px(10.0)
+        .items_center()
+        .justify_between()
+        .child(txt(
+            t(language, "notifTitle").to_string(),
+            tokens.text,
+            12.0,
+            600.0,
+        ))
+        .child(
+            row()
+                .gap(2.0)
+                .items_center()
+                .child(panel_text_button(
+                    tokens,
+                    "notifications-check-update",
+                    t(language, "aboutUpdateCheck"),
+                    |s: &mut AppState| {
+                        dispatch(s, Action::UpdateCheckRequested { manual: true });
+                    },
+                ))
+                .child(panel_text_button(
+                    tokens,
+                    "notifications-mark-all-read",
+                    t(language, "notifMarkAllRead"),
+                    |s: &mut AppState| dispatch(s, Action::NotificationsMarkAllRead),
+                ))
+                .child(panel_text_button(
+                    tokens,
+                    "notifications-clear-all",
+                    t(language, "notifClearAll"),
+                    |s: &mut AppState| dispatch(s, Action::NotificationsClearAll),
+                )),
+        );
+    let mut body = col()
+        .key("notifications-body")
+        .w_full()
+        .h(360.0)
+        .gap(6.0)
+        .padding(8.0)
+        .scroll(ScrollSpec::default());
+    if state.notifications.items.is_empty() {
+        body = body.child(
+            col()
+                .key("notifications-empty")
+                .w_full()
+                .h(120.0)
+                .items_center()
+                .justify_center()
+                .child(txt(
+                    t(language, "notifEmpty"),
+                    tokens.text_muted,
+                    11.0,
+                    400.0,
+                )),
+        );
+    } else {
+        for item in &state.notifications.items {
+            body = body.child(notification_card(state, tokens, item));
+        }
+    }
+    let panel_width = 300.0;
+    let panel_x = (width - panel_width - 8.0).max(8.0);
+    let panel = col()
+        .key("notifications-panel")
+        .role("dialog")
+        .label(t(language, "notifTitle").to_string())
+        .absolute(panel_x, TITLEBAR_HEIGHT + 2.0)
+        .w(panel_width)
+        .radius(6.0)
+        .fill(tokens.surface)
+        .border(1.0, tokens.border)
+        .shadow(10.0, 15.0, rune::Color::BLACK.alpha(0.35))
+        .child(header)
+        .child(el().w_full().h(1.0).fill(tokens.border_subtle))
+        .child(body);
+    Some(
+        el().key("notifications-layer")
+            .absolute(0.0, 0.0)
+            .w(width)
+            .h(height)
+            .child(scrim)
+            .child(panel),
+    )
 }

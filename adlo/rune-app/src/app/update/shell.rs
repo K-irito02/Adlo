@@ -86,6 +86,7 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             persist_ui(state)
         }
         Action::TitleMenuToggle(menu) => {
+            state.notifications.panel_open = false;
             state.shell.title_menu = if state.shell.title_menu == Some(menu) {
                 None
             } else {
@@ -100,6 +101,7 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             Vec::new()
         }
         Action::TitleMenuOpen(menu) => {
+            state.notifications.panel_open = false;
             state.shell.title_menu = Some(menu);
             Vec::new()
         }

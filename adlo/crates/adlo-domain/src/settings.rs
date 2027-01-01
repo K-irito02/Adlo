@@ -25,6 +25,8 @@ pub enum SettingsError {
     InvalidWorkspaceList(String),
     #[error("browserInactiveTabSuspendMs is out of range")]
     InvalidSuspendMs,
+    #[error("invalid update version: {0}")]
+    InvalidUpdateVersion(String),
 }
 
 /// Fresh-install defaults: System theme, system-following language and every
@@ -189,6 +191,24 @@ pub fn apply_patch(
             return Err(SettingsError::InvalidSuspendMs);
         }
         next.browser_inactive_tab_suspend_ms = suspend;
+    }
+    if let Some(version) = &patch.skipped_update_version {
+        let trimmed = version.trim().trim_start_matches(['v', 'V']);
+        if trimmed.is_empty()
+            || trimmed.len() > 64
+            || trimmed
+                .chars()
+                .any(|ch| ch.is_control() || ch.is_whitespace())
+            || !trimmed
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '+'))
+        {
+            return Err(SettingsError::InvalidUpdateVersion(version.clone()));
+        }
+        next.skipped_update_version = Some(trimmed.to_string());
+    }
+    if let Some(checked_at) = patch.update_last_checked_at {
+        next.update_last_checked_at = Some(checked_at);
     }
     Ok(next)
 }
@@ -361,6 +381,8 @@ mod tests {
                 workspace_natural_order: Some(vec!["c".into(), "a".into()]),
                 link_open_method: Some(LinkOpenMethod::Panel),
                 agent_link_intercept: Some(true),
+                skipped_update_version: Some("v0.3.0".into()),
+                update_last_checked_at: Some(1_700_000_000_000),
                 ..PreferencesPatch::default()
             },
         )
@@ -376,6 +398,8 @@ mod tests {
         assert_eq!(next.workspace_natural_order, vec!["c", "a"]);
         assert_eq!(next.link_open_method, LinkOpenMethod::Panel);
         assert!(next.agent_link_intercept);
+        assert_eq!(next.skipped_update_version.as_deref(), Some("0.3.0"));
+        assert_eq!(next.update_last_checked_at, Some(1_700_000_000_000));
         // Theme and language are untouched by these fields.
         assert_eq!(next.theme_mode, ThemeMode::System);
         assert_eq!(next.language, LanguagePreference::System);
@@ -444,6 +468,17 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(unknown, SettingsError::UnknownDependency("nope".into()));
+        for bad in ["", "  ", "1.0 bad", "1.0\n2.0"] {
+            let err = apply_patch(
+                &current,
+                &PreferencesPatch {
+                    skipped_update_version: Some(bad.into()),
+                    ..PreferencesPatch::default()
+                },
+            )
+            .unwrap_err();
+            assert!(matches!(err, SettingsError::InvalidUpdateVersion(_)));
+        }
     }
 
     #[test]
