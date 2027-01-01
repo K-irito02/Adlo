@@ -97,7 +97,13 @@ export function assembleStage({
   // The engine (built with the `cef` feature) doubles as the CEF subprocess
   // bootstrap; CEF requires it to be named `adlo-browser-engine.exe`.
   copyFileSync(wrapperExe, path.join(bundle, "adlo-browser-engine.exe"));
-  const extraRuntime = ["d3dcompiler_47.dll", "vk_swiftshader_icd.json", "vk_swiftshader.dll", "vulkan-1.dll"];
+  const extraRuntime = [
+    "chrome_elf.dll",
+    "d3dcompiler_47.dll",
+    "vk_swiftshader_icd.json",
+    "vk_swiftshader.dll",
+    "vulkan-1.dll",
+  ];
   for (const name of extraRuntime) {
     const source = path.join(releaseDir, name);
     if (existsSync(source)) copyFileSync(source, path.join(bundle, name));
