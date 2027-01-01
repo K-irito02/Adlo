@@ -1,0 +1,51 @@
+Round 23 - legacy WebLinks oracle capture (slot-2, read-only)
+
+Source references (slot-2/adlo):
+- frontend/src/app/features/terminal/model/terminalSelection.ts:123
+  const URL_PATTERN = /https?:\/\/[^\s"'<>]+/g;
+- frontend/src/app/features/terminal/model/terminalSelection.ts:129-156
+  linkAtCell() scans one visible screen row (screen.rowsData[row]) and maps the
+  text match back to cell columns; scrollback rows are not in rowsData.
+- frontend/src/app/components/terminal/TerminalView.tsx:1480-1548
+  pointerdown focuses the terminal, computes clickCount from the same cell
+  within 400 ms (capped at 3), and starts the selection drag.
+- frontend/src/app/components/terminal/TerminalView.tsx:1552-1575
+  pointermove marks the drag moved once it leaves the anchor cell.
+- frontend/src/app/components/terminal/TerminalView.tsx:1581-1589
+  pointermove sets hoverLinkRef from linkAtCell() and applies the host cursor.
+- frontend/src/app/components/terminal/TerminalView.tsx:1593-1618
+  pointerup opens the link only when !drag.moved, linkAtCell() hits, and
+  clickCount === 1; the mouse-tracking press/release branch returns before
+  this path. A plain single click clears the selection either way.
+- frontend/src/app/components/terminal/TerminalView.tsx:767-782
+  applyHostCursor() uses cursor:pointer while a link is hovered outside
+  mouse tracking; otherwise the terminal uses its text/default cursor.
+
+CDP observations (slot-2 dev:both, 1280x800, real Tauri app, CDP 9335):
+- The pre-probe localStorage backup had 93 keys. Restoring that snapshot and
+  reloading left 92 keys; only adl:opencode.versionSourceMode is recreated/
+  omitted by the old app's startup initializer, all other values matched.
+- Center split pane 0: [180,67,360,733]; its canvas [188,75,352,717]; the
+  textarea/cursor row rect is 352x18, placing the visible URL output row at
+  y=129..147 and the probe point at (195,138).
+- Typed into the focused pane: Write-Output 'https://example.com/adlo-link'.
+  The visible screen rows included the wrapped command and the intact output:
+  https://example.com/adlo-link
+- A synthetic pointermove at (195,138) produced:
+    .adl-terminal-view__host style ... cursor: pointer;
+    computed host cursor: pointer
+    computed canvas cursor: pointer
+    computed textarea cursor: text
+  The URL is ordinary foreground terminal text (no resting underline/color
+  change); the only link feedback in the old canvas is the pointer cursor.
+- The dark and light baselines were captured from the same live pane after
+  setting documentElement class/data-theme to light and waiting for repaint.
+- Forbidden behavior confirmed in the source: an in-progress drag does not
+  open a link; middle/right button, mouse-tracking press/release, and
+  scrollback-only rows do not take the WebLinks open path.
+
+Saved baselines (docs/parity/oracle):
+- terminal-weblink-old-dark.png
+- terminal-weblink-old-light.png
+- terminal-weblink-old-styles-dark.json
+- terminal-weblink-old-styles-light.json

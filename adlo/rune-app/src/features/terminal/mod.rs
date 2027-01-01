@@ -15,6 +15,43 @@ pub const TERMINAL_FONT_SIZE_DEFAULT: u16 = 13;
 pub const TERMINAL_FONT_SIZE_MIN: u16 = 10;
 pub const TERMINAL_FONT_SIZE_MAX: u16 = 24;
 
+/// Legacy WebLinks: lowercase `http(s)://` spans in a visible terminal row,
+/// ending at whitespace or one of `"`, `'`, `<`, `>`. Ranges are UTF-8 byte
+/// offsets for Rune's inline text links.
+pub(crate) fn terminal_url_links(line: &str) -> Vec<(std::ops::Range<usize>, String)> {
+    let mut links = Vec::new();
+    let mut index = 0;
+    while index < line.len() {
+        let rest = &line[index..];
+        let scheme_len = if rest.starts_with("https://") {
+            8
+        } else if rest.starts_with("http://") {
+            7
+        } else {
+            0
+        };
+        if scheme_len == 0 {
+            if let Some(ch) = rest.chars().next() {
+                index += ch.len_utf8();
+            }
+            continue;
+        }
+        let start = index;
+        let tail_start = start + scheme_len;
+        let mut end = tail_start;
+        for (offset, ch) in line[tail_start..].char_indices() {
+            if ch.is_whitespace() || matches!(ch, '"' | '\'' | '<' | '>') {
+                end = tail_start + offset;
+                break;
+            }
+            end = tail_start + offset + ch.len_utf8();
+        }
+        links.push((index..end, line[index..end].to_string()));
+        index = end;
+    }
+    links
+}
+
 fn default_terminal_font_size() -> u16 {
     TERMINAL_FONT_SIZE_DEFAULT
 }

@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "url": "http://127.0.0.1:5175/",
+  "theme": "light",
+  "kind": "terminal-weblink",
+  "terminal": {
+    "paneId": "pane-cb03bd3c-1133-4825-8c33-afa096e36cd5",
+    "paneRect": {
+      "x": 180,
+      "y": 67,
+      "width": 360,
+      "height": 733,
+      "top": 67,
+      "right": 540,
+      "bottom": 800,
+      "left": 180
+    },
+    "canvasRect": {
+      "x": 188,
+      "y": 75,
+      "width": 352,
+      "height": 717,
+      "top": 75,
+      "right": 540,
+      "bottom": 792,
+      "left": 188
+    },
+    "hostCursor": "pointer",
+    "hostInlineCursor": "pointer",
+    "textareaCursor": "text",
+    "textareaRect": {
+      "x": 188,
+      "y": 165,
+      "width": 352,
+      "height": 18,
+      "top": 165,
+      "right": 540,
+      "bottom": 183,
+      "left": 188
+    },
+    "cellHeight": 18
+  },
+  "probe": {
+    "pointerAt": {
+      "x": 195,
+      "y": 138
+    },
+    "linkText": "https://example.com/adlo-link",
+    "screenRows": [
+      "PS E:\\AI-DIGITAL-LIFE\\Git-Test-Reposito",
+      "ry> Write-Output 'https://example.com/a",
+      "dlo-link'",
+      "https://example.com/adlo-link"
+    ],
+    "linkRow": 3,
+    "linkStartCol": 0
+  }
+}

@@ -3447,6 +3447,28 @@ fn split_pane_view(
             if !highlights.is_empty() {
                 line_el = line_el.text_highlights(highlights);
             }
+            if index >= snapshot.scrollback.len() {
+                let links = super::terminal_url_links(line);
+                if !links.is_empty() {
+                    let link_session = session_id.to_string();
+                    for (range, url) in &links {
+                        line_el = line_el.link(rune::Link::new(range.clone(), url.clone()));
+                    }
+                    line_el = line_el.link_menu(false).focusable(false).on_link(
+                        move |s: &mut AppState, url: &str, tx: &mut rune::Tx| {
+                            tx.clear_text_selection();
+                            dispatch(
+                                s,
+                                Action::TerminalFocusPane {
+                                    session_id: link_session.clone(),
+                                    center,
+                                },
+                            );
+                            let _ = tx.open_url(url);
+                        },
+                    );
+                }
+            }
             lines = lines.child(line_el);
         }
         if controls_viewport(state, prefix) {
@@ -3969,6 +3991,7 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             .map(|session| session.session_id.clone())
             .unwrap_or_default();
         let press_session = focus_session.clone();
+        let link_focus_session = focus_session.clone();
         let selection_fill = terminal_selection_color(tokens);
         let mut lines = col()
             .key(screen_key)
@@ -4065,6 +4088,30 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             }
             if !highlights.is_empty() {
                 line_el = line_el.text_highlights(highlights);
+            }
+            if index >= snapshot.scrollback.len() {
+                let links = super::terminal_url_links(line);
+                if !links.is_empty() {
+                    let link_session = link_focus_session.clone();
+                    for (range, url) in &links {
+                        line_el = line_el.link(rune::Link::new(range.clone(), url.clone()));
+                    }
+                    line_el = line_el.link_menu(false).focusable(false).on_link(
+                        move |s: &mut AppState, url: &str, tx: &mut rune::Tx| {
+                            tx.clear_text_selection();
+                            if !link_session.is_empty() {
+                                dispatch(
+                                    s,
+                                    Action::TerminalFocusPane {
+                                        session_id: link_session.clone(),
+                                        center: center_host,
+                                    },
+                                );
+                            }
+                            let _ = tx.open_url(url);
+                        },
+                    );
+                }
             }
             lines = lines.child(line_el);
         }

@@ -1,0 +1,14 @@
+{
+  "events": [
+    { "t": 0.1, "type": "tap", "key": "wizard-close" },
+    { "t": 0.4, "type": "tap", "key": "entry-open-terminal" },
+    { "t": 0.6, "type": "wait", "key": "center-terminal-chooser-card", "wait_s": 5.0 },
+    { "t": 0.9, "type": "tap", "key": "center-terminal-create" },
+    { "t": 1.2, "type": "wait", "key": "center-terminal-input", "wait_s": 20.0 },
+    { "t": 5.2, "type": "tap", "key": "center-terminal-input" },
+    { "t": 5.4, "type": "type", "text": "Write-Output 'https://example.com/adlo-link'", "every": 0.003 },
+    { "t": 6.0, "type": "tap", "key": "center-terminal-send" },
+    { "t": 9.0, "type": "move", "x": 222, "y": 114 },
+    { "t": 10.0, "type": "mark", "name": "hover" }
+  ]
+}

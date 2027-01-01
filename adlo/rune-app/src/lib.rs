@@ -9120,4 +9120,122 @@ mod tests {
         assert_eq!(span.underline, Some(rune::Color::srgb(0xcc6666)));
         assert!(terminal_style_spans("abc", None, tokens).is_empty());
     }
+
+    #[test]
+    fn r4b_terminal_weblinks_detect_lowercase_http_ranges_in_utf8_bytes() {
+        use crate::features::terminal::terminal_url_links;
+
+        let line = "见 https://例子.test/路径 \"x\"; http://a.test/b, tail";
+        let links = terminal_url_links(line);
+        assert_eq!(links.len(), 2);
+        assert_eq!(links[0].1, "https://例子.test/路径");
+        assert_eq!(&line[links[0].0.clone()], links[0].1);
+        assert_eq!(links[1].1, "http://a.test/b,");
+        assert_eq!(&line[links[1].0.clone()], links[1].1);
+        assert!(
+            terminal_url_links("HTTPS://EXAMPLE.COM and ftp://example.com").is_empty(),
+            "only lowercase http(s) links match the legacy WebLinks pattern"
+        );
+        assert_eq!(
+            terminal_url_links("xhttp://").len(),
+            1,
+            "a scheme may start mid-token like the legacy global regexp"
+        );
+    }
+
+    #[test]
+    fn r4b_terminal_weblinks_open_on_plain_click_not_drag_or_scrollback() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_terminal_split(&mut state);
+        let mut lines = vec![
+            "open https://example.com/x now".to_string(),
+            "docs <https://example.org/a>".to_string(),
+        ];
+        while lines.len() < 32 {
+            lines.push(String::new());
+        }
+        state.terminal.snapshots.insert(
+            "term-center-fixture".into(),
+            TerminalSnapshot {
+                session_id: "term-center-fixture".into(),
+                revision: 2,
+                running: true,
+                exit_code: None,
+                cols: 48,
+                rows: 32,
+                lines,
+                scrollback: vec!["history https://history.example/x".into()],
+                cursor_row: 1,
+                cursor_col: 0,
+                ..Default::default()
+            },
+        );
+        let mut rt = runtime(state, 1280.0, 800.0);
+        rt.frame(0.0);
+        let (x, y) = rt
+            .find("https://example.com/x")
+            .expect("visible rows expose their WebLinks");
+        assert!(
+            rt.find("https://history.example/x").is_none(),
+            "scrollback rows are not WebLinks"
+        );
+        assert!(
+            rt.find("https://example.org/a").is_some(),
+            "angle brackets end a link in the visible screen"
+        );
+
+        rt.pointer_move(x, y);
+        rt.frame(0.0);
+        assert_eq!(rt.cursor(), rune::Cursor::Pointer);
+
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.take_url_requests(),
+            ["https://example.com/x"],
+            "a plain single click asks the system handler to open the link"
+        );
+        assert_eq!(
+            rt.state
+                .terminal
+                .pane_active
+                .get("term-center-fixture")
+                .map(String::as_str),
+            Some("term-center-fixture"),
+            "clicking a link also activates its pane"
+        );
+
+        let (x, y) = rt
+            .find("https://example.com/x")
+            .expect("the link remains after focusing its pane");
+        rt.pointer_down(x, y);
+        for step in 1..=6 {
+            rt.pointer_move(x + 120.0 * step as f32 / 6.0, y);
+            rt.frame(1.0 / 60.0);
+        }
+        rt.pointer_up(x + 120.0, y);
+        rt.frame(0.0);
+        assert!(
+            rt.take_url_requests().is_empty(),
+            "dragging from a link selects text instead of opening it"
+        );
+        assert!(
+            rt.selected_text().is_some(),
+            "the drag leaves a terminal text selection"
+        );
+
+        let (x, y) = rt
+            .find("https://example.org/a")
+            .expect("the second link remains after the drag selection");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        assert_eq!(
+            rt.take_url_requests(),
+            ["https://example.org/a"],
+            "a single click opens one request and clears the drag selection"
+        );
+        assert!(rt.selected_text().is_none());
+    }
 }
