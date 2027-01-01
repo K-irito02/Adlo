@@ -67,6 +67,8 @@ pub struct AdloTokens {
     pub pressed: Color,
     pub focus: Color,
     pub input_bg: Color,
+    /// Legacy `--bg-terminal` canvas background (dark #0c0c0c / light #f8f8f8).
+    pub terminal_bg: Color,
     pub scrim: Color,
 }
 
@@ -103,6 +105,7 @@ impl AdloTokens {
                 pressed: Color::srgb(0xffffff).alpha(0.12),
                 focus: Color::srgb(0x60a5fa).alpha(0.35),
                 input_bg: Color::srgb(0x181818),
+                terminal_bg: Color::srgb(0x0c0c0c),
                 scrim: Color::BLACK.alpha(0.65),
             }
         } else {
@@ -134,6 +137,7 @@ impl AdloTokens {
                 pressed: Color::srgb(0x222222).alpha(0.10),
                 focus: Color::srgb(0x2563eb).alpha(0.28),
                 input_bg: Color::srgb(0xffffff),
+                terminal_bg: Color::srgb(0xf8f8f8),
                 scrim: Color::BLACK.alpha(0.35),
             }
         }
@@ -273,6 +277,8 @@ mod tests {
         assert_eq!(light.bg, Color::srgb(0xf8f8f8));
         assert_eq!(light.text, Color::srgb(0x222222));
         assert_eq!(light.accent, Color::srgb(0x2563eb));
+        assert_eq!(light.terminal_bg, Color::srgb(0xf8f8f8));
+        assert_eq!(dark.terminal_bg, Color::srgb(0x0c0c0c));
         assert_eq!(dark.bg, Color::srgb(0x141414));
         assert_eq!(dark.text, Color::srgb(0xd8d8d8));
         assert_eq!(dark.accent, Color::srgb(0x60a5fa));

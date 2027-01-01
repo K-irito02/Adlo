@@ -1,0 +1,64 @@
+Round 25 - legacy terminal theme / cursor / VT oracle notes (slot-2, read-only)
+
+Source references (slot-2/adlo):
+- frontend/src/app/features/terminal/renderer/terminalFont.ts:173-187
+  readTerminalRenderTheme() reads `--bg-terminal` for canvas background,
+  `--text-primary` for foreground and cursor, and `--editor-selection` for
+  selection; TerminalView.tsx:955-974 syncThemeToTransport sends only
+  foreground/background/cursor to the PTY engine (palette stays Ghostty
+  default).
+- frontend/src/styles/themes.css:
+  `:root/[data-theme=light] --bg-terminal: #f8f8f8`,
+  `[data-theme=dark] --bg-terminal: #0c0c0c`.
+- frontend/src/styles/regions/rightpanel/terminal-panel.css:431-440
+  `.adl-terminal-canvas { background: var(--bg-terminal) }`, plus the scroll
+  hosts share `--bg-terminal`.
+- frontend/src/app/features/terminal/model/terminalCursor.ts:22-49
+  resolveTerminalCursor: hidden when !viewportHasValue or !cursor.visible;
+  unfocused -> BlockHollow visible; focused blinking off phase -> hidden;
+  otherwise the frame cursor style.
+- frontend/src/app/features/terminal/renderer/terminalCanvas2dRenderer.ts:337-401
+  drawCursor: cursor color = screen cursor (or theme cursor = --text-primary),
+  bar draws 1px left line, underline draws 1px bottom line, block-hollow draws
+  1px hollow rectangle, block fills the cell and redraws the head glyph in the
+  cell background colour. Blink interval is 600 ms
+  (TerminalView.tsx:99-100,1125-1145), reset on cursor change/focus.
+- crates/server/src/terminal_engine.rs:460 sets Ghostty default cursor blink
+  true; render frame carries cursor visible/blinking/style flags
+  (encode_render_frame:1476-1500) and frame style values bar/block/underline/
+  block-hollow.
+
+Existing oracle evidence (captured from slot-2 dev + CDP in earlier rounds):
+- docs/parity/oracle/terminal-old-styles-dark.json / -light.json:
+  `.adl-tool-panel--terminal .adl-terminal-canvas` background
+  `rgb(12,12,12)` dark (12,12,12) and `rgb(248,248,248)` light (248,248,248).
+- Pixel sampling of saved baselines:
+  terminal-old-dark.png (1150,500) = 12,12,12,255;
+  terminal-old-light.png (1150,500) = 248,248,248,255;
+  terminal-ansi-old-{dark,light}.png empty canvas = 12,12,12 / 248,248,248;
+  terminal-weblink-old-{dark,light}.png empty canvas = same.
+- Old frame foreground/cursor uses `--text-primary`: #d8d8d8 dark / #222222
+  light, matching Rune `tokens.text`.
+
+Rune Round 25 implementation:
+- AdloTokens gains `terminal_bg` (#0c0c0c dark / #f8f8f8 light); all terminal
+  surfaces/panes/split bodies fill `tokens.terminal_bg` instead of input_bg.
+- TerminalSnapshot adds serde-default compatibility fields:
+  cursor_visible (default true), cursor_style
+  (block/bar/underline/block-hollow, default block), cursor_blinking (default
+  false); TerminalCursorStyle enum added to adlo-protocol.
+- Adapter TerminalScreen:
+  DECTCEM ?25 h/l; DECSCUSR `CSI Ps SP q` block/underline/bar + blinking;
+  alternate screen ?1049/?1047/?47 with saved main grid+cursor and no
+  scrollback pollution; DECSTBM `CSI r` scroll region; `CSI S/T` scroll
+  up/down inside region; `CSI L/M` line insert/delete within region;
+  `ESC 7/8` save/restore cursor, `ESC D/E/M`, `ESC c` reset, `CSI I/Z` tab
+  movement, `CSI b` repeat last char; snapshot exposes cursor state.
+- Rune view renders the legacy canvas cursor beside the scroll viewport:
+  unfocused hollow block, focused DECSCUSR shape, 600 ms blink timer driven by
+  poll_state, DECTCEM hidden removes it; focus tracked by on_focus_change.
+  Cursor uses tokens.text and inverted glyph on block shape.
+- Real live evidence: r4b-terminal-theme-cursor-live.* (dark) and
+  r4b-terminal-theme-cursor-light-live.* (light) with real PowerShell running,
+  output `adlo-r25-theme-cursor-ok`; sampled canvas pixels 12,12,12 / 248,248,248;
+  tree has center-terminal-cursor + shape-block-hollow at prompt cell.

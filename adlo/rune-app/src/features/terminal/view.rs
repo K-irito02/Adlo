@@ -5,7 +5,9 @@
 
 use std::collections::BTreeMap;
 
-use adlo_protocol::{TerminalColor, TerminalSessionInfo, TerminalSnapshot, TerminalStyledLine};
+use adlo_protocol::{
+    TerminalColor, TerminalCursorStyle, TerminalSessionInfo, TerminalSnapshot, TerminalStyledLine,
+};
 use rune::{El, ScrollSpec, TextStyle, col, el, icon, row, text, text_input};
 
 use crate::app::state::{AppState, CenterTabKind, Screen, ToolId};
@@ -307,6 +309,109 @@ pub(crate) fn terminal_style_spans(
         spans.push(span);
     }
     spans
+}
+
+fn terminal_cursor_cell(font_size: u16) -> (f32, f32) {
+    let scale = font_size.clamp(TERMINAL_FONT_SIZE_MIN, TERMINAL_FONT_SIZE_MAX) as f32
+        / TERMINAL_FONT_SIZE_DEFAULT as f32;
+    (TERMINAL_CELL_WIDTH * scale, screen_line_height(font_size))
+}
+
+/// Draw the legacy canvas cursor. Unfocused screens use a hollow block; a
+/// focused screen uses the DECSCUSR shape and blinks at 600ms when enabled.
+fn terminal_cursor_overlay(
+    key: String,
+    snapshot: &TerminalSnapshot,
+    focused: bool,
+    blink_hidden: bool,
+    tokens: AdloTokens,
+    font_size: u16,
+) -> Option<El> {
+    if !snapshot.running || !snapshot.cursor_visible {
+        return None;
+    }
+    let shape = if focused {
+        if snapshot.cursor_blinking && blink_hidden {
+            return None;
+        }
+        snapshot.cursor_style
+    } else {
+        TerminalCursorStyle::BlockHollow
+    };
+    let row = snapshot.cursor_row as usize;
+    let col_index = snapshot.cursor_col as usize;
+    if row >= snapshot.lines.len() || col_index >= snapshot.cols as usize {
+        return None;
+    }
+    let (cell_w, cell_h) = terminal_cursor_cell(font_size);
+    let x = TERMINAL_PADDING + col_index as f32 * cell_w;
+    let y = TERMINAL_PADDING + row as f32 * cell_h;
+    let glyph = snapshot
+        .lines
+        .get(row)
+        .and_then(|line| line.chars().nth(col_index))
+        .unwrap_or(' ');
+    // Keep one stable absolute wrapper and drive its position through a live
+    // offset (absolute insets are not re-applied to a reused node). Shape paint
+    // lives in a shape-keyed child so DECSCUSR changes remount cleanly.
+    let suffix = match shape {
+        TerminalCursorStyle::Bar => "bar",
+        TerminalCursorStyle::Underline => "underline",
+        TerminalCursorStyle::BlockHollow => "block-hollow",
+        TerminalCursorStyle::Block => "block",
+    };
+    let shape_key = format!("{key}-shape-{suffix}");
+    let mut root = col()
+        .key(key)
+        .absolute(0.0, 0.0)
+        .live_offset(&rune::Live::new([x, y]))
+        .w(cell_w)
+        .h(cell_h)
+        .min_w(0.0)
+        .min_h(0.0)
+        .gap(0.0)
+        .items_start();
+    match shape {
+        TerminalCursorStyle::Bar => {
+            root = root.child(el().key(shape_key).w(1.0).h(cell_h).fill(tokens.text));
+        }
+        TerminalCursorStyle::Underline => {
+            root = root.child(
+                el().key(shape_key)
+                    .w(cell_w)
+                    .h(1.0)
+                    .mt(cell_h - 1.0)
+                    .fill(tokens.text),
+            );
+        }
+        TerminalCursorStyle::BlockHollow => {
+            root = root.child(el().key(shape_key).w(cell_w).h(cell_h).outline(
+                1.0,
+                -1.0,
+                tokens.text,
+            ));
+        }
+        TerminalCursorStyle::Block => {
+            let mut shape_el = col()
+                .key(shape_key)
+                .w(cell_w)
+                .h(cell_h)
+                .gap(0.0)
+                .fill(tokens.text);
+            if glyph != ' ' {
+                shape_el = shape_el.child(
+                    rune::text(glyph.to_string())
+                        .font(TextStyle::new(screen_font_size(font_size), 400.0).mono())
+                        .color(tokens.terminal_bg)
+                        .w(cell_w)
+                        .h(cell_h)
+                        .min_h(cell_h),
+                );
+            }
+            root = root.child(shape_el);
+        }
+    }
+    Some(root)
 }
 
 fn terminal_styled_row(snapshot: &TerminalSnapshot, index: usize) -> Option<&TerminalStyledLine> {
@@ -3480,7 +3585,7 @@ fn split_pane_view(
             .key(format!("{prefix}-pane-{session_id}-missing"))
             .min_w(0.0)
             .min_h(0.0)
-            .fill(tokens.input_bg);
+            .fill(tokens.terminal_bg);
     };
     let snapshot = terminal.snapshots.get(session_id);
     let running = snapshot
@@ -3497,7 +3602,7 @@ fn split_pane_view(
         .min_w(0.0)
         .min_h(0.0)
         .gap(0.0)
-        .fill(tokens.input_bg)
+        .fill(tokens.terminal_bg)
         .on_press(move |s: &mut AppState| {
             dispatch(
                 s,
@@ -3597,6 +3702,8 @@ fn split_pane_view(
         };
         let screen_key = format!("{prefix}-pane-{session_id}-screen");
         let screen_focus = screen_key.clone();
+        let cursor_screen_key = screen_key.clone();
+        let cursor_focus_key = screen_key.clone();
         let focus_pane = session_id.to_string();
         let press_pane = session_id.to_string();
         let press_focus = screen_key.clone();
@@ -3640,6 +3747,16 @@ fn split_pane_view(
                     Action::TerminalFocusPane {
                         session_id: focus_pane.clone(),
                         center,
+                    },
+                );
+            })
+            .on_focus_change(move |s: &mut AppState, focused, tx: &mut rune::Tx| {
+                dispatch(
+                    s,
+                    Action::TerminalScreenFocus {
+                        key: cursor_focus_key.clone(),
+                        focused,
+                        clock: tx.clock(),
                     },
                 );
             });
@@ -3729,7 +3846,26 @@ fn split_pane_view(
                 );
             });
         }
-        pane = pane.child(lines);
+        let focused = state.terminal.cursor_focus.as_deref() == Some(cursor_screen_key.as_str());
+        let cursor = terminal_cursor_overlay(
+            format!("{prefix}-pane-{session_id}-cursor"),
+            snapshot,
+            focused,
+            state.terminal.cursor_blink_hidden,
+            tokens,
+            font_size,
+        );
+        let mut wrap = col()
+            .key(format!("{prefix}-pane-{session_id}-screen-wrap"))
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .gap(0.0)
+            .child(lines);
+        if let Some(cursor) = cursor {
+            wrap = wrap.child(cursor);
+        }
+        pane = pane.child(wrap);
         if active && running {
             pane = pane.child(input_row(state, tokens, prefix));
         } else if !running {
@@ -4131,7 +4267,7 @@ fn split_body(
         .min_w(0.0)
         .min_h(0.0)
         .gap(0.0)
-        .fill(tokens.input_bg)
+        .fill(tokens.terminal_bg)
         .child(root);
     if state.terminal.search_open_for(prefix) {
         body = body.child(search_bar(state, tokens, prefix));
@@ -4155,7 +4291,7 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         .min_w(0.0)
         .min_h(0.0)
         .gap(0.0)
-        .fill(tokens.input_bg);
+        .fill(tokens.terminal_bg);
     if let Some(error) = &terminal.error {
         body = body.child(
             row()
@@ -4231,6 +4367,8 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         };
         let screen_key = format!("{prefix}-screen");
         let screen_focus = screen_key.clone();
+        let cursor_screen_key = screen_key.clone();
+        let cursor_focus_key = screen_key.clone();
         let center_host = prefix == "center-terminal";
         let press_focus = screen_key.clone();
         let focus_session = active_session
@@ -4284,6 +4422,16 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                         },
                     );
                 }
+            })
+            .on_focus_change(move |s: &mut AppState, focused, tx: &mut rune::Tx| {
+                dispatch(
+                    s,
+                    Action::TerminalScreenFocus {
+                        key: cursor_focus_key.clone(),
+                        focused,
+                        clock: tx.clock(),
+                    },
+                );
             });
         for (index, line) in snapshot
             .scrollback
@@ -4366,7 +4514,26 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 dispatch(s, Action::TerminalLayoutMeasured { rect });
             });
         }
-        body = body.child(lines);
+        let focused = terminal.cursor_focus.as_deref() == Some(cursor_screen_key.as_str());
+        let cursor = terminal_cursor_overlay(
+            format!("{prefix}-cursor"),
+            snapshot,
+            focused,
+            terminal.cursor_blink_hidden,
+            tokens,
+            font_size,
+        );
+        let mut wrap = col()
+            .key(format!("{prefix}-screen-wrap"))
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .gap(0.0)
+            .child(lines);
+        if let Some(cursor) = cursor {
+            wrap = wrap.child(cursor);
+        }
+        body = body.child(wrap);
         if terminal.search_open_for(prefix) {
             body = body.child(search_bar(state, tokens, prefix));
         }
@@ -4426,7 +4593,7 @@ pub fn view(state: &AppState, tokens: AdloTokens) -> El {
         .grow(1.0)
         .min_h(0.0)
         .gap(0.0)
-        .fill(tokens.input_bg);
+        .fill(tokens.terminal_bg);
     if !state.terminal.navigator_collapsed {
         surface = surface.child(navigator(state, tokens, prefix));
     }

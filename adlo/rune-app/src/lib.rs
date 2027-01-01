@@ -151,6 +151,12 @@ pub fn poll_state(state: &mut AppState, _seconds: f64, tx: &mut rune::Tx) -> boo
             reschedule = true;
         } else if state.terminal.any_running() {
             let clock = tx.clock();
+            let elapsed = (clock - state.terminal.cursor_blink_epoch).max(0.0);
+            let hidden = ((elapsed / 0.6).floor() as u64) % 2 == 1;
+            if state.terminal.cursor_blink_hidden != hidden {
+                state.terminal.cursor_blink_hidden = hidden;
+                reschedule = true;
+            }
             let due = state.terminal.next_poll_at.unwrap_or(clock);
             if clock >= due {
                 state.terminal.next_poll_at = Some(clock + 0.15);
@@ -337,10 +343,10 @@ mod tests {
         WslProbeContext, WslProbeIntent, WslProfileStatus,
     };
     use adlo_protocol::{
-        ClipboardKind, GitSnapshot, Language, SourceMode, TerminalSessionInfo, TerminalSnapshot,
-        ThemeMode, WorkspaceChangePreview, WorkspaceFileDocument, WorkspaceFileNameHit,
-        WorkspaceFileNameSearchResponse, WorkspaceMeta, WorkspaceOutlineItem, WorkspaceSearchHit,
-        WorkspaceSearchResponse, WslDetectionResult, WslDistroInfo,
+        ClipboardKind, GitSnapshot, Language, SourceMode, TerminalCursorStyle, TerminalSessionInfo,
+        TerminalSnapshot, ThemeMode, WorkspaceChangePreview, WorkspaceFileDocument,
+        WorkspaceFileNameHit, WorkspaceFileNameSearchResponse, WorkspaceMeta, WorkspaceOutlineItem,
+        WorkspaceSearchHit, WorkspaceSearchResponse, WslDetectionResult, WslDistroInfo,
     };
     use rune::a11y::Toggled;
 
@@ -9513,5 +9519,122 @@ mod tests {
             "a single click opens one request and clears the drag selection"
         );
         assert!(rt.selected_text().is_none());
+    }
+
+    #[test]
+    fn r4b_terminal_cursor_theme_position_focus_visibility_and_blink() {
+        let mut state = AppState::new(None, None);
+        scenes::scene_terminal(&mut state);
+        if let Some(snapshot) = state.terminal.snapshots.get_mut("term-fixture") {
+            snapshot.cursor_row = 1;
+            snapshot.cursor_col = 4;
+            snapshot.cursor_visible = true;
+            snapshot.cursor_style = TerminalCursorStyle::Block;
+            snapshot.cursor_blinking = true;
+        }
+        let cursor_present = |rt: &rune::Runtime<AppState>| rt.find("terminal-cursor").is_some();
+        let redraw = |rt: &mut rune::Runtime<AppState>| {
+            rt.pointer_move(950.0, 255.0);
+            rt.frame(0.0);
+            rt.pointer_move(1100.0, 400.0);
+            rt.frame(0.0);
+        };
+        let mut rt = runtime(state, 1280.0, 800.0);
+        let screen = rect(&rt, "terminal-screen");
+        let cursor = rect(&rt, "terminal-cursor");
+        assert!(
+            (cursor[0] - (screen[0] + 8.0 + 4.0 * 6.9)).abs() < 0.6,
+            "cursor x aligns with the cell grid: {cursor:?} vs {screen:?}"
+        );
+        assert!(
+            (cursor[1] - (screen[1] + 8.0 + 16.0)).abs() < 0.6,
+            "cursor y aligns with the row grid: {cursor:?} vs {screen:?}"
+        );
+        assert!((cursor[2] - 6.9).abs() < 0.1);
+        assert!((cursor[3] - 16.0).abs() < 0.1);
+        assert!(rt.find("terminal-cursor-shape-block-hollow").is_some());
+        assert_eq!(rt.state.terminal.cursor_focus, None);
+
+        // Unfocused screens keep the hollow block visible even during blink-off.
+        rt.state.terminal.cursor_blink_hidden = true;
+        redraw(&mut rt);
+        assert!(cursor_present(&rt));
+
+        // Clicking the screen focuses it; focused blinking hides on the off phase.
+        click(&mut rt, "terminal-screen");
+        rt.frame(0.0);
+        redraw(&mut rt);
+        assert_eq!(
+            rt.state.terminal.cursor_focus.as_deref(),
+            Some("terminal-screen")
+        );
+        assert!(cursor_present(&rt));
+        assert!(rt.find("terminal-cursor-shape-block").is_some());
+        rt.state.terminal.cursor_blink_hidden = true;
+        redraw(&mut rt);
+        assert!(
+            !cursor_present(&rt),
+            "focused blinking cursor hides on the blink-off phase"
+        );
+        rt.state.terminal.cursor_blink_hidden = false;
+        redraw(&mut rt);
+        assert!(cursor_present(&rt));
+
+        // DECTCEM hidden removes the cursor in both focus states.
+        if let Some(snapshot) = rt.state.terminal.snapshots.get_mut("term-fixture") {
+            snapshot.cursor_visible = false;
+        }
+        redraw(&mut rt);
+        assert!(!cursor_present(&rt));
+        if let Some(snapshot) = rt.state.terminal.snapshots.get_mut("term-fixture") {
+            snapshot.cursor_visible = true;
+            snapshot.cursor_style = TerminalCursorStyle::Bar;
+            snapshot.cursor_blinking = false;
+        }
+        rt.state.terminal.cursor_blink_hidden = false;
+        redraw(&mut rt);
+        assert!(cursor_present(&rt));
+        let bar = rect(&rt, "terminal-cursor-shape-bar");
+        assert!((bar[2] - 1.0).abs() < 0.01, "bar cursor rect: {bar:?}");
+        assert!((bar[3] - 16.0).abs() < 0.1);
+        assert!(rt.find("terminal-cursor-shape-block").is_none());
+
+        // Moving the cursor moves the live-offset wrapper.
+        if let Some(snapshot) = rt.state.terminal.snapshots.get_mut("term-fixture") {
+            snapshot.cursor_row = 2;
+            snapshot.cursor_col = 5;
+        }
+        redraw(&mut rt);
+        let moved = rect(&rt, "terminal-cursor");
+        assert!(
+            (moved[0] - (screen[0] + 8.0 + 5.0 * 6.9)).abs() < 0.6,
+            "moved cursor x: {moved:?}"
+        );
+        assert!(
+            (moved[1] - (screen[1] + 8.0 + 2.0 * 16.0)).abs() < 0.6,
+            "moved cursor y: {moved:?}"
+        );
+
+        // Losing focus returns to the hollow block even with a bar style.
+        update(
+            &mut rt.state,
+            Action::TerminalScreenFocus {
+                key: "terminal-screen".into(),
+                focused: false,
+                clock: 0.0,
+            },
+        );
+        redraw(&mut rt);
+        assert!(rt.state.terminal.cursor_focus.is_none());
+        assert!(cursor_present(&rt));
+        let hollow = rect(&rt, "terminal-cursor-shape-block-hollow");
+        assert!((hollow[2] - 6.9).abs() < 0.1);
+        assert!((hollow[3] - 16.0).abs() < 0.1);
+
+        // Legacy terminal canvas background tokens.
+        let light = crate::design::theme::tokens(false);
+        let dark = crate::design::theme::tokens(true);
+        assert_eq!(light.terminal_bg, rune::Color::srgb(0xf8f8f8));
+        assert_eq!(dark.terminal_bg, rune::Color::srgb(0x0c0c0c));
     }
 }

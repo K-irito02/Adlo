@@ -450,6 +450,11 @@ pub enum Action {
     TerminalCloseAll,
     TerminalCenterCreate,
     TerminalCenterReturnEntry,
+    TerminalScreenFocus {
+        key: String,
+        focused: bool,
+        clock: f64,
+    },
     TerminalToggleGroup(String),
     TerminalClickGroupHeader {
         group: String,
@@ -5458,6 +5463,20 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             effects.extend(terminal_resize_effect(state));
             effects
+        }
+        Action::TerminalScreenFocus {
+            key,
+            focused,
+            clock,
+        } => {
+            if focused {
+                state.terminal.cursor_focus = Some(key);
+                state.terminal.cursor_blink_epoch = clock;
+                state.terminal.cursor_blink_hidden = false;
+            } else if state.terminal.cursor_focus.as_deref() == Some(key.as_str()) {
+                state.terminal.cursor_focus = None;
+            }
+            Vec::new()
         }
         Action::TerminalToggleGroup(group) => {
             finish_terminal_rename(state, true);

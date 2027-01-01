@@ -674,7 +674,24 @@ pub struct WslDetectionResult {
     pub distros: Vec<WslDistroInfo>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Terminal cursor shape, matching the legacy Ghostty frame styles. The
+/// renderer uses `BlockHollow` for an unfocused terminal regardless of the
+/// shape requested by the application.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TerminalCursorStyle {
+    #[default]
+    Block,
+    Bar,
+    Underline,
+    BlockHollow,
+}
+
+fn default_cursor_visible() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalSnapshot {
     pub session_id: String,
@@ -699,6 +716,37 @@ pub struct TerminalSnapshot {
     pub styled_scrollback: Vec<TerminalStyledLine>,
     pub cursor_row: u16,
     pub cursor_col: u16,
+    /// DECTCEM cursor visibility. Older peers default to visible.
+    #[serde(default = "default_cursor_visible")]
+    pub cursor_visible: bool,
+    /// DECSCUSR shape. Older peers default to a block cursor.
+    #[serde(default)]
+    pub cursor_style: TerminalCursorStyle,
+    /// Whether the focused cursor blinks at the legacy 600ms interval.
+    #[serde(default)]
+    pub cursor_blinking: bool,
+}
+
+impl Default for TerminalSnapshot {
+    fn default() -> Self {
+        Self {
+            session_id: String::new(),
+            revision: 0,
+            running: false,
+            exit_code: None,
+            cols: 0,
+            rows: 0,
+            lines: Vec::new(),
+            scrollback: Vec::new(),
+            styled_lines: Vec::new(),
+            styled_scrollback: Vec::new(),
+            cursor_row: 0,
+            cursor_col: 0,
+            cursor_visible: true,
+            cursor_style: TerminalCursorStyle::Block,
+            cursor_blinking: false,
+        }
+    }
 }
 
 /// A terminal color carried by SGR: an index into the 256-color Ghostty

@@ -1,0 +1,13 @@
+{
+  "events": [
+    { "t": 0.1, "type": "tap", "key": "wizard-close" },
+    { "t": 0.2, "type": "tap", "key": "entry-open-terminal" },
+    { "t": 0.4, "type": "wait", "key": "center-terminal-chooser-card", "wait_s": 5.0 },
+    { "t": 0.7, "type": "tap", "key": "center-terminal-create" },
+    { "t": 1.0, "type": "wait", "key": "center-terminal-input", "wait_s": 20.0 },
+    { "t": 1.5, "type": "tap", "key": "center-terminal-input" },
+    { "t": 1.6, "type": "type", "text": "Write-Output 'adlo-r25-theme-cursor-ok'", "every": 0.004 },
+    { "t": 2.1, "type": "tap", "key": "center-terminal-send" },
+    { "t": 5.0, "type": "mark", "name": "cursor" }
+  ]
+}

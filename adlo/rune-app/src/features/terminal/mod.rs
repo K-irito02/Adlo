@@ -1224,6 +1224,12 @@ pub struct TerminalUiState {
     pub search_current: usize,
     /// Query that `search_current` was computed against.
     pub search_index_query: String,
+    /// Key of the terminal screen that currently owns keyboard focus.
+    pub cursor_focus: Option<String>,
+    /// Reference clock for the legacy 600ms cursor blink interval.
+    pub cursor_blink_epoch: f64,
+    /// Current blink-off phase for focused blinking cursors.
+    pub cursor_blink_hidden: bool,
 }
 
 pub fn shell_display_name(shell: &str) -> String {

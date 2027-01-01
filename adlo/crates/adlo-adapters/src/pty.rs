@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use adlo_protocol::{
-    TerminalColor, TerminalCreateRequest, TerminalSessionInfo, TerminalSnapshot, TerminalStyleRun,
-    TerminalStyledLine,
+    TerminalColor, TerminalCreateRequest, TerminalCursorStyle, TerminalSessionInfo,
+    TerminalSnapshot, TerminalStyleRun, TerminalStyledLine,
 };
 use rust_pty::{NativePtySystem, PtyConfig, PtyMaster, PtySystem, WindowSize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -60,9 +60,19 @@ impl Default for Cell {
     }
 }
 
+#[derive(Debug)]
+struct SavedMainScreen {
+    cells: Vec<Vec<Cell>>,
+    row: usize,
+    col: usize,
+    saved: (usize, usize),
+    saved_style: CellStyle,
+}
+
 /// Compact screen grid: cursor movement, line wrapping, scroll, erase, basic
-/// SGR colors and text attributes, plus a bounded scrollback of rows that
-/// leave the top of the screen.
+/// SGR colors and text attributes, alternate screen, scroll regions, cursor
+/// visibility/style, plus a bounded scrollback of rows that leave the top of
+/// the primary screen.
 #[derive(Debug)]
 pub struct TerminalScreen {
     cols: usize,
@@ -77,6 +87,13 @@ pub struct TerminalScreen {
     state: ParserState,
     csi: String,
     osc_escaped: bool,
+    cursor_visible: bool,
+    cursor_style: TerminalCursorStyle,
+    cursor_blinking: bool,
+    scroll_top: usize,
+    scroll_bottom: usize,
+    alternate: Option<SavedMainScreen>,
+    last_char: Option<char>,
 }
 
 impl TerminalScreen {
@@ -96,6 +113,13 @@ impl TerminalScreen {
             state: ParserState::Ground,
             csi: String::new(),
             osc_escaped: false,
+            cursor_visible: true,
+            cursor_style: TerminalCursorStyle::Block,
+            cursor_blinking: true,
+            scroll_top: 0,
+            scroll_bottom: rows - 1,
+            alternate: None,
+            last_char: None,
         }
     }
 
@@ -123,24 +147,58 @@ impl TerminalScreen {
         self.cols = cols;
         self.row = self.row.min(rows - 1);
         self.col = self.col.min(cols - 1);
+        self.scroll_top = self.scroll_top.min(rows - 1);
+        self.scroll_bottom = rows - 1;
     }
 
-    fn scroll_up(&mut self) {
-        if self.rows > 1 {
-            if self.history.len() == SCROLLBACK_LINES {
-                self.history.pop_front();
+    fn scroll_up_region(&mut self, top: usize, bottom: usize, count: usize) {
+        if self.rows < 2 || top > bottom || bottom >= self.rows {
+            return;
+        }
+        let full_primary = top == 0 && bottom == self.rows - 1 && self.alternate.is_none();
+        for _ in 0..count.max(1) {
+            if full_primary {
+                if self.history.len() == SCROLLBACK_LINES {
+                    self.history.pop_front();
+                }
+                self.history.push_back(self.cells[0].clone());
             }
-            self.history.push_back(self.cells[0].clone());
-            self.cells.remove(0);
-            self.cells.push(self.blank_row());
+            self.cells.remove(top);
+            self.cells.insert(bottom, self.blank_row());
         }
     }
 
+    fn scroll_down_region(&mut self, top: usize, bottom: usize, count: usize) {
+        if self.rows < 2 || top > bottom || bottom >= self.rows {
+            return;
+        }
+        for _ in 0..count.max(1) {
+            self.cells.remove(bottom);
+            self.cells.insert(top, self.blank_row());
+        }
+    }
+
+    fn scroll_up(&mut self) {
+        let top = self.scroll_top;
+        let bottom = self.scroll_bottom;
+        self.scroll_up_region(top, bottom, 1);
+    }
+
     fn next_line(&mut self) {
-        self.row += 1;
-        if self.row >= self.rows {
+        if self.row == self.scroll_bottom {
             self.scroll_up();
-            self.row = self.rows - 1;
+        } else if self.row + 1 < self.rows {
+            self.row += 1;
+        }
+    }
+
+    fn reverse_index(&mut self) {
+        if self.row == self.scroll_top {
+            let top = self.scroll_top;
+            let bottom = self.scroll_bottom;
+            self.scroll_down_region(top, bottom, 1);
+        } else {
+            self.row = self.row.saturating_sub(1);
         }
     }
 
@@ -153,10 +211,100 @@ impl TerminalScreen {
             ch,
             style: self.style,
         };
+        self.last_char = Some(ch);
         self.col += 1;
         if self.col >= self.cols {
             self.col = 0;
             self.next_line();
+        }
+    }
+
+    fn save_cursor(&mut self) {
+        self.saved = (self.row, self.col);
+        self.saved_style = self.style;
+    }
+
+    fn restore_cursor(&mut self) {
+        self.row = self.saved.0.min(self.rows - 1);
+        self.col = self.saved.1.min(self.cols - 1);
+        self.style = self.saved_style;
+    }
+
+    fn enter_alternate_screen(&mut self, clear: bool) {
+        if self.alternate.is_some() {
+            if clear {
+                self.cells = vec![self.blank_row(); self.rows];
+                self.row = 0;
+                self.col = 0;
+            }
+            return;
+        }
+        let blank = vec![self.blank_row(); self.rows];
+        let main = SavedMainScreen {
+            cells: std::mem::replace(&mut self.cells, blank),
+            row: self.row,
+            col: self.col,
+            saved: self.saved,
+            saved_style: self.saved_style,
+        };
+        self.alternate = Some(main);
+        self.row = 0;
+        self.col = 0;
+        self.scroll_top = 0;
+        self.scroll_bottom = self.rows - 1;
+    }
+
+    fn leave_alternate_screen(&mut self) {
+        let Some(main) = self.alternate.take() else {
+            return;
+        };
+        self.cells = main.cells;
+        self.row = main.row.min(self.rows - 1);
+        self.col = main.col.min(self.cols - 1);
+        self.saved = main.saved;
+        self.saved_style = main.saved_style;
+        self.scroll_top = 0;
+        self.scroll_bottom = self.rows - 1;
+    }
+
+    fn reset_terminal(&mut self) {
+        self.cells = vec![self.blank_row(); self.rows];
+        self.history.clear();
+        self.alternate = None;
+        self.row = 0;
+        self.col = 0;
+        self.saved = (0, 0);
+        self.saved_style = CellStyle::default();
+        self.style = CellStyle::default();
+        self.cursor_visible = true;
+        self.cursor_style = TerminalCursorStyle::Block;
+        self.cursor_blinking = true;
+        self.scroll_top = 0;
+        self.scroll_bottom = self.rows - 1;
+        self.last_char = None;
+    }
+
+    fn handle_private_mode(&mut self, set: bool, codes: &[i32]) {
+        for &code in codes {
+            match code {
+                12 => self.cursor_blinking = set,
+                25 => self.cursor_visible = set,
+                47 | 1047 | 1049 => {
+                    if set {
+                        self.enter_alternate_screen(code == 1049);
+                    } else {
+                        self.leave_alternate_screen();
+                    }
+                }
+                1048 => {
+                    if set {
+                        self.save_cursor();
+                    } else {
+                        self.restore_cursor();
+                    }
+                }
+                _ => {}
+            }
         }
     }
 
@@ -208,7 +356,7 @@ impl TerminalScreen {
 
     fn handle_csi(&mut self, final_char: char) {
         let raw = std::mem::take(&mut self.csi);
-        let private = raw.starts_with('?') || raw.starts_with('>');
+        let private_mode = raw.starts_with('?');
         let numeric: Vec<i32> = raw
             .trim_start_matches(['?', '>', '!'])
             .split(';')
@@ -216,6 +364,7 @@ impl TerminalScreen {
                 part.split(':')
                     .next()
                     .unwrap_or("")
+                    .trim()
                     .parse::<i32>()
                     .unwrap_or(0)
             })
@@ -244,21 +393,33 @@ impl TerminalScreen {
                 self.row = (self.param(&numeric, 0, 1) as usize - 1).min(self.rows - 1);
                 self.col = (self.param(&numeric, 1, 1) as usize - 1).min(self.cols - 1);
             }
+            'I' => {
+                let count = self.param(&numeric, 0, 1) as usize;
+                for _ in 0..count {
+                    let next = ((self.col / 8) + 1) * 8;
+                    self.col = next.min(self.cols - 1);
+                }
+            }
             'J' => self.erase_display(numeric.first().copied().unwrap_or(0)),
             'K' => self.erase_line(numeric.first().copied().unwrap_or(0)),
             'L' => {
                 let count = self.param(&numeric, 0, 1) as usize;
-                for _ in 0..count {
-                    self.cells.insert(self.row, self.blank_row());
-                    self.cells.truncate(self.rows);
+                let bottom = self.scroll_bottom.min(self.rows - 1);
+                if self.row <= bottom {
+                    for _ in 0..count {
+                        self.cells.remove(bottom);
+                        self.cells.insert(self.row, self.blank_row());
+                    }
                 }
             }
             'M' => {
                 let count = self.param(&numeric, 0, 1) as usize;
-                for _ in 0..count {
-                    if self.row < self.cells.len() {
+                let top = self.scroll_top.min(self.rows - 1);
+                let bottom = self.scroll_bottom.min(self.rows - 1);
+                if self.row >= top && self.row <= bottom {
+                    for _ in 0..count {
                         self.cells.remove(self.row);
-                        self.cells.push(self.blank_row());
+                        self.cells.insert(bottom, self.blank_row());
                     }
                 }
             }
@@ -279,31 +440,82 @@ impl TerminalScreen {
                 }
                 row.truncate(self.cols);
             }
+            'S' => {
+                let count = self.param(&numeric, 0, 1) as usize;
+                let top = self.scroll_top.min(self.rows - 1);
+                let bottom = self.scroll_bottom.min(self.rows - 1);
+                self.scroll_up_region(top, bottom, count);
+            }
+            'T' => {
+                let count = self.param(&numeric, 0, 1) as usize;
+                let top = self.scroll_top.min(self.rows - 1);
+                let bottom = self.scroll_bottom.min(self.rows - 1);
+                self.scroll_down_region(top, bottom, count);
+            }
             'X' => {
                 let count = self.param(&numeric, 0, 1) as usize;
                 for col in self.col..(self.col + count).min(self.cols) {
                     self.cells[self.row][col] = Cell::default();
                 }
             }
+            'Z' => {
+                let count = self.param(&numeric, 0, 1) as usize;
+                for _ in 0..count {
+                    if self.col == 0 {
+                        break;
+                    }
+                    self.col = self.col.saturating_sub(1);
+                    while self.col > 0 && self.col % 8 != 0 {
+                        self.col -= 1;
+                    }
+                }
+            }
+            'b' => {
+                let count = self.param(&numeric, 0, 1) as usize;
+                if let Some(ch) = self.last_char {
+                    for _ in 0..count {
+                        self.put_char(ch);
+                    }
+                }
+            }
             'd' => {
                 self.row = (self.param(&numeric, 0, 1) as usize - 1).min(self.rows - 1);
             }
-            's' => {
-                self.saved = (self.row, self.col);
-                self.saved_style = self.style;
-            }
-            'u' => {
-                self.row = self.saved.0.min(self.rows - 1);
-                self.col = self.saved.1.min(self.cols - 1);
-                self.style = self.saved_style;
-            }
-            'h' | 'l' if private && numeric.contains(&1049) => {
-                if final_char == 'h' {
-                    self.clear();
+            's' => self.save_cursor(),
+            'u' => self.restore_cursor(),
+            'r' => {
+                let top = self.param(&numeric, 0, 1) as usize - 1;
+                let bottom = self.param(&numeric, 1, self.rows as i32) as usize - 1;
+                let (top, bottom) = (top.min(self.rows - 1), bottom.min(self.rows - 1));
+                if top < bottom {
+                    self.scroll_top = top;
+                    self.scroll_bottom = bottom;
+                } else {
+                    self.scroll_top = 0;
+                    self.scroll_bottom = self.rows - 1;
                 }
+                self.row = 0;
+                self.col = 0;
+            }
+            'q' => {
+                let param = self.param(&numeric, 0, 0);
+                let (style, blinking) = match param {
+                    0 | 1 => (TerminalCursorStyle::Block, true),
+                    2 => (TerminalCursorStyle::Block, false),
+                    3 => (TerminalCursorStyle::Underline, true),
+                    4 => (TerminalCursorStyle::Underline, false),
+                    5 => (TerminalCursorStyle::Bar, true),
+                    6 => (TerminalCursorStyle::Bar, false),
+                    _ => return,
+                };
+                self.cursor_style = style;
+                self.cursor_blinking = blinking;
+            }
+            'h' | 'l' if private_mode => {
+                self.handle_private_mode(final_char == 'h', &numeric);
             }
             'm' => self.apply_sgr(&raw),
-            'h' | 'l' | 'r' | 'n' | 'c' | 't' => {}
+            'h' | 'l' | 'n' | 'c' | 't' => {}
             _ => {}
         }
     }
@@ -438,6 +650,31 @@ impl TerminalScreen {
                     '(' | ')' | '*' | '+' | '-' | '.' | '/' => {
                         self.state = ParserState::EscapeIntermediate;
                     }
+                    '7' => {
+                        self.save_cursor();
+                        self.state = ParserState::Ground;
+                    }
+                    '8' => {
+                        self.restore_cursor();
+                        self.state = ParserState::Ground;
+                    }
+                    'D' => {
+                        self.next_line();
+                        self.state = ParserState::Ground;
+                    }
+                    'E' => {
+                        self.col = 0;
+                        self.next_line();
+                        self.state = ParserState::Ground;
+                    }
+                    'M' => {
+                        self.reverse_index();
+                        self.state = ParserState::Ground;
+                    }
+                    'c' => {
+                        self.reset_terminal();
+                        self.state = ParserState::Ground;
+                    }
                     '\x1b' => {}
                     _ => self.state = ParserState::Ground,
                 }
@@ -510,6 +747,16 @@ impl TerminalScreen {
         (
             self.row.min(u16::MAX as usize) as u16,
             self.col.min(u16::MAX as usize) as u16,
+        )
+    }
+
+    pub fn cursor_state(&self) -> (u16, u16, bool, TerminalCursorStyle, bool) {
+        (
+            self.row.min(u16::MAX as usize) as u16,
+            self.col.min(u16::MAX as usize) as u16,
+            self.cursor_visible,
+            self.cursor_style,
+            self.cursor_blinking,
         )
     }
 }
@@ -857,8 +1104,13 @@ impl TerminalManager {
             styled_scrollback,
             cursor_row,
             cursor_col,
+            cursor_visible,
+            cursor_style,
+            cursor_blinking,
         ) = {
             let shared = session.shared.lock().expect("terminal state");
+            let (cursor_row, cursor_col, cursor_visible, cursor_style, cursor_blinking) =
+                shared.screen.cursor_state();
             (
                 shared.running,
                 shared.exit_code,
@@ -867,8 +1119,11 @@ impl TerminalManager {
                 shared.screen.scrollback(),
                 shared.screen.styled_lines(),
                 shared.screen.styled_scrollback(),
-                shared.screen.cursor().0,
-                shared.screen.cursor().1,
+                cursor_row,
+                cursor_col,
+                cursor_visible,
+                cursor_style,
+                cursor_blinking,
             )
         };
         TerminalSnapshot {
@@ -884,6 +1139,9 @@ impl TerminalManager {
             styled_scrollback,
             cursor_row,
             cursor_col,
+            cursor_visible,
+            cursor_style,
+            cursor_blinking,
         }
     }
 
@@ -1103,6 +1361,67 @@ mod tests {
         }
         #[cfg(not(windows))]
         assert!(shell_spec(Some("wsl:Ubuntu-26.04")).is_err());
+    }
+
+    #[test]
+    fn screen_handles_alternate_screen_scroll_regions_cursor_and_common_sequences() {
+        let mut screen = TerminalScreen::new(4, 8);
+        screen.feed_str("L0\r\nL1\r\nL2\r\nL3");
+        assert_eq!(screen.lines()[..4], ["L0", "L1", "L2", "L3"]);
+
+        // Scroll region 2..3 only moves rows inside the region.
+        screen.feed_str("\x1b[2;3r\x1b[2;1H\x1b[S");
+        assert_eq!(screen.lines()[..4], ["L0", "L2", "", "L3"]);
+        screen.feed_str("\x1b[T");
+        assert_eq!(screen.lines()[..4], ["L0", "", "L2", "L3"]);
+        screen.feed_str("\x1b[r");
+
+        // Cursor visibility, DECSCUSR shapes, save/restore and repeat.
+        let (_, _, visible, style, blinking) = screen.cursor_state();
+        assert!(visible);
+        assert_eq!(style, TerminalCursorStyle::Block);
+        assert!(blinking);
+        screen.feed_str("\x1b[?25l");
+        assert!(!screen.cursor_state().2);
+        screen.feed_str("\x1b[?25h\x1b[4 q");
+        assert_eq!(screen.cursor_state().3, TerminalCursorStyle::Underline);
+        assert!(!screen.cursor_state().4);
+        screen.feed_str("\x1b[5 q");
+        assert_eq!(screen.cursor_state().3, TerminalCursorStyle::Bar);
+        assert!(screen.cursor_state().4);
+        screen.feed_str("\x1b[2 q");
+        assert_eq!(screen.cursor_state().3, TerminalCursorStyle::Block);
+        assert!(!screen.cursor_state().4);
+        screen.feed_str("\x1b[1;3H\x1b7\x1b[4;1H\x1b8x\x1b[3b");
+        assert_eq!(screen.lines()[0], "L0xxxx");
+        assert_eq!(screen.cursor(), (0, 6));
+
+        // Alternate screen preserves the primary grid and history.
+        let mut alt = TerminalScreen::new(3, 8);
+        alt.feed_str("MAIN\r\nLINE2");
+        let primary_cursor = alt.cursor();
+        alt.feed_str("\x1b[?1049h");
+        assert_eq!(alt.lines(), ["", "", ""]);
+        alt.feed_str("ALT");
+        assert_eq!(alt.lines()[0], "ALT");
+        assert!(alt.scrollback().is_empty());
+        for _ in 0..6 {
+            alt.feed_str("\r\n");
+        }
+        assert!(
+            alt.scrollback().is_empty(),
+            "alternate screen must not pollute primary scrollback"
+        );
+        alt.feed_str("\x1b[?1049l");
+        assert_eq!(alt.lines()[0], "MAIN");
+        assert_eq!(alt.lines()[1], "LINE2");
+        assert_eq!(alt.cursor(), primary_cursor);
+
+        // Reverse index at the top scrolls down inside the region.
+        let mut rev = TerminalScreen::new(3, 8);
+        rev.feed_str("A\r\nB\r\nC");
+        rev.feed_str("\x1b[1;1H\x1bM");
+        assert_eq!(rev.lines(), ["", "A", "B"]);
     }
 
     #[tokio::test]
