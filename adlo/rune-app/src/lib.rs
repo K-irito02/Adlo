@@ -235,6 +235,10 @@ pub fn poll_state(state: &mut AppState, _seconds: f64, tx: &mut rune::Tx) -> boo
             dispatch(state, Action::BrowserNewTab);
             reschedule = true;
         }
+        if !state.browser.library_loaded && !state.browser.library_loading {
+            dispatch(state, Action::BrowserFetchLibrary { silent: false });
+            reschedule = true;
+        }
     }
     if state.screen != Screen::Gallery
         && state.shell.active_tool == ToolId::Settings

@@ -2689,6 +2689,396 @@ async fn browser_missing_engine_reports_unavailable_state_and_errors() {
 }
 
 #[tokio::test]
+async fn browser_library_routes_persist_validation_history_and_search_engines() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let server = spawn_server(&data, Vec::new());
+    let client = Client::new();
+    let base = server.base.clone();
+
+    // Defaults.
+    let (status, bookmarks) = get_json(&client, &format!("{base}/api/v1/browser/bookmarks")).await;
+    assert_eq!(status, 200);
+    assert_eq!(bookmarks["bookmarks"], json!([]));
+    assert_eq!(bookmarks["folders"], json!([]));
+    let (status, history) = get_json(&client, &format!("{base}/api/v1/browser/history")).await;
+    assert_eq!(status, 200);
+    assert_eq!(history["entries"], json!([]));
+    assert_eq!(history["retentionDays"], 180);
+    assert_eq!(history["maxEntries"], 1000);
+    let (status, engines) =
+        get_json(&client, &format!("{base}/api/v1/browser/search-engines")).await;
+    assert_eq!(status, 200);
+    assert_eq!(engines["defaultEngineId"], "google");
+    assert_eq!(engines["engines"].as_array().unwrap().len(), 7);
+
+    // Folder creation and validation.
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/folders/create"),
+        json!({"name": "   "}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+    let (status, snapshot) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/folders/create"),
+        json!({"name": "Docs"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{snapshot}");
+    let folder_id = snapshot["folders"][0]["id"].as_str().unwrap().to_string();
+    let (status, snapshot) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/folders/create"),
+        json!({"name": "Nested", "parentId": folder_id, "parentType": "folder"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let nested_id = snapshot["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|folder| folder["name"] == "Nested")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Add bookmark, duplicate conflict, and inline new folder creation.
+    let (status, snapshot) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/add"),
+        json!({
+            "url": "https://docs.test/start",
+            "title": "Docs",
+            "folderId": nested_id,
+            "sourceTabId": "browser-1"
+        }),
+    )
+    .await;
+    assert_eq!(status, 200, "{snapshot}");
+    assert_eq!(snapshot["bookmarks"].as_array().unwrap().len(), 1);
+    let entry_id = snapshot["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|folder| folder["id"] == nested_id.as_str())
+        .unwrap()["entries"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/add"),
+        json!({
+            "url": "https://docs.test/start",
+            "title": "Docs",
+            "folderId": nested_id
+        }),
+    )
+    .await;
+    assert_eq!(status, 409);
+    assert_eq!(error["code"], "conflict");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/add"),
+        json!({"url": "  ", "title": "Empty"}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+    let (status, snapshot) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/add"),
+        json!({
+            "url": "https://auto.test/",
+            "title": "Auto Saved",
+            "newFolderName": "Auto Folder"
+        }),
+    )
+    .await;
+    assert_eq!(status, 200, "{snapshot}");
+    let auto_folder_id = snapshot["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|folder| folder["name"] == "Auto Folder")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let auto_entry_id = snapshot["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|folder| folder["id"] == auto_folder_id.as_str())
+        .unwrap()["entries"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Folder rename and bookmark update/remove validations.
+    let (status, snapshot) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/folders/update"),
+        json!({"id": auto_folder_id, "name": "Renamed Auto"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(
+        snapshot["folders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|folder| folder["name"] == "Renamed Auto")
+    );
+    let (status, snapshot) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/update"),
+        json!({"id": auto_entry_id, "url": "https://auto.test/new", "title": "Updated Auto"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{snapshot}");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/update"),
+        json!({"id": "missing", "url": "https://auto.test/new", "title": "Updated Auto"}),
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert_eq!(error["code"], "not_found");
+    let (status, snapshot) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/remove"),
+        json!({"id": entry_id, "url": "https://docs.test/start"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{snapshot}");
+
+    // History record strips token, dedupes, searches, updates and deletes.
+    let (status, response) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/record"),
+        json!({"url": "https://hist.test/page?token=secret&x=1", "title": "Hist"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{response}");
+    assert_eq!(response["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(response["entries"][0]["url"], "https://hist.test/page?x=1");
+    let history_id = response["entries"][0]["id"].as_str().unwrap().to_string();
+    let (status, response) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/record"),
+        json!({"url": "https://hist.test/page?x=1", "title": "Hist"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(response["entries"].as_array().unwrap().len(), 1);
+    let (status, response) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/record"),
+        json!({"url": "https://second.test/", "title": "Second"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(response["entries"].as_array().unwrap().len(), 2);
+    let (status, filtered) = get_json(
+        &client,
+        &format!("{base}/api/v1/browser/history?query=second"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(filtered["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(filtered["entries"][0]["url"], "https://second.test/");
+    let (status, response) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/title"),
+        json!({"url": "https://hist.test/page?x=1", "title": "Hist Better"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(
+        response["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["title"] == "Hist Better")
+    );
+    let (status, response) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/url"),
+        json!({"oldUrl": "https://hist.test/page?x=1", "newUrl": "https://hist.test/final?token=s"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(
+        response["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["url"] == "https://hist.test/final")
+    );
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/delete"),
+        json!({"level": "day", "key": "bad"}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+    let (status, response) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/delete"),
+        json!({"id": history_id}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(response["entries"].as_array().unwrap().len(), 1);
+
+    // Search engines: custom save/select, template validation, built-in guard.
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/search-engines/save"),
+        json!({"name": "Bad", "urlTemplate": "https://bad.test/search"}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+    let (status, engines) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/search-engines/save"),
+        json!({"name": "Custom", "urlTemplate": "https://search.test/?q=%s"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{engines}");
+    let custom_id = engines["engines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|engine| engine["name"] == "Custom")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (status, engines) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/search-engines/select"),
+        json!({"id": custom_id}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(engines["defaultEngineId"], custom_id);
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/search-engines/delete"),
+        json!({"id": "google"}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+
+    // Import/export round-trip and duplicate skip.
+    let (status, exported) =
+        get_json(&client, &format!("{base}/api/v1/browser/bookmarks/export")).await;
+    assert_eq!(status, 200);
+    let html = exported["html"].as_str().unwrap_or_default();
+    assert!(html.contains("HREF=\"https://auto.test/new\""));
+    let (status, first_import) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/import"),
+        json!({"html": exported["html"].clone()}),
+    )
+    .await;
+    assert_eq!(status, 200, "{first_import}");
+    assert_eq!(first_import["imported"], 0);
+    assert!(first_import["skipped"].as_u64().unwrap() >= 1);
+    let (status, imported) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/import"),
+        json!({"html": "<DL><p><DT><A HREF=\"https://imported.test/\">Imported</A></DL>"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{imported}");
+    assert_eq!(imported["imported"], 1);
+    let (status, again) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/import"),
+        json!({"html": "<DL><p><DT><A HREF=\"https://imported.test/\">Imported</A></DL>"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(again["imported"], 0);
+    assert_eq!(again["skipped"], 1);
+
+    // Restart: persistent store survives a server process restart.
+    drop(client);
+    drop(server);
+    let server = spawn_server(&data, Vec::new());
+    let client = Client::new();
+    let base = server.base.clone();
+    let (status, bookmarks) = get_json(&client, &format!("{base}/api/v1/browser/bookmarks")).await;
+    assert_eq!(status, 200);
+    assert!(
+        bookmarks["folders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|folder| folder["name"] == "Renamed Auto")
+    );
+    assert!(
+        bookmarks["bookmarks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["url"] == "https://imported.test/")
+    );
+    let (status, engines) =
+        get_json(&client, &format!("{base}/api/v1/browser/search-engines")).await;
+    assert_eq!(status, 200);
+    assert_eq!(engines["defaultEngineId"], custom_id);
+    let (status, history) = get_json(&client, &format!("{base}/api/v1/browser/history")).await;
+    assert_eq!(status, 200);
+    assert_eq!(history["entries"].as_array().unwrap().len(), 1);
+
+    // Delete selected custom engine falls back to Google; delete-all keeps folders.
+    let (status, engines) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/search-engines/delete"),
+        json!({"id": custom_id}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(engines["defaultEngineId"], "google");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/toggle"),
+        json!({"url": "https://t.test/", "title": "T"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{error}");
+    let (status, cleared) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/delete-all"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(cleared["bookmarks"], json!([]));
+    assert!(!cleared["folders"].as_array().unwrap().is_empty());
+    let (status, response) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/clear"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(response["entries"], json!([]));
+    drop(client);
+    drop(server);
+}
+#[tokio::test]
 async fn browser_port_scan_routes_probe_real_local_sockets_and_report_details() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");

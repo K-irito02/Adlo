@@ -1,6 +1,7 @@
 mod support;
 
 mod browser;
+mod browser_data;
 mod browser_landing;
 mod center;
 mod changes;

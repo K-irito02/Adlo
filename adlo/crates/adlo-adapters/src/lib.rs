@@ -1,6 +1,7 @@
 //! Adapters implementing the pure Adlo domain ports.
 
 pub mod browser;
+pub mod browser_data;
 pub mod clipboard;
 pub mod config;
 pub mod default_browser;

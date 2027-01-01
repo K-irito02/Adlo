@@ -93,6 +93,26 @@ fn failure_action(effect: &Effect, message: String) -> Action {
             generation: *generation,
             message,
         },
+        Effect::BrowserFetchLibrary { generation } => Action::BrowserLibraryFailed {
+            message,
+            generation: *generation,
+        },
+        Effect::BrowserBookmarksAdd(_)
+        | Effect::BrowserBookmarkToggle { .. }
+        | Effect::BrowserBookmarkRemoveUrl(_)
+        | Effect::BrowserBookmarkUpdate { .. }
+        | Effect::BrowserBookmarkRemove { .. }
+        | Effect::BrowserBookmarksDeleteAll
+        | Effect::BrowserFolderCreate { .. }
+        | Effect::BrowserFolderUpdate { .. }
+        | Effect::BrowserFolderDelete(_)
+        | Effect::BrowserHistoryRecord { .. }
+        | Effect::BrowserHistoryDelete(_)
+        | Effect::BrowserHistoryDeleteLevel { .. }
+        | Effect::BrowserHistoryClear
+        | Effect::BrowserSearchEngineSelect(_)
+        | Effect::BrowserSearchEngineSave { .. }
+        | Effect::BrowserSearchEngineDelete(_) => Action::BrowserLibraryActionFailed(message),
         Effect::BrowserPortScan { generation, .. } => Action::BrowserPortScanFailed {
             generation: *generation,
             message,
@@ -309,16 +329,22 @@ mod native {
     use std::time::Duration;
 
     use adlo_protocol::{
-        ApiError, BrowserFrameQuery, BrowserNavigateRequest, BrowserPortDetails,
+        ApiError, BrowserBookmarksSnapshot, BrowserCreateFolderRequest, BrowserDeleteFolderRequest,
+        BrowserFrameQuery, BrowserHistoryDeleteRequest, BrowserHistoryRecordRequest,
+        BrowserHistoryResponse, BrowserNavigateRequest, BrowserPortDetails,
         BrowserPortDetailsQuery, BrowserPortScanQuery, BrowserPortScanResponse,
-        BrowserResizeRequest, BrowserState, BrowserTab, BrowserTabRequest, ClipboardIdRequest,
-        ClipboardItem, ClipboardListResponse, ClipboardUpdateRequest, DepRequest,
-        DownloadSourceConfig, DownloadSourceStatus, DshOpenRequest, DshOpenResponse,
-        DshRestartRequest, DshRestartResponse, DshRunningResponse, EnvStatusResponse, EnvTask,
-        GitSnapshot, HarnessInstallVersionRequest, HarnessSettingsSnapshot, HarnessSourceMode,
-        HarnessVersionRequest, HarnessVersionSourceRequest, HarnessVersionTaskResponse,
-        HealthResponse, OpencodeIsolatedSessionDbRequest, OpencodeIsolatedSessionDbState,
-        PluginAssetQuery, PluginBuiltin, PluginGrantsRequest, PluginIdRequest, PluginImportRequest,
+        BrowserRemoveBookmarkRequest, BrowserRemoveBookmarkUrlRequest, BrowserResizeRequest,
+        BrowserSearchEngineDeleteRequest, BrowserSearchEngineSaveRequest,
+        BrowserSearchEngineSelectRequest, BrowserSearchEnginesSnapshot, BrowserState, BrowserTab,
+        BrowserTabRequest, BrowserToggleBookmarkRequest, BrowserUpdateBookmarkRequest,
+        BrowserUpdateFolderRequest, ClipboardIdRequest, ClipboardItem, ClipboardListResponse,
+        ClipboardUpdateRequest, DepRequest, DownloadSourceConfig, DownloadSourceStatus,
+        DshOpenRequest, DshOpenResponse, DshRestartRequest, DshRestartResponse, DshRunningResponse,
+        EnvStatusResponse, EnvTask, GitSnapshot, HarnessInstallVersionRequest,
+        HarnessSettingsSnapshot, HarnessSourceMode, HarnessVersionRequest,
+        HarnessVersionSourceRequest, HarnessVersionTaskResponse, HealthResponse,
+        OpencodeIsolatedSessionDbRequest, OpencodeIsolatedSessionDbState, PluginAssetQuery,
+        PluginBuiltin, PluginGrantsRequest, PluginIdRequest, PluginImportRequest,
         PluginStatusRequest, PluginSummary, Preferences, RecheckRequest, SelectSourceRequest,
         SetCustomPathRequest, SourceTestRequest, SourceTestResult, SystemSnapshot,
         TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse,
@@ -1131,6 +1157,199 @@ mod native {
                     height: *height,
                     bytes,
                 }])
+            }
+            Effect::BrowserFetchLibrary { generation } => {
+                let bookmarks: BrowserBookmarksSnapshot = get(base, "/browser/bookmarks")?;
+                let history: BrowserHistoryResponse = get(base, "/browser/history")?;
+                let search_engines: BrowserSearchEnginesSnapshot =
+                    get(base, "/browser/search-engines")?;
+                Ok(vec![Action::BrowserLibraryLoaded {
+                    bookmarks,
+                    history,
+                    search_engines,
+                    generation: *generation,
+                }])
+            }
+            Effect::BrowserBookmarksAdd(request) => {
+                let snapshot: BrowserBookmarksSnapshot =
+                    send(base, Method::POST, "/browser/bookmarks/add", request)?;
+                Ok(vec![Action::BrowserBookmarksUpdated(snapshot)])
+            }
+            Effect::BrowserBookmarkToggle { url, title } => {
+                let snapshot: BrowserBookmarksSnapshot = send(
+                    base,
+                    Method::POST,
+                    "/browser/bookmarks/toggle",
+                    &BrowserToggleBookmarkRequest {
+                        url: url.clone(),
+                        title: title.clone(),
+                    },
+                )?;
+                Ok(vec![Action::BrowserBookmarksUpdated(snapshot)])
+            }
+            Effect::BrowserBookmarkRemoveUrl(url) => {
+                let snapshot: BrowserBookmarksSnapshot = send(
+                    base,
+                    Method::POST,
+                    "/browser/bookmarks/remove-url",
+                    &BrowserRemoveBookmarkUrlRequest { url: url.clone() },
+                )?;
+                Ok(vec![Action::BrowserBookmarksUpdated(snapshot)])
+            }
+            Effect::BrowserBookmarkUpdate { id, url, title } => {
+                let snapshot: BrowserBookmarksSnapshot = send(
+                    base,
+                    Method::POST,
+                    "/browser/bookmarks/update",
+                    &BrowserUpdateBookmarkRequest {
+                        id: id.clone(),
+                        url: url.clone(),
+                        title: title.clone(),
+                    },
+                )?;
+                Ok(vec![Action::BrowserBookmarksUpdated(snapshot)])
+            }
+            Effect::BrowserBookmarkRemove { id, url } => {
+                let snapshot: BrowserBookmarksSnapshot = send(
+                    base,
+                    Method::POST,
+                    "/browser/bookmarks/remove",
+                    &BrowserRemoveBookmarkRequest {
+                        id: id.clone(),
+                        url: url.clone(),
+                        folder_id: None,
+                    },
+                )?;
+                Ok(vec![Action::BrowserBookmarksUpdated(snapshot)])
+            }
+            Effect::BrowserBookmarksDeleteAll => {
+                let snapshot: BrowserBookmarksSnapshot = send(
+                    base,
+                    Method::POST,
+                    "/browser/bookmarks/delete-all",
+                    &serde_json::json!({}),
+                )?;
+                Ok(vec![Action::BrowserBookmarksUpdated(snapshot)])
+            }
+            Effect::BrowserFolderCreate {
+                name,
+                parent_id,
+                parent_type,
+            } => {
+                let snapshot: BrowserBookmarksSnapshot = send(
+                    base,
+                    Method::POST,
+                    "/browser/folders/create",
+                    &BrowserCreateFolderRequest {
+                        name: name.clone(),
+                        parent_id: parent_id.clone(),
+                        parent_type: parent_type.clone(),
+                    },
+                )?;
+                Ok(vec![Action::BrowserBookmarksUpdated(snapshot)])
+            }
+            Effect::BrowserFolderUpdate { id, name } => {
+                let snapshot: BrowserBookmarksSnapshot = send(
+                    base,
+                    Method::POST,
+                    "/browser/folders/update",
+                    &BrowserUpdateFolderRequest {
+                        id: id.clone(),
+                        name: name.clone(),
+                    },
+                )?;
+                Ok(vec![Action::BrowserBookmarksUpdated(snapshot)])
+            }
+            Effect::BrowserFolderDelete(id) => {
+                let snapshot: BrowserBookmarksSnapshot = send(
+                    base,
+                    Method::POST,
+                    "/browser/folders/delete",
+                    &BrowserDeleteFolderRequest { id: id.clone() },
+                )?;
+                Ok(vec![Action::BrowserBookmarksUpdated(snapshot)])
+            }
+            Effect::BrowserHistoryRecord { url, title } => {
+                let response: BrowserHistoryResponse = send(
+                    base,
+                    Method::POST,
+                    "/browser/history/record",
+                    &BrowserHistoryRecordRequest {
+                        url: url.clone(),
+                        title: title.clone(),
+                    },
+                )?;
+                Ok(vec![Action::BrowserHistoryUpdated(response)])
+            }
+            Effect::BrowserHistoryDelete(id) => {
+                let response: BrowserHistoryResponse = send(
+                    base,
+                    Method::POST,
+                    "/browser/history/delete",
+                    &BrowserHistoryDeleteRequest {
+                        id: Some(id.clone()),
+                        level: None,
+                        key: None,
+                    },
+                )?;
+                Ok(vec![Action::BrowserHistoryUpdated(response)])
+            }
+            Effect::BrowserHistoryDeleteLevel { level, key } => {
+                let response: BrowserHistoryResponse = send(
+                    base,
+                    Method::POST,
+                    "/browser/history/delete",
+                    &BrowserHistoryDeleteRequest {
+                        id: None,
+                        level: Some(level.clone()),
+                        key: Some(key.clone()),
+                    },
+                )?;
+                Ok(vec![Action::BrowserHistoryUpdated(response)])
+            }
+            Effect::BrowserHistoryClear => {
+                let response: BrowserHistoryResponse = send(
+                    base,
+                    Method::POST,
+                    "/browser/history/clear",
+                    &serde_json::json!({}),
+                )?;
+                Ok(vec![Action::BrowserHistoryUpdated(response)])
+            }
+            Effect::BrowserSearchEngineSelect(id) => {
+                let snapshot: BrowserSearchEnginesSnapshot = send(
+                    base,
+                    Method::POST,
+                    "/browser/search-engines/select",
+                    &BrowserSearchEngineSelectRequest { id: id.clone() },
+                )?;
+                Ok(vec![Action::BrowserSearchEnginesUpdated(snapshot)])
+            }
+            Effect::BrowserSearchEngineSave {
+                id,
+                name,
+                url_template,
+            } => {
+                let snapshot: BrowserSearchEnginesSnapshot = send(
+                    base,
+                    Method::POST,
+                    "/browser/search-engines/save",
+                    &BrowserSearchEngineSaveRequest {
+                        id: id.clone(),
+                        name: name.clone(),
+                        url_template: url_template.clone(),
+                    },
+                )?;
+                Ok(vec![Action::BrowserSearchEnginesUpdated(snapshot)])
+            }
+            Effect::BrowserSearchEngineDelete(id) => {
+                let snapshot: BrowserSearchEnginesSnapshot = send(
+                    base,
+                    Method::POST,
+                    "/browser/search-engines/delete",
+                    &BrowserSearchEngineDeleteRequest { id: id.clone() },
+                )?;
+                Ok(vec![Action::BrowserSearchEnginesUpdated(snapshot)])
             }
             Effect::BrowserPointerInput(input) => {
                 let _: bool = send(base, Method::POST, "/browser/pointer", input)?;

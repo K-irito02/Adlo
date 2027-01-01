@@ -110,6 +110,9 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
     {
         root = root.child(dialog);
     }
+    if let Some(dialog) = crate::features::browser::view::overlay(state, tokens, width, height) {
+        root = root.child(dialog);
+    }
     if let Some(dialog) =
         crate::features::browser::landing_view::overlay(state, tokens, width, height)
     {
@@ -205,6 +208,15 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
                 true
             } else if event.key == rune::Key::Escape && s.files.workspace_remove_confirm.is_some() {
                 dispatch(s, Action::WorkspaceRemoveCancelled);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.delete_all_confirm {
+                dispatch(s, Action::BrowserDeleteAllBookmarksCancel);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.bookmark_dialog.is_some() {
+                dispatch(s, Action::BrowserBookmarkDialogClose);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.search_engine_menu_open {
+                dispatch(s, Action::BrowserSearchEngineMenuClose);
                 true
             } else if event.key == rune::Key::Escape && s.terminal.search_open {
                 dispatch(s, Action::TerminalCloseSearch);

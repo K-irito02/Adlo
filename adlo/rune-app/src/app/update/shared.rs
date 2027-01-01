@@ -3,19 +3,21 @@
 use super::Effect;
 
 pub(super) use adlo_protocol::{
-    BrowserBackgroundFit, BrowserCreateTabRequest, BrowserFocusInput, BrowserFrameMeta,
+    BrowserAddBookmarkRequest, BrowserBackgroundFit, BrowserBookmarksSnapshot,
+    BrowserCreateTabRequest, BrowserFocusInput, BrowserFrameMeta, BrowserHistoryResponse,
     BrowserImeAction, BrowserImeInput, BrowserKeyInput, BrowserModifiers, BrowserPointerAction,
     BrowserPointerButton, BrowserPointerInput, BrowserPortDetails, BrowserPortScanResponse,
-    BrowserState, BrowserTab, BrowserWheelInput, ClipboardKind, ClipboardListResponse,
-    EnvStatusChanged, EnvStatusKind, EnvStatusResponse, EnvTask, EventEnvelope, GitSnapshot,
-    Language, PluginBuiltin, PluginStatus, PluginSummary, Preferences, PreferencesPatch,
-    ServerStatusPayload, SourceMode, SystemSnapshot, TaskStatus, TerminalEventRecord,
-    TerminalFocusRequest, TerminalGraphic, TerminalKeyAction, TerminalKeyRequest,
-    TerminalMouseAction, TerminalMouseButton, TerminalMouseGeometry, TerminalMouseRequest,
-    TerminalPasteRequest, TerminalSessionInfo, TerminalSnapshot, TerminalWin32Key, ThemeMode,
-    UiState, WizardDoneAction, WizardState, WorkspaceChangePreview, WorkspaceFileDocument,
-    WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest, WorkspaceMeta,
-    WorkspaceOutlineItem, WorkspaceSearchResponse, WorkspaceTreeResponse, WslDetectionResult,
+    BrowserSearchEnginesSnapshot, BrowserState, BrowserTab, BrowserWheelInput, ClipboardKind,
+    ClipboardListResponse, EnvStatusChanged, EnvStatusKind, EnvStatusResponse, EnvTask,
+    EventEnvelope, GitSnapshot, Language, PluginBuiltin, PluginStatus, PluginSummary, Preferences,
+    PreferencesPatch, ServerStatusPayload, SourceMode, SystemSnapshot, TaskStatus,
+    TerminalEventRecord, TerminalFocusRequest, TerminalGraphic, TerminalKeyAction,
+    TerminalKeyRequest, TerminalMouseAction, TerminalMouseButton, TerminalMouseGeometry,
+    TerminalMouseRequest, TerminalPasteRequest, TerminalSessionInfo, TerminalSnapshot,
+    TerminalWin32Key, ThemeMode, UiState, WizardDoneAction, WizardState, WorkspaceChangePreview,
+    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
+    WorkspaceMeta, WorkspaceOutlineItem, WorkspaceSearchResponse, WorkspaceTreeResponse,
+    WslDetectionResult,
 };
 pub(super) use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,6 +25,7 @@ pub(super) use crate::app::state::{
     AppState, BootstrapData, CenterTab, CenterTabKind, ConnectionState, DEP_ORDER, HealthInfo,
     SettingsGroup, ShellSnapshot, ShellState, ToastKind, ToolId, WizardRunState,
 };
+pub(super) use crate::features::browser::{BrowserNavMode, BrowserOpenMode, BrowserSearchScope};
 pub(super) use crate::features::changes::{ChangeState, ChangesMode, DiffLayout, GitAction};
 pub(super) use crate::features::files::{
     FileEditor, FileOpKind, FilesNavigatorMode, FilesSearchMode, WorkspaceMutation,

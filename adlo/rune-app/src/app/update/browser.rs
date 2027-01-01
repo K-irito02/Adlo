@@ -7,8 +7,15 @@ use super::*;
 
 use crate::features::browser::landing::{self, PortDetailsPending, PortRenameState};
 use crate::features::browser::{
-    BROWSER_HOST_CENTER, BROWSER_HOST_PANEL, BROWSER_RESIZE_EPSILON, BrowserFrame,
-    BrowserFramePending, BrowserHostLayout, BrowserTestTrace,
+    BROWSER_HOST_CENTER, BROWSER_HOST_PANEL, BROWSER_RESIZE_EPSILON, BrowserBookmarkDialogState,
+    BrowserFolderCreateState, BrowserFolderRenameState, BrowserFrame, BrowserFramePending,
+    BrowserHostLayout, BrowserOpenMode, BrowserSearchEngineFormState, BrowserTestTrace,
+    display_title, is_new_tab_url,
+};
+use adlo_protocol::{
+    BrowserAddBookmarkRequest, build_search_url, extract_search_query_from_url,
+    is_history_candidate, is_placeholder_title, resolve_address_query,
+    validate_search_engine_template,
 };
 
 fn page_input_allowed(state: &AppState, tab_id: &str) -> bool {
@@ -541,6 +548,9 @@ pub(super) fn on_panel_browser_visible(state: &mut AppState) -> Vec<Effect> {
     {
         effects.extend(begin_browser_create(state, None, None, BROWSER_HOST_PANEL));
     }
+    if !state.browser.library_loaded && !state.browser.library_loading {
+        effects.extend(request_library_effect(state));
+    }
     effects.extend(maybe_resize_for_host(state, BROWSER_HOST_PANEL));
     effects.extend(maybe_request_port_scan(state));
     effects
@@ -562,6 +572,9 @@ pub(super) fn on_center_browser_visible(state: &mut AppState) -> Vec<Effect> {
         if state.browser.connected {
             effects.push(Effect::BrowserFocus { tab_id });
         }
+    }
+    if !state.browser.library_loaded && !state.browser.library_loading {
+        effects.extend(request_library_effect(state));
     }
     effects.extend(maybe_resize_for_host(state, BROWSER_HOST_CENTER));
     effects.extend(maybe_request_port_scan(state));
@@ -593,6 +606,100 @@ fn active_center_browser_id(state: &AppState) -> Option<String> {
         .map(|tab| tab.id.clone())
 }
 
+fn request_library_effect(state: &mut AppState) -> Vec<Effect> {
+    if state.base_url.is_none() {
+        state.browser.library_loading = false;
+        state.browser.library_loaded = true;
+        if state.browser.library_error.is_none() {
+            state.browser.library_error =
+                Some(i18n::t(state.language, "browser.offline").to_string());
+        }
+        return Vec::new();
+    }
+    if state.browser.library_loading {
+        return Vec::new();
+    }
+    state.browser.library_loading = true;
+    state.browser.library_error = None;
+    let generation = state.browser.next_library_generation();
+    vec![Effect::BrowserFetchLibrary { generation }]
+}
+
+fn library_mutation_effect(state: &mut AppState, effect: Effect) -> Vec<Effect> {
+    if state.base_url.is_none() {
+        state.browser.library_error = Some(i18n::t(state.language, "browser.offline").to_string());
+        return Vec::new();
+    }
+    vec![effect]
+}
+
+fn open_url_effects(state: &mut AppState, raw: &str, mode: BrowserOpenMode) -> Vec<Effect> {
+    let url = resolve_address_query(raw, Some(&state.browser.current_engine()));
+    if url.is_empty() {
+        return Vec::new();
+    }
+    if state.base_url.is_none() {
+        state.browser.error = Some(i18n::t(state.language, "browser.offline").to_string());
+        return Vec::new();
+    }
+    match mode {
+        BrowserOpenMode::Current => {
+            if let Some(tab_id) = focused_tab_id(state) {
+                state.browser.error = None;
+                state.browser.address_synced_url = url.clone();
+                vec![Effect::BrowserNavigate { tab_id, url }]
+            } else {
+                let (host, center_id) = match active_center_browser_id(state) {
+                    Some(center_id) => (BROWSER_HOST_CENTER, Some(center_id)),
+                    None => (BROWSER_HOST_PANEL, None),
+                };
+                begin_browser_create(state, Some(url), center_id, host)
+            }
+        }
+        BrowserOpenMode::NewTab => begin_browser_create(state, Some(url), None, BROWSER_HOST_PANEL),
+        BrowserOpenMode::Center => {
+            let active_center = state
+                .shell
+                .active_center_tab()
+                .filter(|tab| tab.kind == CenterTabKind::Browser)
+                .cloned();
+            if let Some(center) = active_center {
+                if let Some(tab_id) = center
+                    .ref_id
+                    .clone()
+                    .filter(|id| state.browser.tab(id).is_some())
+                {
+                    state.browser.error = None;
+                    state.browser.address_synced_url = url.clone();
+                    return vec![Effect::BrowserNavigate { tab_id, url }];
+                }
+                return begin_browser_create(
+                    state,
+                    Some(url),
+                    Some(center.id),
+                    BROWSER_HOST_CENTER,
+                );
+            }
+            let id = format!("center-{}", state.shell.next_center_tab);
+            state.shell.next_center_tab = state.shell.next_center_tab.wrapping_add(1);
+            state.shell.center_tabs.push(CenterTab {
+                id: id.clone(),
+                kind: CenterTabKind::Browser,
+                ref_id: None,
+            });
+            state.shell.center_active_tab_id = Some(id.clone());
+            let mut effects = persist_ui(state);
+            effects.extend(begin_browser_create(
+                state,
+                Some(url),
+                Some(id),
+                BROWSER_HOST_CENTER,
+            ));
+            effects
+        }
+    }
+}
+
 /// Reduce browser actions; returns effects for the root executor.
 pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
@@ -601,6 +708,13 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.browser.apply_state(snapshot);
             sync_browser_address(state);
             let mut effects = Vec::new();
+            if state.browser.connected
+                && state.base_url.is_some()
+                && !state.browser.library_loaded
+                && !state.browser.library_loading
+            {
+                effects.extend(request_library_effect(state));
+            }
             if state.browser.connected && state.screen == crate::app::state::Screen::Shell {
                 if state.shell.active_tool == ToolId::Browser {
                     effects.extend(maybe_resize_for_host(state, BROWSER_HOST_PANEL));
@@ -650,6 +764,7 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.browser.creating = false;
             state.browser.error = None;
             let tab_id = tab.id.clone();
+            let history_tab = tab.clone();
             state.browser.upsert_tab(tab);
             state.browser.active_tab_id = Some(tab_id.clone());
             let mut effects = Vec::new();
@@ -680,6 +795,12 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                 return effects;
             }
             sync_browser_address(state);
+            if state.base_url.is_some() && is_history_candidate(&history_tab.url) {
+                effects.push(Effect::BrowserHistoryRecord {
+                    url: history_tab.url.clone(),
+                    title: history_tab.title.clone(),
+                });
+            }
             effects.extend(maybe_resize_for_host(state, BROWSER_HOST_PANEL));
             if active_center_browser_id(state).is_some() {
                 effects.extend(maybe_resize_for_host(state, BROWSER_HOST_CENTER));
@@ -724,10 +845,11 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             Vec::new()
         }
         Action::BrowserNavigate { tab_id, url } => {
-            let url = url.trim().to_string();
-            if url.is_empty() {
+            let raw = url.trim();
+            if raw.is_empty() {
                 return Vec::new();
             }
+            let url = resolve_address_query(raw, Some(&state.browser.current_engine()));
             if state.base_url.is_none() {
                 return set_offline(state);
             }
@@ -805,12 +927,27 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
         }
         Action::BrowserTabUpdated(tab) => {
+            let previous = state.browser.tab(&tab.id).cloned();
+            let url_changed = previous.as_ref().is_none_or(|old| old.url != tab.url);
+            let title_changed = previous.as_ref().is_none_or(|old| old.title != tab.title);
+            let history_url = tab.url.clone();
+            let history_title = tab.title.clone();
+            let record_history = state.base_url.is_some()
+                && is_history_candidate(&history_url)
+                && (url_changed
+                    || (title_changed && !is_placeholder_title(&history_title, &history_url)));
             state.browser.apply_tab_updated(tab);
             if state.browser.connected {
                 state.browser.error = None;
             }
             sync_browser_address(state);
             let mut effects = Vec::new();
+            if record_history {
+                effects.push(Effect::BrowserHistoryRecord {
+                    url: history_url,
+                    title: history_title,
+                });
+            }
             if state.browser.connected && state.screen == crate::app::state::Screen::Shell {
                 if state.shell.active_tool == ToolId::Browser {
                     effects.extend(maybe_resize_for_host(state, BROWSER_HOST_PANEL));
@@ -965,6 +1102,509 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                 .layouts
                 .insert(host.clone(), BrowserHostLayout { rect, scale });
             maybe_resize_for_host(state, &host)
+        }
+        Action::BrowserFetchLibrary { .. } => request_library_effect(state),
+        Action::BrowserLibraryLoaded {
+            bookmarks,
+            history,
+            search_engines,
+            generation,
+        } => {
+            if generation != state.browser.library_generation {
+                return Vec::new();
+            }
+            state.browser.library_loading = false;
+            state.browser.library_loaded = true;
+            state.browser.library_error = None;
+            state.browser.apply_bookmarks(bookmarks);
+            state.browser.apply_history(history);
+            state.browser.apply_search_engines(search_engines);
+            if let Some(url) = state.browser.bookmark_open_after.take() {
+                return open_url_effects(state, &url, BrowserOpenMode::NewTab);
+            }
+            Vec::new()
+        }
+        Action::BrowserLibraryFailed {
+            message,
+            generation,
+        } => {
+            if generation != state.browser.library_generation {
+                return Vec::new();
+            }
+            state.browser.library_loading = false;
+            state.browser.library_loaded = true;
+            state.browser.library_error = Some(message);
+            Vec::new()
+        }
+        Action::BrowserLibraryActionFailed(message) => {
+            state.browser.library_error = Some(message);
+            Vec::new()
+        }
+        Action::BrowserBookmarksUpdated(snapshot) => {
+            state.browser.apply_bookmarks(snapshot);
+            if let Some(url) = state.browser.bookmark_open_after.take() {
+                return open_url_effects(state, &url, BrowserOpenMode::NewTab);
+            }
+            Vec::new()
+        }
+        Action::BrowserBookmarksAdd(request) => {
+            library_mutation_effect(state, Effect::BrowserBookmarksAdd(request))
+        }
+        Action::BrowserBookmarkToggle { url, title } => {
+            library_mutation_effect(state, Effect::BrowserBookmarkToggle { url, title })
+        }
+        Action::BrowserBookmarkRemoveUrl(url) => {
+            library_mutation_effect(state, Effect::BrowserBookmarkRemoveUrl(url))
+        }
+        Action::BrowserBookmarkUpdate { id, url, title } => {
+            library_mutation_effect(state, Effect::BrowserBookmarkUpdate { id, url, title })
+        }
+        Action::BrowserBookmarkRemove { id, url } => {
+            library_mutation_effect(state, Effect::BrowserBookmarkRemove { id, url })
+        }
+        Action::BrowserBookmarksDeleteAll => {
+            library_mutation_effect(state, Effect::BrowserBookmarksDeleteAll)
+        }
+        Action::BrowserFolderCreate {
+            name,
+            parent_id,
+            parent_type,
+        } => library_mutation_effect(
+            state,
+            Effect::BrowserFolderCreate {
+                name,
+                parent_id,
+                parent_type,
+            },
+        ),
+        Action::BrowserFolderRenameStart(id) => {
+            let Some(name) = state.browser.folder(&id).map(|folder| folder.name.clone()) else {
+                return Vec::new();
+            };
+            state.browser.folder_rename = Some(BrowserFolderRenameState {
+                id,
+                name: rune::TextEdit::new(name),
+            });
+            Vec::new()
+        }
+        Action::BrowserFolderRenameSubmit => {
+            let Some(rename) = state.browser.folder_rename.take() else {
+                return Vec::new();
+            };
+            let name = rename.name.text.trim().to_string();
+            if name.is_empty() {
+                state.browser.library_error =
+                    Some(i18n::t(state.language, "browser.folderNameRequired").to_string());
+                return Vec::new();
+            }
+            library_mutation_effect(
+                state,
+                Effect::BrowserFolderUpdate {
+                    id: rename.id,
+                    name,
+                },
+            )
+        }
+        Action::BrowserFolderRenameCancel => {
+            state.browser.folder_rename = None;
+            Vec::new()
+        }
+        Action::BrowserFolderDelete(id) => {
+            if state
+                .browser
+                .folder_rename
+                .as_ref()
+                .is_some_and(|rename| rename.id == id)
+            {
+                state.browser.folder_rename = None;
+            }
+            if state.shell.browser_selected_folder_id.as_deref() == Some(id.as_str()) {
+                state.shell.browser_selected_folder_id = None;
+            }
+            library_mutation_effect(state, Effect::BrowserFolderDelete(id))
+        }
+        Action::BrowserNewFolderStart { parent_id } => {
+            state.browser.folder_create = Some(BrowserFolderCreateState {
+                parent_id,
+                name: rune::TextEdit::new(""),
+            });
+            Vec::new()
+        }
+        Action::BrowserNewFolderSubmit => {
+            let Some(create) = state.browser.folder_create.take() else {
+                return Vec::new();
+            };
+            let name = create.name.text.trim().to_string();
+            if name.is_empty() {
+                state.browser.folder_create = Some(create);
+                state.browser.library_error =
+                    Some(i18n::t(state.language, "browser.folderNameRequired").to_string());
+                return Vec::new();
+            }
+            let parent_type = create.parent_id.as_ref().map(|_| "folder".to_string());
+            library_mutation_effect(
+                state,
+                Effect::BrowserFolderCreate {
+                    name,
+                    parent_id: create.parent_id,
+                    parent_type,
+                },
+            )
+        }
+        Action::BrowserNewFolderCancel => {
+            state.browser.folder_create = None;
+            Vec::new()
+        }
+        Action::BrowserHistoryUpdated(response) => {
+            state.browser.apply_history(response);
+            Vec::new()
+        }
+        Action::BrowserHistoryRecord { url, title } => {
+            if state.base_url.is_none() || !is_history_candidate(&url) {
+                return Vec::new();
+            }
+            vec![Effect::BrowserHistoryRecord { url, title }]
+        }
+        Action::BrowserHistoryDelete(id) => {
+            library_mutation_effect(state, Effect::BrowserHistoryDelete(id))
+        }
+        Action::BrowserHistoryDeleteLevel { level, key } => {
+            library_mutation_effect(state, Effect::BrowserHistoryDeleteLevel { level, key })
+        }
+        Action::BrowserHistoryClear => library_mutation_effect(state, Effect::BrowserHistoryClear),
+        Action::BrowserSearchEnginesUpdated(snapshot) => {
+            state.browser.apply_search_engines(snapshot);
+            let had_form = state.browser.search_engine_form.take().is_some();
+            state.browser.search_engine_error = None;
+            if had_form {
+                state.browser.search_engine_menu_open = false;
+            }
+            Vec::new()
+        }
+        Action::BrowserSelectSearchEngine(id) => {
+            let engines = if state.browser.search_engines.is_empty() {
+                adlo_protocol::builtin_search_engines()
+            } else {
+                state.browser.search_engines.clone()
+            };
+            let Some(engine) = engines.iter().find(|engine| engine.id == id).cloned() else {
+                return Vec::new();
+            };
+            state.browser.default_search_engine_id = id.clone();
+            for entry in &mut state.browser.search_engines {
+                entry.is_default = entry.id == id;
+            }
+            state.browser.search_engine_menu_open = false;
+            state.browser.search_engine_form = None;
+            state.browser.search_engine_error = None;
+            if state.base_url.is_none() {
+                return Vec::new();
+            }
+            let mut effects = vec![Effect::BrowserSearchEngineSelect(id)];
+            if let Some(tab_id) = focused_tab_id(state)
+                && let Some(tab) = state.browser.tab(&tab_id).cloned()
+            {
+                let query = extract_search_query_from_url(&tab.url, &engines);
+                if !query.is_empty() {
+                    let next = build_search_url(&engine, &query);
+                    if next != tab.url {
+                        state.browser.address_synced_url = next.clone();
+                        effects.push(Effect::BrowserNavigate { tab_id, url: next });
+                    }
+                }
+            }
+            effects
+        }
+        Action::BrowserSearchEngineMenuToggle => {
+            state.browser.search_engine_menu_open = !state.browser.search_engine_menu_open;
+            if !state.browser.search_engine_menu_open {
+                state.browser.search_engine_form = None;
+                state.browser.search_engine_error = None;
+            }
+            Vec::new()
+        }
+        Action::BrowserSearchEngineMenuClose => {
+            state.browser.search_engine_menu_open = false;
+            state.browser.search_engine_form = None;
+            state.browser.search_engine_error = None;
+            Vec::new()
+        }
+        Action::BrowserSearchEngineAddStart => {
+            state.browser.search_engine_menu_open = true;
+            state.browser.search_engine_form = Some(BrowserSearchEngineFormState {
+                editing_id: None,
+                name: rune::TextEdit::new(""),
+                url_template: rune::TextEdit::new(""),
+                error: None,
+            });
+            state.browser.search_engine_error = None;
+            Vec::new()
+        }
+        Action::BrowserSearchEngineEditStart(id) => {
+            let Some(engine) = state
+                .browser
+                .search_engines
+                .iter()
+                .find(|engine| engine.id == id)
+                .cloned()
+            else {
+                return Vec::new();
+            };
+            state.browser.search_engine_menu_open = true;
+            state.browser.search_engine_form = Some(BrowserSearchEngineFormState {
+                editing_id: Some(id),
+                name: rune::TextEdit::new(engine.name),
+                url_template: rune::TextEdit::new(engine.url_template),
+                error: None,
+            });
+            state.browser.search_engine_error = None;
+            Vec::new()
+        }
+        Action::BrowserSearchEngineFormCancel => {
+            state.browser.search_engine_form = None;
+            state.browser.search_engine_error = None;
+            Vec::new()
+        }
+        Action::BrowserSearchEngineFormSave => {
+            let Some(mut form) = state.browser.search_engine_form.take() else {
+                return Vec::new();
+            };
+            let name = form.name.text.trim().to_string();
+            let template = form.url_template.text.trim().to_string();
+            if let Err(error) = validate_search_engine_template(&template) {
+                form.error = Some(error);
+                state.browser.search_engine_form = Some(form);
+                return Vec::new();
+            }
+            state.browser.search_engine_error = None;
+            library_mutation_effect(
+                state,
+                Effect::BrowserSearchEngineSave {
+                    id: form.editing_id,
+                    name,
+                    url_template: template,
+                },
+            )
+        }
+        Action::BrowserSearchEngineDelete(id) => {
+            if state
+                .browser
+                .search_engine_form
+                .as_ref()
+                .and_then(|form| form.editing_id.as_deref())
+                == Some(id.as_str())
+            {
+                state.browser.search_engine_form = None;
+            }
+            library_mutation_effect(state, Effect::BrowserSearchEngineDelete(id))
+        }
+        Action::BrowserNavigatorToggle => {
+            state.shell.browser_navigator_collapsed = !state.shell.browser_navigator_collapsed;
+            persist_ui(state)
+        }
+        Action::BrowserNavigatorModeSelected(mode) => {
+            state.shell.browser_navigator_mode = mode;
+            persist_ui(state)
+        }
+        Action::BrowserNavScopeSelected(scope) => {
+            state.browser.nav_scope = scope;
+            Vec::new()
+        }
+        Action::BrowserNavFolderToggle(id) => {
+            let current = state.browser.nav_expanded.get(&id).copied().unwrap_or(true);
+            state.browser.nav_expanded.insert(id, !current);
+            Vec::new()
+        }
+        Action::BrowserNavFolderSelect(id) => {
+            state.shell.browser_selected_folder_id = id;
+            persist_ui(state)
+        }
+        Action::BrowserNavExpandAll => {
+            let ids: Vec<String> = state
+                .browser
+                .folders
+                .iter()
+                .map(|folder| folder.id.clone())
+                .collect();
+            for id in ids {
+                state.browser.nav_expanded.insert(id, true);
+            }
+            Vec::new()
+        }
+        Action::BrowserNavCollapseAll => {
+            let ids: Vec<String> = state
+                .browser
+                .folders
+                .iter()
+                .map(|folder| folder.id.clone())
+                .collect();
+            for id in ids {
+                state.browser.nav_expanded.insert(id, false);
+            }
+            Vec::new()
+        }
+        Action::BrowserOpenUrl { url, mode } => open_url_effects(state, &url, mode),
+        Action::BrowserCloseOthers { keep_tab_id } => {
+            let keep = keep_tab_id
+                .filter(|id| state.browser.tab(id).is_some())
+                .or_else(|| focused_tab_id(state))
+                .or_else(|| state.browser.active_tab_id.clone());
+            let ids: Vec<String> = state
+                .browser
+                .tabs
+                .iter()
+                .filter(|tab| Some(tab.id.as_str()) != keep.as_deref())
+                .map(|tab| tab.id.clone())
+                .collect();
+            let mut effects = Vec::new();
+            let mut center_changed = false;
+            for id in ids {
+                let (mut close_effects, changed) = close_browser_tab(state, &id);
+                effects.append(&mut close_effects);
+                center_changed |= changed;
+            }
+            if center_changed {
+                effects.extend(persist_ui(state));
+            }
+            effects
+        }
+        Action::BrowserCloseAll => {
+            let ids: Vec<String> = state
+                .browser
+                .tabs
+                .iter()
+                .map(|tab| tab.id.clone())
+                .collect();
+            let mut effects = Vec::new();
+            let mut center_changed = false;
+            for id in ids {
+                let (mut close_effects, changed) = close_browser_tab(state, &id);
+                effects.append(&mut close_effects);
+                center_changed |= changed;
+            }
+            if center_changed {
+                effects.extend(persist_ui(state));
+            }
+            effects
+        }
+        Action::BrowserBookmarkDialogOpen => {
+            let Some(tab_id) = focused_tab_id(state) else {
+                return Vec::new();
+            };
+            let Some(tab) = state.browser.tab(&tab_id).cloned() else {
+                return Vec::new();
+            };
+            if is_new_tab_url(&tab.url) {
+                return Vec::new();
+            }
+            let title = display_title(&tab.title, &tab.url);
+            let selected = state
+                .shell
+                .browser_selected_folder_id
+                .clone()
+                .filter(|id| state.browser.folder(id).is_some());
+            state.browser.bookmark_dialog = Some(BrowserBookmarkDialogState {
+                url: tab.url,
+                title: title.clone(),
+                title_input: rune::TextEdit::new(title),
+                selected_folder_id: selected,
+                creating_folder: false,
+                new_folder_name: rune::TextEdit::new(""),
+            });
+            state.browser.search_engine_menu_open = false;
+            Vec::new()
+        }
+        Action::BrowserBookmarkDialogClose => {
+            state.browser.bookmark_dialog = None;
+            Vec::new()
+        }
+        Action::BrowserBookmarkDialogSelectFolder(id) => {
+            let valid = id.clone().filter(|id| state.browser.folder(id).is_some());
+            if let Some(dialog) = state.browser.bookmark_dialog.as_mut() {
+                dialog.selected_folder_id = valid.clone();
+                dialog.creating_folder = false;
+            }
+            state.shell.browser_selected_folder_id = valid;
+            Vec::new()
+        }
+        Action::BrowserBookmarkDialogNewFolderToggle => {
+            if let Some(dialog) = state.browser.bookmark_dialog.as_mut() {
+                dialog.creating_folder = !dialog.creating_folder;
+                if dialog.creating_folder {
+                    dialog.new_folder_name = rune::TextEdit::new("");
+                    dialog.selected_folder_id = None;
+                }
+            }
+            Vec::new()
+        }
+        Action::BrowserBookmarkDialogSubmit { open_after } => {
+            let Some(dialog) = state.browser.bookmark_dialog.take() else {
+                return Vec::new();
+            };
+            if state.base_url.is_none() {
+                state.browser.bookmark_dialog = Some(dialog);
+                state.browser.library_error =
+                    Some(i18n::t(state.language, "browser.offline").to_string());
+                return Vec::new();
+            }
+            let title = dialog.title_input.text.trim().to_string();
+            let title = if title.is_empty() {
+                dialog.title.clone()
+            } else {
+                title
+            };
+            let new_folder = if dialog.creating_folder {
+                let name = dialog.new_folder_name.text.trim().to_string();
+                if name.is_empty() {
+                    state.browser.bookmark_dialog = Some(dialog);
+                    state.browser.library_error =
+                        Some(i18n::t(state.language, "browser.folderNameRequired").to_string());
+                    return Vec::new();
+                }
+                Some(name)
+            } else {
+                None
+            };
+            let folder_id = if new_folder.is_none() {
+                dialog.selected_folder_id.clone()
+            } else {
+                None
+            };
+            let source_tab_id = focused_tab_id(state).filter(|id| {
+                state
+                    .browser
+                    .tab(id)
+                    .is_some_and(|tab| tab.url == dialog.url)
+            });
+            state.browser.bookmark_open_after = if open_after {
+                Some(dialog.url.clone())
+            } else {
+                None
+            };
+            library_mutation_effect(
+                state,
+                Effect::BrowserBookmarksAdd(BrowserAddBookmarkRequest {
+                    url: dialog.url,
+                    title,
+                    folder_id,
+                    workspace_id: None,
+                    new_folder_name: new_folder,
+                    source_tab_id,
+                    icon_uri: None,
+                }),
+            )
+        }
+        Action::BrowserDeleteAllBookmarksRequest => {
+            state.browser.delete_all_confirm = true;
+            Vec::new()
+        }
+        Action::BrowserDeleteAllBookmarksCancel => {
+            state.browser.delete_all_confirm = false;
+            Vec::new()
+        }
+        Action::BrowserDeleteAllBookmarksConfirm => {
+            state.browser.delete_all_confirm = false;
+            library_mutation_effect(state, Effect::BrowserBookmarksDeleteAll)
         }
         Action::BrowserPointerInput(input) => {
             if state.browser.tab(&input.tab_id).is_none() {
