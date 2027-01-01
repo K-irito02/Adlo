@@ -89,6 +89,183 @@ impl Language {
     }
 }
 
+/// Preferred UI language with a system-following default.
+///
+/// The preference stores what the user picked; `resolve` turns `system` into
+/// the concrete UI language using the OS locale (zh* -> ZhCn, everything else
+/// -> EnUs, matching the legacy `resolveLanguage`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LanguagePreference {
+    #[default]
+    #[serde(rename = "system")]
+    System,
+    #[serde(rename = "zh-CN")]
+    ZhCn,
+    #[serde(rename = "en-US")]
+    EnUs,
+}
+
+impl LanguagePreference {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::ZhCn => "zh-CN",
+            Self::EnUs => "en-US",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "system" => Some(Self::System),
+            "zh-cn" | "zh_cn" | "zh" => Some(Self::ZhCn),
+            "en-us" | "en_us" | "en" => Some(Self::EnUs),
+            _ => None,
+        }
+    }
+
+    pub fn resolve(self, system: Language) -> Language {
+        match self {
+            Self::System => system,
+            Self::ZhCn => Language::ZhCn,
+            Self::EnUs => Language::EnUs,
+        }
+    }
+}
+
+impl From<Language> for LanguagePreference {
+    fn from(value: Language) -> Self {
+        match value {
+            Language::ZhCn => Self::ZhCn,
+            Language::EnUs => Self::EnUs,
+        }
+    }
+}
+
+/// Application log verbosity preference.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    Error,
+    Warn,
+    #[default]
+    Info,
+    Debug,
+    Trace,
+}
+
+impl LogLevel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warn => "warn",
+            Self::Info => "info",
+            Self::Debug => "debug",
+            Self::Trace => "trace",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "error" => Some(Self::Error),
+            "warn" | "warning" => Some(Self::Warn),
+            "info" => Some(Self::Info),
+            "debug" => Some(Self::Debug),
+            "trace" => Some(Self::Trace),
+            _ => None,
+        }
+    }
+}
+
+/// Log file write mode preference (persisted; unsupported runtime modes are
+/// recorded truthfully by the shell rather than faked).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogMode {
+    #[default]
+    Overwrite,
+    Append,
+    Multi,
+}
+
+impl LogMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Overwrite => "overwrite",
+            Self::Append => "append",
+            Self::Multi => "multi",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "overwrite" => Some(Self::Overwrite),
+            "append" => Some(Self::Append),
+            "multi" => Some(Self::Multi),
+            _ => None,
+        }
+    }
+}
+
+/// How internal links open when followed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkOpenMethod {
+    #[default]
+    Middle,
+    Panel,
+}
+
+impl LinkOpenMethod {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Middle => "middle",
+            Self::Panel => "panel",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "middle" => Some(Self::Middle),
+            "panel" => Some(Self::Panel),
+            _ => None,
+        }
+    }
+}
+
+/// Persisted font family placeholders. Empty means "use the built-in default".
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FontPreferences {
+    #[serde(default)]
+    pub ui_font: String,
+    #[serde(default)]
+    pub code_font: String,
+    #[serde(default)]
+    pub terminal_font: String,
+}
+
+pub const DEFAULT_MAX_CONCURRENT_WORKSPACES: u32 = 6;
+pub const MIN_CONCURRENT_WORKSPACES: u32 = 1;
+pub const MAX_CONCURRENT_WORKSPACES: u32 = 20;
+pub const DEFAULT_BROWSER_INACTIVE_TAB_SUSPEND_MS: u64 = 900_000;
+
+fn default_env_sources() -> BTreeMap<String, SourceMode> {
+    ENV_DEP_KEYS
+        .iter()
+        .map(|key| ((*key).to_string(), SourceMode::Auto))
+        .collect()
+}
+
+fn default_max_concurrent_workspaces() -> u32 {
+    DEFAULT_MAX_CONCURRENT_WORKSPACES
+}
+
+fn default_browser_inactive_tab_suspend_ms() -> u64 {
+    DEFAULT_BROWSER_INACTIVE_TAB_SUSPEND_MS
+}
+
 /// Environment source selection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -129,39 +306,129 @@ impl SourceMode {
 }
 
 /// Persisted user preferences returned by `/api/v1/preferences`.
+///
+/// Every field carries a serde default so preference files written by older
+/// builds load without migration. New settings fields follow the legacy
+/// camelCase wire names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preferences {
+    #[serde(default)]
     pub theme_mode: ThemeMode,
-    pub language: Language,
+    #[serde(default)]
+    pub language: LanguagePreference,
     /// One selection per environment dependency; defaults to `auto` for all six.
+    #[serde(default = "default_env_sources")]
     pub env_sources: BTreeMap<String, SourceMode>,
+    #[serde(default)]
+    pub log_level: LogLevel,
+    #[serde(default)]
+    pub terminal_log_mode: LogMode,
+    #[serde(default)]
+    pub debug_log_mode: LogMode,
+    /// User keybind overrides keyed by command id; missing commands use their
+    /// catalog default.
+    #[serde(default)]
+    pub keybinds: BTreeMap<String, String>,
+    #[serde(default)]
+    pub fonts: FontPreferences,
+    #[serde(default = "default_max_concurrent_workspaces")]
+    pub max_concurrent_workspaces: u32,
+    #[serde(default)]
+    pub workspace_priority_ids: Vec<String>,
+    #[serde(default)]
+    pub workspace_deferred_ids: Vec<String>,
+    #[serde(default)]
+    pub workspace_natural_order: Vec<String>,
+    #[serde(default)]
+    pub link_open_method: LinkOpenMethod,
+    #[serde(default)]
+    pub agent_link_intercept: bool,
+    #[serde(default = "default_browser_inactive_tab_suspend_ms")]
+    pub browser_inactive_tab_suspend_ms: u64,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
         Self {
             theme_mode: ThemeMode::System,
-            language: Language::ZhCn,
-            env_sources: ENV_DEP_KEYS
-                .iter()
-                .map(|key| ((*key).to_string(), SourceMode::Auto))
-                .collect(),
+            language: LanguagePreference::System,
+            env_sources: default_env_sources(),
+            log_level: LogLevel::Info,
+            terminal_log_mode: LogMode::Overwrite,
+            debug_log_mode: LogMode::Overwrite,
+            keybinds: BTreeMap::new(),
+            fonts: FontPreferences::default(),
+            max_concurrent_workspaces: DEFAULT_MAX_CONCURRENT_WORKSPACES,
+            workspace_priority_ids: Vec::new(),
+            workspace_deferred_ids: Vec::new(),
+            workspace_natural_order: Vec::new(),
+            link_open_method: LinkOpenMethod::Middle,
+            agent_link_intercept: false,
+            browser_inactive_tab_suspend_ms: DEFAULT_BROWSER_INACTIVE_TAB_SUSPEND_MS,
         }
     }
 }
 
-/// Partial preference update. `reset = true` restores all defaults and ignores
-/// the other fields; an empty body is an invalid request at the route.
+/// Partial preference update. `reset = true` restores all factory defaults and
+/// ignores the other fields; an empty body is an invalid request at the route.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreferencesPatch {
     #[serde(default)]
     pub theme_mode: Option<ThemeMode>,
     #[serde(default)]
-    pub language: Option<Language>,
+    pub language: Option<LanguagePreference>,
+    #[serde(default)]
+    pub env_sources: Option<BTreeMap<String, SourceMode>>,
+    #[serde(default)]
+    pub log_level: Option<LogLevel>,
+    #[serde(default)]
+    pub terminal_log_mode: Option<LogMode>,
+    #[serde(default)]
+    pub debug_log_mode: Option<LogMode>,
+    #[serde(default)]
+    pub keybinds: Option<BTreeMap<String, String>>,
+    #[serde(default)]
+    pub fonts: Option<FontPreferences>,
+    #[serde(default)]
+    pub max_concurrent_workspaces: Option<u32>,
+    #[serde(default)]
+    pub workspace_priority_ids: Option<Vec<String>>,
+    #[serde(default)]
+    pub workspace_deferred_ids: Option<Vec<String>>,
+    #[serde(default)]
+    pub workspace_natural_order: Option<Vec<String>>,
+    #[serde(default)]
+    pub link_open_method: Option<LinkOpenMethod>,
+    #[serde(default)]
+    pub agent_link_intercept: Option<bool>,
+    #[serde(default)]
+    pub browser_inactive_tab_suspend_ms: Option<u64>,
     #[serde(default)]
     pub reset: Option<bool>,
+}
+
+impl PreferencesPatch {
+    /// True when the patch carries no update field and is not a reset.
+    pub fn is_empty(&self) -> bool {
+        self.reset != Some(true)
+            && self.theme_mode.is_none()
+            && self.language.is_none()
+            && self.env_sources.is_none()
+            && self.log_level.is_none()
+            && self.terminal_log_mode.is_none()
+            && self.debug_log_mode.is_none()
+            && self.keybinds.is_none()
+            && self.fonts.is_none()
+            && self.max_concurrent_workspaces.is_none()
+            && self.workspace_priority_ids.is_none()
+            && self.workspace_deferred_ids.is_none()
+            && self.workspace_natural_order.is_none()
+            && self.link_open_method.is_none()
+            && self.agent_link_intercept.is_none()
+            && self.browser_inactive_tab_suspend_ms.is_none()
+    }
 }
 
 /// Server-owned shell UI state. `shell` is an opaque JSON snapshot produced by
@@ -348,6 +615,31 @@ pub struct WorkspaceMeta {
     pub created_at: i64,
     pub updated_at: i64,
     pub last_opened_at: i64,
+}
+
+/// Runtime facts reported by `GET /api/v1/app/info`. Only fields this
+/// native-wasm build can answer truthfully are present; there are no Tauri or
+/// WebView version placeholders.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppRuntimeInfo {
+    pub shell: String,
+    pub os: String,
+    pub arch: String,
+    pub log_dir: String,
+}
+
+/// Application identity and runtime paths returned by `GET /api/v1/app/info`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub app_name: String,
+    pub version: String,
+    pub runtime: AppRuntimeInfo,
+    pub data_dir: String,
+    pub current_workspace: Option<WorkspaceMeta>,
+    #[serde(default)]
+    pub preferences: Preferences,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -2831,30 +3123,109 @@ mod tests {
     fn preferences_defaults_cover_exactly_the_six_dependencies() {
         let prefs = Preferences::default();
         assert_eq!(prefs.theme_mode, ThemeMode::System);
-        assert_eq!(prefs.language, Language::ZhCn);
+        assert_eq!(prefs.language, LanguagePreference::System);
         assert_eq!(prefs.env_sources.len(), 6);
         for key in ENV_DEP_KEYS {
             assert_eq!(prefs.env_sources[key], SourceMode::Auto);
         }
         let removed = ["web", "view2"].concat();
         assert!(!prefs.env_sources.contains_key(&removed));
+        assert_eq!(prefs.log_level, LogLevel::Info);
+        assert_eq!(prefs.terminal_log_mode, LogMode::Overwrite);
+        assert_eq!(prefs.debug_log_mode, LogMode::Overwrite);
+        assert_eq!(prefs.max_concurrent_workspaces, 6);
+        assert_eq!(prefs.link_open_method, LinkOpenMethod::Middle);
+        assert!(!prefs.agent_link_intercept);
+        assert_eq!(prefs.browser_inactive_tab_suspend_ms, 900_000);
+        assert!(prefs.keybinds.is_empty());
+        assert_eq!(prefs.fonts, FontPreferences::default());
+        assert_eq!(
+            LanguagePreference::System.resolve(Language::EnUs),
+            Language::EnUs
+        );
+        assert_eq!(
+            LanguagePreference::ZhCn.resolve(Language::EnUs),
+            Language::ZhCn
+        );
     }
 
     #[test]
     fn language_and_source_mode_round_trip_on_the_wire() {
         let prefs = Preferences {
             theme_mode: ThemeMode::Dark,
-            language: Language::EnUs,
+            language: LanguagePreference::EnUs,
             ..Preferences::default()
         };
         let value = serde_json::to_value(&prefs).unwrap();
         assert_eq!(value["language"], "en-US");
         assert_eq!(value["themeMode"], "dark");
         assert_eq!(value["envSources"]["cef"], "auto");
+        assert_eq!(value["logLevel"], "info");
+        assert_eq!(value["terminalLogMode"], "overwrite");
+        assert_eq!(value["maxConcurrentWorkspaces"], 6);
+        assert_eq!(value["linkOpenMethod"], "middle");
+        assert_eq!(value["fonts"]["uiFont"], "");
         assert_eq!(SourceMode::parse("custom"), Some(SourceMode::Custom));
         assert_eq!(SourceMode::parse("chocolate"), None);
         assert_eq!(Language::parse("en-US"), Some(Language::EnUs));
         assert_eq!(Language::parse("fr-FR"), None);
+        assert_eq!(
+            LanguagePreference::parse("system"),
+            Some(LanguagePreference::System)
+        );
+        assert_eq!(
+            LanguagePreference::parse("zh-CN"),
+            Some(LanguagePreference::ZhCn)
+        );
+    }
+
+    #[test]
+    fn legacy_preferences_without_new_fields_load_with_defaults() {
+        let legacy = serde_json::json!({
+            "themeMode": "light",
+            "language": "zh-CN",
+            "envSources": {"node": "system"}
+        });
+        let prefs: Preferences = serde_json::from_value(legacy).unwrap();
+        assert_eq!(prefs.theme_mode, ThemeMode::Light);
+        assert_eq!(prefs.language, LanguagePreference::ZhCn);
+        assert_eq!(prefs.env_sources["node"], SourceMode::System);
+        assert_eq!(prefs.log_level, LogLevel::Info);
+        assert_eq!(prefs.keybinds.len(), 0);
+        assert_eq!(prefs.max_concurrent_workspaces, 6);
+        assert_eq!(prefs.workspace_priority_ids.len(), 0);
+        assert!(PreferencesPatch::default().is_empty());
+        assert!(
+            !PreferencesPatch {
+                max_concurrent_workspaces: Some(8),
+                ..PreferencesPatch::default()
+            }
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn app_info_wire_shape_has_no_fake_shell_fields() {
+        let info = AppInfo {
+            app_name: "Adlo".into(),
+            version: "0.1.0".into(),
+            runtime: AppRuntimeInfo {
+                shell: "native-wasm".into(),
+                os: "windows".into(),
+                arch: "x86_64".into(),
+                log_dir: "logs".into(),
+            },
+            data_dir: "data".into(),
+            current_workspace: None,
+            preferences: Preferences::default(),
+        };
+        let value = serde_json::to_value(&info).unwrap();
+        assert_eq!(value["appName"], "Adlo");
+        assert_eq!(value["runtime"]["shell"], "native-wasm");
+        assert!(value["runtime"].get("tauriVersion").is_none());
+        assert!(value["runtime"].get("webviewVersion").is_none());
+        assert_eq!(value["dataDir"], "data");
+        assert!(value["preferences"]["logLevel"].is_string());
     }
 
     #[test]

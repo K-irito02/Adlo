@@ -8,33 +8,60 @@ use super::*;
 pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
         Action::ThemeSelected(mode) => {
+            if state.settings_ui.preferences_rollback.is_none() {
+                state.settings_ui.preferences_rollback = Some(state.preferences.clone());
+            }
             state.theme_mode = mode;
             state.preferences.theme_mode = mode;
             let patch = PreferencesPatch {
                 theme_mode: Some(mode),
                 ..PreferencesPatch::default()
             };
+            if state.base_url.is_none() {
+                state.settings_ui.preferences_rollback = None;
+            }
             preferences_patch(state, patch, false)
         }
         Action::LanguageSelected(language) => {
+            if state.settings_ui.preferences_rollback.is_none() {
+                state.settings_ui.preferences_rollback = Some(state.preferences.clone());
+            }
             state.language = language;
-            state.preferences.language = language;
+            state.preferences.language = adlo_protocol::LanguagePreference::from(language);
             let patch = PreferencesPatch {
-                language: Some(language),
+                language: Some(state.preferences.language),
                 ..PreferencesPatch::default()
             };
+            if state.base_url.is_none() {
+                state.settings_ui.preferences_rollback = None;
+            }
             preferences_patch(state, patch, false)
         }
         Action::ResetPreferences => {
+            if state.settings_ui.preferences_rollback.is_none() {
+                state.settings_ui.preferences_rollback = Some(state.preferences.clone());
+            }
             state.preferences = Preferences::default();
             state.theme_mode = ThemeMode::System;
-            state.language = Language::ZhCn;
+            state.language = state
+                .preferences
+                .language
+                .resolve(i18n::detect_system_language());
             state.environment.set_sources(&state.preferences);
+            state
+                .settings_ui
+                .sync_inputs_from_preferences(&state.preferences);
+            state.settings_ui.workspace_pending = None;
+            state.settings_ui.workspace_inflight = None;
             toast(
                 state,
                 ToastKind::Success,
-                i18n::t(state.language, "settings.general.resetDone"),
+                i18n::t(state.language, "settingsResetComplete"),
             );
+            if state.base_url.is_none() {
+                state.settings_ui.preferences_rollback = None;
+                return Vec::new();
+            }
             preferences_patch(
                 state,
                 PreferencesPatch {

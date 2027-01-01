@@ -47,6 +47,14 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.files.error = None;
             vec![Effect::WorkspaceOpen(path)]
         }
+        Action::WorkspaceAdd(path) => {
+            if state.base_url.is_none() {
+                state.files.error = Some(i18n::t(state.language, "workspace.offline").to_string());
+                return Vec::new();
+            }
+            state.files.error = None;
+            vec![Effect::WorkspaceAdd(path)]
+        }
         Action::WorkspaceRemoveRequested { id } => {
             let exists = state
                 .files

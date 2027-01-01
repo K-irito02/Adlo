@@ -340,7 +340,7 @@ async fn preferences_survive_restart_and_reset_restores_defaults() {
         .await;
         assert_eq!(status, 200);
         assert_eq!(reset["themeMode"], "system");
-        assert_eq!(reset["language"], "zh-CN");
+        assert_eq!(reset["language"], "system");
         for key in ["node", "git", "bash", "cef", "dsh", "opencode"] {
             assert_eq!(reset["envSources"][key], "auto");
         }
@@ -2925,4 +2925,175 @@ async fn browser_landing_settings_persist_in_ui_state_and_filter_invalid_entries
         assert_eq!(restored["browser"]["background"]["fit"], "repeat");
     }
     drop(client);
+}
+
+#[tokio::test]
+#[tokio::test]
+async fn app_info_reports_real_runtime_paths_and_current_workspace() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let server = spawn_server(&data, vec![]);
+    let client = Client::new();
+    let base = server.base.clone();
+
+    let (status, info) = get_json(&client, &format!("{base}/api/v1/app/info")).await;
+    assert_eq!(status, 200);
+    assert_eq!(info["appName"], "Adlo");
+    assert!(
+        info["version"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty())
+    );
+    assert_eq!(info["runtime"]["shell"], "native-wasm");
+    assert!(
+        info["runtime"]["os"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty())
+    );
+    assert!(
+        info["runtime"]["arch"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty())
+    );
+    assert!(
+        info["runtime"]["logDir"]
+            .as_str()
+            .unwrap()
+            .replace('\\', "/")
+            .ends_with("logs")
+    );
+    assert!(
+        info["dataDir"]
+            .as_str()
+            .unwrap()
+            .replace('\\', "/")
+            .ends_with("data")
+    );
+    assert!(info["currentWorkspace"].is_null());
+    assert!(info["runtime"].get("tauriVersion").is_none());
+    assert!(info["runtime"].get("webviewVersion").is_none());
+    assert_eq!(info["preferences"]["language"], "system");
+
+    let workspace = temp.path().join("workspace-info");
+    fs::create_dir_all(&workspace).unwrap();
+    let (status, _) = post_json(
+        &client,
+        &format!("{base}/api/v1/workspace/open"),
+        json!({"workspacePath": workspace.to_string_lossy()}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let (_, info) = get_json(&client, &format!("{base}/api/v1/app/info")).await;
+    assert_eq!(info["currentWorkspace"]["name"], "workspace-info");
+    drop(client);
+    drop(server);
+}
+
+#[tokio::test]
+#[tokio::test]
+async fn extended_preferences_validate_persist_across_restart_and_reset() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let client = Client::new();
+    let prefs_url;
+    {
+        let server = spawn_server(&data, vec![]);
+        let base = server.base.clone();
+        prefs_url = format!("{base}/api/v1/preferences");
+        let (status, prefs) = get_json(&client, &prefs_url).await;
+        assert_eq!(status, 200);
+        assert_eq!(prefs["language"], "system");
+        assert_eq!(prefs["logLevel"], "info");
+        assert_eq!(prefs["terminalLogMode"], "overwrite");
+        assert_eq!(prefs["debugLogMode"], "overwrite");
+        assert_eq!(prefs["maxConcurrentWorkspaces"], 6);
+        assert_eq!(prefs["linkOpenMethod"], "middle");
+        assert_eq!(prefs["agentLinkIntercept"], false);
+        assert_eq!(prefs["fonts"]["uiFont"], "");
+        assert!(prefs["keybinds"].as_object().unwrap().is_empty());
+
+        let (status, updated) = patch_json(
+            &client,
+            &prefs_url,
+            json!({
+                "themeMode": "dark",
+                "language": "en-US",
+                "logLevel": "debug",
+                "terminalLogMode": "append",
+                "debugLogMode": "multi",
+                "fonts": {"uiFont": "Inter", "codeFont": "JetBrains Mono", "terminalFont": ""},
+                "keybinds": {"settings.open": "mod+k"},
+                "maxConcurrentWorkspaces": 8,
+                "workspacePriorityIds": ["ws-a"],
+                "workspaceDeferredIds": ["ws-b"],
+                "workspaceNaturalOrder": ["ws-c", "ws-a"],
+                "linkOpenMethod": "panel",
+                "agentLinkIntercept": true
+            }),
+        )
+        .await;
+        assert_eq!(status, 200, "patch failed: {updated}");
+        assert_eq!(updated["logLevel"], "debug");
+        assert_eq!(updated["terminalLogMode"], "append");
+        assert_eq!(updated["debugLogMode"], "multi");
+        assert_eq!(updated["fonts"]["uiFont"], "Inter");
+        assert_eq!(updated["keybinds"]["settings.open"], "mod+k");
+        assert_eq!(updated["maxConcurrentWorkspaces"], 8);
+        assert_eq!(updated["workspacePriorityIds"], json!(["ws-a"]));
+        assert_eq!(updated["workspaceDeferredIds"], json!(["ws-b"]));
+        assert_eq!(updated["workspaceNaturalOrder"], json!(["ws-c", "ws-a"]));
+        assert_eq!(updated["linkOpenMethod"], "panel");
+        assert_eq!(updated["agentLinkIntercept"], true);
+
+        for bad in [
+            json!({}),
+            json!({"maxConcurrentWorkspaces": 0}),
+            json!({"maxConcurrentWorkspaces": 21}),
+            json!({"workspacePriorityIds": ["same"], "workspaceDeferredIds": ["same"]}),
+            json!({"workspacePriorityIds": ["dup", "dup"]}),
+            json!({"keybinds": {"settings.open": " "}}),
+            json!({"fonts": {"uiFont": "bad\nfont"}}),
+            json!({"envSources": {"nope": "auto"}}),
+        ] {
+            let (status, error) = patch_json(&client, &prefs_url, bad.clone()).await;
+            assert_eq!(status, 400, "expected 400 for {bad}, got {error}");
+            assert_eq!(error["code"], "invalid_request");
+        }
+        drop(client);
+        drop(server);
+    }
+    {
+        let server = spawn_server(&data, vec![]);
+        let base = server.base.clone();
+        let client = Client::new();
+        let (status, prefs) = get_json(&client, &format!("{base}/api/v1/preferences")).await;
+        assert_eq!(status, 200);
+        assert_eq!(prefs["themeMode"], "dark");
+        assert_eq!(prefs["language"], "en-US");
+        assert_eq!(prefs["logLevel"], "debug");
+        assert_eq!(prefs["terminalLogMode"], "append");
+        assert_eq!(prefs["debugLogMode"], "multi");
+        assert_eq!(prefs["fonts"]["codeFont"], "JetBrains Mono");
+        assert_eq!(prefs["keybinds"]["settings.open"], "mod+k");
+        assert_eq!(prefs["maxConcurrentWorkspaces"], 8);
+        assert_eq!(prefs["workspacePriorityIds"], json!(["ws-a"]));
+        assert_eq!(prefs["workspaceDeferredIds"], json!(["ws-b"]));
+        assert_eq!(prefs["workspaceNaturalOrder"], json!(["ws-c", "ws-a"]));
+        assert_eq!(prefs["linkOpenMethod"], "panel");
+        assert_eq!(prefs["agentLinkIntercept"], true);
+        let (_, info) = get_json(&client, &format!("{base}/api/v1/app/info")).await;
+        assert_eq!(info["preferences"]["keybinds"]["settings.open"], "mod+k");
+        let (status, reset) = patch_json(
+            &client,
+            &format!("{base}/api/v1/preferences"),
+            json!({"reset": true}),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(reset["language"], "system");
+        assert_eq!(reset["logLevel"], "info");
+        assert_eq!(reset["maxConcurrentWorkspaces"], 6);
+        assert!(reset["keybinds"].as_object().unwrap().is_empty());
+        assert_eq!(reset["linkOpenMethod"], "middle");
+    }
 }

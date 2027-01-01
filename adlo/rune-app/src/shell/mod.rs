@@ -117,36 +117,79 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
     }
     root = root.on_key_preview(
         |s: &mut AppState, event: &rune::KeyEvent, tx: &mut rune::Tx| {
-            let search_shortcut = event.mods.cmd
-                && event.mods.alt
-                && !event.mods.shift
-                && match &event.key {
-                    rune::Key::Command('f') | rune::Key::Command('F') => true,
-                    rune::Key::Text(text) => text.eq_ignore_ascii_case("f"),
-                    _ => false,
-                };
-            if !search_shortcut {
-                return false;
+            use crate::features::settings::shortcuts as setting_shortcuts;
+            // Settings shortcut key capture owns every key until it resolves.
+            if s.settings_ui.shortcut_capture.is_some() {
+                if event.key == rune::Key::Escape {
+                    dispatch(s, Action::SettingsShortcutCaptureCancel);
+                } else if matches!(&event.key, rune::Key::Backspace | rune::Key::Delete)
+                    && event.mods.is_empty()
+                {
+                    dispatch(s, Action::SettingsShortcutCaptureKey("none".into()));
+                } else if matches!(&event.key, rune::Key::Modifier { .. }) {
+                    if let Some(preview) = setting_shortcuts::modifier_preview(event.mods) {
+                        dispatch(s, Action::SettingsShortcutCapturePreview(preview));
+                    }
+                } else if let Some(raw) = setting_shortcuts::event_to_keybind(event) {
+                    dispatch(s, Action::SettingsShortcutCaptureKey(raw));
+                }
+                return true;
             }
-            let Some(host) = crate::features::terminal::view::active_host(s) else {
-                return false;
-            };
-            dispatch(
-                s,
-                Action::TerminalToggleSearch {
-                    prefix: Some(host.to_string()),
-                },
-            );
-            if s.terminal.search_open_for(host) {
-                tx.focus(format!("{host}-search-input"), true);
+            // Settings search result navigation while the query is non-empty.
+            if s.settings_search_open && !s.settings_search.text.trim().is_empty() {
+                match &event.key {
+                    rune::Key::Down => {
+                        dispatch(s, Action::SettingsSearchIndexStep(1));
+                        return true;
+                    }
+                    rune::Key::Up => {
+                        dispatch(s, Action::SettingsSearchIndexStep(-1));
+                        return true;
+                    }
+                    rune::Key::Enter => {
+                        dispatch(s, Action::SettingsSearchActivateSelected);
+                        return true;
+                    }
+                    rune::Key::Escape => {
+                        dispatch(s, Action::SettingsSearchToggle);
+                        return true;
+                    }
+                    _ => {}
+                }
             }
-            true
+            // Real keybind dispatch (terminal search/split, tool switching,
+            // settings open, file commands, workspace dialogs...).
+            let focused = tx.focused().map(str::to_owned);
+            let text_focused = tx.text_focused();
+            let browser_page_focused = s.browser.page_focus_tab.is_some()
+                && focused.as_deref().is_some_and(|key| key.ends_with("-frame"));
+            if !browser_page_focused
+                && let Some(command) =
+                    setting_shortcuts::command_for_event(s, event, focused.as_deref(), text_focused)
+            {
+                let id = command.id;
+                return setting_shortcuts::dispatch_command(s, id, tx);
+            }
+            false
         },
     );
     root = root.on_key(
         |s: &mut AppState, event: &rune::KeyEvent, tx: &mut rune::Tx| {
             let terminal_host = crate::features::terminal::view::active_host(s);
-            if event.key == rune::Key::Escape && s.files.workspace_remove_confirm.is_some() {
+            if event.key == rune::Key::Escape && s.settings_ui.about_dialog.is_some() {
+                dispatch(s, Action::SettingsAboutDialogClose);
+                true
+            } else if event.key == rune::Key::Escape && s.settings_ui.reset_group_pending.is_some()
+            {
+                dispatch(s, Action::SettingsResetGroupCancelled);
+                true
+            } else if event.key == rune::Key::Escape && s.settings_ui.reset_all_open {
+                dispatch(s, Action::SettingsResetAllClose);
+                true
+            } else if event.key == rune::Key::Escape && s.settings_search_open {
+                dispatch(s, Action::SettingsSearchToggle);
+                true
+            } else if event.key == rune::Key::Escape && s.files.workspace_remove_confirm.is_some() {
                 dispatch(s, Action::WorkspaceRemoveCancelled);
                 true
             } else if event.key == rune::Key::Escape && s.terminal.search_open {

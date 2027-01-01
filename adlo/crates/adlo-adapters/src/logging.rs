@@ -4,6 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Log severity ordered from most to least severe.
@@ -112,10 +113,28 @@ fn redact_bearer(input: &str) -> String {
     out
 }
 
+fn level_code(level: LogLevel) -> u8 {
+    match level {
+        LogLevel::Error => 0,
+        LogLevel::Warn => 1,
+        LogLevel::Info => 2,
+        LogLevel::Debug => 3,
+    }
+}
+
+fn code_level(code: u8) -> LogLevel {
+    match code {
+        0 => LogLevel::Error,
+        1 => LogLevel::Warn,
+        2 => LogLevel::Info,
+        _ => LogLevel::Debug,
+    }
+}
+
 /// Append-only log file shared by server components.
 pub struct LogSink {
     path: PathBuf,
-    level: LogLevel,
+    level: AtomicU8,
     file: Mutex<File>,
 }
 
@@ -132,7 +151,7 @@ impl LogSink {
             .map_err(|error| format!("open {}: {error}", path.display()))?;
         Ok(Self {
             path,
-            level,
+            level: AtomicU8::new(level_code(level)),
             file: Mutex::new(file),
         })
     }
@@ -141,9 +160,19 @@ impl LogSink {
         &self.path
     }
 
+    /// Current runtime verbosity threshold.
+    pub fn level(&self) -> LogLevel {
+        code_level(self.level.load(Ordering::Relaxed))
+    }
+
+    /// Change the runtime verbosity threshold immediately.
+    pub fn set_level(&self, level: LogLevel) {
+        self.level.store(level_code(level), Ordering::Relaxed);
+    }
+
     /// Write one redacted line if `level` passes the configured threshold.
     pub fn log(&self, level: LogLevel, target: &str, message: &str) {
-        if level > self.level {
+        if level > self.level() {
             return;
         }
         let seconds = SystemTime::now()
@@ -201,5 +230,11 @@ mod tests {
         assert!(body.contains("visible info detail"));
         assert!(!body.contains("token=abc"));
         assert!(body.contains("visible error"));
+
+        sink.set_level(LogLevel::Debug);
+        assert_eq!(sink.level(), LogLevel::Debug);
+        sink.log(LogLevel::Debug, "test", "now visible debug");
+        let body = fs::read_to_string(sink.path()).unwrap();
+        assert!(body.contains("now visible debug"));
     }
 }
