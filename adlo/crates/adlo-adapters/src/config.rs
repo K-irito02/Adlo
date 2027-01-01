@@ -185,6 +185,10 @@ mod tests {
                 "leftCollapsed": true,
                 "centerTabs": [{"id": "center-1", "kind": "launcher"}]
             })),
+            plugins: Some(serde_json::json!({
+                "navigatorMode": "list",
+                "categories": [{"id": "cat-1", "name": "Work", "parent": null}]
+            })),
             ..UiState::default()
         };
         save_ui_state(dir.path(), &state).unwrap();

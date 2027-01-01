@@ -27,6 +27,10 @@ pub(super) use crate::features::changes::{ChangeState, ChangesMode, DiffLayout, 
 pub(super) use crate::features::files::{
     FileEditor, FileOpKind, FilesNavigatorMode, FilesSearchMode, WorkspaceMutation,
 };
+pub(super) use crate::features::plugins::{
+    CategoryDialogState, PluginCategoryMove, PluginDragPayload, PluginNavigatorMode,
+    PluginStatusFilter, PluginToolbarSurface,
+};
 pub(super) use crate::features::terminal::{
     PaneLayoutMode, PaneNode, PaneRect, SavedTerminalLocation, SavedTerminalTab,
     TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN, TerminalFreeDrag,
@@ -73,6 +77,7 @@ pub(super) fn persist_ui(state: &mut AppState) -> Vec<Effect> {
         revision: state.ui_state_revision,
         shell: serde_json::to_value(snapshot).ok(),
         browser: state.browser.landing.clone().sanitized(),
+        plugins: serde_json::to_value(state.plugins.preferences()).ok(),
     })]
 }
 

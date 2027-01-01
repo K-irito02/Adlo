@@ -202,6 +202,7 @@ fn settings_search_results_keyboard_jump_and_history_persist() {
                     "settingsSearchHistory": ["日志", "主题"]
                 })),
                 browser: Default::default(),
+                plugins: None,
             },
         }),
     );

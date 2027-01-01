@@ -7,6 +7,7 @@ mod changes;
 mod files;
 mod harness_settings;
 mod leftbar;
+mod plugin_tree;
 mod plugins;
 mod settings_ext;
 mod shell;

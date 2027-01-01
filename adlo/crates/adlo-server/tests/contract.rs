@@ -372,16 +372,34 @@ async fn ui_state_survives_restart_and_ignores_older_revisions() {
         assert_eq!(status, 200);
         assert_eq!(state["revision"], 0);
         assert!(state["shell"].is_null());
+        assert!(state["plugins"].is_null());
 
         let shell = json!({
             "leftCollapsed": true,
             "rightWidth": 420.0,
             "centerTabs": [{"id": "center-1", "kind": "launcher"}]
         });
-        let (status, saved) = put_json(&client, &url, json!({"revision": 2, "shell": shell})).await;
+        let plugins = json!({
+            "navigatorMode": "list",
+            "navigatorWidth": 240.0,
+            "categories": [{"id": "cat-1", "name": "Work", "parent": null}],
+            "categoryByPlugin": {"dev.example.alpha": "cat-1"},
+            "categoryExpanded": {"cat-1": false},
+            "categoryOrder": {"cat-1": ["plugin:dev.example.alpha"]},
+            "statusFilter": ["enabled"],
+            "toolbarVisible": {"dev.example.alpha": {"center": true, "panel": false}}
+        });
+        let (status, saved) = put_json(
+            &client,
+            &url,
+            json!({"revision": 2, "shell": shell, "plugins": plugins}),
+        )
+        .await;
         assert_eq!(status, 200);
         assert_eq!(saved["revision"], 2);
         assert_eq!(saved["shell"]["leftCollapsed"], true);
+        assert_eq!(saved["plugins"]["navigatorMode"], "list");
+        assert_eq!(saved["plugins"]["categories"][0]["name"], "Work");
 
         let (status, stale) = put_json(
             &client,
@@ -402,6 +420,15 @@ async fn ui_state_survives_restart_and_ignores_older_revisions() {
         assert_eq!(state["revision"], 2);
         assert_eq!(state["shell"]["rightWidth"], 420.0);
         assert_eq!(state["shell"]["centerTabs"][0]["id"], "center-1");
+        assert_eq!(state["plugins"]["navigatorMode"], "list");
+        assert_eq!(
+            state["plugins"]["categoryByPlugin"]["dev.example.alpha"],
+            "cat-1"
+        );
+        assert_eq!(
+            state["plugins"]["toolbarVisible"]["dev.example.alpha"]["center"],
+            true
+        );
     }
 }
 
