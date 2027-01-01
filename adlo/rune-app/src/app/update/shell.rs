@@ -230,7 +230,11 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.close_search();
             state.shell.active_tool = tool;
             state.shell.title_menu = None;
-            persist_ui(state)
+            let mut effects = persist_ui(state);
+            if tool == ToolId::Plugins {
+                effects.extend(super::plugins::fetch_if_needed(state));
+            }
+            effects
         }
         Action::SelectGroup(group) => {
             state.shell.settings_group = group;

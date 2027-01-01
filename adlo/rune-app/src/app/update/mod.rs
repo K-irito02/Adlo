@@ -10,6 +10,7 @@ mod clipboard;
 mod effect;
 mod environment;
 mod files;
+mod plugins;
 mod shared;
 mod shell;
 mod sysmon;
@@ -188,6 +189,31 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::ChangesGitErrorDismiss
         | Action::ChangesOperationSucceeded { .. }
         | Action::ChangesOperationFailed { .. } => changes::reduce(state, action),
+        Action::PluginSelect(..)
+        | Action::PluginNavigatorToggle
+        | Action::PluginRefresh
+        | Action::PluginListLoaded { .. }
+        | Action::PluginListFailed { .. }
+        | Action::PluginImport(..)
+        | Action::PluginImportFailed(..)
+        | Action::PluginImported(..)
+        | Action::PluginSetStatus { .. }
+        | Action::PluginStatusChanged(..)
+        | Action::PluginSetGrants { .. }
+        | Action::PluginGrantsChanged(..)
+        | Action::PluginClearDataRequested(..)
+        | Action::PluginClearDataCancelled
+        | Action::PluginClearDataConfirmed
+        | Action::PluginStorageCleared { .. }
+        | Action::PluginUninstallRequested(..)
+        | Action::PluginUninstallCancelled
+        | Action::PluginUninstallConfirmed
+        | Action::PluginUninstalled(..)
+        | Action::PluginRestore(..)
+        | Action::PluginRestored(..)
+        | Action::PluginActionFailed { .. }
+        | Action::PluginIconLoaded { .. }
+        | Action::PluginIconFailed { .. } => plugins::reduce(state, action),
         Action::ToggleSourceMenu(..)
         | Action::SelectSource { .. }
         | Action::SaveCustomPath { .. }

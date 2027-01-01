@@ -34,6 +34,11 @@ pub(super) fn update_server_event(state: &mut AppState, event: EventEnvelope) ->
                 return vec![Effect::FetchClipboard { silent: true }];
             }
         }
+        "plugins.changed" => {
+            if state.base_url.is_some() && state.shell.active_tool == ToolId::Plugins {
+                return super::plugins::request_refresh(state);
+            }
+        }
         "workspace.file.changed" => {
             if state.base_url.is_some() && state.files.current.is_some() {
                 if event
@@ -120,6 +125,7 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                 state.ui_state_revision = ui_state.revision;
                 state.ui_state_initialized = true;
             }
+            effects.extend(super::plugins::fetch_if_needed(state));
             effects
         }
         Action::BootstrapFailed(message) => {
@@ -166,7 +172,11 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::ServerEvent(event) => update_server_event(state, event),
         Action::WsConnected(connected) => {
             state.ws_connected = connected;
-            Vec::new()
+            if connected {
+                super::plugins::fetch_if_needed(state)
+            } else {
+                Vec::new()
+            }
         }
         _ => unreachable!("bootstrap received an action outside its domain"),
     }

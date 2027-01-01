@@ -386,10 +386,18 @@ fn r4b_terminal_ansi_spans_use_ghostty_palette_byte_ranges_and_attributes() {
             background: Some(TerminalColor::Indexed { index: 4 }),
             bold: true,
             dim: false,
+            faint: false,
             italic: true,
             underline: true,
+            underline_style: adlo_protocol::TerminalUnderlineStyle::Single,
+            underline_color: None,
+            blink: false,
+            strikethrough: false,
+            overline: false,
+            invisible: false,
             inverse: false,
         }],
+        width: 0,
     };
     let spans = terminal_style_spans("héllo", Some(&styled), tokens);
     assert_eq!(spans.len(), 1);
