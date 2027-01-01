@@ -13,10 +13,11 @@
     { "t": 0.6, "type": "wait", "key": "center-browser-panel", "wait_s": 10.0 },
     { "t": 1.0, "type": "wait", "key": "center-browser-address", "wait_s": 10.0 },
     { "t": 1.2, "type": "tap", "key": "center-browser-address" },
-    { "t": 1.4, "type": "type", "text": "data:text/html,<h1 style=\"font-size:48px\">Adlo R5 OSR</h1>", "every": 0.003 },
-    { "t": 2.0, "type": "key", "name": "Enter" },
-    { "t": 2.2, "type": "wait", "key": "center-browser-frame", "wait_s": 20.0 },
-    { "t": 4.5, "type": "mark", "name": "loaded" }
+    { "t": 1.35, "type": "key", "name": "a", "cmd": true },
+    { "t": 1.5, "type": "type", "text": "data:text/html,<h1 style=\"font-size:48px\">Adlo R5 OSR</h1>", "every": 0.003 },
+    { "t": 2.1, "type": "key", "name": "Enter" },
+    { "t": 2.3, "type": "wait", "key": "center-browser-frame", "wait_s": 20.0 },
+    { "t": 5.5, "type": "mark", "name": "loaded" }
   ],
   "artifacts": ["png", "tree", "ui-state", "sessions", "workspaces", "current", "log"],
   "assertions": {

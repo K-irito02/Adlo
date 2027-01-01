@@ -1,6 +1,6 @@
 {
-  "t": 5.5,
-  "anim_t": 5.499999999999986,
+  "t": 6.5,
+  "anim_t": 6.499999999999982,
   "viewport": [
     1280.0,
     800.0
@@ -251,7 +251,7 @@
       "loopPhase": null,
       "fill": "#ffffff1f",
       "key": "center-tab-center-1",
-      "label": "about:blank",
+      "label": "data:text/html,<h1 style=\"font-size:48px\">Adlo R5 OSR</h1>",
       "baseline": 24.5
     },
     {
@@ -298,7 +298,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "text": "about:blank",
+      "text": "data:text/html,<h1 style=\"font-size:48px\">Adlo R5 OSR</h1>",
       "color": "#d8d8d8ff",
       "textStyle": {
         "size": 12.0,
@@ -309,17 +309,18 @@
         "family": "Inter"
       },
       "textSize": [
-        66.44,
+        111.55,
         15.0
       ],
       "baseline": 22.0,
       "inkBounds": [
         72.0,
         10.0,
-        66.43,
+        111.54,
         15.0
       ],
-      "truncate": true
+      "truncate": true,
+      "textCut": true
     },
     {
       "path": "rune-frame/shell-root/titlebar/#0/center-tab-strip/center-tab-strip-scroll/center-tab-center-1/#2",
@@ -1864,7 +1865,7 @@
       "rect": [
         48.0,
         761.25,
-        14.17,
+        27.3,
         4.0
       ],
       "opacity": 1.0,
@@ -1884,9 +1885,9 @@
       "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-cpu/#1/#1",
       "role": "group",
       "rect": [
-        62.17,
+        75.3,
         761.25,
-        73.83,
+        60.7,
         4.0
       ],
       "opacity": 1.0,
@@ -1923,7 +1924,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "text": "16%",
+      "text": "31%",
       "color": "#9a9a9aff",
       "textStyle": {
         "size": 10.0,
@@ -1934,14 +1935,14 @@
         "family": "Inter"
       },
       "textSize": [
-        20.09,
+        20.06,
         12.5
       ],
       "baseline": 767.0,
       "inkBounds": [
-        151.91,
+        151.94,
         757.0,
-        20.09,
+        20.06,
         12.5
       ]
     },
@@ -2041,7 +2042,7 @@
       "rect": [
         48.0,
         777.75,
-        29.7,
+        30.75,
         4.0
       ],
       "opacity": 1.0,
@@ -2061,9 +2062,9 @@
       "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-memory/#1/#1",
       "role": "group",
       "rect": [
-        77.7,
+        78.75,
         777.75,
-        58.3,
+        57.25,
         4.0
       ],
       "opacity": 1.0,
@@ -2100,7 +2101,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "text": "34%",
+      "text": "35%",
       "color": "#9a9a9aff",
       "textStyle": {
         "size": 10.0,
@@ -2111,14 +2112,14 @@
         "family": "Inter"
       },
       "textSize": [
-        22.47,
+        21.94,
         12.5
       ],
       "baseline": 783.5,
       "inkBounds": [
-        149.54,
+        150.07,
         773.5,
-        22.46,
+        21.93,
         12.5
       ]
     },
@@ -2231,12 +2232,12 @@
         26.0
       ],
       "opacity": 1.0,
-      "layerOpacity": 0.45,
+      "layerOpacity": 1.0,
       "scale": 1.0,
       "blur": 0.0,
       "backdropBlur": 0.0,
       "radius": 3.0,
-      "focusable": false,
+      "focusable": true,
       "focused": false,
       "focusVisible": false,
       "inert": false,
@@ -2245,7 +2246,6 @@
       "key": "center-browser-back",
       "label": "后退",
       "help": "后退",
-      "disabled": true,
       "baseline": 58.5
     },
     {
@@ -2258,7 +2258,7 @@
         14.0
       ],
       "opacity": 1.0,
-      "layerOpacity": 0.45,
+      "layerOpacity": 1.0,
       "scale": 1.0,
       "blur": 0.0,
       "backdropBlur": 0.0,
@@ -2269,8 +2269,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "color": "#707070ff",
-      "disabled": true
+      "color": "#9a9a9aff"
     },
     {
       "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-forward",
@@ -2446,7 +2445,7 @@
       "fill": "#181818ff",
       "key": "center-browser-address",
       "label": "地址栏",
-      "text": "about:blankdata:text/html,<h1 style=\"font-size:48px\">Adlo R5 OSR</h1>",
+      "text": "data:text/html,<h1 style=\"font-size:48px\">Adlo R5 OSR</h1>",
       "borderColor": "#ffffff24",
       "color": "#d8d8d8ff",
       "textStyle": {
@@ -2458,25 +2457,25 @@
         "family": "Inter"
       },
       "textSize": [
-        411.13,
+        344.97,
         15.0
       ],
       "baseline": 54.5,
       "inkBounds": [
         312.0,
         42.5,
-        411.12,
+        344.96,
         15.0
       ],
       "caret": [
-        723.12,
+        656.96,
         42.5,
         1.5,
         15.0
       ],
       "selection": [
-        69,
-        69
+        58,
+        58
       ],
       "cursor": "text"
     },
@@ -4647,7 +4646,7 @@
   ],
   "warnings": [],
   "imeArea": [
-    723.12,
+    656.96,
     43.0,
     2.0,
     15.0
@@ -4759,7 +4758,7 @@
                               }
                             ],
                             "key": "center-tab-center-1",
-                            "name": "about:blank",
+                            "name": "data:text/html,<h1 style=\"font-size:48px\">Adlo R5 OSR</h1>",
                             "role": "tab",
                             "states": [
                               "selected"
@@ -5155,7 +5154,7 @@
                                       30.0,
                                       12.5
                                     ],
-                                    "name": "16%",
+                                    "name": "31%",
                                     "role": "label"
                                   }
                                 ],
@@ -5187,7 +5186,7 @@
                                       30.0,
                                       12.5
                                     ],
-                                    "name": "34%",
+                                    "name": "35%",
                                     "role": "label"
                                   }
                                 ],
@@ -5243,6 +5242,10 @@
                             ],
                             "children": [
                               {
+                                "actions": [
+                                  "click",
+                                  "focus"
+                                ],
                                 "bounds": [
                                   188.0,
                                   38.5,
@@ -5251,10 +5254,7 @@
                                 ],
                                 "key": "center-browser-back",
                                 "name": "后退",
-                                "role": "button",
-                                "states": [
-                                  "disabled"
-                                ]
+                                "role": "button"
                               },
                               {
                                 "bounds": [
@@ -5319,14 +5319,14 @@
                                 "role": "multiline-text-input",
                                 "selection": [
                                   1,
-                                  69,
+                                  58,
                                   1,
-                                  69
+                                  58
                                 ],
                                 "states": [
                                   "focused"
                                 ],
-                                "value": "about:blankdata:text/html,<h1 style=\"font-size:48px\">Adlo R5 OSR</h1>"
+                                "value": "data:text/html,<h1 style=\"font-size:48px\">Adlo R5 OSR</h1>"
                               }
                             ],
                             "key": "center-browser-toolbar",
