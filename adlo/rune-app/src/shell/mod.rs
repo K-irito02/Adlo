@@ -166,6 +166,31 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
             }
         },
     );
+    root = root.on_paste_content(
+        |s: &mut AppState, content: &rune::ClipboardContent, tx: &mut rune::Tx| {
+            let Some(focused) = tx.focused().map(str::to_owned) else {
+                return;
+            };
+            let Some(session_id) =
+                crate::features::terminal::view::paste_target_for_focus(s, &focused)
+            else {
+                return;
+            };
+            let Some((text, has_media)) =
+                crate::features::terminal::view::clipboard_paste_payload(content)
+            else {
+                return;
+            };
+            dispatch(
+                s,
+                Action::TerminalPaste {
+                    session_id,
+                    text,
+                    has_media,
+                },
+            );
+        },
+    );
     root
 }
 

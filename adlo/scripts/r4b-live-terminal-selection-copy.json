@@ -1,0 +1,18 @@
+{
+  "events": [
+    { "t": 0.1, "type": "tap", "key": "wizard-close" },
+    { "t": 0.4, "type": "tap", "key": "entry-open-terminal" },
+    { "t": 0.6, "type": "wait", "key": "center-terminal-chooser-card", "wait_s": 5.0 },
+    { "t": 0.9, "type": "tap", "key": "center-terminal-create" },
+    { "t": 1.2, "type": "wait", "key": "center-terminal-input", "wait_s": 20.0 },
+    { "t": 1.8, "type": "tap", "key": "center-terminal-input" },
+    { "t": 2.0, "type": "type", "text": "Write-Output \"Write-Output adlo-copy-roundtrip\"", "every": 0.003 },
+    { "t": 2.8, "type": "tap", "key": "center-terminal-send" },
+    { "t": 5.0, "type": "drag", "x": 190, "y": 115, "dx": 232, "dy": 0, "dur": 0.6 },
+    { "t": 6.0, "type": "mark", "name": "selected" },
+    { "t": 6.4, "type": "key", "name": "c", "cmd": true },
+    { "t": 6.7, "type": "tap", "key": "center-terminal-input" },
+    { "t": 6.9, "type": "key", "name": "v", "cmd": true },
+    { "t": 7.8, "type": "mark", "name": "copied" }
+  ]
+}

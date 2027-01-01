@@ -1,0 +1,13 @@
+{
+  "events": [
+    { "t": 0.1, "type": "tap", "key": "wizard-close" },
+    { "t": 0.4, "type": "tap", "key": "entry-open-terminal" },
+    { "t": 0.6, "type": "wait", "key": "center-terminal-chooser-card", "wait_s": 5.0 },
+    { "t": 0.9, "type": "tap", "key": "center-terminal-create" },
+    { "t": 1.2, "type": "wait", "key": "center-terminal-input", "wait_s": 20.0 },
+    { "t": 1.8, "type": "tap", "key": "center-terminal-screen" },
+    { "t": 2.2, "type": "paste", "text": "Write-Output \"adlo-live-paste-ok\"\r" },
+    { "t": 5.5, "type": "move", "x": 700, "y": 300 },
+    { "t": 6.0, "type": "mark", "name": "pasted" }
+  ]
+}

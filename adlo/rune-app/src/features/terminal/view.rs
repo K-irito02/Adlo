@@ -70,6 +70,47 @@ pub(crate) fn host_session<'a>(
     }
 }
 
+/// Resolve the terminal pane that owns a focused screen key. The legacy view
+/// activates panes on pointer down, so paste follows the focused screen rather
+/// than whichever host happens to be globally active.
+pub(crate) fn paste_target_for_focus(state: &AppState, focused: &str) -> Option<String> {
+    for prefix in ["center-terminal", "terminal"] {
+        let center = prefix == "center-terminal";
+        if focused == format!("{prefix}-screen") {
+            return host_session(state, prefix).map(|session| session.session_id.clone());
+        }
+        let Some(rest) = focused.strip_prefix(&format!("{prefix}-pane-")) else {
+            continue;
+        };
+        let Some(pane) = rest.strip_suffix("-screen") else {
+            continue;
+        };
+        if state
+            .terminal
+            .sessions
+            .iter()
+            .any(|session| session.session_id == pane)
+            && state.terminal.is_center_session(pane) == center
+        {
+            return Some(pane.to_string());
+        }
+    }
+    None
+}
+
+/// Mirror the legacy hidden-textarea paste payload: plain text goes to the
+/// PTY as-is; an empty text payload with an image or file sends Ctrl+V so the
+/// shell/program can handle its own paste command.
+pub(crate) fn clipboard_paste_payload(content: &rune::ClipboardContent) -> Option<(String, bool)> {
+    let has_media = content.image().is_some() || !content.files().is_empty();
+    let text = content.text().to_string();
+    if text.is_empty() && !has_media {
+        None
+    } else {
+        Some((text, has_media))
+    }
+}
+
 pub(crate) fn host_snapshot<'a>(state: &'a AppState, prefix: &str) -> Option<&'a TerminalSnapshot> {
     host_session(state, prefix)
         .and_then(|session| state.terminal.snapshots.get(&session.session_id))
@@ -163,6 +204,13 @@ fn screen_font_size(font_size: u16) -> f32 {
 fn screen_line_height(font_size: u16) -> f32 {
     TERMINAL_CELL_HEIGHT * font_size.clamp(TERMINAL_FONT_SIZE_MIN, TERMINAL_FONT_SIZE_MAX) as f32
         / TERMINAL_FONT_SIZE_DEFAULT as f32
+}
+
+/// Legacy terminal canvas selection: `rgba(96, 165, 250, 0.22)` on dark
+/// (`--editor-selection` in the dark theme) and `rgba(37, 99, 235, 0.18)` on
+/// light. The text nodes paint this over the terminal background.
+pub(crate) fn terminal_selection_color(tokens: AdloTokens) -> rune::Color {
+    tokens.accent.alpha(if tokens.dark { 0.22 } else { 0.18 })
 }
 
 fn terminal_button(
@@ -3199,6 +3247,9 @@ fn split_pane_view(
         let screen_key = format!("{prefix}-pane-{session_id}-screen");
         let screen_focus = screen_key.clone();
         let focus_pane = session_id.to_string();
+        let press_pane = session_id.to_string();
+        let press_focus = screen_key.clone();
+        let selection_fill = terminal_selection_color(tokens);
         let mut lines = col()
             .key(screen_key)
             .w_full()
@@ -3208,6 +3259,29 @@ fn split_pane_view(
             .padding(8.0)
             .scroll(ScrollSpec::stick_bottom())
             .focusable(true)
+            .selection_group(true)
+            .freeze_while_selected(true)
+            .selection_copy(|selection| {
+                let rows: Vec<&str> = selection
+                    .texts()
+                    .iter()
+                    .filter(|part| part.is_selected())
+                    .map(|part| part.text().trim_end())
+                    .collect();
+                (!rows.is_empty()).then(|| rows.join("\n"))
+            })
+            .on_pressing_change(move |s: &mut AppState, down: bool, tx: &mut rune::Tx| {
+                if down {
+                    tx.focus(press_focus.clone(), true);
+                    dispatch(
+                        s,
+                        Action::TerminalFocusPane {
+                            session_id: press_pane.clone(),
+                            center,
+                        },
+                    );
+                }
+            })
             .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
                 tx.focus(screen_focus.clone(), true);
                 dispatch(
@@ -3255,6 +3329,8 @@ fn split_pane_view(
                 .collect();
             let mut line_el = rune::text(value)
                 .key(format!("{prefix}-pane-{session_id}-line-{index}"))
+                .selectable(true)
+                .selection_color(selection_fill)
                 .font(TextStyle::new(screen_font_size(font_size), 400.0).mono())
                 .color(tokens.text)
                 .w_full()
@@ -3779,9 +3855,12 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
         let screen_key = format!("{prefix}-screen");
         let screen_focus = screen_key.clone();
         let center_host = prefix == "center-terminal";
+        let press_focus = screen_key.clone();
         let focus_session = active_session
             .map(|session| session.session_id.clone())
             .unwrap_or_default();
+        let press_session = focus_session.clone();
+        let selection_fill = terminal_selection_color(tokens);
         let mut lines = col()
             .key(screen_key)
             .w_full()
@@ -3791,6 +3870,31 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
             .padding(8.0)
             .scroll(ScrollSpec::stick_bottom())
             .focusable(true)
+            .selection_group(true)
+            .freeze_while_selected(true)
+            .selection_copy(|selection| {
+                let rows: Vec<&str> = selection
+                    .texts()
+                    .iter()
+                    .filter(|part| part.is_selected())
+                    .map(|part| part.text().trim_end())
+                    .collect();
+                (!rows.is_empty()).then(|| rows.join("\n"))
+            })
+            .on_pressing_change(move |s: &mut AppState, down: bool, tx: &mut rune::Tx| {
+                if down {
+                    tx.focus(press_focus.clone(), true);
+                    if !press_session.is_empty() {
+                        dispatch(
+                            s,
+                            Action::TerminalFocusPane {
+                                session_id: press_session.clone(),
+                                center: center_host,
+                            },
+                        );
+                    }
+                }
+            })
             .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
                 tx.focus(screen_focus.clone(), true);
                 if !focus_session.is_empty() {
@@ -3840,6 +3944,8 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 .collect();
             let mut line_el = rune::text(value)
                 .key(format!("{prefix}-line-{index}"))
+                .selectable(true)
+                .selection_color(selection_fill)
                 .font(TextStyle::new(screen_font_size(font_size), 400.0).mono())
                 .color(tokens.text)
                 .w_full()

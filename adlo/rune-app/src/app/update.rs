@@ -372,6 +372,11 @@ pub enum Action {
         session_id: String,
         center: bool,
     },
+    TerminalPaste {
+        session_id: String,
+        text: String,
+        has_media: bool,
+    },
     TerminalClosePane(String),
     TerminalTogglePaneMaximized(String),
     TerminalPaneLayoutMeasured {
@@ -6176,6 +6181,43 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::TerminalInputSubmit => submit_terminal_input(state, false),
         Action::TerminalCenterInputSubmit => submit_terminal_input(state, true),
+        Action::TerminalPaste {
+            session_id,
+            text,
+            has_media,
+        } => {
+            let data = if !text.is_empty() {
+                text
+            } else if has_media {
+                "\u{16}".to_string()
+            } else {
+                return Vec::new();
+            };
+            let Some(session) = state
+                .terminal
+                .sessions
+                .iter()
+                .find(|session| session.session_id == session_id)
+            else {
+                return Vec::new();
+            };
+            let running = state
+                .terminal
+                .snapshots
+                .get(&session_id)
+                .map(|snapshot| snapshot.running)
+                .unwrap_or(session.running);
+            if !running {
+                return Vec::new();
+            }
+            if state.base_url.is_none() {
+                state.terminal.error =
+                    Some(i18n::t(state.language, "workspace.offline").to_string());
+                return Vec::new();
+            }
+            state.terminal.error = None;
+            vec![Effect::TerminalInput { session_id, data }]
+        }
         Action::TerminalInputSent => {
             state.terminal.sending = false;
             state.terminal.pending_input = None;

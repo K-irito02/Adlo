@@ -1,0 +1,74 @@
+{
+  "url": "http://127.0.0.1:5175/",
+  "theme": "dark",
+  "reducedMotion": false,
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "results": [
+    {
+      "selector": ":root",
+      "values": {
+        "--editor-selection": "rgba(96, 165, 250, 0.22)",
+        "--editor-selection-inactive": "rgba(96, 165, 250, 0.14)",
+        "background": "#141414",
+        "text": "#d8d8d8"
+      }
+    },
+    {
+      "selector": ".adl-center-terminal .adl-terminal-view__host",
+      "values": {
+        "position": "absolute",
+        "left": "8px",
+        "top": "8px",
+        "overflow": "hidden",
+        "touchAction": "none",
+        "cursor": "text"
+      }
+    }
+  ],
+  "geometry": {
+    "paneId": "pane-cb03bd3c-1133-4825-8c33-afa096e36cd5",
+    "paneRect": {
+      "x": 180,
+      "y": 67,
+      "width": 360,
+      "height": 733,
+      "top": 67,
+      "right": 540,
+      "bottom": 800,
+      "left": 180
+    },
+    "hostRect": {
+      "x": 188,
+      "y": 75,
+      "width": 352,
+      "height": 717,
+      "top": 75,
+      "right": 540,
+      "bottom": 792,
+      "left": 188
+    },
+    "canvasRect": {
+      "x": 188,
+      "y": 75,
+      "width": 352,
+      "height": 717,
+      "top": 75,
+      "right": 540,
+      "bottom": 792,
+      "left": 188
+    },
+    "renderer": "webgl2",
+    "activeTabId": "terminal-3a5db90a-c2be-473b-be74-496e159b8243",
+    "activePaneId": "pane-cb03bd3c-1133-4825-8c33-afa096e36cd5",
+    "selectionVariable": "rgba(96, 165, 250, 0.22)",
+    "selectionInactiveVariable": "rgba(96, 165, 250, 0.14)"
+  },
+  "source": {
+    "model": "frontend/src/app/features/terminal/model/terminalSelection.ts:99-121 selectionText trims each row end and joins with newline",
+    "colors": "frontend/src/styles/themes.css:261,620 --editor-selection",
+    "renderer": "frontend/src/app/features/terminal/renderer/terminalWebglRenderer.ts:547,585 selection uses parsed --editor-selection rgb and alpha"
+  }
+}
