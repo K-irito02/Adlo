@@ -14,8 +14,12 @@ use super::body::search_bar;
 use super::controls::{IconButton, icon_button, input_row};
 use super::geometry::{
     controls_viewport, host_search_matches, screen_font_size, screen_line_height,
-    terminal_cursor_overlay, terminal_selection_color, terminal_style_spans, terminal_styled_row,
+    terminal_cursor_cell, terminal_cursor_overlay, terminal_line_decorations, terminal_line_text,
+    terminal_preedit_overlay, terminal_screen_bg, terminal_screen_fg, terminal_selection_color,
+    terminal_style_spans_for, terminal_styled_row,
 };
+use super::input::{ScreenInteraction, attach_screen_interaction, ime_anchor};
+use super::scroll::scrollbar_overlay;
 
 pub(super) fn split_layout_el(
     state: &AppState,
@@ -86,6 +90,9 @@ pub(super) fn split_pane_view(
     let running = snapshot
         .map(|snapshot| snapshot.running)
         .unwrap_or(session.running);
+    let pane_bg = snapshot
+        .map(|snapshot| terminal_screen_bg(snapshot, tokens))
+        .unwrap_or(tokens.terminal_bg);
     let label = terminal
         .session_label(session_id)
         .unwrap_or_else(|| t(language, "terminal.new").to_string());
@@ -97,7 +104,7 @@ pub(super) fn split_pane_view(
         .min_w(0.0)
         .min_h(0.0)
         .gap(0.0)
-        .fill(tokens.terminal_bg)
+        .fill(pane_bg)
         .on_press(move |s: &mut AppState| {
             dispatch(
                 s,
@@ -196,15 +203,13 @@ pub(super) fn split_pane_view(
             0
         };
         let screen_key = format!("{prefix}-pane-{session_id}-screen");
-        let screen_focus = screen_key.clone();
         let cursor_screen_key = screen_key.clone();
-        let cursor_focus_key = screen_key.clone();
-        let focus_pane = session_id.to_string();
-        let press_pane = session_id.to_string();
-        let press_focus = screen_key.clone();
         let selection_fill = terminal_selection_color(tokens);
+        let tracking = snapshot.mouse_tracking;
+        let screen_bg = terminal_screen_bg(snapshot, tokens);
+        let screen_fg = terminal_screen_fg(snapshot, tokens);
         let mut lines = col()
-            .key(screen_key)
+            .key(screen_key.clone())
             .w_full()
             .grow(1.0)
             .min_h(0.0)
@@ -212,8 +217,8 @@ pub(super) fn split_pane_view(
             .padding(8.0)
             .scroll(ScrollSpec::stick_bottom())
             .focusable(true)
-            .selection_group(true)
-            .freeze_while_selected(true)
+            .selection_group(!tracking)
+            .freeze_while_selected(!tracking)
             .selection_copy(|selection| {
                 let rows: Vec<&str> = selection
                     .texts()
@@ -222,38 +227,6 @@ pub(super) fn split_pane_view(
                     .map(|part| part.text().trim_end())
                     .collect();
                 (!rows.is_empty()).then(|| rows.join("\n"))
-            })
-            .on_pressing_change(move |s: &mut AppState, down: bool, tx: &mut rune::Tx| {
-                if down {
-                    tx.focus(press_focus.clone(), true);
-                    dispatch(
-                        s,
-                        Action::TerminalFocusPane {
-                            session_id: press_pane.clone(),
-                            center,
-                        },
-                    );
-                }
-            })
-            .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
-                tx.focus(screen_focus.clone(), true);
-                dispatch(
-                    s,
-                    Action::TerminalFocusPane {
-                        session_id: focus_pane.clone(),
-                        center,
-                    },
-                );
-            })
-            .on_focus_change(move |s: &mut AppState, focused, tx: &mut rune::Tx| {
-                dispatch(
-                    s,
-                    Action::TerminalScreenFocus {
-                        key: cursor_focus_key.clone(),
-                        focused,
-                        clock: tx.clock(),
-                    },
-                );
             });
         for (index, line) in snapshot
             .scrollback
@@ -261,11 +234,8 @@ pub(super) fn split_pane_view(
             .chain(snapshot.lines.iter())
             .enumerate()
         {
-            let value = if line.is_empty() {
-                " ".to_string()
-            } else {
-                line.clone()
-            };
+            let styled = terminal_styled_row(snapshot, index);
+            let value = terminal_line_text(line, styled);
             let highlights: Vec<rune::TextHighlight> = search_matches
                 .iter()
                 .enumerate()
@@ -275,60 +245,68 @@ pub(super) fn split_pane_view(
                         line.chars().take(matched.start).map(char::len_utf8).sum();
                     let end_byte: usize = line.chars().take(matched.end).map(char::len_utf8).sum();
                     let current = match_index == search_current;
-                    let mut highlight = rune::TextHighlight::new(
-                        start_byte..end_byte,
-                        if current {
-                            tokens.warning.alpha(0.55)
-                        } else {
-                            tokens.warning_soft
-                        },
-                    )
-                    .mark(true);
+                    let mut highlight =
+                        rune::TextHighlight::new(start_byte..end_byte, selection_fill).mark(true);
                     if current {
                         highlight = highlight.ring(tokens.accent_orange, 1.0);
                     }
                     highlight
                 })
                 .collect();
-            let mut line_el = rune::text(value)
+            let mut line_el = rune::text(value.clone())
                 .key(format!("{prefix}-pane-{session_id}-line-{index}"))
-                .selectable(true)
+                .selectable(!tracking)
                 .selection_color(selection_fill)
                 .font(TextStyle::new(screen_font_size(font_size), 400.0).mono())
-                .color(tokens.text)
+                .color(screen_fg)
                 .w_full()
                 .min_h(screen_line_height(font_size));
-            let spans = terminal_style_spans(line, terminal_styled_row(snapshot, index), tokens);
+            let spans = terminal_style_spans_for(&value, styled, tokens, Some(snapshot));
             if !spans.is_empty() {
                 line_el = line_el.spans(spans);
+            }
+            let decorations = terminal_line_decorations(&value, styled, tokens, Some(snapshot));
+            if !decorations.strikes.is_empty() {
+                line_el = line_el.strikes(decorations.strikes);
+            }
+            if !decorations.overlines.is_empty() {
+                line_el = line_el.overlines(decorations.overlines);
             }
             if !highlights.is_empty() {
                 line_el = line_el.text_highlights(highlights);
             }
-            if index >= snapshot.scrollback.len() {
-                let links = crate::features::terminal::terminal_url_links(line);
-                if !links.is_empty() {
-                    let link_session = session_id.to_string();
-                    for (range, url) in &links {
-                        line_el = line_el.link(rune::Link::new(range.clone(), url.clone()));
-                    }
-                    line_el = line_el.link_menu(false).focusable(false).on_link(
-                        move |s: &mut AppState, url: &str, tx: &mut rune::Tx| {
-                            tx.clear_text_selection();
-                            dispatch(
-                                s,
-                                Action::TerminalFocusPane {
-                                    session_id: link_session.clone(),
-                                    center,
-                                },
-                            );
-                            let _ = tx.open_url(url);
-                        },
-                    );
+            let links = crate::features::terminal::terminal_row_links(snapshot, index, line);
+            if !links.is_empty() {
+                let link_session = session_id.to_string();
+                for (range, url) in &links {
+                    line_el = line_el.link(rune::Link::new(range.clone(), url.clone()));
                 }
+                line_el = line_el.link_menu(false).focusable(false).on_link(
+                    move |s: &mut AppState, url: &str, tx: &mut rune::Tx| {
+                        tx.clear_text_selection();
+                        dispatch(
+                            s,
+                            Action::TerminalFocusPane {
+                                session_id: link_session.clone(),
+                                center,
+                            },
+                        );
+                        let _ = tx.open_url(url);
+                    },
+                );
             }
             lines = lines.child(line_el);
         }
+        let mut lines = attach_screen_interaction(
+            lines,
+            snapshot,
+            ScreenInteraction {
+                session_id,
+                screen_key: &screen_key,
+                center,
+                font_size,
+            },
+        );
         if controls_viewport(state, prefix) {
             let measured = session_id.to_string();
             lines = lines.on_layout(move |s: &mut AppState, rect| {
@@ -342,23 +320,105 @@ pub(super) fn split_pane_view(
             });
         }
         let focused = state.terminal.cursor_focus.as_deref() == Some(cursor_screen_key.as_str());
-        let cursor = terminal_cursor_overlay(
-            format!("{prefix}-pane-{session_id}-cursor"),
-            snapshot,
-            focused,
-            state.terminal.cursor_blink_hidden,
-            tokens,
-            font_size,
-        );
+        let scroll = state.terminal.scroll_metrics_for(session_id);
+        let preedit = state.terminal.ime_preedit_for(session_id);
+        let cursor = if preedit.is_some() {
+            None
+        } else {
+            terminal_cursor_overlay(
+                format!("{prefix}-pane-{session_id}-cursor"),
+                snapshot,
+                focused,
+                state.terminal.cursor_blink_hidden,
+                tokens,
+                font_size,
+                scroll,
+            )
+        };
         let mut wrap = col()
             .key(format!("{prefix}-pane-{session_id}-screen-wrap"))
             .w_full()
             .grow(1.0)
             .min_h(0.0)
             .gap(0.0)
+            .fill(screen_bg)
+            .clip_y()
             .child(lines);
+        let (cell_w, cell_h) = terminal_cursor_cell(font_size);
+        let scroll_offset = scroll.map(|metrics| metrics.offset).unwrap_or(0.0);
+        for placement in &snapshot.graphics {
+            let Some(entry) = state
+                .terminal
+                .graphics_for(session_id)
+                .iter()
+                .find(|entry| {
+                    entry.placement.id == placement.id
+                        && entry.placement.placement_id == placement.placement_id
+                })
+            else {
+                continue;
+            };
+            let left = 8.0 + placement.col as f32 * cell_w + placement.x as f32;
+            let top = 8.0
+                + (snapshot.scrollback.len() + placement.row as usize) as f32 * cell_h
+                + placement.y as f32
+                - scroll_offset;
+            let width = if placement.cols > 0 {
+                placement.cols as f32 * cell_w
+            } else {
+                placement.pixel_width as f32
+            };
+            let height = if placement.rows > 0 {
+                placement.rows as f32 * cell_h
+            } else {
+                placement.pixel_height as f32
+            };
+            if width > 0.0 && height > 0.0 {
+                wrap = wrap.child(
+                    el().key(format!(
+                        "{prefix}-pane-{session_id}-graphic-{}-{}",
+                        placement.id, placement.placement_id
+                    ))
+                    .absolute(0.0, 0.0)
+                    .live_offset(&rune::Live::new([left, top]))
+                    .w(width)
+                    .h(height)
+                    .pixels(&entry.pixels),
+                );
+            }
+        }
+        if let Some(preedit) = preedit
+            && let Some(overlay) = terminal_preedit_overlay(
+                format!("{prefix}-pane-{session_id}-ime-preedit"),
+                snapshot,
+                preedit,
+                tokens,
+                font_size,
+                scroll,
+            )
+        {
+            wrap = wrap.child(overlay);
+        }
         if let Some(cursor) = cursor {
             wrap = wrap.child(cursor);
+        }
+        if let Some(anchor) = ime_anchor(
+            &format!("{prefix}-pane-{session_id}"),
+            snapshot,
+            focused,
+            font_size,
+            scroll,
+        ) {
+            wrap = wrap.child(anchor);
+        }
+        if let Some(metrics) = scroll
+            && let Some(bar) = scrollbar_overlay(
+                &format!("{prefix}-pane-{session_id}-scrollbar"),
+                metrics,
+                tokens,
+            )
+        {
+            wrap = wrap.child(bar);
         }
         pane = pane.child(wrap);
         if active && running {

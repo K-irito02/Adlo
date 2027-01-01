@@ -555,10 +555,32 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             session.rows = snapshot.rows;
             let snapshot_id = snapshot.session_id.clone();
             let stopped = !snapshot.running;
+            let placements = snapshot.graphics.clone();
+            let graphics_changed = state
+                .terminal
+                .graphics_placements
+                .get(&snapshot_id)
+                .map(Vec::as_slice)
+                != Some(placements.as_slice());
+            state.terminal_runtime.observe_snapshot(&snapshot);
             state
                 .terminal
                 .snapshots
                 .insert(snapshot_id.clone(), snapshot);
+            let mut effects = Vec::new();
+            if graphics_changed {
+                if placements.is_empty() {
+                    state.terminal.graphics.remove(&snapshot_id);
+                } else if state.base_url.is_some() {
+                    effects.push(Effect::TerminalGraphics {
+                        session_id: snapshot_id.clone(),
+                    });
+                }
+                state
+                    .terminal
+                    .graphics_placements
+                    .insert(snapshot_id.clone(), placements);
+            }
             if visible_terminal_session_id(state).as_deref() == Some(snapshot_id.as_str()) {
                 state.terminal.loading = false;
                 state.terminal.error = None;
@@ -566,7 +588,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             if stopped {
                 state.terminal.next_poll_at = None;
             }
-            Vec::new()
+            effects
         }
         Action::TerminalSnapshotFailed(message) => {
             state.terminal.loading = false;

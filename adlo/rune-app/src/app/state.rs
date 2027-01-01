@@ -10,6 +10,7 @@ use adlo_protocol::{
 use rune::{TextEdit, Waker};
 use serde::{Deserialize, Serialize};
 
+use crate::app::terminal_runtime::TerminalRuntimeState;
 use crate::app::update::Action;
 use crate::features::changes::ChangesUiState;
 use crate::features::clipboard::ClipboardUiState;
@@ -583,6 +584,8 @@ pub struct AppState {
     pub clipboard: ClipboardUiState,
     pub sysmon: SysmonUiState,
     pub terminal: TerminalUiState,
+    /// Per-session event cursor, reported cwd/title/bell/clipboard and errors.
+    pub terminal_runtime: TerminalRuntimeState,
     pub changes: ChangesUiState,
     pub files: FilesUiState,
     pub gallery_input: TextEdit,
@@ -638,6 +641,7 @@ impl AppState {
             clipboard: ClipboardUiState::default(),
             sysmon: SysmonUiState::default(),
             terminal: TerminalUiState::default(),
+            terminal_runtime: TerminalRuntimeState::default(),
             changes: ChangesUiState::default(),
             files: FilesUiState::default(),
             gallery_input: TextEdit::new(""),
@@ -670,6 +674,20 @@ impl AppState {
 
     pub fn clear_toast(&mut self, id: u64) {
         self.toasts.retain(|toast| toast.id != id);
+    }
+
+    /// Effective working directory for a session: the reported cwd (normalized)
+    /// when available, otherwise the session's creation cwd.
+    pub fn effective_cwd(&self, session_id: &str) -> Option<String> {
+        if let Some(cwd) = self.terminal_runtime.effective_cwd(session_id) {
+            return Some(cwd.to_string());
+        }
+        self.terminal
+            .sessions
+            .iter()
+            .find(|session| session.session_id == session_id)
+            .map(|session| session.cwd.clone())
+            .filter(|cwd| !cwd.is_empty())
     }
 }
 

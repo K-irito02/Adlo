@@ -320,6 +320,7 @@ pub fn start() {
             state.sysmon.next_due = None;
             tx.wake_after(std::time::Duration::ZERO);
         })
+        .on_ime(features::terminal::view::terminal_on_ime)
         .run();
 }
 

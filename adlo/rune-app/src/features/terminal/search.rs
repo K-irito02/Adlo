@@ -42,6 +42,64 @@ pub(crate) fn terminal_url_links(line: &str) -> Vec<(std::ops::Range<usize>, Str
     links
 }
 
+/// All clickable links for one rendered terminal row, as UTF-8 byte ranges.
+///
+/// Visible rows expose OSC 8 hyperlink runs (`snapshot.hyperlinks`) plus the
+/// legacy plain-text WebLinks; scrollback rows never expose links (matching
+/// the legacy cell hit-testing oracle). Mouse tracking suppresses links so the
+/// program receives the click instead of the UI opening a URL.
+pub(crate) fn terminal_row_links(
+    snapshot: &TerminalSnapshot,
+    row_index: usize,
+    line: &str,
+) -> Vec<(std::ops::Range<usize>, String)> {
+    if snapshot.mouse_tracking || row_index < snapshot.scrollback.len() {
+        return Vec::new();
+    }
+    let visible = row_index - snapshot.scrollback.len();
+    let chars = line.chars().count();
+    if chars == 0 {
+        return Vec::new();
+    }
+    let byte_of = |char_index: usize| -> usize {
+        line.char_indices()
+            .nth(char_index)
+            .map(|(byte, _)| byte)
+            .unwrap_or(line.len())
+    };
+    let mut links: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    if let Some(hyperlinks) = snapshot.hyperlinks.get(visible) {
+        for run in &hyperlinks.runs {
+            let uri = run.uri.trim();
+            if uri.is_empty() {
+                continue;
+            }
+            let start = (run.start as usize).min(chars);
+            let end = (run.start as usize)
+                .saturating_add(run.length as usize)
+                .min(chars);
+            if start >= end {
+                continue;
+            }
+            let range = byte_of(start)..byte_of(end);
+            if range.is_empty() {
+                continue;
+            }
+            links.push((range, uri.to_string()));
+        }
+    }
+    for (range, url) in terminal_url_links(line) {
+        if links
+            .iter()
+            .any(|(existing, _)| range.start < existing.end && existing.start < range.end)
+        {
+            continue;
+        }
+        links.push((range, url));
+    }
+    links
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TerminalSearchMatch {
     /// Index into `snapshot.scrollback` followed by `snapshot.lines`.

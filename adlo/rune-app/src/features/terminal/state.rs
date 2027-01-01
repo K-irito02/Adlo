@@ -2,9 +2,17 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use adlo_protocol::{TerminalSessionInfo, TerminalSnapshot, WslDetectionResult};
+#[cfg(test)]
+use adlo_protocol::{
+    TerminalFocusRequest, TerminalKeyRequest, TerminalMouseRequest, TerminalPasteRequest,
+};
+use adlo_protocol::{
+    TerminalGraphicPlacement, TerminalMouseButton, TerminalSessionInfo, TerminalSnapshot,
+    WslDetectionResult,
+};
 use rune::TextEdit;
 
+use super::graphics::TerminalGraphicEntry;
 use super::layout::{PaneLayoutMode, PaneNode, PaneRect};
 use super::menus::{TerminalGroupMenu, TerminalTabMenu};
 use super::pane_ops::{TerminalFreeDrag, TerminalLayoutCardState, TerminalSplitPending};
@@ -25,6 +33,36 @@ pub struct TerminalRestartPending {
     pub title: Option<String>,
     /// The replacement session belongs to an independent center tab.
     pub center: bool,
+}
+
+/// In-progress IME composition shown at the terminal cursor cell.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TerminalImePreedit {
+    pub session_id: String,
+    pub text: String,
+    /// Byte range of the composition cursor/selection within `text`.
+    pub cursor: Option<(usize, usize)>,
+}
+
+/// Test-only trace of terminal input actions dispatched from the view.
+#[cfg(test)]
+#[derive(Clone, Debug, PartialEq)]
+pub enum TerminalTestTrace {
+    Key(TerminalKeyRequest),
+    Paste(TerminalPasteRequest),
+    Mouse(TerminalMouseRequest),
+    Focus(TerminalFocusRequest),
+}
+
+/// Last reported scroll metrics for one terminal screen viewport.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TerminalScrollMetrics {
+    /// Vertical scroll offset from the top of the content, in points.
+    pub offset: f32,
+    /// Maximum vertical scroll offset (content height minus viewport height).
+    pub max: f32,
+    /// Viewport height in points.
+    pub viewport: f32,
 }
 
 #[derive(Default)]
@@ -160,6 +198,21 @@ pub struct TerminalUiState {
     pub cursor_blink_epoch: f64,
     /// Current blink-off phase for focused blinking cursors.
     pub cursor_blink_hidden: bool,
+    /// Active IME composition for the focused terminal screen, if any.
+    pub ime_preedit: Option<TerminalImePreedit>,
+    /// Pressed pointer-tracking button per session while a drag is held.
+    pub pointer_button: Option<(String, TerminalMouseButton)>,
+    /// Last decoded image payloads per session (kitty direct transmissions).
+    pub graphics: BTreeMap<String, Vec<TerminalGraphicEntry>>,
+    /// Placement metadata last fetched for each session, used to dedupe
+    /// `/pty/graphics` requests across snapshot polls.
+    pub graphics_placements: BTreeMap<String, Vec<TerminalGraphicPlacement>>,
+    /// Latest scroll offset/max/viewport per session for cursor and scrollbar
+    /// overlays.
+    pub scroll_metrics: BTreeMap<String, TerminalScrollMetrics>,
+    /// Test-only input dispatch trace (never populated outside tests).
+    #[cfg(test)]
+    pub test_trace: Vec<TerminalTestTrace>,
 }
 
 impl TerminalUiState {
@@ -219,5 +272,100 @@ impl TerminalUiState {
             })
             .cloned()
             .unwrap_or_else(|| tab_id.to_string())
+    }
+
+    /// IME preedit text active for `session_id`, if any.
+    pub fn ime_preedit_for(&self, session_id: &str) -> Option<&TerminalImePreedit> {
+        self.ime_preedit
+            .as_ref()
+            .filter(|preedit| preedit.session_id == session_id && !preedit.text.is_empty())
+    }
+
+    /// Whether a non-empty composition is in progress for `session_id`.
+    pub fn ime_composing(&self, session_id: &str) -> bool {
+        self.ime_preedit_for(session_id).is_some()
+    }
+
+    /// Store a new composition for a session; an empty text clears it.
+    pub fn set_ime_preedit(
+        &mut self,
+        session_id: &str,
+        text: String,
+        cursor: Option<(usize, usize)>,
+    ) {
+        if text.is_empty() {
+            if self
+                .ime_preedit
+                .as_ref()
+                .is_some_and(|preedit| preedit.session_id == session_id)
+            {
+                self.ime_preedit = None;
+            }
+        } else {
+            self.ime_preedit = Some(TerminalImePreedit {
+                session_id: session_id.to_string(),
+                text,
+                cursor,
+            });
+        }
+    }
+
+    /// Clear any composition owned by `session_id`.
+    pub fn clear_ime_for(&mut self, session_id: &str) {
+        if self
+            .ime_preedit
+            .as_ref()
+            .is_some_and(|preedit| preedit.session_id == session_id)
+        {
+            self.ime_preedit = None;
+        }
+    }
+
+    /// Latest scroll metrics reported for a session.
+    pub fn scroll_metrics_for(&self, session_id: &str) -> Option<TerminalScrollMetrics> {
+        self.scroll_metrics.get(session_id).copied()
+    }
+
+    /// Record a viewport's scroll metrics, returning true when they changed.
+    pub fn set_scroll_metrics(
+        &mut self,
+        session_id: &str,
+        offset: f32,
+        max: f32,
+        viewport: f32,
+    ) -> bool {
+        let next = TerminalScrollMetrics {
+            offset: if offset.is_finite() {
+                offset.max(0.0)
+            } else {
+                0.0
+            },
+            max: if max.is_finite() { max.max(0.0) } else { 0.0 },
+            viewport: if viewport.is_finite() {
+                viewport.max(0.0)
+            } else {
+                0.0
+            },
+        };
+        if self.scroll_metrics.get(session_id).copied() == Some(next) {
+            false
+        } else {
+            self.scroll_metrics.insert(session_id.to_string(), next);
+            true
+        }
+    }
+
+    /// Record a test-only input action trace entry.
+    #[cfg(test)]
+    pub fn trace(&mut self, event: TerminalTestTrace) {
+        self.test_trace.push(event);
+    }
+
+    /// Decoded image payloads for a session.
+    pub fn graphics_for(&self, session_id: &str) -> &[TerminalGraphicEntry] {
+        self.graphics
+            .get(session_id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 }

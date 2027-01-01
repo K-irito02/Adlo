@@ -300,6 +300,24 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::TerminalLayoutMeasured { .. }
         | Action::TerminalResizeResult { .. }
         | Action::TerminalResizeFailed { .. } => terminal::layout::reduce(state, action),
+        Action::TerminalKey { .. }
+        | Action::TerminalPasteText { .. }
+        | Action::TerminalMouse { .. }
+        | Action::TerminalFocus { .. }
+        | Action::TerminalPollEvents { .. }
+        | Action::TerminalCwdReported { .. }
+        | Action::TerminalKeySent { .. }
+        | Action::TerminalKeyFailed { .. }
+        | Action::TerminalPasteSent { .. }
+        | Action::TerminalPasteFailed { .. }
+        | Action::TerminalMouseSent { .. }
+        | Action::TerminalMouseFailed { .. }
+        | Action::TerminalFocusSent { .. }
+        | Action::TerminalFocusFailed { .. }
+        | Action::TerminalEventsLoaded { .. }
+        | Action::TerminalEventsFailed { .. }
+        | Action::TerminalGraphicsLoaded { .. }
+        | Action::TerminalGraphicsFailed { .. } => terminal::input::reduce(state, action),
         Action::TerminalToggleLayoutCard { .. }
         | Action::TerminalCloseLayoutCard { .. }
         | Action::TerminalLayoutCardMeasured { .. }

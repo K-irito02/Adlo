@@ -379,6 +379,7 @@ fn r4b_terminal_ansi_spans_use_ghostty_palette_byte_ranges_and_attributes() {
     );
 
     let styled = TerminalStyledLine {
+        width: 5,
         runs: vec![TerminalStyleRun {
             start: 1,
             length: 2,
@@ -386,8 +387,15 @@ fn r4b_terminal_ansi_spans_use_ghostty_palette_byte_ranges_and_attributes() {
             background: Some(TerminalColor::Indexed { index: 4 }),
             bold: true,
             dim: false,
+            faint: false,
             italic: true,
             underline: true,
+            underline_style: Default::default(),
+            underline_color: None,
+            blink: false,
+            strikethrough: false,
+            overline: false,
+            invisible: false,
             inverse: false,
         }],
     };

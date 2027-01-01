@@ -1,6 +1,7 @@
 //! terminal shared helpers and terminal menu/session actions
 
 pub(super) mod create;
+pub(super) mod input;
 pub(super) mod layout;
 pub(super) mod layout_card;
 pub(super) mod restore;
@@ -527,6 +528,19 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             let was_center = state.terminal.center_sessions.remove(&session_id);
             state.terminal.sessions.remove(index);
             state.terminal.snapshots.remove(&session_id);
+            state.terminal_runtime.forget_session(&session_id);
+            state.terminal.graphics.remove(&session_id);
+            state.terminal.graphics_placements.remove(&session_id);
+            state.terminal.scroll_metrics.remove(&session_id);
+            state.terminal.clear_ime_for(&session_id);
+            if state
+                .terminal
+                .pointer_button
+                .as_ref()
+                .is_some_and(|(owner, _)| owner == &session_id)
+            {
+                state.terminal.pointer_button = None;
+            }
             state.terminal.session_titles.remove(&session_id);
             state.terminal.pane_rects.remove(&session_id);
             state.terminal.pane_viewports.remove(&session_id);

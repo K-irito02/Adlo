@@ -193,14 +193,37 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
             else {
                 return;
             };
-            dispatch(
-                s,
-                Action::TerminalPaste {
-                    session_id,
-                    text,
-                    has_media,
-                },
-            );
+            if !text.is_empty() {
+                let bracketed = s
+                    .terminal
+                    .snapshots
+                    .get(&session_id)
+                    .map(|snapshot| snapshot.bracketed_paste);
+                dispatch(
+                    s,
+                    Action::TerminalPasteText {
+                        session_id,
+                        text,
+                        bracketed,
+                    },
+                );
+            } else if has_media {
+                // Empty text with an image/file falls back to a synthetic
+                // Ctrl+V so the program can handle its own paste command.
+                dispatch(
+                    s,
+                    Action::TerminalKey {
+                        session_id,
+                        key: "v".into(),
+                        action: adlo_protocol::TerminalKeyAction::Press,
+                        text: None,
+                        modifiers: vec!["ctrl".into()],
+                        repeat: false,
+                        unshifted_codepoint: None,
+                        win32: None,
+                    },
+                );
+            }
         },
     );
     root

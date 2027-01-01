@@ -76,6 +76,17 @@ pub enum Effect {
         session_id: String,
         data: String,
     },
+    TerminalKey(TerminalKeyRequest),
+    TerminalPaste(TerminalPasteRequest),
+    TerminalMouse(TerminalMouseRequest),
+    TerminalFocus(TerminalFocusRequest),
+    TerminalEvents {
+        session_id: String,
+        since: Option<u64>,
+    },
+    TerminalGraphics {
+        session_id: String,
+    },
     TerminalSnapshot {
         session_id: String,
     },

@@ -65,6 +65,30 @@ fn failure_action(effect: &Effect, message: String) -> Action {
         },
         Effect::TerminalCreate { .. } => Action::TerminalCreateFailed(message),
         Effect::TerminalInput { .. } => Action::TerminalInputFailed(message),
+        Effect::TerminalKey(request) => Action::TerminalKeyFailed {
+            session_id: request.session_id.clone(),
+            message,
+        },
+        Effect::TerminalPaste(request) => Action::TerminalPasteFailed {
+            session_id: request.session_id.clone(),
+            message,
+        },
+        Effect::TerminalMouse(request) => Action::TerminalMouseFailed {
+            session_id: request.session_id.clone(),
+            message,
+        },
+        Effect::TerminalFocus(request) => Action::TerminalFocusFailed {
+            session_id: request.session_id.clone(),
+            message,
+        },
+        Effect::TerminalEvents { session_id, .. } => Action::TerminalEventsFailed {
+            session_id: session_id.clone(),
+            message,
+        },
+        Effect::TerminalGraphics { session_id } => Action::TerminalGraphicsFailed {
+            session_id: session_id.clone(),
+            message,
+        },
         Effect::TerminalSnapshot { .. } => Action::TerminalSnapshotFailed(message),
         Effect::TerminalKill { session_id } => Action::TerminalKillFailed {
             session_id: session_id.clone(),
@@ -130,7 +154,8 @@ mod native {
         ApiError, ClipboardIdRequest, ClipboardItem, ClipboardListResponse, ClipboardUpdateRequest,
         DepRequest, EnvStatusResponse, EnvTask, GitSnapshot, HealthResponse, Preferences,
         RecheckRequest, SelectSourceRequest, SetCustomPathRequest, SystemSnapshot,
-        TerminalCreateRequest, TerminalInputRequest, TerminalResizeRequest, TerminalSessionInfo,
+        TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse,
+        TerminalGraphicsResponse, TerminalInputRequest, TerminalResizeRequest, TerminalSessionInfo,
         TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction,
         WizardDoneRequest, WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest,
         WorkspaceEntryRequest, WorkspaceFileDocument, WorkspaceFileNameSearchResponse,
@@ -770,6 +795,63 @@ mod native {
                     },
                 )?;
                 Ok(vec![Action::TerminalInputSent])
+            }
+            Effect::TerminalKey(request) => {
+                let ok: bool = send(base, Method::POST, "/pty/key", request)?;
+                Ok(vec![Action::TerminalKeySent {
+                    session_id: request.session_id.clone(),
+                    ok,
+                }])
+            }
+            Effect::TerminalPaste(request) => {
+                let ok: bool = send(base, Method::POST, "/pty/paste", request)?;
+                Ok(vec![Action::TerminalPasteSent {
+                    session_id: request.session_id.clone(),
+                    ok,
+                }])
+            }
+            Effect::TerminalMouse(request) => {
+                let ok: bool = send(base, Method::POST, "/pty/mouse", request)?;
+                Ok(vec![Action::TerminalMouseSent {
+                    session_id: request.session_id.clone(),
+                    ok,
+                }])
+            }
+            Effect::TerminalFocus(request) => {
+                let ok: bool = send(base, Method::POST, "/pty/focus", request)?;
+                Ok(vec![Action::TerminalFocusSent {
+                    session_id: request.session_id.clone(),
+                    ok,
+                }])
+            }
+            Effect::TerminalEvents { session_id, since } => {
+                let response: TerminalEventsResponse = get_query(
+                    base,
+                    "/pty/events",
+                    &TerminalEventsQuery {
+                        session_id: session_id.clone(),
+                        since: *since,
+                    },
+                )?;
+                Ok(vec![Action::TerminalEventsLoaded {
+                    session_id: session_id.clone(),
+                    events: response.events,
+                    next_seq: response.next_seq,
+                    dropped: response.dropped,
+                }])
+            }
+            Effect::TerminalGraphics { session_id } => {
+                let response: TerminalGraphicsResponse = get_query(
+                    base,
+                    "/pty/graphics",
+                    &TerminalSnapshotQuery {
+                        session_id: session_id.clone(),
+                    },
+                )?;
+                Ok(vec![Action::TerminalGraphicsLoaded {
+                    session_id: session_id.clone(),
+                    graphics: response.graphics,
+                }])
             }
             Effect::TerminalSnapshot { session_id } => {
                 let snapshot: TerminalSnapshot = get_query(

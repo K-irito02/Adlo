@@ -349,6 +349,96 @@ pub enum Action {
         text: String,
         has_media: bool,
     },
+    TerminalKey {
+        session_id: String,
+        key: String,
+        action: TerminalKeyAction,
+        text: Option<String>,
+        modifiers: Vec<String>,
+        repeat: bool,
+        unshifted_codepoint: Option<u32>,
+        win32: Option<TerminalWin32Key>,
+    },
+    TerminalPasteText {
+        session_id: String,
+        text: String,
+        bracketed: Option<bool>,
+    },
+    TerminalMouse {
+        session_id: String,
+        action: TerminalMouseAction,
+        button: Option<TerminalMouseButton>,
+        modifiers: Vec<String>,
+        col: Option<u32>,
+        row: Option<u32>,
+        x: Option<f32>,
+        y: Option<f32>,
+        pixel_x: Option<u32>,
+        pixel_y: Option<u32>,
+        geometry: Option<TerminalMouseGeometry>,
+    },
+    TerminalFocus {
+        session_id: String,
+        focused: bool,
+    },
+    TerminalPollEvents {
+        session_id: String,
+        since: Option<u64>,
+    },
+    TerminalCwdReported {
+        session_id: String,
+        cwd: String,
+    },
+    TerminalKeySent {
+        session_id: String,
+        ok: bool,
+    },
+    TerminalKeyFailed {
+        session_id: String,
+        message: String,
+    },
+    TerminalPasteSent {
+        session_id: String,
+        ok: bool,
+    },
+    TerminalPasteFailed {
+        session_id: String,
+        message: String,
+    },
+    TerminalMouseSent {
+        session_id: String,
+        ok: bool,
+    },
+    TerminalMouseFailed {
+        session_id: String,
+        message: String,
+    },
+    TerminalFocusSent {
+        session_id: String,
+        ok: bool,
+    },
+    TerminalFocusFailed {
+        session_id: String,
+        message: String,
+    },
+    TerminalEventsLoaded {
+        session_id: String,
+        events: Vec<TerminalEventRecord>,
+        next_seq: u64,
+        dropped: u64,
+    },
+    TerminalEventsFailed {
+        session_id: String,
+        message: String,
+    },
+    TerminalGraphicsLoaded {
+        session_id: String,
+        graphics: Vec<TerminalGraphic>,
+    },
+    TerminalGraphicsFailed {
+        session_id: String,
+        message: String,
+    },
     TerminalClosePane(String),
     TerminalTogglePaneMaximized(String),
     TerminalPaneLayoutMeasured {

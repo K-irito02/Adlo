@@ -1,5 +1,7 @@
 mod center;
 mod core;
+mod input;
+mod interactions;
 mod layout;
 mod more;
 mod navigator;

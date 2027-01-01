@@ -2,6 +2,7 @@
 
 use adlo_protocol::{
     TerminalColor, TerminalCursorStyle, TerminalSessionInfo, TerminalSnapshot, TerminalStyledLine,
+    TerminalUnderlineStyle,
 };
 use rune::{El, TextStyle, col, el};
 
@@ -10,8 +11,8 @@ use crate::design::theme::AdloTokens;
 use crate::i18n::t;
 
 use super::super::{
-    TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN,
-    TerminalSearchMatch, center_session_id,
+    TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN, TerminalImePreedit,
+    TerminalScrollMetrics, TerminalSearchMatch, center_session_id,
 };
 use super::{TERMINAL_CELL_HEIGHT, TERMINAL_CELL_WIDTH, TERMINAL_PADDING};
 
@@ -238,19 +239,133 @@ pub(crate) fn terminal_ansi_color(color: TerminalColor, _tokens: AdloTokens) -> 
     rune::Color::srgb(((rgb.0 as u32) << 16) | ((rgb.1 as u32) << 8) | rgb.2 as u32)
 }
 
+/// Resolve a protocol colour, applying OSC 4 palette overrides when supplied.
+pub(crate) fn terminal_snapshot_color(
+    color: TerminalColor,
+    snapshot: &TerminalSnapshot,
+    tokens: AdloTokens,
+) -> rune::Color {
+    if let TerminalColor::Indexed { index } = color
+        && let Some(overridden) = snapshot.palette.get(&index)
+    {
+        return match overridden {
+            TerminalColor::Rgb { r, g, b } => {
+                rune::Color::srgb(((u32::from(*r)) << 16) | ((u32::from(*g)) << 8) | u32::from(*b))
+            }
+            TerminalColor::Indexed { index } => {
+                terminal_ansi_color(TerminalColor::Indexed { index: *index }, tokens)
+            }
+        };
+    }
+    terminal_ansi_color(color, tokens)
+}
+
+/// Default terminal foreground, honoring OSC 10 overrides.
+pub(crate) fn terminal_screen_fg(snapshot: &TerminalSnapshot, tokens: AdloTokens) -> rune::Color {
+    snapshot
+        .foreground_color
+        .map(|color| terminal_snapshot_color(color, snapshot, tokens))
+        .unwrap_or(tokens.text)
+}
+
+/// Default terminal canvas background, honoring OSC 11 overrides.
+pub(crate) fn terminal_screen_bg(snapshot: &TerminalSnapshot, tokens: AdloTokens) -> rune::Color {
+    snapshot
+        .background_color
+        .map(|color| terminal_snapshot_color(color, snapshot, tokens))
+        .unwrap_or(tokens.terminal_bg)
+}
+
+/// Row text padded with spaces up to the end of any trailing background run so
+/// full-width SGR backgrounds paint past the authored glyphs. Selection copy
+/// trims trailing whitespace, preserving the legacy copy output.
+pub(crate) fn terminal_line_text(line: &str, styled: Option<&TerminalStyledLine>) -> String {
+    let chars = line.chars().count();
+    let mut needed = chars;
+    if let Some(styled) = styled {
+        for run in &styled.runs {
+            if run.background.is_some() {
+                let end = (run.start as usize).saturating_add(run.length as usize);
+                needed = needed.max(end);
+            }
+        }
+        if styled.width > 0 {
+            needed = needed.max(chars);
+        }
+    }
+    let needed = needed.min(chars.max(512));
+    if needed > chars {
+        let mut out = String::with_capacity(line.len() + needed - chars);
+        out.push_str(line);
+        out.extend(std::iter::repeat_n(' ', needed - chars));
+        out
+    } else if line.is_empty() {
+        " ".to_string()
+    } else {
+        line.to_string()
+    }
+}
+
+/// Strikethrough and overline decorations derived from extended SGR runs.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TerminalLineDecorations {
+    pub strikes: Vec<(usize, usize, Option<rune::Color>)>,
+    pub overlines: Vec<(usize, usize, Option<rune::Color>)>,
+}
+
+fn byte_offsets(line: &str) -> (Vec<usize>, usize) {
+    let mut byte_at: Vec<usize> = line.char_indices().map(|(byte, _)| byte).collect();
+    let chars = byte_at.len();
+    byte_at.push(line.len());
+    (byte_at, chars)
+}
+
+fn run_foreground(
+    run: &adlo_protocol::TerminalStyleRun,
+    snapshot: Option<&TerminalSnapshot>,
+    tokens: AdloTokens,
+    default_fg: rune::Color,
+) -> Option<rune::Color> {
+    run.foreground
+        .map(|color| match snapshot {
+            Some(snapshot) => terminal_snapshot_color(color, snapshot, tokens),
+            None => terminal_ansi_color(color, tokens),
+        })
+        .or(Some(default_fg))
+        .filter(|_| !run.inverse)
+}
+
 /// Map protocol column runs onto Rune's byte-offset styled spans. The row stays
 /// one text element, so selection, copy and search highlights keep working.
+#[allow(dead_code)]
 pub(crate) fn terminal_style_spans(
     line: &str,
     styled: Option<&TerminalStyledLine>,
     tokens: AdloTokens,
 ) -> Vec<rune::Span> {
+    terminal_style_spans_for(line, styled, tokens, None)
+}
+
+pub(crate) fn terminal_style_spans_for(
+    line: &str,
+    styled: Option<&TerminalStyledLine>,
+    tokens: AdloTokens,
+    snapshot: Option<&TerminalSnapshot>,
+) -> Vec<rune::Span> {
     let Some(styled) = styled else {
         return Vec::new();
     };
-    let mut byte_at: Vec<usize> = line.char_indices().map(|(byte, _)| byte).collect();
-    let chars = byte_at.len();
-    byte_at.push(line.len());
+    let (byte_at, chars) = byte_offsets(line);
+    let default_fg = snapshot
+        .map(|snapshot| terminal_screen_fg(snapshot, tokens))
+        .unwrap_or(tokens.text);
+    let default_bg = snapshot
+        .map(|snapshot| terminal_screen_bg(snapshot, tokens))
+        .unwrap_or(tokens.terminal_bg);
+    let resolve = |color: TerminalColor| match snapshot {
+        Some(snapshot) => terminal_snapshot_color(color, snapshot, tokens),
+        None => terminal_ansi_color(color, tokens),
+    };
     let mut spans = Vec::new();
     for run in &styled.runs {
         let start = run.start as usize;
@@ -258,25 +373,21 @@ pub(crate) fn terminal_style_spans(
         if start >= end {
             continue;
         }
-        let foreground = run
-            .foreground
-            .map(|color| terminal_ansi_color(color, tokens));
-        let background = run
-            .background
-            .map(|color| terminal_ansi_color(color, tokens));
-        let (foreground, background) = if run.inverse {
+        let foreground = run.foreground.map(resolve);
+        let background = run.background.map(resolve);
+        let (mut foreground, background) = if run.inverse {
             (
-                background.or(Some(tokens.bg)),
-                foreground.or(Some(tokens.text)),
+                background.unwrap_or(default_bg),
+                Some(foreground.unwrap_or(default_fg)),
             )
         } else {
-            (foreground, background)
+            (foreground.unwrap_or(default_fg), background)
         };
-        let foreground = if run.dim {
-            foreground.unwrap_or(tokens.text).alpha(0.5)
-        } else {
-            foreground.unwrap_or(tokens.text)
-        };
+        if run.invisible {
+            foreground = foreground.alpha(0.0);
+        } else if run.faint || run.dim {
+            foreground = foreground.alpha(0.55);
+        }
         let mut span = rune::Span::new(byte_at[start], byte_at[end])
             .mono()
             .color(foreground);
@@ -289,12 +400,46 @@ pub(crate) fn terminal_style_spans(
         if run.italic {
             span = span.italic();
         }
-        if run.underline {
-            span = span.underline(foreground);
+        let has_underline = run.underline || run.underline_style != TerminalUnderlineStyle::None;
+        if has_underline {
+            let underline_color = run.underline_color.map(resolve).unwrap_or(foreground);
+            span = span.underline(underline_color);
         }
         spans.push(span);
     }
     spans
+}
+
+pub(crate) fn terminal_line_decorations(
+    line: &str,
+    styled: Option<&TerminalStyledLine>,
+    tokens: AdloTokens,
+    snapshot: Option<&TerminalSnapshot>,
+) -> TerminalLineDecorations {
+    let Some(styled) = styled else {
+        return TerminalLineDecorations::default();
+    };
+    let (byte_at, chars) = byte_offsets(line);
+    let default_fg = snapshot
+        .map(|snapshot| terminal_screen_fg(snapshot, tokens))
+        .unwrap_or(tokens.text);
+    let mut decorations = TerminalLineDecorations::default();
+    for run in &styled.runs {
+        let start = run.start as usize;
+        let end = start.saturating_add(run.length as usize).min(chars);
+        if start >= end {
+            continue;
+        }
+        let range = (byte_at[start], byte_at[end]);
+        let color = run_foreground(run, snapshot, tokens, default_fg);
+        if run.strikethrough {
+            decorations.strikes.push((range.0, range.1, color));
+        }
+        if run.overline {
+            decorations.overlines.push((range.0, range.1, color));
+        }
+    }
+    decorations
 }
 
 pub(super) fn terminal_cursor_cell(font_size: u16) -> (f32, f32) {
@@ -305,6 +450,30 @@ pub(super) fn terminal_cursor_cell(font_size: u16) -> (f32, f32) {
 
 /// Draw the legacy canvas cursor. Unfocused screens use a hollow block; a
 /// focused screen uses the DECSCUSR shape and blinks at 600ms when enabled.
+/// Content-space position of a visible grid cell, accounting for scrollback
+/// rows and the current scroll offset. Returns `None` when the cell is outside
+/// the scrolled viewport.
+pub(super) fn terminal_grid_cell_position(
+    snapshot: &TerminalSnapshot,
+    row: usize,
+    col: usize,
+    font_size: u16,
+    scroll: Option<TerminalScrollMetrics>,
+) -> Option<(f32, f32)> {
+    let (cell_w, cell_h) = terminal_cursor_cell(font_size);
+    let content_row = snapshot.scrollback.len() + row;
+    let offset = scroll.map(|metrics| metrics.offset).unwrap_or(0.0);
+    let x = TERMINAL_PADDING + col as f32 * cell_w;
+    let y = TERMINAL_PADDING + content_row as f32 * cell_h - offset;
+    if let Some(metrics) = scroll
+        && metrics.viewport > 0.0
+        && (y + cell_h <= 0.0 || y >= metrics.viewport)
+    {
+        return None;
+    }
+    Some((x, y))
+}
+
 pub(super) fn terminal_cursor_overlay(
     key: String,
     snapshot: &TerminalSnapshot,
@@ -312,6 +481,7 @@ pub(super) fn terminal_cursor_overlay(
     blink_hidden: bool,
     tokens: AdloTokens,
     font_size: u16,
+    scroll: Option<TerminalScrollMetrics>,
 ) -> Option<El> {
     if !snapshot.running || !snapshot.cursor_visible {
         return None;
@@ -330,8 +500,12 @@ pub(super) fn terminal_cursor_overlay(
         return None;
     }
     let (cell_w, cell_h) = terminal_cursor_cell(font_size);
-    let x = TERMINAL_PADDING + col_index as f32 * cell_w;
-    let y = TERMINAL_PADDING + row as f32 * cell_h;
+    let (x, y) = terminal_grid_cell_position(snapshot, row, col_index, font_size, scroll)?;
+    let cursor_color = snapshot
+        .cursor_color
+        .map(|color| terminal_snapshot_color(color, snapshot, tokens))
+        .unwrap_or(tokens.text);
+    let screen_bg = terminal_screen_bg(snapshot, tokens);
     let glyph = snapshot
         .lines
         .get(row)
@@ -359,7 +533,7 @@ pub(super) fn terminal_cursor_overlay(
         .items_start();
     match shape {
         TerminalCursorStyle::Bar => {
-            root = root.child(el().key(shape_key).w(1.0).h(cell_h).fill(tokens.text));
+            root = root.child(el().key(shape_key).w(1.0).h(cell_h).fill(cursor_color));
         }
         TerminalCursorStyle::Underline => {
             root = root.child(
@@ -367,14 +541,14 @@ pub(super) fn terminal_cursor_overlay(
                     .w(cell_w)
                     .h(1.0)
                     .mt(cell_h - 1.0)
-                    .fill(tokens.text),
+                    .fill(cursor_color),
             );
         }
         TerminalCursorStyle::BlockHollow => {
             root = root.child(el().key(shape_key).w(cell_w).h(cell_h).outline(
                 1.0,
                 -1.0,
-                tokens.text,
+                cursor_color,
             ));
         }
         TerminalCursorStyle::Block => {
@@ -383,12 +557,12 @@ pub(super) fn terminal_cursor_overlay(
                 .w(cell_w)
                 .h(cell_h)
                 .gap(0.0)
-                .fill(tokens.text);
+                .fill(cursor_color);
             if glyph != ' ' {
                 shape_el = shape_el.child(
                     rune::text(glyph.to_string())
                         .font(TextStyle::new(screen_font_size(font_size), 400.0).mono())
-                        .color(tokens.terminal_bg)
+                        .color(screen_bg)
                         .w(cell_w)
                         .h(cell_h)
                         .min_h(cell_h),
@@ -398,6 +572,51 @@ pub(super) fn terminal_cursor_overlay(
         }
     }
     Some(root)
+}
+
+/// Draw the in-progress IME composition at the terminal cursor cell, offset
+/// with scrollback like the cursor overlay. The cursor is hidden by the
+/// caller while a composition is active.
+pub(crate) fn terminal_preedit_overlay(
+    key: String,
+    snapshot: &TerminalSnapshot,
+    preedit: &TerminalImePreedit,
+    tokens: AdloTokens,
+    font_size: u16,
+    scroll: Option<TerminalScrollMetrics>,
+) -> Option<El> {
+    if !snapshot.running || preedit.text.is_empty() {
+        return None;
+    }
+    let row = snapshot.cursor_row as usize;
+    let col_index = snapshot.cursor_col as usize;
+    if row >= snapshot.lines.len() || col_index >= snapshot.cols as usize {
+        return None;
+    }
+    let (cell_w, cell_h) = terminal_cursor_cell(font_size);
+    let (x, y) = terminal_grid_cell_position(snapshot, row, col_index, font_size, scroll)?;
+    let foreground = terminal_screen_fg(snapshot, tokens);
+    let background = terminal_screen_bg(snapshot, tokens);
+    let underline = tokens.accent;
+    let text_width = (preedit.text.chars().count() as f32 * cell_w).max(cell_w);
+    let text_el = rune::text(preedit.text.clone())
+        .key(format!("{key}-text"))
+        .font(TextStyle::new(screen_font_size(font_size), 400.0).mono())
+        .color(foreground)
+        .w(text_width)
+        .min_h(cell_h);
+    Some(
+        col()
+            .key(key)
+            .absolute(0.0, 0.0)
+            .live_offset(&rune::Live::new([x, y]))
+            .h(cell_h)
+            .min_h(0.0)
+            .gap(0.0)
+            .fill(background)
+            .child(text_el)
+            .child(el().w(text_width).h(1.0).fill(underline)),
+    )
 }
 
 pub(super) fn terminal_styled_row(
