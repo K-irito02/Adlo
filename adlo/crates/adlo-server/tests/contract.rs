@@ -2115,6 +2115,16 @@ impl FakeBrowserEngine {
             .unwrap_or(Value::Null)
     }
 
+    fn received_of(&self, kind: &str) -> Vec<Value> {
+        self.received
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|value| value["type"] == kind)
+            .cloned()
+            .collect()
+    }
+
     fn join(mut self) {
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
@@ -2316,6 +2326,231 @@ async fn browser_routes_frames_and_events_work_with_fake_engine_socket() {
     assert_eq!(resize_message["width_pt"], 640.0);
     assert_eq!(resize_message["height_pt"], 480.0);
     assert_eq!(resize_message["scale"], 1.5);
+
+    for (route, body, wire_type, expected_len) in [
+        (
+            "pointer",
+            json!({
+                "tabId": "browser-1",
+                "action": "move",
+                "x": 12.5,
+                "y": 20.0,
+                "modifiers": {"ctrl": true, "shift": true, "alt": true, "super": true}
+            }),
+            "mouse_move",
+            1usize,
+        ),
+        (
+            "pointer",
+            json!({
+                "tabId": "browser-1",
+                "action": "down",
+                "x": 30.0,
+                "y": 40.0,
+                "button": "right",
+                "clickCount": 2,
+                "modifiers": {"alt": true}
+            }),
+            "mouse_button",
+            1,
+        ),
+        (
+            "pointer",
+            json!({
+                "tabId": "browser-1",
+                "action": "up",
+                "x": 30.0,
+                "y": 40.0,
+                "button": "right",
+                "clickCount": 2,
+                "modifiers": {"alt": true}
+            }),
+            "mouse_button",
+            2,
+        ),
+        (
+            "pointer",
+            json!({"tabId": "browser-1", "action": "leave", "x": 0.0, "y": 0.0}),
+            "mouse_move",
+            2,
+        ),
+        (
+            "wheel",
+            json!({
+                "tabId": "browser-1",
+                "x": 5.0,
+                "y": 6.5,
+                "deltaX": -4.0,
+                "deltaY": 24.0,
+                "modifiers": {"shift": true}
+            }),
+            "wheel",
+            1,
+        ),
+        (
+            "key",
+            json!({
+                "tabId": "browser-1",
+                "action": "press",
+                "key": "a",
+                "text": "A",
+                "modifiers": {"shift": true}
+            }),
+            "key",
+            1,
+        ),
+        (
+            "key",
+            json!({
+                "tabId": "browser-1",
+                "action": "press",
+                "key": "space",
+                "text": " ",
+                "repeat": true
+            }),
+            "key",
+            2,
+        ),
+        (
+            "key",
+            json!({
+                "tabId": "browser-1",
+                "action": "release",
+                "key": "enter"
+            }),
+            "key",
+            3,
+        ),
+        (
+            "ime",
+            json!({"tabId": "browser-1", "action": "start", "text": "ni"}),
+            "ime",
+            1,
+        ),
+        (
+            "ime",
+            json!({"tabId": "browser-1", "action": "update", "text": "nih"}),
+            "ime",
+            2,
+        ),
+        (
+            "ime",
+            json!({"tabId": "browser-1", "action": "commit", "text": "你好"}),
+            "ime",
+            3,
+        ),
+        (
+            "ime",
+            json!({"tabId": "browser-1", "action": "cancel"}),
+            "ime",
+            4,
+        ),
+    ] {
+        let (status, accepted) =
+            post_json(&client, &format!("{base}/api/v1/browser/{route}"), body).await;
+        assert_eq!(status, 200, "{route} input rejected: {accepted}");
+        assert_eq!(accepted, true, "{route} input must report accepted");
+        engine.wait_received(wire_type);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while engine.received_of(wire_type).len() < expected_len && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            engine.received_of(wire_type).len() >= expected_len,
+            "{wire_type} count {expected_len} not reached"
+        );
+    }
+    let moves = engine.received_of("mouse_move");
+    assert_eq!(moves[0]["tab_id"], 1);
+    assert_eq!(moves[0]["x"], 12.5);
+    assert_eq!(moves[0]["y"], 20.0);
+    assert_eq!(moves[0]["mods"], 15);
+    assert_eq!(moves[0]["leave"], false);
+    assert_eq!(moves[1]["leave"], true);
+    let buttons = engine.received_of("mouse_button");
+    assert_eq!(buttons[0]["button"], "secondary");
+    assert_eq!(buttons[0]["up"], false);
+    assert_eq!(buttons[0]["clicks"], 2);
+    assert_eq!(buttons[0]["mods"], 4);
+    assert_eq!(buttons[1]["up"], true);
+    let wheels = engine.received_of("wheel");
+    assert_eq!(wheels[0]["dx"], -4.0);
+    assert_eq!(wheels[0]["dy"], 24.0);
+    assert_eq!(wheels[0]["mods"], 1);
+    let keys = engine.received_of("key");
+    assert_eq!(keys[0]["down"], true);
+    assert_eq!(keys[0]["text"], "A");
+    assert_eq!(keys[0]["named"], Value::Null);
+    assert_eq!(keys[0]["mods"], 1);
+    assert_eq!(keys[1]["named"], "space");
+    assert_eq!(keys[1]["text"], " ");
+    assert_eq!(keys[2]["down"], false);
+    assert_eq!(keys[2]["named"], "enter");
+    let imes = engine.received_of("ime");
+    assert_eq!(imes[0]["preedit"], "ni");
+    assert_eq!(imes[1]["preedit"], "nih");
+    assert_eq!(imes[2]["commit"], "你好");
+    assert_eq!(imes[2]["preedit"], Value::Null);
+    assert_eq!(imes[3]["preedit"], "");
+
+    let (status, blurred) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/focus"),
+        json!({"tabId": "browser-1", "focused": false}),
+    )
+    .await;
+    assert_eq!(status, 200, "page focus blur: {blurred}");
+    assert_eq!(blurred["id"], "browser-1");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while engine
+        .received_of("focus_tab")
+        .iter()
+        .all(|message| message["focused"] != false)
+        && Instant::now() < deadline
+    {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        engine
+            .received_of("focus_tab")
+            .iter()
+            .any(|message| message["focused"] == false && message["tab_id"] == 1),
+        "blur must forward focus_tab focused=false"
+    );
+
+    // Invalid coordinates and unknown tabs map to protocol errors.
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/pointer"),
+        json!({"tabId": "browser-1", "action": "move", "x": -1.0, "y": 2.0}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/key"),
+        json!({"tabId": "browser-1", "action": "press", "key": ""}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/wheel"),
+        json!({"tabId": "missing", "x": 1.0, "y": 1.0, "deltaX": 0.0, "deltaY": 1.0}),
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert_eq!(error["code"], "not_found");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/ime"),
+        json!({"tabId": "missing", "action": "commit", "text": "x"}),
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert_eq!(error["code"], "not_found");
 
     let (status, error) = post_json(
         &client,

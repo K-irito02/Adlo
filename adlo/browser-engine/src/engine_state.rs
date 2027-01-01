@@ -133,6 +133,11 @@ impl EngineState {
                 );
                 self.tabs.insert(tab_id, tab);
             }
+            HostMsg::FocusTab { tab_id, focused } => {
+                if let Some(tab) = self.tabs.get_mut(&tab_id) {
+                    tab.focused = focused;
+                }
+            }
             HostMsg::Navigate { tab_id, url } => {
                 if let Some(tab) = self.tabs.get_mut(&tab_id) {
                     tab.url = url;

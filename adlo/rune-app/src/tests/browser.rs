@@ -2,7 +2,12 @@ use super::support::*;
 use crate::app::scenes;
 use crate::app::state::{AppState, CenterTab, CenterTabKind, ToolId};
 use crate::app::update::{Action, Effect, update};
-use adlo_protocol::{BrowserFrameMeta, BrowserState, BrowserTab, EventEnvelope};
+use crate::features::browser::BrowserTestTrace;
+use adlo_protocol::{
+    BrowserFocusInput, BrowserFrameMeta, BrowserImeAction, BrowserImeInput, BrowserKeyAction,
+    BrowserKeyInput, BrowserModifiers, BrowserPointerAction, BrowserPointerButton,
+    BrowserPointerInput, BrowserState, BrowserTab, BrowserWheelInput, EventEnvelope,
+};
 
 fn tab_fixture(id: &str, url: &str, title: &str) -> BrowserTab {
     BrowserTab {
@@ -893,4 +898,656 @@ fn r5a_panel_and_center_browser_hosts_render_real_frames_and_isolate_display() {
     });
     rt.frame(0.0);
     assert!(rt.find("center-browser-frame").is_some());
+}
+
+fn browser_frame_state(base_url: Option<&str>, tabs: Vec<BrowserTab>, active: &str) -> AppState {
+    let mut state = loaded_browser_state(tabs, Some(active));
+    state.base_url = base_url.map(str::to_string);
+    state.shell.active_tool = ToolId::Browser;
+    load_frame(&mut state, active, 1, 2, 2, vec![255; 16]);
+    state
+}
+
+fn take_browser_trace(rt: &mut rune::Runtime<AppState>) -> Vec<BrowserTestTrace> {
+    std::mem::take(&mut rt.state.browser.test_trace)
+}
+
+fn trace_pointers(trace: &[BrowserTestTrace]) -> Vec<&BrowserPointerInput> {
+    trace
+        .iter()
+        .filter_map(|event| match event {
+            BrowserTestTrace::Pointer(input) => Some(input),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn r5c_frame_focus_click_pointer_buttons_and_leave_forward_events() {
+    let state = browser_frame_state(
+        None,
+        vec![tab_fixture("browser-1", "https://page.test/", "Page")],
+        "browser-1",
+    );
+    let mut rt = runtime(state, 1280.0, 800.0);
+    let [fx, fy, fw, fh] = rect(&rt, "browser-frame");
+    assert!(fw > 4.0 && fh > 4.0, "frame rect {fx},{fy},{fw},{fh}");
+    let center = (fx + fw / 2.0, fy + fh / 2.0);
+    let _ = take_browser_trace(&mut rt);
+
+    // Hover move forwards local viewport points without taking focus.
+    rt.pointer_move(center.0, center.1);
+    rt.frame(0.0);
+    let trace = take_browser_trace(&mut rt);
+    let moves = trace_pointers(&trace);
+    let hover = moves
+        .iter()
+        .find(|input| input.action == BrowserPointerAction::Move)
+        .expect("hover move forwarded");
+    assert!((hover.x - fw / 2.0).abs() < 1.0, "hover x {}", hover.x);
+    assert!((hover.y - fh / 2.0).abs() < 1.0, "hover y {}", hover.y);
+    assert_eq!(hover.button, BrowserPointerButton::Left);
+    assert_eq!(hover.click_count, 1);
+    assert!(hover.modifiers.is_empty());
+    assert!(rt.state.browser.page_focus_tab.is_none());
+
+    // Primary click focuses the frame and forwards focus + down/up.
+    click(&mut rt, "browser-frame");
+    let trace = take_browser_trace(&mut rt);
+    assert!(
+        matches!(
+            trace.first(),
+            Some(BrowserTestTrace::Focus(BrowserFocusInput { tab_id, focused: true }))
+                if tab_id == "browser-1"
+        ),
+        "click must focus page first: {trace:?}"
+    );
+    let pointers = trace_pointers(&trace);
+    let down = pointers
+        .iter()
+        .find(|input| input.action == BrowserPointerAction::Down)
+        .expect("pointer down forwarded");
+    let up = pointers
+        .iter()
+        .find(|input| input.action == BrowserPointerAction::Up)
+        .expect("pointer up forwarded");
+    for input in [down, up] {
+        assert_eq!(input.tab_id, "browser-1");
+        assert!((input.x - fw / 2.0).abs() < 1.0, "click x {}", input.x);
+        assert!((input.y - fh / 2.0).abs() < 1.0, "click y {}", input.y);
+        assert_eq!(input.button, BrowserPointerButton::Left);
+    }
+    assert_eq!(down.click_count, 1);
+    assert_eq!(up.click_count, 1);
+    assert_eq!(
+        rt.state.browser.page_focus_tab.as_deref(),
+        Some("browser-1")
+    );
+    assert_eq!(
+        focused_key(&rt).as_deref(),
+        Some("browser-frame"),
+        "frame takes Rune focus"
+    );
+    let tree = rt.accessibility_tree();
+    assert_eq!(a11y_node(&tree, "browser-frame").label(), Some("Page"));
+
+    // Right click forwards secondary down/up without a new focus event.
+    right_click(&mut rt, "browser-frame");
+    let trace = take_browser_trace(&mut rt);
+    assert!(
+        !trace
+            .iter()
+            .any(|event| matches!(event, BrowserTestTrace::Focus(_))),
+        "already-focused frame must not duplicate focus: {trace:?}"
+    );
+    let pointers = trace_pointers(&trace);
+    assert!(pointers.iter().any(|input| {
+        input.action == BrowserPointerAction::Down && input.button == BrowserPointerButton::Right
+    }));
+    assert!(pointers.iter().any(|input| {
+        input.action == BrowserPointerAction::Up && input.button == BrowserPointerButton::Right
+    }));
+
+    // Middle click forwards middle button down/up.
+    rt.button_down(center.0, center.1, rune::PointerButton::Middle);
+    rt.button_up(center.0, center.1, rune::PointerButton::Middle);
+    rt.frame(0.0);
+    let trace = take_browser_trace(&mut rt);
+    let pointers = trace_pointers(&trace);
+    assert!(
+        pointers.iter().any(|input| {
+            input.action == BrowserPointerAction::Down
+                && input.button == BrowserPointerButton::Middle
+        }),
+        "middle down missing: {trace:?}"
+    );
+    assert!(pointers.iter().any(|input| {
+        input.action == BrowserPointerAction::Up && input.button == BrowserPointerButton::Middle
+    }));
+
+    // Leaving the frame uses the last forwarded viewport position.
+    rt.pointer_leave();
+    rt.frame(0.0);
+    let trace = take_browser_trace(&mut rt);
+    let pointers = trace_pointers(&trace);
+    let leave = pointers
+        .iter()
+        .find(|input| input.action == BrowserPointerAction::Leave)
+        .unwrap_or_else(|| panic!("leave forwarded: {trace:?}"));
+    assert_eq!(leave.tab_id, "browser-1");
+    assert!((leave.x - fw / 2.0).abs() < 1.0, "leave x {}", leave.x);
+    assert!((leave.y - fh / 2.0).abs() < 1.0, "leave y {}", leave.y);
+}
+
+#[test]
+fn r5c_wheel_and_keyboard_input_forward_to_focused_page() {
+    let state = browser_frame_state(
+        None,
+        vec![tab_fixture("browser-1", "https://page.test/", "Page")],
+        "browser-1",
+    );
+    let mut rt = runtime(state, 1280.0, 800.0);
+    let [fx, fy, fw, fh] = rect(&rt, "browser-frame");
+    let center = (fx + fw / 2.0, fy + fh / 2.0);
+    let _ = take_browser_trace(&mut rt);
+
+    // Wheel is consumed by the page and carries deltas, point, and modifiers.
+    rt.wheel_event(
+        rune::WheelEvent::new(-4.0, 24.0)
+            .at(center.0, center.1)
+            .mods(rune::Mods {
+                shift: true,
+                ..rune::Mods::default()
+            }),
+    );
+    rt.frame(0.0);
+    let trace = take_browser_trace(&mut rt);
+    let wheel = trace
+        .iter()
+        .find_map(|event| match event {
+            BrowserTestTrace::Wheel(input) => Some(input),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("wheel forwarded: {trace:?}"));
+    assert_eq!(wheel.tab_id, "browser-1");
+    assert!((wheel.x - fw / 2.0).abs() < 1.0, "wheel x {}", wheel.x);
+    assert!((wheel.y - fh / 2.0).abs() < 1.0, "wheel y {}", wheel.y);
+    assert_eq!(wheel.delta_x, -4.0);
+    assert_eq!(wheel.delta_y, 24.0);
+    assert!(wheel.modifiers.shift);
+    assert!(!wheel.modifiers.ctrl);
+
+    // Keys only forward while the frame owns page focus.
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Text("A".into()),
+        mods: rune::Mods::SHIFT,
+    });
+    rt.frame(0.0);
+    assert!(
+        take_browser_trace(&mut rt).is_empty(),
+        "wheel/frame hover must not steal keyboard focus"
+    );
+
+    focus(&mut rt, "browser-frame");
+    let trace = take_browser_trace(&mut rt);
+    assert!(trace.iter().any(|event| matches!(
+        event,
+        BrowserTestTrace::Focus(BrowserFocusInput { focused: true, .. })
+    )));
+
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Text("A".into()),
+        mods: rune::Mods::SHIFT,
+    });
+    rt.frame(0.0);
+    let trace = take_browser_trace(&mut rt);
+    assert!(
+        matches!(
+            trace.as_slice(),
+            [BrowserTestTrace::Key(BrowserKeyInput {
+                action: BrowserKeyAction::Press,
+                key,
+                text: Some(text),
+                modifiers,
+                repeat: false,
+                ..
+            })] if key == "A" && text == "A" && modifiers.shift && !modifiers.ctrl
+        ),
+        "shift+A press: {trace:?}"
+    );
+
+    rt.repeat_key(rune::KeyEvent {
+        key: rune::Key::Text("A".into()),
+        mods: rune::Mods::SHIFT,
+    });
+    rt.frame(0.0);
+    let trace = take_browser_trace(&mut rt);
+    assert!(
+        matches!(
+            trace.as_slice(),
+            [BrowserTestTrace::Key(input)]
+                if input.action == BrowserKeyAction::Press && input.repeat
+        ),
+        "key repeat metadata: {trace:?}"
+    );
+
+    let _ = rt.key_up(rune::KeyEvent {
+        key: rune::Key::Text("A".into()),
+        mods: rune::Mods::SHIFT,
+    });
+    rt.frame(0.0);
+    let trace = take_browser_trace(&mut rt);
+    assert!(
+        matches!(
+            trace.as_slice(),
+            [BrowserTestTrace::Key(BrowserKeyInput {
+                action: BrowserKeyAction::Release,
+                key,
+                text: None,
+                repeat: false,
+                ..
+            })] if key == "A"
+        ),
+        "key release: {trace:?}"
+    );
+
+    for (event, expect_key, expect_text) in [
+        (
+            rune::KeyEvent {
+                key: rune::Key::Text(" ".into()),
+                mods: rune::Mods::default(),
+            },
+            "space",
+            Some(" "),
+        ),
+        (
+            rune::KeyEvent {
+                key: rune::Key::Enter,
+                mods: rune::Mods::default(),
+            },
+            "enter",
+            None,
+        ),
+        (
+            rune::KeyEvent {
+                key: rune::Key::Escape,
+                mods: rune::Mods::default(),
+            },
+            "escape",
+            None,
+        ),
+        (
+            rune::KeyEvent {
+                key: rune::Key::Command('c'),
+                mods: rune::Mods {
+                    ctrl: true,
+                    cmd: true,
+                    shift: true,
+                    ..rune::Mods::default()
+                },
+            },
+            "c",
+            None,
+        ),
+    ] {
+        rt.key(event);
+        rt.frame(0.0);
+        let trace = take_browser_trace(&mut rt);
+        assert!(
+            matches!(
+                trace.as_slice(),
+                [BrowserTestTrace::Key(BrowserKeyInput {
+                    action: BrowserKeyAction::Press,
+                    key,
+                    text,
+                    modifiers,
+                    repeat: false,
+                    ..
+                })] if key == expect_key
+                    && text.as_deref() == expect_text
+                    && if expect_key == "c" {
+                        modifiers.ctrl && modifiers.shift && !modifiers.super_key
+                    } else {
+                        modifiers.is_empty()
+                    }
+            ),
+            "key {expect_key} trace: {trace:?}"
+        );
+    }
+    let _ = rt.key_up(rune::KeyEvent {
+        key: rune::Key::Enter,
+        mods: rune::Mods::default(),
+    });
+    rt.frame(0.0);
+    let trace = take_browser_trace(&mut rt);
+    assert!(
+        matches!(
+            trace.as_slice(),
+            [BrowserTestTrace::Key(BrowserKeyInput {
+                action: BrowserKeyAction::Release,
+                key,
+                text: None,
+                ..
+            })] if key == "enter"
+        ),
+        "named key release: {trace:?}"
+    );
+}
+
+#[test]
+fn r5c_address_bar_focus_does_not_send_page_keys_and_blur_reports_focus_false() {
+    let state = browser_frame_state(
+        None,
+        vec![tab_fixture("browser-1", "https://page.test/", "Page")],
+        "browser-1",
+    );
+    let mut rt = runtime(state, 1280.0, 800.0);
+    focus(&mut rt, "browser-frame");
+    let trace = take_browser_trace(&mut rt);
+    assert!(trace.iter().any(|event| matches!(
+        event,
+        BrowserTestTrace::Focus(BrowserFocusInput { focused: true, .. })
+    )));
+    focus(&mut rt, "browser-address");
+    let trace = take_browser_trace(&mut rt);
+    assert!(
+        trace.iter().any(|event| matches!(
+            event,
+            BrowserTestTrace::Focus(BrowserFocusInput { tab_id, focused: false })
+                if tab_id == "browser-1"
+        )),
+        "moving focus to the address bar blurs the page: {trace:?}"
+    );
+    assert!(rt.state.browser.page_focus_tab.is_none());
+
+    let before = rt.state.browser.address.text.clone();
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Text("a".into()),
+        mods: rune::Mods::default(),
+    });
+    rt.frame(0.0);
+    let trace = take_browser_trace(&mut rt);
+    assert!(
+        trace.is_empty(),
+        "address bar typing must not forward page keys: {trace:?}"
+    );
+    assert_eq!(rt.state.browser.address.text, format!("{before}a"));
+}
+
+#[test]
+fn r5c_ime_composition_commit_cancel_and_blur_cancel_forward() {
+    let state = browser_frame_state(
+        None,
+        vec![tab_fixture("browser-1", "https://page.test/", "Page")],
+        "browser-1",
+    );
+    let mut rt = runtime(state, 1280.0, 800.0);
+    rt.hooks.on_ime = Some(crate::on_ime_hook);
+    focus(&mut rt, "browser-frame");
+    let _ = take_browser_trace(&mut rt);
+
+    rt.ime(rune::Ime::Preedit("ni".into(), Some((2, 2)), Vec::new()));
+    rt.frame(0.0);
+    let trace = take_browser_trace(&mut rt);
+    assert!(
+        matches!(
+            trace.as_slice(),
+            [BrowserTestTrace::Ime(BrowserImeInput {
+                action: BrowserImeAction::Start,
+                text,
+                ..
+            })] if text == "ni"
+        ),
+        "IME start: {trace:?}"
+    );
+    assert_eq!(rt.state.browser.ime_preedit.as_deref(), Some("ni"));
+
+    rt.ime(rune::Ime::Preedit("nih".into(), None, Vec::new()));
+    rt.frame(0.0);
+    let trace = take_browser_trace(&mut rt);
+    assert!(
+        matches!(
+            trace.as_slice(),
+            [BrowserTestTrace::Ime(BrowserImeInput {
+                action: BrowserImeAction::Update,
+                text,
+                ..
+            })] if text == "nih"
+        ),
+        "IME update: {trace:?}"
+    );
+
+    // Keys are suppressed while composing.
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Text("a".into()),
+        mods: rune::Mods::default(),
+    });
+    rt.frame(0.0);
+    assert!(
+        take_browser_trace(&mut rt).is_empty(),
+        "keys during composition must not reach the page"
+    );
+
+    rt.ime(rune::Ime::Commit("你好".into()));
+    rt.frame(0.0);
+    let trace = take_browser_trace(&mut rt);
+    assert!(
+        matches!(
+            trace.as_slice(),
+            [BrowserTestTrace::Ime(BrowserImeInput {
+                action: BrowserImeAction::Commit,
+                text,
+                ..
+            })] if text == "你好"
+        ),
+        "IME commit: {trace:?}"
+    );
+    assert!(rt.state.browser.ime_preedit.is_none());
+
+    rt.ime(rune::Ime::Preedit("a".into(), None, Vec::new()));
+    rt.frame(0.0);
+    let _ = take_browser_trace(&mut rt);
+    rt.ime(rune::Ime::Disabled);
+    rt.frame(0.0);
+    let trace = take_browser_trace(&mut rt);
+    assert!(
+        matches!(
+            trace.as_slice(),
+            [BrowserTestTrace::Ime(BrowserImeInput {
+                action: BrowserImeAction::Cancel,
+                text,
+                ..
+            })] if text.is_empty()
+        ),
+        "IME disabled sends cancel: {trace:?}"
+    );
+
+    // Blur cancels an active composition before reporting focus loss.
+    rt.ime(rune::Ime::Preedit("b".into(), None, Vec::new()));
+    rt.frame(0.0);
+    let _ = take_browser_trace(&mut rt);
+    focus(&mut rt, "browser-address");
+    let trace = take_browser_trace(&mut rt);
+    assert!(
+        trace.iter().any(|event| matches!(
+            event,
+            BrowserTestTrace::Ime(BrowserImeInput {
+                action: BrowserImeAction::Cancel,
+                ..
+            })
+        )),
+        "blur cancels composition: {trace:?}"
+    );
+    assert!(trace.iter().any(|event| matches!(
+        event,
+        BrowserTestTrace::Focus(BrowserFocusInput { focused: false, .. })
+    )));
+    assert!(rt.state.browser.ime_preedit.is_none());
+    assert!(rt.state.browser.page_focus_tab.is_none());
+}
+
+#[test]
+fn r5c_page_input_actions_map_to_effects_and_clear_focus_on_switch_or_close() {
+    let mut state = loaded_browser_state(
+        vec![
+            tab_fixture("browser-1", "https://one.test/", "One"),
+            tab_fixture("browser-2", "https://two.test/", "Two"),
+        ],
+        Some("browser-1"),
+    );
+    state.base_url = Some("http://127.0.0.1:1".into());
+    state.shell.active_tool = ToolId::Browser;
+
+    let pointer = BrowserPointerInput {
+        tab_id: "browser-1".into(),
+        action: BrowserPointerAction::Down,
+        x: 12.0,
+        y: 14.0,
+        button: BrowserPointerButton::Right,
+        modifiers: BrowserModifiers {
+            ctrl: true,
+            ..BrowserModifiers::default()
+        },
+        click_count: 2,
+    };
+    let effects = update(&mut state, Action::BrowserPointerInput(pointer.clone()));
+    assert!(
+        matches!(
+            effects.as_slice(),
+            [Effect::BrowserPointerInput(input)] if *input == pointer
+        ),
+        "pointer effect: {effects:?}"
+    );
+    let wheel = BrowserWheelInput {
+        tab_id: "browser-1".into(),
+        x: 2.0,
+        y: 3.0,
+        delta_x: 0.0,
+        delta_y: 30.0,
+        modifiers: BrowserModifiers::default(),
+    };
+    let effects = update(&mut state, Action::BrowserWheelInput(wheel.clone()));
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserWheelInput(input)] if *input == wheel
+    ));
+    let key = BrowserKeyInput {
+        tab_id: "browser-1".into(),
+        action: BrowserKeyAction::Press,
+        key: "a".into(),
+        text: Some("a".into()),
+        modifiers: BrowserModifiers::default(),
+        repeat: false,
+    };
+    let effects = update(&mut state, Action::BrowserKeyInput(key.clone()));
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserKeyInput(input)] if *input == key
+    ));
+    let ime = BrowserImeInput {
+        tab_id: "browser-1".into(),
+        action: BrowserImeAction::Start,
+        text: "ni".into(),
+    };
+    let effects = update(&mut state, Action::BrowserImeInput(ime.clone()));
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserImeInput(input)] if *input == ime
+    ));
+    assert_eq!(state.browser.ime_preedit.as_deref(), Some("ni"));
+    let commit = BrowserImeInput {
+        tab_id: "browser-1".into(),
+        action: BrowserImeAction::Commit,
+        text: "你".into(),
+    };
+    let effects = update(&mut state, Action::BrowserImeInput(commit.clone()));
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserImeInput(input)] if *input == commit
+    ));
+    assert!(state.browser.ime_preedit.is_none());
+
+    // Focusing the page emits a page-focus effect.
+    let effects = update(
+        &mut state,
+        Action::BrowserPageFocus {
+            tab_id: "browser-1".into(),
+            focused: true,
+        },
+    );
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserFocusInput(BrowserFocusInput { tab_id, focused: true })]
+            if tab_id == "browser-1"
+    ));
+    assert_eq!(state.browser.page_focus_tab.as_deref(), Some("browser-1"));
+
+    // Switching tabs blurs the previously focused page.
+    let effects = update(&mut state, Action::BrowserSelectTab("browser-2".into()));
+    assert!(
+        effects.iter().any(|effect| matches!(
+            effect,
+            Effect::BrowserFocusInput(BrowserFocusInput { tab_id, focused: false })
+                if tab_id == "browser-1"
+        )),
+        "tab switch must blur the old page: {effects:?}"
+    );
+    assert!(state.browser.page_focus_tab.is_none());
+
+    // Closing a focused tab sends blur before close.
+    let effects = update(
+        &mut state,
+        Action::BrowserPageFocus {
+            tab_id: "browser-2".into(),
+            focused: true,
+        },
+    );
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserFocusInput(BrowserFocusInput { tab_id, focused: true })]
+            if tab_id == "browser-2"
+    ));
+    let effects = update(
+        &mut state,
+        Action::BrowserClose {
+            tab_id: "browser-2".into(),
+        },
+    );
+    assert!(
+        matches!(
+            effects.first(),
+            Some(Effect::BrowserFocusInput(BrowserFocusInput { tab_id, focused: false }))
+                if tab_id == "browser-2"
+        ),
+        "close must blur focused page first: {effects:?}"
+    );
+    assert!(
+        effects.iter().any(
+            |effect| matches!(effect, Effect::BrowserClose { tab_id } if tab_id == "browser-2")
+        )
+    );
+    assert!(state.browser.page_focus_tab.is_none());
+
+    // Unknown tabs are ignored (no effect) and leave/pointer leave keeps coordinates.
+    assert!(
+        update(
+            &mut state,
+            Action::BrowserPointerInput(BrowserPointerInput {
+                tab_id: "missing".into(),
+                ..BrowserPointerInput::default()
+            })
+        )
+        .is_empty()
+    );
+    let effects = update(
+        &mut state,
+        Action::BrowserPointerLeave {
+            tab_id: "browser-1".into(),
+        },
+    );
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserPointerInput(input)]
+            if input.action == BrowserPointerAction::Leave && input.x == 12.0 && input.y == 14.0
+    ));
 }

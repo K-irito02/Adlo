@@ -288,6 +288,7 @@ const ENTRIES: &[(&str, &str, &str)] = &[
         "DeepSeek entry arrives in a later slice",
     ),
     ("browser.title", "浏览器", "Browser"),
+    ("browser.pageContent", "页面内容", "Page content"),
     ("browser.newTab", "新建标签页", "New tab"),
     (
         "browser.newTabHint",

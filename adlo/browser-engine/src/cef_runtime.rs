@@ -1469,8 +1469,8 @@ impl CefSession {
             HostMsg::Stop { tab_id } => {
                 self.tabs.stop(*tab_id);
             }
-            HostMsg::FocusTab { tab_id } => {
-                self.tabs.set_focus(*tab_id, true);
+            HostMsg::FocusTab { tab_id, focused } => {
+                self.tabs.set_focus(*tab_id, *focused);
             }
             HostMsg::Resize {
                 tab_id,

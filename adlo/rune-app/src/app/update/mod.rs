@@ -163,6 +163,12 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::BrowserFrameLoaded { .. }
         | Action::BrowserFrameFailed { .. }
         | Action::BrowserLayoutMeasured { .. }
+        | Action::BrowserPointerInput(..)
+        | Action::BrowserPointerLeave { .. }
+        | Action::BrowserWheelInput(..)
+        | Action::BrowserKeyInput(..)
+        | Action::BrowserImeInput(..)
+        | Action::BrowserPageFocus { .. }
         | Action::BrowserShortcutDialogOpenAdd
         | Action::BrowserShortcutDialogOpenEdit(..)
         | Action::BrowserShortcutDialogClose

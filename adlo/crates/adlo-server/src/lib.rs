@@ -51,10 +51,12 @@ use adlo_domain::environment::{DEPS, is_known_dep};
 use adlo_domain::settings::{apply_patch, default_preferences};
 use adlo_domain::task::{start_task, task_cancel, task_fail, task_progress, task_succeed};
 use adlo_protocol::{
-    APP_VERSION, ApiError, BrowserCreateTabRequest, BrowserFrameQuery, BrowserNavigateRequest,
+    APP_VERSION, ApiError, BrowserCreateTabRequest, BrowserFocusInput, BrowserFrameQuery,
+    BrowserImeInput, BrowserKeyInput, BrowserNavigateRequest, BrowserPointerInput,
     BrowserPortDetails, BrowserPortProcess, BrowserPortScanEntry, BrowserPortScanQuery,
     BrowserPortScanResponse, BrowserResizeRequest, BrowserState, BrowserTab, BrowserTabClosed,
-    BrowserTabRequest, ClipboardChangeOperation, ClipboardChanged, ClipboardIdRequest,
+    BrowserTabRequest, BrowserWheelInput, ClipboardChangeOperation, ClipboardChanged,
+    ClipboardIdRequest,
     ClipboardListQuery, ClipboardListResponse, ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS,
     EnvStatusChanged, EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot,
     HealthResponse, PROTOCOL_VERSION, Preferences, PreferencesPatch, RecheckRequest,
@@ -1510,14 +1512,49 @@ async fn browser_focus(
     State(state): State<ServerState>,
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<BrowserTab>, ServerError> {
-    let request: BrowserTabRequest = parse_body(body)?;
+    let request: BrowserFocusInput = parse_body(body)?;
     ensure_browser(&state);
     Ok(Json(
-        state
-            .browser
-            .focus(&request.tab_id)
-            .map_err(browser_error)?,
+        state.browser.focus_input(&request).map_err(browser_error)?,
     ))
+}
+
+async fn browser_pointer(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserPointerInput = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(
+        state.browser.pointer(&request).map_err(browser_error)?,
+    ))
+}
+
+async fn browser_wheel(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserWheelInput = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(state.browser.wheel(&request).map_err(browser_error)?))
+}
+
+async fn browser_key(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserKeyInput = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(state.browser.key(&request).map_err(browser_error)?))
+}
+
+async fn browser_ime(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserImeInput = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(state.browser.ime(&request).map_err(browser_error)?))
 }
 
 async fn browser_close(
@@ -2231,6 +2268,10 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/api/v1/browser/reload", post(browser_reload))
         .route("/api/v1/browser/stop", post(browser_stop))
         .route("/api/v1/browser/focus", post(browser_focus))
+        .route("/api/v1/browser/pointer", post(browser_pointer))
+        .route("/api/v1/browser/wheel", post(browser_wheel))
+        .route("/api/v1/browser/key", post(browser_key))
+        .route("/api/v1/browser/ime", post(browser_ime))
         .route("/api/v1/browser/close", post(browser_close))
         .route("/api/v1/browser/resize", post(browser_resize))
         .route("/api/v1/browser/frame", get(browser_frame))
