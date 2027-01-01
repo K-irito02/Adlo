@@ -11,7 +11,10 @@ mod clipboard;
 mod effect;
 mod environment;
 mod files;
+mod harness;
+mod network;
 mod plugins;
+mod settings;
 mod shared;
 mod shell;
 mod sysmon;
@@ -27,10 +30,49 @@ use crate::app::state::{AppState, EnvironmentUiState, ShellState};
 /// Pure root update: mutate state and return effects; never perform I/O.
 pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
-        Action::ThemeSelected(..)
-        | Action::LanguageSelected(..)
-        | Action::ResetPreferences
-        | Action::ToggleLeft
+        Action::ThemeSelected(..) | Action::LanguageSelected(..) | Action::ResetPreferences => {
+            shell::reduce(state, action)
+        }
+        Action::LanguagePreferenceSelected(..)
+        | Action::OpenSettingsGroup(..)
+        | Action::SettingsSearchHistoryPick(..)
+        | Action::SettingsSearchHistoryRemove(..)
+        | Action::SettingsSearchHistoryClear
+        | Action::SettingsSearchActivate { .. }
+        | Action::SettingsSearchIndexStep(..)
+        | Action::SettingsSearchActivateSelected
+        | Action::SettingsJumpConsumed
+        | Action::SettingsResetGroupRequested(..)
+        | Action::SettingsResetGroupCancelled
+        | Action::SettingsResetGroupConfirmed
+        | Action::SettingsResetAllOpen
+        | Action::SettingsResetAllClose
+        | Action::SettingsResetAllConfirm
+        | Action::SettingsResetRow(..)
+        | Action::SettingsLogLevelSelected(..)
+        | Action::SettingsLogModeSelected { .. }
+        | Action::SettingsFontCommit(..)
+        | Action::SettingsFontReset(..)
+        | Action::SettingsOpenMethodSelected(..)
+        | Action::SettingsAgentLinkInterceptToggle
+        | Action::SettingsWorkspaceMaxChanged(..)
+        | Action::SettingsWorkspaceMaxStep(..)
+        | Action::SettingsWorkspaceMove { .. }
+        | Action::SettingsWorkspaceRemove { .. }
+        | Action::SettingsWorkspaceAssign { .. }
+        | Action::SettingsWorkspaceFlush
+        | Action::SettingsShortcutCaptureStart(..)
+        | Action::SettingsShortcutCaptureCancel
+        | Action::SettingsShortcutCaptureKey(..)
+        | Action::SettingsShortcutCapturePreview(..)
+        | Action::SettingsShortcutResetOne(..)
+        | Action::SettingsShortcutResetGroup(..)
+        | Action::AppInfoLoaded(..)
+        | Action::AppInfoFailed(..)
+        | Action::FetchAppInfoRequested
+        | Action::SettingsAboutDialogOpen(..)
+        | Action::SettingsAboutDialogClose => settings::reduce(state, action),
+        Action::ToggleLeft
         | Action::ToggleRight
         | Action::ToggleBoth
         | Action::TitleMenuToggle(..)
@@ -52,7 +94,50 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::PersistShell
         | Action::SelectTool(..)
         | Action::SelectGroup(..)
+        | Action::SettingsGroupEnsureLoaded
         | Action::ClearToast(..) => shell::reduce(state, action),
+        Action::NetworkEnsureLoaded
+        | Action::NetworkRefresh
+        | Action::NetworkSelectSource(..)
+        | Action::NetworkSelectProxyMode(..)
+        | Action::NetworkSave
+        | Action::NetworkTestConnection
+        | Action::NetworkReset(..)
+        | Action::NetworkStatusLoaded { .. }
+        | Action::NetworkStatusFailed { .. }
+        | Action::NetworkConfigSaved(..)
+        | Action::NetworkSaveFailed(..)
+        | Action::NetworkTestLoaded(..)
+        | Action::NetworkTestFailed(..) => network::reduce(state, action),
+        Action::HarnessRefresh { .. }
+        | Action::HarnessSnapshotLoaded { .. }
+        | Action::HarnessSnapshotFailed { .. }
+        | Action::HarnessToggleChannelMenu { .. }
+        | Action::HarnessSelectChannelVersion { .. }
+        | Action::HarnessSourceModeRequested { .. }
+        | Action::HarnessSourceModeConfirm { .. }
+        | Action::HarnessSourceModeCancel { .. }
+        | Action::HarnessSourceModeSaved { .. }
+        | Action::HarnessSourceModeFailed { .. }
+        | Action::HarnessGroupReset { .. }
+        | Action::HarnessGroupResetDone { .. }
+        | Action::HarnessGroupResetFailed { .. }
+        | Action::HarnessInstallVersion { .. }
+        | Action::HarnessUpdate { .. }
+        | Action::HarnessSwitchVersion { .. }
+        | Action::HarnessUninstallVersion { .. }
+        | Action::HarnessReinstallVersion { .. }
+        | Action::HarnessCancelTask { .. }
+        | Action::HarnessTaskPoll { .. }
+        | Action::HarnessTaskLoaded { .. }
+        | Action::HarnessTaskFailed { .. }
+        | Action::HarnessMutationSucceeded { .. }
+        | Action::HarnessMutationFailed { .. }
+        | Action::HarnessCancelAcknowledged { .. }
+        | Action::HarnessCancelFailed { .. }
+        | Action::HarnessSetIsolatedSessionDb { .. }
+        | Action::HarnessIsolatedSaved { .. }
+        | Action::HarnessIsolatedFailed { .. } => harness::reduce(state, action),
         Action::BootstrapLoaded(..)
         | Action::BootstrapFailed(..)
         | Action::RetryBootstrap
@@ -168,11 +253,60 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::BrowserDeleteAllBookmarksRequest
         | Action::BrowserDeleteAllBookmarksCancel
         | Action::BrowserDeleteAllBookmarksConfirm
-        | Action::BrowserLibraryActionFailed(..) => browser::reduce(state, action),
+        | Action::BrowserLibraryActionFailed(..)
+        | Action::BrowserPointerInput(..)
+        | Action::BrowserPointerLeave { .. }
+        | Action::BrowserWheelInput(..)
+        | Action::BrowserKeyInput(..)
+        | Action::BrowserImeInput(..)
+        | Action::BrowserPageFocus { .. }
+        | Action::BrowserShortcutDialogOpenAdd
+        | Action::BrowserShortcutDialogOpenEdit(..)
+        | Action::BrowserShortcutDialogClose
+        | Action::BrowserShortcutDialogSubmit
+        | Action::BrowserShortcutDelete(..)
+        | Action::BrowserShortcutMove { .. }
+        | Action::BrowserOpenShortcut { .. }
+        | Action::BrowserOpenLandingUrl { .. }
+        | Action::BrowserOpenLocalPort { .. }
+        | Action::BrowserOpenInCenter { .. }
+        | Action::BrowserPortScan
+        | Action::BrowserPortScanLoaded { .. }
+        | Action::BrowserPortScanFailed { .. }
+        | Action::BrowserManualPortDialogOpen
+        | Action::BrowserManualPortDialogClose
+        | Action::BrowserManualPortDialogSubmit
+        | Action::BrowserPortRemove(..)
+        | Action::BrowserPortRenameOpen(..)
+        | Action::BrowserPortRenameClose
+        | Action::BrowserPortRenameSubmit
+        | Action::BrowserPortDetailsOpen(..)
+        | Action::BrowserPortDetailsClose
+        | Action::BrowserPortDetailsLoaded { .. }
+        | Action::BrowserPortDetailsFailed { .. }
+        | Action::BrowserCopyPortPid(..)
+        | Action::BrowserCopyFailed(..)
+        | Action::BrowserPortConfigOpen
+        | Action::BrowserPortConfigClose
+        | Action::BrowserPortConfigAdd
+        | Action::BrowserPortConfigRemove(..)
+        | Action::BrowserPortConfigReset
+        | Action::BrowserPortConfigApply
+        | Action::BrowserBackgroundDialogOpen
+        | Action::BrowserBackgroundDialogClose
+        | Action::BrowserBackgroundPicked { .. }
+        | Action::BrowserBackgroundLoaded { .. }
+        | Action::BrowserBackgroundFailed { .. }
+        | Action::BrowserBackgroundSetFit(..)
+        | Action::BrowserBackgroundScale { .. }
+        | Action::BrowserBackgroundOffset { .. }
+        | Action::BrowserBackgroundResetAdjust
+        | Action::BrowserBackgroundClear => browser::reduce(state, action),
         Action::WorkspaceLoaded(..)
         | Action::WorkspaceListLoaded(..)
         | Action::WorkspaceFailed(..)
         | Action::WorkspaceOpen(..)
+        | Action::WorkspaceAdd(..)
         | Action::WorkspaceRemoveRequested { .. }
         | Action::WorkspaceRemoveCancelled
         | Action::WorkspaceRemoveConfirmed
@@ -287,10 +421,37 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::PluginUninstallConfirmed
         | Action::PluginUninstalled(..)
         | Action::PluginRestore(..)
+        | Action::PluginRestoreRequested(..)
+        | Action::PluginRestoreCancelled
+        | Action::PluginRestoreConfirmed
         | Action::PluginRestored(..)
         | Action::PluginActionFailed { .. }
         | Action::PluginIconLoaded { .. }
-        | Action::PluginIconFailed { .. } => plugins::reduce(state, action),
+        | Action::PluginIconFailed { .. }
+        | Action::PluginNavigatorModeSelected(..)
+        | Action::PluginSetNavigatorWidth(..)
+        | Action::PluginStatusFilterToggle(..)
+        | Action::PluginSearchQueryChanged
+        | Action::PluginCategorySelect(..)
+        | Action::PluginCategoryToggleExpanded(..)
+        | Action::PluginToggleExpandAll
+        | Action::PluginOpenCategoryMenu(..)
+        | Action::PluginCloseCategoryMenu
+        | Action::PluginOpenPluginMenu(..)
+        | Action::PluginClosePluginMenu
+        | Action::PluginCategoryDialogOpen(..)
+        | Action::PluginCategoryDialogCancel
+        | Action::PluginCategoryDialogSubmit
+        | Action::PluginCategoryDeleteRequested(..)
+        | Action::PluginCategoryDeleteCancelled
+        | Action::PluginCategoryDeleteConfirmed
+        | Action::PluginCategoryMove(..)
+        | Action::PluginDragStart { .. }
+        | Action::PluginDragMove { .. }
+        | Action::PluginDragEnd { .. }
+        | Action::PluginRowMeasured { .. }
+        | Action::PluginTreeMeasured { .. }
+        | Action::PluginToolbarVisibilityToggle { .. } => plugins::reduce(state, action),
         Action::ToggleSourceMenu(..)
         | Action::SelectSource { .. }
         | Action::SaveCustomPath { .. }

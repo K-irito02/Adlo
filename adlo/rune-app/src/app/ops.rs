@@ -9,6 +9,122 @@ use crate::app::state::{AppEvent, AppState};
 use crate::app::update::{Action, Effect, update};
 use crate::transport;
 
+#[cfg(not(target_arch = "wasm32"))]
+struct BrowserInputJob {
+    base: Option<String>,
+    tx: std::sync::mpsc::Sender<AppEvent>,
+    waker: Option<rune::Waker>,
+    effect: Effect,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct BrowserInputQueue {
+    jobs: std::sync::Mutex<std::collections::VecDeque<BrowserInputJob>>,
+    ready: std::sync::Condvar,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+static BROWSER_INPUT_QUEUE: std::sync::OnceLock<Arc<BrowserInputQueue>> =
+    std::sync::OnceLock::new();
+
+#[cfg(not(target_arch = "wasm32"))]
+fn is_browser_input_effect(effect: &Effect) -> bool {
+    matches!(
+        effect,
+        Effect::BrowserPointerInput(_)
+            | Effect::BrowserWheelInput(_)
+            | Effect::BrowserKeyInput(_)
+            | Effect::BrowserImeInput(_)
+            | Effect::BrowserFocusInput(_)
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn browser_input_tab(effect: &Effect) -> Option<&str> {
+    match effect {
+        Effect::BrowserPointerInput(input) => Some(&input.tab_id),
+        Effect::BrowserWheelInput(input) => Some(&input.tab_id),
+        Effect::BrowserKeyInput(input) => Some(&input.tab_id),
+        Effect::BrowserImeInput(input) => Some(&input.tab_id),
+        Effect::BrowserFocusInput(input) => Some(&input.tab_id),
+        _ => None,
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn pointer_move_tab(effect: &Effect) -> Option<&str> {
+    match effect {
+        Effect::BrowserPointerInput(input)
+            if input.action == adlo_protocol::BrowserPointerAction::Move =>
+        {
+            Some(&input.tab_id)
+        }
+        _ => None,
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn browser_input_queue() -> Arc<BrowserInputQueue> {
+    Arc::clone(BROWSER_INPUT_QUEUE.get_or_init(|| {
+        let queue = Arc::new(BrowserInputQueue {
+            jobs: std::sync::Mutex::new(std::collections::VecDeque::new()),
+            ready: std::sync::Condvar::new(),
+        });
+        let worker_queue = Arc::clone(&queue);
+        let _ = std::thread::Builder::new()
+            .name("adlo-browser-input".into())
+            .spawn(move || browser_input_worker(worker_queue));
+        queue
+    }))
+}
+
+/// One ordered worker for browser page input: keeps pointer down/up/key/IME
+/// order with each other while coalescing queued pointer moves per tab.
+#[cfg(not(target_arch = "wasm32"))]
+fn browser_input_worker(queue: Arc<BrowserInputQueue>) {
+    loop {
+        let mut jobs = match queue.jobs.lock() {
+            Ok(guard) => guard,
+            Err(_) => return,
+        };
+        while jobs.is_empty() {
+            jobs = match queue.ready.wait(jobs) {
+                Ok(guard) => guard,
+                Err(_) => return,
+            };
+        }
+        let mut job = match jobs.pop_front() {
+            Some(job) => job,
+            None => continue,
+        };
+        if let Some(tab) = pointer_move_tab(&job.effect).map(str::to_string) {
+            let mut index = 0;
+            while index < jobs.len() {
+                if jobs[index].base == job.base
+                    && browser_input_tab(&jobs[index].effect) == Some(tab.as_str())
+                {
+                    if pointer_move_tab(&jobs[index].effect).is_some() {
+                        if let Some(later) = jobs.remove(index) {
+                            job = later;
+                        }
+                        continue;
+                    }
+                    break;
+                }
+                index += 1;
+            }
+        }
+        drop(jobs);
+        let actions = transport::perform(job.base.as_deref(), &job.effect);
+        if !actions.is_empty() {
+            let _ = job.tx.send(AppEvent::Actions(actions));
+            if let Some(waker) = &job.waker {
+                waker();
+            }
+        }
+    }
+}
+
 /// Execute Effects on worker threads and wake `poll` when answers land.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn execute_async(state: &mut AppState, effects: Vec<Effect>) {
@@ -18,10 +134,20 @@ pub fn execute_async(state: &mut AppState, effects: Vec<Effect>) {
     let tx = state.tx.clone();
     let waker = state.waker.clone();
     let base = state.base_url.clone();
+    let mut input_jobs = Vec::new();
     for effect in effects {
         let tx = tx.clone();
         let waker = waker.clone();
         let base = base.clone();
+        if is_browser_input_effect(&effect) {
+            input_jobs.push(BrowserInputJob {
+                base,
+                tx,
+                waker,
+                effect,
+            });
+            continue;
+        }
         let _ = std::thread::Builder::new()
             .name("adlo-effect".into())
             .spawn(move || {
@@ -31,6 +157,13 @@ pub fn execute_async(state: &mut AppState, effects: Vec<Effect>) {
                     waker();
                 }
             });
+    }
+    if !input_jobs.is_empty() {
+        let queue = browser_input_queue();
+        if let Ok(mut jobs) = queue.jobs.lock() {
+            jobs.extend(input_jobs);
+            queue.ready.notify_one();
+        }
     }
 }
 
@@ -80,6 +213,7 @@ pub fn bootstrap(state: &mut AppState) {
                     Effect::FetchClipboard { silent: false },
                     Effect::FetchSysmon,
                     Effect::FetchWorkspace,
+                    Effect::FetchAppInfo,
                 ],
             );
         }

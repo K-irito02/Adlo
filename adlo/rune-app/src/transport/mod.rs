@@ -8,6 +8,9 @@
 use adlo_protocol::EventEnvelope;
 
 use crate::app::update::{Action, Effect};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::features::harness::HarnessKind;
+use crate::features::harness::HarnessMutationOutcome;
 
 /// Map a failed Effect to the reducer action that displays it in the right
 /// place (row error, preferences error or wizard error).
@@ -21,7 +24,10 @@ fn failure_action(effect: &Effect, message: String) -> Action {
         Effect::FetchClipboardThumb(id) => Action::ClipboardThumbFailed { id: id.clone() },
         Effect::FetchClipboardImage(_) => Action::ClipboardImageFailed(message),
         Effect::FetchSysmon => Action::SysmonFailed(message),
-        Effect::FetchWorkspace | Effect::WorkspaceOpen(_) => Action::WorkspaceFailed(message),
+        Effect::FetchWorkspace | Effect::WorkspaceOpen(_) | Effect::WorkspaceAdd(_) => {
+            Action::WorkspaceFailed(message)
+        }
+        Effect::FetchAppInfo => Action::AppInfoFailed(message),
         Effect::WorkspaceRemove(_) => Action::WorkspaceRemoveFailed(message),
         Effect::WorkspaceTree { relative_path } => Action::WorkspaceTreeFailed {
             relative_path: relative_path.clone(),
@@ -107,6 +113,26 @@ fn failure_action(effect: &Effect, message: String) -> Action {
         | Effect::BrowserSearchEngineSelect(_)
         | Effect::BrowserSearchEngineSave { .. }
         | Effect::BrowserSearchEngineDelete(_) => Action::BrowserLibraryActionFailed(message),
+        Effect::BrowserPortScan { generation, .. } => Action::BrowserPortScanFailed {
+            generation: *generation,
+            message,
+        },
+        Effect::BrowserPortDetails { port, generation } => Action::BrowserPortDetailsFailed {
+            port: *port,
+            generation: *generation,
+            message,
+        },
+        Effect::BrowserBackgroundLoad { path, generation } => Action::BrowserBackgroundFailed {
+            path: path.clone(),
+            generation: *generation,
+            message,
+        },
+        Effect::BrowserCopyText { .. } => Action::BrowserCopyFailed(message),
+        Effect::BrowserPointerInput(_)
+        | Effect::BrowserWheelInput(_)
+        | Effect::BrowserKeyInput(_)
+        | Effect::BrowserImeInput(_)
+        | Effect::BrowserFocusInput(_) => Action::BrowserActionFailed(message),
         Effect::TerminalCreate { .. } => Action::TerminalCreateFailed(message),
         Effect::TerminalInput { .. } => Action::TerminalInputFailed(message),
         Effect::TerminalKey(request) => Action::TerminalKeyFailed {
@@ -194,6 +220,72 @@ fn failure_action(effect: &Effect, message: String) -> Action {
             message,
         },
         Effect::FetchPluginIcon { id, .. } => Action::PluginIconFailed { id: id.clone() },
+        Effect::FetchDownloadSourceStatus { generation } => Action::NetworkStatusFailed {
+            message,
+            generation: *generation,
+        },
+        Effect::SaveDownloadSourceConfig(_) => Action::NetworkSaveFailed(message),
+        Effect::TestDownloadSource { .. } => Action::NetworkTestFailed(message),
+        Effect::FetchHarnessSnapshot { kind, generation } => Action::HarnessSnapshotFailed {
+            kind: *kind,
+            generation: *generation,
+            message,
+        },
+        Effect::HarnessInstallVersion {
+            kind,
+            version,
+            select,
+        } => Action::HarnessMutationFailed {
+            kind: *kind,
+            outcome: if *select {
+                HarnessMutationOutcome::Install
+            } else {
+                HarnessMutationOutcome::Reinstall
+            },
+            row: version.clone(),
+            message,
+        },
+        Effect::HarnessUpdate { kind } => Action::HarnessMutationFailed {
+            kind: *kind,
+            outcome: HarnessMutationOutcome::Update,
+            row: "update".to_string(),
+            message,
+        },
+        Effect::HarnessRevertVersion { kind, version } => Action::HarnessMutationFailed {
+            kind: *kind,
+            outcome: HarnessMutationOutcome::Revert,
+            row: version.clone(),
+            message,
+        },
+        Effect::HarnessUninstallVersion { kind, version } => Action::HarnessMutationFailed {
+            kind: *kind,
+            outcome: HarnessMutationOutcome::Uninstall,
+            row: version.clone(),
+            message,
+        },
+        Effect::HarnessReinstallVersion { kind, version } => Action::HarnessMutationFailed {
+            kind: *kind,
+            outcome: HarnessMutationOutcome::Reinstall,
+            row: version.clone(),
+            message,
+        },
+        Effect::HarnessCancelTask { kind } => Action::HarnessCancelFailed {
+            kind: *kind,
+            message,
+        },
+        Effect::FetchHarnessVersionTask { kind } => Action::HarnessTaskFailed {
+            kind: *kind,
+            message,
+        },
+        Effect::SetHarnessVersionSource { kind, .. } => Action::HarnessSourceModeFailed {
+            kind: *kind,
+            message,
+        },
+        Effect::HarnessGroupReset { kind } => Action::HarnessGroupResetFailed {
+            kind: *kind,
+            message,
+        },
+        Effect::SetHarnessIsolatedSessionDb { .. } => Action::HarnessIsolatedFailed { message },
     }
 }
 
@@ -228,24 +320,29 @@ mod native {
     use adlo_protocol::{
         ApiError, BrowserBookmarksSnapshot, BrowserCreateFolderRequest, BrowserDeleteFolderRequest,
         BrowserFrameQuery, BrowserHistoryDeleteRequest, BrowserHistoryRecordRequest,
-        BrowserHistoryResponse, BrowserNavigateRequest, BrowserRemoveBookmarkRequest,
-        BrowserRemoveBookmarkUrlRequest, BrowserResizeRequest, BrowserSearchEngineDeleteRequest,
-        BrowserSearchEngineSaveRequest, BrowserSearchEngineSelectRequest,
-        BrowserSearchEnginesSnapshot, BrowserState, BrowserTab, BrowserTabRequest,
-        BrowserToggleBookmarkRequest, BrowserUpdateBookmarkRequest, BrowserUpdateFolderRequest,
-        ClipboardIdRequest, ClipboardItem, ClipboardListResponse, ClipboardUpdateRequest,
-        DepRequest, EnvStatusResponse, EnvTask, GitSnapshot, HealthResponse, PluginAssetQuery,
+        BrowserHistoryResponse, BrowserNavigateRequest, BrowserPortDetails,
+        BrowserPortDetailsQuery, BrowserPortScanQuery, BrowserPortScanResponse,
+        BrowserRemoveBookmarkRequest, BrowserRemoveBookmarkUrlRequest, BrowserResizeRequest,
+        BrowserSearchEngineDeleteRequest, BrowserSearchEngineSaveRequest,
+        BrowserSearchEngineSelectRequest, BrowserSearchEnginesSnapshot, BrowserState, BrowserTab,
+        BrowserTabRequest, BrowserToggleBookmarkRequest, BrowserUpdateBookmarkRequest,
+        BrowserUpdateFolderRequest, ClipboardIdRequest, ClipboardItem, ClipboardListResponse,
+        ClipboardUpdateRequest, DepRequest, DownloadSourceConfig, DownloadSourceStatus,
+        EnvStatusResponse, EnvTask, GitSnapshot, HarnessInstallVersionRequest,
+        HarnessSettingsSnapshot, HarnessSourceMode, HarnessVersionRequest,
+        HarnessVersionSourceRequest, HarnessVersionTaskResponse, HealthResponse,
+        OpencodeIsolatedSessionDbRequest, OpencodeIsolatedSessionDbState, PluginAssetQuery,
         PluginBuiltin, PluginGrantsRequest, PluginIdRequest, PluginImportRequest,
         PluginStatusRequest, PluginSummary, Preferences, RecheckRequest, SelectSourceRequest,
-        SetCustomPathRequest, SystemSnapshot, TerminalCreateRequest, TerminalEventsQuery,
-        TerminalEventsResponse, TerminalGraphicsResponse, TerminalInputRequest,
-        TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot,
-        TerminalSnapshotQuery, UiState, WizardDoneAction, WizardDoneRequest, WizardState,
-        WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
-        WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceGitCommitRequest,
-        WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest,
-        WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery, WorkspaceMeta,
-        WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
+        SetCustomPathRequest, SourceTestRequest, SourceTestResult, SystemSnapshot,
+        TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse,
+        TerminalGraphicsResponse, TerminalInputRequest, TerminalResizeRequest, TerminalSessionInfo,
+        TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction,
+        WizardDoneRequest, WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest,
+        WorkspaceEntryRequest, WorkspaceFileDocument, WorkspaceFileNameSearchResponse,
+        WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
+        WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
+        WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
         WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse,
         WorkspaceTreeQuery, WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
     };
@@ -382,6 +479,57 @@ mod native {
         execute(request)
     }
 
+    #[cfg(windows)]
+    fn write_text_to_clipboard(text: &str) -> Result<(), String> {
+        use clipboard_win::{Clipboard, raw};
+        let _clipboard = Clipboard::new_attempts(10)
+            .map_err(|error| format!("clipboard open failed: {error}"))?;
+        clipboard_win::empty().map_err(|error| format!("clipboard clear failed: {error}"))?;
+        raw::set_string(text).map_err(|error| format!("clipboard text write: {error}"))
+    }
+
+    #[cfg(not(windows))]
+    fn write_text_to_clipboard(_text: &str) -> Result<(), String> {
+        Err("clipboard text write is not supported on this platform".to_string())
+    }
+
+    fn read_background_file(path: &str, generation: u64) -> Result<Vec<Action>, String> {
+        const MAX_BACKGROUND_BYTES: u64 = 64 * 1024 * 1024;
+        let metadata = std::fs::metadata(path)
+            .map_err(|error| format!("background image read failed: {error}"))?;
+        if metadata.len() > MAX_BACKGROUND_BYTES {
+            return Err("background image exceeds the 64 MiB limit".to_string());
+        }
+        let bytes = std::fs::read(path)
+            .map_err(|error| format!("background image read failed: {error}"))?;
+        Ok(vec![Action::BrowserBackgroundLoaded {
+            path: path.to_string(),
+            generation,
+            bytes,
+        }])
+    }
+
+    /// Effects that use only local host capabilities and need no server URL.
+    fn perform_local(effect: &Effect) -> Option<Vec<Action>> {
+        match effect {
+            Effect::BrowserBackgroundLoad { path, generation } => {
+                Some(match read_background_file(path, *generation) {
+                    Ok(actions) => actions,
+                    Err(message) => vec![Action::BrowserBackgroundFailed {
+                        path: path.clone(),
+                        generation: *generation,
+                        message,
+                    }],
+                })
+            }
+            Effect::BrowserCopyText { text } => Some(match write_text_to_clipboard(text) {
+                Ok(()) => Vec::new(),
+                Err(message) => vec![Action::BrowserCopyFailed(message)],
+            }),
+            _ => None,
+        }
+    }
+
     fn perform_native(base: &str, effect: &Effect) -> Result<Vec<Action>, String> {
         match effect {
             Effect::Bootstrap => {
@@ -497,6 +645,19 @@ mod native {
                     Action::WorkspaceListLoaded(list),
                     Action::WorkspaceLoaded(Some(meta)),
                 ])
+            }
+            Effect::WorkspaceAdd(path) => {
+                let _meta: WorkspaceMeta = send(
+                    base,
+                    Method::POST,
+                    "/workspace/add",
+                    &WorkspacePathRequest {
+                        workspace_path: path.clone(),
+                        create: false,
+                    },
+                )?;
+                let list: Vec<WorkspaceMeta> = get(base, "/workspace/list")?;
+                Ok(vec![Action::WorkspaceListLoaded(list)])
             }
             Effect::WorkspaceRemove(id) => {
                 let response: WorkspaceRemovedResponse = send(
@@ -1178,6 +1339,62 @@ mod native {
                 )?;
                 Ok(vec![Action::BrowserSearchEnginesUpdated(snapshot)])
             }
+            Effect::BrowserPointerInput(input) => {
+                let _: bool = send(base, Method::POST, "/browser/pointer", input)?;
+                Ok(Vec::new())
+            }
+            Effect::BrowserWheelInput(input) => {
+                let _: bool = send(base, Method::POST, "/browser/wheel", input)?;
+                Ok(Vec::new())
+            }
+            Effect::BrowserKeyInput(input) => {
+                let _: bool = send(base, Method::POST, "/browser/key", input)?;
+                Ok(Vec::new())
+            }
+            Effect::BrowserImeInput(input) => {
+                let _: bool = send(base, Method::POST, "/browser/ime", input)?;
+                Ok(Vec::new())
+            }
+            Effect::BrowserFocusInput(input) => {
+                let _: BrowserTab = send(base, Method::POST, "/browser/focus", input)?;
+                Ok(Vec::new())
+            }
+            Effect::BrowserPortScan { ports, generation } => {
+                let query = BrowserPortScanQuery {
+                    ports: if ports.is_empty() {
+                        None
+                    } else {
+                        Some(
+                            ports
+                                .iter()
+                                .map(u16::to_string)
+                                .collect::<Vec<_>>()
+                                .join(","),
+                        )
+                    },
+                };
+                let response: BrowserPortScanResponse =
+                    get_query(base, "/browser/ports/scan", &query)?;
+                Ok(vec![Action::BrowserPortScanLoaded {
+                    generation: *generation,
+                    response,
+                }])
+            }
+            Effect::BrowserPortDetails { port, generation } => {
+                let details: BrowserPortDetails = get_query(
+                    base,
+                    "/browser/ports/details",
+                    &BrowserPortDetailsQuery { port: *port },
+                )?;
+                Ok(vec![Action::BrowserPortDetailsLoaded {
+                    port: *port,
+                    generation: *generation,
+                    details,
+                }])
+            }
+            Effect::BrowserBackgroundLoad { .. } | Effect::BrowserCopyText { .. } => {
+                perform_local(effect).ok_or_else(|| "local browser effect".to_string())
+            }
             Effect::TerminalProfiles => {
                 let profiles: Vec<String> = get(base, "/pty/profiles")?;
                 Ok(vec![Action::TerminalProfilesLoaded(profiles)])
@@ -1492,11 +1709,193 @@ mod native {
                     bytes,
                 }])
             }
+            Effect::FetchDownloadSourceStatus { generation } => {
+                let status: DownloadSourceStatus = get(base, "/source/status")?;
+                Ok(vec![Action::NetworkStatusLoaded {
+                    status,
+                    generation: *generation,
+                }])
+            }
+            Effect::SaveDownloadSourceConfig(config) => {
+                let _: DownloadSourceConfig = send(base, Method::POST, "/source/config", config)?;
+                let status: DownloadSourceStatus = get(base, "/source/status")?;
+                Ok(vec![Action::NetworkConfigSaved(status)])
+            }
+            Effect::TestDownloadSource { url } => {
+                let result: SourceTestResult = send(
+                    base,
+                    Method::POST,
+                    "/source/test",
+                    &SourceTestRequest { url: url.clone() },
+                )?;
+                Ok(vec![Action::NetworkTestLoaded(result)])
+            }
+            Effect::FetchHarnessSnapshot { kind, generation } => {
+                let snapshot: HarnessSettingsSnapshot =
+                    get(base, &format!("/{}/settings-snapshot", kind.key()))?;
+                Ok(vec![Action::HarnessSnapshotLoaded {
+                    kind: *kind,
+                    generation: *generation,
+                    snapshot,
+                }])
+            }
+            Effect::HarnessInstallVersion {
+                kind,
+                version,
+                select,
+            } => {
+                let installed: String = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/install-version", kind.key()),
+                    &HarnessInstallVersionRequest {
+                        version: version.clone(),
+                        select: Some(*select),
+                    },
+                )?;
+                let outcome = if *select {
+                    HarnessMutationOutcome::Install
+                } else {
+                    HarnessMutationOutcome::Reinstall
+                };
+                Ok(vec![Action::HarnessMutationSucceeded {
+                    kind: *kind,
+                    outcome,
+                    version: Some(installed),
+                }])
+            }
+            Effect::HarnessUpdate { kind } => {
+                let updated: String = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/update", kind.key()),
+                    &serde_json::json!({}),
+                )?;
+                Ok(vec![Action::HarnessMutationSucceeded {
+                    kind: *kind,
+                    outcome: HarnessMutationOutcome::Update,
+                    version: Some(updated),
+                }])
+            }
+            Effect::HarnessRevertVersion { kind, version } => {
+                let switched: String = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/revert", kind.key()),
+                    &HarnessVersionRequest {
+                        version: version.clone(),
+                    },
+                )?;
+                Ok(vec![Action::HarnessMutationSucceeded {
+                    kind: *kind,
+                    outcome: HarnessMutationOutcome::Revert,
+                    version: Some(switched),
+                }])
+            }
+            Effect::HarnessUninstallVersion { kind, version } => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/uninstall", kind.key()),
+                    &HarnessVersionRequest {
+                        version: version.clone(),
+                    },
+                )?;
+                Ok(vec![Action::HarnessMutationSucceeded {
+                    kind: *kind,
+                    outcome: HarnessMutationOutcome::Uninstall,
+                    version: Some(version.clone()),
+                }])
+            }
+            Effect::HarnessReinstallVersion { kind, version } => {
+                let reinstalled: String = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/reinstall", kind.key()),
+                    &serde_json::json!({}),
+                )?;
+                let result_version = if reinstalled.trim().is_empty() {
+                    version.clone()
+                } else {
+                    reinstalled
+                };
+                Ok(vec![Action::HarnessMutationSucceeded {
+                    kind: *kind,
+                    outcome: HarnessMutationOutcome::Reinstall,
+                    version: Some(result_version),
+                }])
+            }
+            Effect::HarnessCancelTask { kind } => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/cancel-version-task", kind.key()),
+                    &serde_json::json!({}),
+                )?;
+                Ok(vec![Action::HarnessCancelAcknowledged { kind: *kind }])
+            }
+            Effect::FetchHarnessVersionTask { kind } => {
+                let response: HarnessVersionTaskResponse =
+                    get(base, &format!("/{}/version-task", kind.key()))?;
+                Ok(vec![Action::HarnessTaskLoaded {
+                    kind: *kind,
+                    task: response.task,
+                }])
+            }
+            Effect::SetHarnessVersionSource { kind, mode } => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/version-source", kind.key()),
+                    &HarnessVersionSourceRequest { mode: *mode },
+                )?;
+                Ok(vec![Action::HarnessSourceModeSaved {
+                    kind: *kind,
+                    mode: *mode,
+                }])
+            }
+            Effect::HarnessGroupReset { kind } => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/version-source", kind.key()),
+                    &HarnessVersionSourceRequest {
+                        mode: HarnessSourceMode::Auto,
+                    },
+                )?;
+                if *kind == HarnessKind::Opencode {
+                    let _: OpencodeIsolatedSessionDbState = send(
+                        base,
+                        Method::POST,
+                        "/opencode/isolated-session-db",
+                        &OpencodeIsolatedSessionDbRequest { enabled: false },
+                    )?;
+                }
+                Ok(vec![Action::HarnessGroupResetDone { kind: *kind }])
+            }
+            Effect::SetHarnessIsolatedSessionDb { enabled } => {
+                let state: OpencodeIsolatedSessionDbState = send(
+                    base,
+                    Method::POST,
+                    "/opencode/isolated-session-db",
+                    &OpencodeIsolatedSessionDbRequest { enabled: *enabled },
+                )?;
+                Ok(vec![Action::HarnessIsolatedSaved {
+                    enabled: state.enabled,
+                }])
+            }
+            Effect::FetchAppInfo => {
+                let info: adlo_protocol::AppInfo = get(base, "/app/info")?;
+                Ok(vec![Action::AppInfoLoaded(info)])
+            }
         }
     }
 
     /// Execute one Effect across the real HTTP contract.
     pub fn perform(base: Option<&str>, effect: &Effect) -> Vec<Action> {
+        if let Some(actions) = perform_local(effect) {
+            return actions;
+        }
         let Some(base) = base else {
             return vec![failure_action(effect, "server is not configured".into())];
         };
@@ -1683,5 +2082,28 @@ mod tests {
             failure_action(&Effect::Bootstrap, "x".into()),
             Action::BootstrapFailed(_)
         ));
+    }
+
+    #[test]
+    fn browser_input_failures_map_to_browser_action_failed() {
+        use adlo_protocol::{
+            BrowserFocusInput, BrowserImeInput, BrowserKeyInput, BrowserPointerInput,
+            BrowserWheelInput,
+        };
+        let effects = [
+            Effect::BrowserPointerInput(BrowserPointerInput::default()),
+            Effect::BrowserWheelInput(BrowserWheelInput::default()),
+            Effect::BrowserKeyInput(BrowserKeyInput::default()),
+            Effect::BrowserImeInput(BrowserImeInput::default()),
+            Effect::BrowserFocusInput(BrowserFocusInput::default()),
+        ];
+        for effect in effects {
+            match failure_action(&effect, "unavailable: engine disconnected".into()) {
+                Action::BrowserActionFailed(message) => {
+                    assert_eq!(message, "unavailable: engine disconnected");
+                }
+                other => panic!("unexpected failure action: {other:?}"),
+            }
+        }
     }
 }

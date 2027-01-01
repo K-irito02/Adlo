@@ -1,6 +1,8 @@
 //! Side effects returned by the pure reducer.
 
 use super::shared::*;
+use crate::features::harness::HarnessKind;
+use adlo_protocol::{DownloadSourceConfig, HarnessSourceMode};
 
 /// Side effects returned by the pure reducer and executed outside `view`.
 #[derive(Clone, Debug)]
@@ -27,6 +29,7 @@ pub enum Effect {
     FetchSysmon,
     FetchWorkspace,
     WorkspaceOpen(String),
+    WorkspaceAdd(String),
     WorkspaceRemove(String),
     WorkspaceTree {
         relative_path: Option<String>,
@@ -184,6 +187,26 @@ pub enum Effect {
         url_template: String,
     },
     BrowserSearchEngineDelete(String),
+    BrowserPortScan {
+        ports: Vec<u16>,
+        generation: u64,
+    },
+    BrowserPortDetails {
+        port: u16,
+        generation: u64,
+    },
+    BrowserBackgroundLoad {
+        path: String,
+        generation: u64,
+    },
+    BrowserCopyText {
+        text: String,
+    },
+    BrowserPointerInput(BrowserPointerInput),
+    BrowserWheelInput(BrowserWheelInput),
+    BrowserKeyInput(BrowserKeyInput),
+    BrowserImeInput(BrowserImeInput),
+    BrowserFocusInput(BrowserFocusInput),
     WorkspaceSaveFile {
         relative_path: String,
         content: String,
@@ -231,4 +254,52 @@ pub enum Effect {
         id: String,
         path: String,
     },
+    FetchDownloadSourceStatus {
+        generation: u64,
+    },
+    SaveDownloadSourceConfig(DownloadSourceConfig),
+    TestDownloadSource {
+        url: String,
+    },
+    FetchHarnessSnapshot {
+        kind: HarnessKind,
+        generation: u64,
+    },
+    HarnessInstallVersion {
+        kind: HarnessKind,
+        version: String,
+        select: bool,
+    },
+    HarnessUpdate {
+        kind: HarnessKind,
+    },
+    HarnessRevertVersion {
+        kind: HarnessKind,
+        version: String,
+    },
+    HarnessUninstallVersion {
+        kind: HarnessKind,
+        version: String,
+    },
+    HarnessReinstallVersion {
+        kind: HarnessKind,
+        version: String,
+    },
+    HarnessCancelTask {
+        kind: HarnessKind,
+    },
+    FetchHarnessVersionTask {
+        kind: HarnessKind,
+    },
+    SetHarnessVersionSource {
+        kind: HarnessKind,
+        mode: HarnessSourceMode,
+    },
+    HarnessGroupReset {
+        kind: HarnessKind,
+    },
+    SetHarnessIsolatedSessionDb {
+        enabled: bool,
+    },
+    FetchAppInfo,
 }

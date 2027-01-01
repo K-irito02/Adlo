@@ -5,17 +5,66 @@
 use super::shared::*;
 use super::*;
 
+use crate::features::browser::landing::{self, PortDetailsPending, PortRenameState};
 use crate::features::browser::{
     BROWSER_HOST_CENTER, BROWSER_HOST_PANEL, BROWSER_RESIZE_EPSILON, BrowserBookmarkDialogState,
     BrowserFolderCreateState, BrowserFolderRenameState, BrowserFrame, BrowserFramePending,
-    BrowserHostLayout, BrowserOpenMode, BrowserSearchEngineFormState, display_title,
-    is_new_tab_url,
+    BrowserHostLayout, BrowserOpenMode, BrowserSearchEngineFormState, BrowserTestTrace,
+    display_title, is_new_tab_url,
 };
 use adlo_protocol::{
     BrowserAddBookmarkRequest, build_search_url, extract_search_query_from_url,
     is_history_candidate, is_placeholder_title, resolve_address_query,
     validate_search_engine_template,
 };
+
+fn page_input_allowed(state: &AppState, tab_id: &str) -> bool {
+    state.base_url.is_some() && state.browser.connected && state.browser.tab(tab_id).is_some()
+}
+
+fn push_focus_effect(state: &mut AppState, tab_id: &str, focused: bool, effects: &mut Vec<Effect>) {
+    let input = BrowserFocusInput {
+        tab_id: tab_id.to_string(),
+        focused,
+    };
+    state.browser.trace(BrowserTestTrace::Focus(input.clone()));
+    if page_input_allowed(state, tab_id) {
+        effects.push(Effect::BrowserFocusInput(input));
+    }
+}
+
+fn cancel_browser_ime(state: &mut AppState, tab_id: &str, effects: &mut Vec<Effect>) {
+    if state.browser.ime_tab_id.as_deref() != Some(tab_id) || state.browser.ime_preedit.is_none() {
+        return;
+    }
+    state.browser.clear_ime();
+    let input = BrowserImeInput {
+        tab_id: tab_id.to_string(),
+        action: BrowserImeAction::Cancel,
+        text: String::new(),
+    };
+    state.browser.trace(BrowserTestTrace::Ime(input.clone()));
+    if page_input_allowed(state, tab_id) {
+        effects.push(Effect::BrowserImeInput(input));
+    }
+}
+
+/// Clear page focus and emit blur (plus an IME cancel when composing).
+fn blur_page_focus(state: &mut AppState, effects: &mut Vec<Effect>) {
+    let Some(tab_id) = state.browser.page_focus_tab.take() else {
+        return;
+    };
+    cancel_browser_ime(state, &tab_id, effects);
+    let input = BrowserFocusInput {
+        tab_id: tab_id.clone(),
+        focused: false,
+    };
+    state.browser.clear_page_focus(&tab_id);
+    state.browser.trace(BrowserTestTrace::Focus(input.clone()));
+    if page_input_allowed(state, &tab_id) {
+        effects.push(Effect::BrowserFocusInput(input));
+    }
+}
 
 fn set_offline(state: &mut AppState) -> Vec<Effect> {
     state.browser.loaded = true;
@@ -98,6 +147,144 @@ fn resolve_tab_for_action(state: &AppState, requested: Option<&str>) -> Option<S
         .map(str::to_string)
         .or_else(|| focused_tab_id(state))
         .filter(|id| state.browser.tab(id).is_some())
+}
+
+/// Request background image decoding when the persisted config points at an
+/// image file not yet loaded for the current generation.
+pub(super) fn request_background_load_if_needed(state: &mut AppState, force: bool) -> Vec<Effect> {
+    if state.base_url.is_none() {
+        return Vec::new();
+    }
+    if !force && !state.browser.background_needs_load() {
+        return Vec::new();
+    }
+    let Some(path) = state.browser.landing.background.asset_path.clone() else {
+        return Vec::new();
+    };
+    if path.trim().is_empty() {
+        return Vec::new();
+    }
+    let generation = state.browser.next_background_generation();
+    state.browser.background_loading = true;
+    state.browser.background_error = None;
+    vec![Effect::BrowserBackgroundLoad { path, generation }]
+}
+
+fn begin_port_scan(state: &mut AppState) -> Vec<Effect> {
+    if state.base_url.is_none() {
+        state.browser.port_scan_loaded = true;
+        state.browser.port_scanning = false;
+        state.browser.port_scan_error =
+            Some(i18n::t(state.language, "browser.offline").to_string());
+        return Vec::new();
+    }
+    let mut ports = landing::scan_request_ports(&state.browser.landing);
+    if ports.is_empty() {
+        state.browser.port_scan_loaded = true;
+        state.browser.port_scanning = false;
+        state.browser.port_scan_error =
+            Some(i18n::t(state.language, "browser.portScanEmpty").to_string());
+        return Vec::new();
+    }
+    ports.truncate(100);
+    let generation = state.browser.next_port_scan_generation();
+    state.browser.port_scanning = true;
+    state.browser.port_scan_loaded = true;
+    state.browser.port_scan_error = None;
+    state.browser.port_scan_pending = Some(generation);
+    vec![Effect::BrowserPortScan { ports, generation }]
+}
+
+fn maybe_request_port_scan(state: &mut AppState) -> Vec<Effect> {
+    if state.browser.port_scan_loaded || state.browser.port_scanning {
+        return Vec::new();
+    }
+    begin_port_scan(state)
+}
+
+fn begin_port_details_request(state: &mut AppState, port: u16, copy_pid: bool) -> Vec<Effect> {
+    if state.base_url.is_none() {
+        let message = i18n::t(state.language, "browser.offline").to_string();
+        state
+            .browser
+            .port_details_errors
+            .insert(port, message.clone());
+        if copy_pid {
+            toast(state, ToastKind::Warning, message);
+        }
+        return Vec::new();
+    }
+    let generation = state.browser.next_port_details_generation();
+    state.browser.port_details_pending = Some(PortDetailsPending {
+        port,
+        generation,
+        copy_pid,
+    });
+    state.browser.port_details_errors.remove(&port);
+    vec![Effect::BrowserPortDetails { port, generation }]
+}
+
+fn copy_pid_effect(state: &mut AppState, port: u16) -> Vec<Effect> {
+    let Some(details) = state.browser.port_details.get(&port).cloned() else {
+        return begin_port_details_request(state, port, true);
+    };
+    if details.process_error.is_some() {
+        let message = i18n::t(state.language, "browser.copyPidUnavailable").to_string();
+        state.browser.copy_notice = Some(message.clone());
+        toast(state, ToastKind::Warning, message);
+        return Vec::new();
+    }
+    if details.processes.is_empty() {
+        let message = i18n::t(state.language, "browser.copyPidNotFound").to_string();
+        state.browser.copy_notice = Some(message.clone());
+        toast(state, ToastKind::Warning, message);
+        return Vec::new();
+    }
+    let text = details
+        .processes
+        .iter()
+        .map(|process| process.pid.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    state.browser.copy_notice = Some(i18n::t(state.language, "browser.copyPidDone").to_string());
+    vec![Effect::BrowserCopyText { text }]
+}
+
+fn browser_open_url(
+    state: &mut AppState,
+    url: &str,
+    center: bool,
+    tab_id: Option<String>,
+) -> Vec<Effect> {
+    let url = url.trim().to_string();
+    if url.is_empty() {
+        return Vec::new();
+    }
+    if center {
+        return center_open_browser_url(state, Some(url));
+    }
+    if state.base_url.is_none() {
+        return set_offline(state);
+    }
+    // DSH loopback auth URL resolution is not available yet; the original
+    // URL is opened truthfully instead of fabricating a tokenized entry URL.
+    let _ = landing::classify_local_auth_url(&url);
+    if let Some(target) = resolve_tab_for_action(state, tab_id.as_deref()) {
+        if state.browser.connected {
+            state.browser.error = None;
+        }
+        state.browser.address_synced_url = url.clone();
+        vec![Effect::BrowserNavigate {
+            tab_id: target,
+            url,
+        }]
+    } else {
+        let (host, center_id) = match active_center_browser_id(state) {
+            Some(center_id) => (BROWSER_HOST_CENTER, Some(center_id)),
+            None => (BROWSER_HOST_PANEL, None),
+        };
+        begin_browser_create(state, Some(url), center_id, host)
+    }
 }
 
 /// Keep the shared address draft in sync with the focused browser tab without
@@ -229,8 +416,11 @@ fn remove_browser_tab_local(state: &mut AppState, tab_id: &str) -> bool {
 /// persist.
 pub(super) fn close_browser_tab(state: &mut AppState, tab_id: &str) -> (Vec<Effect>, bool) {
     let existed = state.browser.tab(tab_id).is_some();
-    let center_changed = remove_browser_tab_local(state, tab_id);
     let mut effects = Vec::new();
+    if state.browser.page_focus_tab.as_deref() == Some(tab_id) {
+        blur_page_focus(state, &mut effects);
+    }
+    let center_changed = remove_browser_tab_local(state, tab_id);
     if existed && state.base_url.is_some() {
         effects.push(Effect::BrowserClose {
             tab_id: tab_id.to_string(),
@@ -242,6 +432,12 @@ pub(super) fn close_browser_tab(state: &mut AppState, tab_id: &str) -> (Vec<Effe
 /// Center launcher "打开浏览器": convert the launcher (or create a center tab)
 /// and ensure a real browser tab exists.
 pub(super) fn center_open_browser(state: &mut AppState) -> Vec<Effect> {
+    center_open_browser_url(state, None)
+}
+
+/// Open a center browser tab and optionally navigate it to `url` (used by
+/// landing shortcut/port "show in center" actions).
+pub(super) fn center_open_browser_url(state: &mut AppState, url: Option<String>) -> Vec<Effect> {
     state.terminal.close_more_menu();
     state.terminal.close_group_menu();
     state.terminal.close_search();
@@ -308,13 +504,25 @@ pub(super) fn center_open_browser(state: &mut AppState) -> Vec<Effect> {
         state.browser.active_tab_id = Some(tab_id.clone());
         sync_browser_address(state);
         if state.browser.connected {
-            effects.push(Effect::BrowserFocus { tab_id });
+            effects.push(Effect::BrowserFocus {
+                tab_id: tab_id.clone(),
+            });
+        }
+        if let Some(url) = url {
+            if state.browser.connected {
+                state.browser.error = None;
+            }
+            state.browser.address_synced_url = url.clone();
+            effects.push(Effect::BrowserNavigate {
+                tab_id: tab_id.clone(),
+                url,
+            });
         }
         effects.extend(maybe_resize_for_host(state, BROWSER_HOST_CENTER));
     } else if !state.browser.creating {
         effects.extend(begin_browser_create(
             state,
-            None,
+            url,
             Some(center_tab_id),
             BROWSER_HOST_CENTER,
         ));
@@ -344,6 +552,7 @@ pub(super) fn on_panel_browser_visible(state: &mut AppState) -> Vec<Effect> {
         effects.extend(request_library_effect(state));
     }
     effects.extend(maybe_resize_for_host(state, BROWSER_HOST_PANEL));
+    effects.extend(maybe_request_port_scan(state));
     effects
 }
 
@@ -368,6 +577,7 @@ pub(super) fn on_center_browser_visible(state: &mut AppState) -> Vec<Effect> {
         effects.extend(request_library_effect(state));
     }
     effects.extend(maybe_resize_for_host(state, BROWSER_HOST_CENTER));
+    effects.extend(maybe_request_port_scan(state));
     effects
 }
 
@@ -678,9 +888,17 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             if state.browser.tab(&tab_id).is_none() {
                 return Vec::new();
             }
+            let mut effects = Vec::new();
+            if state
+                .browser
+                .page_focus_tab
+                .as_deref()
+                .is_some_and(|focused| focused != tab_id.as_str())
+            {
+                blur_page_focus(state, &mut effects);
+            }
             state.browser.active_tab_id = Some(tab_id.clone());
             sync_browser_address(state);
-            let mut effects = Vec::new();
             if state.base_url.is_some() && state.browser.connected {
                 effects.push(Effect::BrowserFocus { tab_id });
                 effects.extend(maybe_resize_for_host(state, BROWSER_HOST_PANEL));
@@ -1387,6 +1605,488 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::BrowserDeleteAllBookmarksConfirm => {
             state.browser.delete_all_confirm = false;
             library_mutation_effect(state, Effect::BrowserBookmarksDeleteAll)
+        }
+        Action::BrowserPointerInput(input) => {
+            if state.browser.tab(&input.tab_id).is_none() {
+                return Vec::new();
+            }
+            if input.action != BrowserPointerAction::Leave {
+                state
+                    .browser
+                    .pointer_positions
+                    .insert(input.tab_id.clone(), (input.x, input.y));
+            }
+            state
+                .browser
+                .trace(BrowserTestTrace::Pointer(input.clone()));
+            if !page_input_allowed(state, &input.tab_id) {
+                return Vec::new();
+            }
+            vec![Effect::BrowserPointerInput(input)]
+        }
+        Action::BrowserPointerLeave { tab_id } => {
+            if state.browser.tab(&tab_id).is_none() {
+                return Vec::new();
+            }
+            let (x, y) = state
+                .browser
+                .pointer_positions
+                .get(&tab_id)
+                .copied()
+                .unwrap_or((0.0, 0.0));
+            let input = BrowserPointerInput {
+                tab_id,
+                action: BrowserPointerAction::Leave,
+                x,
+                y,
+                button: BrowserPointerButton::Left,
+                modifiers: BrowserModifiers::default(),
+                click_count: 1,
+            };
+            state
+                .browser
+                .trace(BrowserTestTrace::Pointer(input.clone()));
+            if !page_input_allowed(state, &input.tab_id) {
+                return Vec::new();
+            }
+            vec![Effect::BrowserPointerInput(input)]
+        }
+        Action::BrowserWheelInput(input) => {
+            if state.browser.tab(&input.tab_id).is_none() {
+                return Vec::new();
+            }
+            state.browser.trace(BrowserTestTrace::Wheel(input.clone()));
+            if !page_input_allowed(state, &input.tab_id) {
+                return Vec::new();
+            }
+            vec![Effect::BrowserWheelInput(input)]
+        }
+        Action::BrowserKeyInput(input) => {
+            if state.browser.tab(&input.tab_id).is_none() {
+                return Vec::new();
+            }
+            state.browser.trace(BrowserTestTrace::Key(input.clone()));
+            if !page_input_allowed(state, &input.tab_id) {
+                return Vec::new();
+            }
+            vec![Effect::BrowserKeyInput(input)]
+        }
+        Action::BrowserImeInput(input) => {
+            if state.browser.tab(&input.tab_id).is_none() {
+                return Vec::new();
+            }
+            match input.action {
+                BrowserImeAction::Start | BrowserImeAction::Update => {
+                    if input.text.is_empty() {
+                        state.browser.clear_ime();
+                    } else {
+                        state.browser.ime_preedit = Some(input.text.clone());
+                        state.browser.ime_tab_id = Some(input.tab_id.clone());
+                    }
+                }
+                BrowserImeAction::Commit | BrowserImeAction::Cancel => {
+                    if state.browser.ime_tab_id.as_deref() == Some(input.tab_id.as_str()) {
+                        state.browser.clear_ime();
+                    }
+                }
+            }
+            state.browser.trace(BrowserTestTrace::Ime(input.clone()));
+            if !page_input_allowed(state, &input.tab_id) {
+                return Vec::new();
+            }
+            vec![Effect::BrowserImeInput(input)]
+        }
+        Action::BrowserPageFocus { tab_id, focused } => {
+            if focused {
+                if state.browser.tab(&tab_id).is_none() {
+                    return Vec::new();
+                }
+                if state.browser.page_focus_tab.as_deref() == Some(tab_id.as_str()) {
+                    return Vec::new();
+                }
+                let mut effects = Vec::new();
+                if state.browser.page_focus_tab.is_some() {
+                    blur_page_focus(state, &mut effects);
+                }
+                state.browser.page_focus_tab = Some(tab_id.clone());
+                push_focus_effect(state, &tab_id, true, &mut effects);
+                effects
+            } else {
+                if state.browser.page_focus_tab.as_deref() != Some(tab_id.as_str()) {
+                    return Vec::new();
+                }
+                let mut effects = Vec::new();
+                state.browser.page_focus_tab = None;
+                cancel_browser_ime(state, &tab_id, &mut effects);
+                state.browser.clear_page_focus(&tab_id);
+                push_focus_effect(state, &tab_id, false, &mut effects);
+                effects
+            }
+        }
+        Action::BrowserShortcutDialogOpenAdd => {
+            state.browser.shortcut_dialog.open_add();
+            Vec::new()
+        }
+        Action::BrowserShortcutDialogOpenEdit(id) => {
+            if let Some(shortcut) = state.browser.shortcut(&id).cloned() {
+                state.browser.shortcut_dialog.open_edit(&shortcut);
+            }
+            Vec::new()
+        }
+        Action::BrowserShortcutDialogClose => {
+            state.browser.shortcut_dialog.close();
+            Vec::new()
+        }
+        Action::BrowserShortcutDialogSubmit => {
+            let name = state.browser.shortcut_dialog.name.text.clone();
+            let url = state.browser.shortcut_dialog.url.text.clone();
+            let editing = state.browser.shortcut_dialog.editing_id.clone();
+            let result = match editing {
+                Some(id) => landing::update_shortcut(&mut state.browser.landing, &id, &name, &url),
+                None => landing::add_shortcut(&mut state.browser.landing, &name, &url).map(|_| ()),
+            };
+            match result {
+                Ok(()) => {
+                    state.browser.shortcut_dialog.close();
+                    persist_ui(state)
+                }
+                Err(key) => {
+                    state.browser.shortcut_dialog.error =
+                        Some(i18n::t(state.language, key).to_string());
+                    Vec::new()
+                }
+            }
+        }
+        Action::BrowserShortcutDelete(id) => {
+            if landing::delete_shortcut(&mut state.browser.landing, &id) {
+                if state
+                    .browser
+                    .shortcut_dialog
+                    .editing_id
+                    .as_deref()
+                    .is_some_and(|editing| editing == id)
+                {
+                    state.browser.shortcut_dialog.close();
+                }
+                persist_ui(state)
+            } else {
+                Vec::new()
+            }
+        }
+        Action::BrowserShortcutMove { id, offset } => {
+            if landing::move_shortcut(&mut state.browser.landing, &id, offset) {
+                persist_ui(state)
+            } else {
+                Vec::new()
+            }
+        }
+        Action::BrowserOpenShortcut { id, center, tab_id } => {
+            let Some(shortcut) = state.browser.shortcut(&id).cloned() else {
+                return Vec::new();
+            };
+            browser_open_url(state, &shortcut.url, center, tab_id)
+        }
+        Action::BrowserOpenLandingUrl {
+            url,
+            center,
+            tab_id,
+        } => browser_open_url(state, &url, center, tab_id),
+        Action::BrowserOpenLocalPort {
+            port,
+            center,
+            tab_id,
+        } => {
+            let url = state
+                .browser
+                .local_port_by_port(port)
+                .map(landing::local_port_url)
+                .unwrap_or_else(|| format!("http://localhost:{port}"));
+            browser_open_url(state, &url, center, tab_id)
+        }
+        Action::BrowserOpenInCenter { url } => {
+            if url.trim().is_empty() {
+                Vec::new()
+            } else {
+                center_open_browser_url(state, Some(url.trim().to_string()))
+            }
+        }
+        Action::BrowserPortScan => begin_port_scan(state),
+        Action::BrowserPortScanLoaded {
+            generation,
+            response,
+        } => {
+            if state.browser.port_scan_pending != Some(generation) {
+                return Vec::new();
+            }
+            state.browser.port_scan_pending = None;
+            state.browser.port_scanning = false;
+            state.browser.port_scan_loaded = true;
+            state.browser.port_scan_error = None;
+            let changed = state.browser.apply_port_scan_response(&response);
+            if changed {
+                persist_ui(state)
+            } else {
+                Vec::new()
+            }
+        }
+        Action::BrowserPortScanFailed {
+            generation,
+            message,
+        } => {
+            if state.browser.port_scan_pending != Some(generation) {
+                return Vec::new();
+            }
+            state.browser.port_scan_pending = None;
+            state.browser.port_scanning = false;
+            state.browser.port_scan_loaded = true;
+            state.browser.port_scan_error = Some(message);
+            Vec::new()
+        }
+        Action::BrowserManualPortDialogOpen => {
+            state.browser.manual_port_dialog.open();
+            Vec::new()
+        }
+        Action::BrowserManualPortDialogClose => {
+            state.browser.manual_port_dialog.close();
+            Vec::new()
+        }
+        Action::BrowserManualPortDialogSubmit => {
+            let raw_port = state.browser.manual_port_dialog.port.text.clone();
+            let label = state.browser.manual_port_dialog.label.text.clone();
+            match landing::add_manual_port(&mut state.browser.landing, &raw_port, &label) {
+                Ok(_) => {
+                    state.browser.manual_port_dialog.close();
+                    let mut effects = persist_ui(state);
+                    if !state.browser.port_scanning {
+                        effects.extend(begin_port_scan(state));
+                    }
+                    effects
+                }
+                Err(key) => {
+                    state.browser.manual_port_dialog.error =
+                        Some(i18n::t(state.language, key).to_string());
+                    Vec::new()
+                }
+            }
+        }
+        Action::BrowserPortRemove(id) => {
+            let port = state.browser.local_port_by_id(&id).map(|entry| entry.port);
+            if landing::remove_local_port(&mut state.browser.landing, &id) {
+                if let Some(port) = port {
+                    state.browser.port_details.remove(&port);
+                    state.browser.port_details_errors.remove(&port);
+                    if state.browser.port_details_open == Some(port) {
+                        state.browser.port_details_open = None;
+                    }
+                }
+                persist_ui(state)
+            } else {
+                Vec::new()
+            }
+        }
+        Action::BrowserPortRenameOpen(id) => {
+            if let Some(entry) = state.browser.local_port_by_id(&id).cloned() {
+                state.browser.port_rename = Some(PortRenameState {
+                    id: entry.id,
+                    port: entry.port,
+                    label: rune::TextEdit::new(entry.label.unwrap_or_default()),
+                });
+            }
+            Vec::new()
+        }
+        Action::BrowserPortRenameClose => {
+            state.browser.port_rename = None;
+            Vec::new()
+        }
+        Action::BrowserPortRenameSubmit => {
+            let Some(rename) = state.browser.port_rename.take() else {
+                return Vec::new();
+            };
+            if landing::rename_local_port(
+                &mut state.browser.landing,
+                &rename.id,
+                &rename.label.text,
+            ) {
+                persist_ui(state)
+            } else {
+                Vec::new()
+            }
+        }
+        Action::BrowserPortDetailsOpen(port) => {
+            state.browser.port_details_open = Some(port);
+            begin_port_details_request(state, port, false)
+        }
+        Action::BrowserPortDetailsClose => {
+            state.browser.port_details_open = None;
+            state.browser.port_details_pending = None;
+            Vec::new()
+        }
+        Action::BrowserPortDetailsLoaded {
+            port,
+            generation,
+            details,
+        } => {
+            let Some(pending) = state.browser.port_details_pending.clone() else {
+                return Vec::new();
+            };
+            if pending.port != port || pending.generation != generation {
+                return Vec::new();
+            }
+            state.browser.port_details_pending = None;
+            state.browser.port_details.insert(port, details);
+            state.browser.port_details_errors.remove(&port);
+            if pending.copy_pid {
+                return copy_pid_effect(state, port);
+            }
+            Vec::new()
+        }
+        Action::BrowserPortDetailsFailed {
+            port,
+            generation,
+            message,
+        } => {
+            let Some(pending) = state.browser.port_details_pending.clone() else {
+                return Vec::new();
+            };
+            if pending.port != port || pending.generation != generation {
+                return Vec::new();
+            }
+            state.browser.port_details_pending = None;
+            state
+                .browser
+                .port_details_errors
+                .insert(port, message.clone());
+            if pending.copy_pid {
+                state.browser.copy_notice = Some(message.clone());
+                toast(state, ToastKind::Warning, message);
+            }
+            Vec::new()
+        }
+        Action::BrowserCopyPortPid(port) => copy_pid_effect(state, port),
+        Action::BrowserCopyFailed(message) => {
+            state.browser.copy_notice = Some(message.clone());
+            toast(state, ToastKind::Warning, message);
+            Vec::new()
+        }
+        Action::BrowserPortConfigOpen => {
+            state
+                .browser
+                .port_config_dialog
+                .open(&state.browser.landing.configured_ports);
+            Vec::new()
+        }
+        Action::BrowserPortConfigClose => {
+            state.browser.port_config_dialog.close();
+            Vec::new()
+        }
+        Action::BrowserPortConfigAdd => {
+            state.browser.port_config_dialog.add_input();
+            Vec::new()
+        }
+        Action::BrowserPortConfigRemove(port) => {
+            state.browser.port_config_dialog.remove(port);
+            Vec::new()
+        }
+        Action::BrowserPortConfigReset => {
+            state
+                .browser
+                .port_config_dialog
+                .reset(&adlo_protocol::default_browser_configured_ports());
+            Vec::new()
+        }
+        Action::BrowserPortConfigApply => {
+            let draft = state.browser.port_config_dialog.draft.clone();
+            state.browser.landing.configured_ports = draft;
+            state.browser.port_config_dialog.close();
+            persist_ui(state)
+        }
+        Action::BrowserBackgroundDialogOpen => {
+            state.browser.background_dialog_open = true;
+            Vec::new()
+        }
+        Action::BrowserBackgroundDialogClose => {
+            state.browser.background_dialog_open = false;
+            Vec::new()
+        }
+        Action::BrowserBackgroundPicked { path } => {
+            let Some(path) = landing::pick_background(&mut state.browser.landing, &path) else {
+                state.browser.background_error =
+                    Some(i18n::t(state.language, "browser.bgPickFailed").to_string());
+                return Vec::new();
+            };
+            state.browser.background_pixels = None;
+            state.browser.background_loaded_path = None;
+            state.browser.background_error = None;
+            state.browser.background_loading = false;
+            let _ = path;
+            let mut effects = persist_ui(state);
+            effects.extend(request_background_load_if_needed(state, true));
+            effects
+        }
+        Action::BrowserBackgroundLoaded {
+            path,
+            generation,
+            bytes,
+        } => {
+            if generation != state.browser.background_generation
+                || state.browser.landing.background.mode
+                    != adlo_protocol::BrowserBackgroundMode::Image
+                || state.browser.landing.background.asset_path.as_deref() != Some(path.as_str())
+            {
+                return Vec::new();
+            }
+            state.browser.background_loading = false;
+            match decode_pixels(&bytes) {
+                Some(pixels) => {
+                    state.browser.background_pixels = Some(pixels);
+                    state.browser.background_loaded_path = Some(path);
+                    state.browser.background_error = None;
+                }
+                None => {
+                    state.browser.background_pixels = None;
+                    state.browser.background_loaded_path = None;
+                    state.browser.background_error =
+                        Some(i18n::t(state.language, "browser.bgDecodeFailed").to_string());
+                }
+            }
+            Vec::new()
+        }
+        Action::BrowserBackgroundFailed {
+            path,
+            generation,
+            message,
+        } => {
+            if generation != state.browser.background_generation
+                || state.browser.landing.background.asset_path.as_deref() != Some(path.as_str())
+            {
+                return Vec::new();
+            }
+            state.browser.background_loading = false;
+            state.browser.background_pixels = None;
+            state.browser.background_loaded_path = None;
+            state.browser.background_error = Some(message);
+            Vec::new()
+        }
+        Action::BrowserBackgroundSetFit(fit) => {
+            landing::set_background_fit(&mut state.browser.landing, fit);
+            persist_ui(state)
+        }
+        Action::BrowserBackgroundScale { delta } => {
+            landing::adjust_background_scale(&mut state.browser.landing, delta);
+            persist_ui(state)
+        }
+        Action::BrowserBackgroundOffset { dx, dy } => {
+            landing::adjust_background_offset(&mut state.browser.landing, dx, dy);
+            persist_ui(state)
+        }
+        Action::BrowserBackgroundResetAdjust => {
+            landing::reset_background_adjust(&mut state.browser.landing);
+            persist_ui(state)
+        }
+        Action::BrowserBackgroundClear => {
+            landing::clear_background(&mut state.browser.landing);
+            state.browser.clear_background_runtime();
+            persist_ui(state)
         }
         _ => unreachable!("browser received an action outside its domain"),
     }

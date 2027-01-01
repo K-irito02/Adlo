@@ -340,7 +340,7 @@ async fn preferences_survive_restart_and_reset_restores_defaults() {
         .await;
         assert_eq!(status, 200);
         assert_eq!(reset["themeMode"], "system");
-        assert_eq!(reset["language"], "zh-CN");
+        assert_eq!(reset["language"], "system");
         for key in ["node", "git", "bash", "cef", "dsh", "opencode"] {
             assert_eq!(reset["envSources"][key], "auto");
         }
@@ -372,16 +372,34 @@ async fn ui_state_survives_restart_and_ignores_older_revisions() {
         assert_eq!(status, 200);
         assert_eq!(state["revision"], 0);
         assert!(state["shell"].is_null());
+        assert!(state["plugins"].is_null());
 
         let shell = json!({
             "leftCollapsed": true,
             "rightWidth": 420.0,
             "centerTabs": [{"id": "center-1", "kind": "launcher"}]
         });
-        let (status, saved) = put_json(&client, &url, json!({"revision": 2, "shell": shell})).await;
+        let plugins = json!({
+            "navigatorMode": "list",
+            "navigatorWidth": 240.0,
+            "categories": [{"id": "cat-1", "name": "Work", "parent": null}],
+            "categoryByPlugin": {"dev.example.alpha": "cat-1"},
+            "categoryExpanded": {"cat-1": false},
+            "categoryOrder": {"cat-1": ["plugin:dev.example.alpha"]},
+            "statusFilter": ["enabled"],
+            "toolbarVisible": {"dev.example.alpha": {"center": true, "panel": false}}
+        });
+        let (status, saved) = put_json(
+            &client,
+            &url,
+            json!({"revision": 2, "shell": shell, "plugins": plugins}),
+        )
+        .await;
         assert_eq!(status, 200);
         assert_eq!(saved["revision"], 2);
         assert_eq!(saved["shell"]["leftCollapsed"], true);
+        assert_eq!(saved["plugins"]["navigatorMode"], "list");
+        assert_eq!(saved["plugins"]["categories"][0]["name"], "Work");
 
         let (status, stale) = put_json(
             &client,
@@ -402,6 +420,15 @@ async fn ui_state_survives_restart_and_ignores_older_revisions() {
         assert_eq!(state["revision"], 2);
         assert_eq!(state["shell"]["rightWidth"], 420.0);
         assert_eq!(state["shell"]["centerTabs"][0]["id"], "center-1");
+        assert_eq!(state["plugins"]["navigatorMode"], "list");
+        assert_eq!(
+            state["plugins"]["categoryByPlugin"]["dev.example.alpha"],
+            "cat-1"
+        );
+        assert_eq!(
+            state["plugins"]["toolbarVisible"]["dev.example.alpha"]["center"],
+            true
+        );
     }
 }
 
@@ -2115,6 +2142,16 @@ impl FakeBrowserEngine {
             .unwrap_or(Value::Null)
     }
 
+    fn received_of(&self, kind: &str) -> Vec<Value> {
+        self.received
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|value| value["type"] == kind)
+            .cloned()
+            .collect()
+    }
+
     fn join(mut self) {
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
@@ -2316,6 +2353,231 @@ async fn browser_routes_frames_and_events_work_with_fake_engine_socket() {
     assert_eq!(resize_message["width_pt"], 640.0);
     assert_eq!(resize_message["height_pt"], 480.0);
     assert_eq!(resize_message["scale"], 1.5);
+
+    for (route, body, wire_type, expected_len) in [
+        (
+            "pointer",
+            json!({
+                "tabId": "browser-1",
+                "action": "move",
+                "x": 12.5,
+                "y": 20.0,
+                "modifiers": {"ctrl": true, "shift": true, "alt": true, "super": true}
+            }),
+            "mouse_move",
+            1usize,
+        ),
+        (
+            "pointer",
+            json!({
+                "tabId": "browser-1",
+                "action": "down",
+                "x": 30.0,
+                "y": 40.0,
+                "button": "right",
+                "clickCount": 2,
+                "modifiers": {"alt": true}
+            }),
+            "mouse_button",
+            1,
+        ),
+        (
+            "pointer",
+            json!({
+                "tabId": "browser-1",
+                "action": "up",
+                "x": 30.0,
+                "y": 40.0,
+                "button": "right",
+                "clickCount": 2,
+                "modifiers": {"alt": true}
+            }),
+            "mouse_button",
+            2,
+        ),
+        (
+            "pointer",
+            json!({"tabId": "browser-1", "action": "leave", "x": 0.0, "y": 0.0}),
+            "mouse_move",
+            2,
+        ),
+        (
+            "wheel",
+            json!({
+                "tabId": "browser-1",
+                "x": 5.0,
+                "y": 6.5,
+                "deltaX": -4.0,
+                "deltaY": 24.0,
+                "modifiers": {"shift": true}
+            }),
+            "wheel",
+            1,
+        ),
+        (
+            "key",
+            json!({
+                "tabId": "browser-1",
+                "action": "press",
+                "key": "a",
+                "text": "A",
+                "modifiers": {"shift": true}
+            }),
+            "key",
+            1,
+        ),
+        (
+            "key",
+            json!({
+                "tabId": "browser-1",
+                "action": "press",
+                "key": "space",
+                "text": " ",
+                "repeat": true
+            }),
+            "key",
+            2,
+        ),
+        (
+            "key",
+            json!({
+                "tabId": "browser-1",
+                "action": "release",
+                "key": "enter"
+            }),
+            "key",
+            3,
+        ),
+        (
+            "ime",
+            json!({"tabId": "browser-1", "action": "start", "text": "ni"}),
+            "ime",
+            1,
+        ),
+        (
+            "ime",
+            json!({"tabId": "browser-1", "action": "update", "text": "nih"}),
+            "ime",
+            2,
+        ),
+        (
+            "ime",
+            json!({"tabId": "browser-1", "action": "commit", "text": "你好"}),
+            "ime",
+            3,
+        ),
+        (
+            "ime",
+            json!({"tabId": "browser-1", "action": "cancel"}),
+            "ime",
+            4,
+        ),
+    ] {
+        let (status, accepted) =
+            post_json(&client, &format!("{base}/api/v1/browser/{route}"), body).await;
+        assert_eq!(status, 200, "{route} input rejected: {accepted}");
+        assert_eq!(accepted, true, "{route} input must report accepted");
+        engine.wait_received(wire_type);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while engine.received_of(wire_type).len() < expected_len && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            engine.received_of(wire_type).len() >= expected_len,
+            "{wire_type} count {expected_len} not reached"
+        );
+    }
+    let moves = engine.received_of("mouse_move");
+    assert_eq!(moves[0]["tab_id"], 1);
+    assert_eq!(moves[0]["x"], 12.5);
+    assert_eq!(moves[0]["y"], 20.0);
+    assert_eq!(moves[0]["mods"], 15);
+    assert_eq!(moves[0]["leave"], false);
+    assert_eq!(moves[1]["leave"], true);
+    let buttons = engine.received_of("mouse_button");
+    assert_eq!(buttons[0]["button"], "secondary");
+    assert_eq!(buttons[0]["up"], false);
+    assert_eq!(buttons[0]["clicks"], 2);
+    assert_eq!(buttons[0]["mods"], 4);
+    assert_eq!(buttons[1]["up"], true);
+    let wheels = engine.received_of("wheel");
+    assert_eq!(wheels[0]["dx"], -4.0);
+    assert_eq!(wheels[0]["dy"], 24.0);
+    assert_eq!(wheels[0]["mods"], 1);
+    let keys = engine.received_of("key");
+    assert_eq!(keys[0]["down"], true);
+    assert_eq!(keys[0]["text"], "A");
+    assert_eq!(keys[0]["named"], Value::Null);
+    assert_eq!(keys[0]["mods"], 1);
+    assert_eq!(keys[1]["named"], "space");
+    assert_eq!(keys[1]["text"], " ");
+    assert_eq!(keys[2]["down"], false);
+    assert_eq!(keys[2]["named"], "enter");
+    let imes = engine.received_of("ime");
+    assert_eq!(imes[0]["preedit"], "ni");
+    assert_eq!(imes[1]["preedit"], "nih");
+    assert_eq!(imes[2]["commit"], "你好");
+    assert_eq!(imes[2]["preedit"], Value::Null);
+    assert_eq!(imes[3]["preedit"], "");
+
+    let (status, blurred) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/focus"),
+        json!({"tabId": "browser-1", "focused": false}),
+    )
+    .await;
+    assert_eq!(status, 200, "page focus blur: {blurred}");
+    assert_eq!(blurred["id"], "browser-1");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while engine
+        .received_of("focus_tab")
+        .iter()
+        .all(|message| message["focused"] != false)
+        && Instant::now() < deadline
+    {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        engine
+            .received_of("focus_tab")
+            .iter()
+            .any(|message| message["focused"] == false && message["tab_id"] == 1),
+        "blur must forward focus_tab focused=false"
+    );
+
+    // Invalid coordinates and unknown tabs map to protocol errors.
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/pointer"),
+        json!({"tabId": "browser-1", "action": "move", "x": -1.0, "y": 2.0}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/key"),
+        json!({"tabId": "browser-1", "action": "press", "key": ""}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/wheel"),
+        json!({"tabId": "missing", "x": 1.0, "y": 1.0, "deltaX": 0.0, "deltaY": 1.0}),
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert_eq!(error["code"], "not_found");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/ime"),
+        json!({"tabId": "missing", "action": "commit", "text": "x"}),
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert_eq!(error["code"], "not_found");
 
     let (status, error) = post_json(
         &client,
@@ -2815,4 +3077,438 @@ async fn browser_library_routes_persist_validation_history_and_search_engines() 
     assert_eq!(response["entries"], json!([]));
     drop(client);
     drop(server);
+}
+#[tokio::test]
+async fn browser_port_scan_routes_probe_real_local_sockets_and_report_details() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let server = spawn_server(&data, vec![]);
+    let base = server.base.clone();
+    let client = Client::new();
+
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let open_port = listener.local_addr().unwrap().port();
+    let closed_socket = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let closed_port = closed_socket.local_addr().unwrap().port();
+    drop(closed_socket);
+
+    let (status, scan) = get_json(
+        &client,
+        &format!("{base}/api/v1/browser/ports/scan?ports={open_port},{closed_port}"),
+    )
+    .await;
+    assert_eq!(status, 200, "scan: {scan}");
+    let entries = scan["ports"].as_array().expect("ports array");
+    assert_eq!(entries.len(), 2, "scan: {scan}");
+    let open_entry = entries
+        .iter()
+        .find(|entry| entry["port"] == open_port as u64)
+        .expect("open port entry");
+    assert_eq!(open_entry["isOpen"], true, "open: {open_entry}");
+    assert_eq!(open_entry["healthy"], true, "open: {open_entry}");
+    assert_eq!(open_entry["host"], "localhost");
+    assert_eq!(open_entry["protocol"], "TCP");
+    assert_eq!(open_entry["localAddress"], format!("127.0.0.1:{open_port}"));
+    assert!(open_entry["responseTimeMs"].is_u64());
+    assert!(open_entry["processes"].is_array(), "open: {open_entry}");
+    if let Some(processes) = open_entry["processes"].as_array() {
+        for process in processes {
+            assert!(process["pid"].is_u64(), "process: {process}");
+            assert!(process["name"].is_string(), "process: {process}");
+        }
+    }
+    assert!(
+        open_entry.get("processError").is_none_or(Value::is_string),
+        "open: {open_entry}"
+    );
+
+    let closed_entry = entries
+        .iter()
+        .find(|entry| entry["port"] == closed_port as u64)
+        .expect("closed port entry");
+    assert_eq!(closed_entry["isOpen"], false, "closed: {closed_entry}");
+    assert_eq!(closed_entry["healthy"], false, "closed: {closed_entry}");
+    assert_eq!(closed_entry["host"], "localhost");
+    assert_eq!(closed_entry["protocol"], "TCP");
+    assert_eq!(
+        closed_entry["localAddress"],
+        format!("127.0.0.1:{closed_port}")
+    );
+    assert_eq!(closed_entry["processes"], json!([]));
+    assert!(closed_entry.get("processError").is_none());
+
+    let (status, defaults) = get_json(&client, &format!("{base}/api/v1/browser/ports/scan")).await;
+    assert_eq!(status, 200, "default scan: {defaults}");
+    let default_entries = defaults["ports"].as_array().expect("default ports");
+    assert_eq!(default_entries.len(), 21);
+    let default_ports: Vec<u64> = default_entries
+        .iter()
+        .filter_map(|entry| entry["port"].as_u64())
+        .collect();
+    let mut sorted = default_ports.clone();
+    sorted.sort_unstable();
+    assert_eq!(default_ports, sorted);
+    assert!(default_ports.contains(&3000));
+    assert!(default_ports.contains(&5173));
+    assert!(default_ports.contains(&5182));
+
+    for query in [
+        "?ports=",
+        "?ports=0",
+        "?ports=abc",
+        "?ports=70000",
+        "?ports=3000,not-a-port",
+    ] {
+        let (status, error) =
+            get_json(&client, &format!("{base}/api/v1/browser/ports/scan{query}")).await;
+        assert_eq!(status, 400, "query {query}: {error}");
+        assert_eq!(error["code"], "invalid_request", "query {query}: {error}");
+    }
+    let too_many: Vec<String> = (1..=101).map(|port| port.to_string()).collect();
+    let (status, error) = get_json(
+        &client,
+        &format!(
+            "{base}/api/v1/browser/ports/scan?ports={}",
+            too_many.join(",")
+        ),
+    )
+    .await;
+    assert_eq!(status, 400, "too many: {error}");
+    assert_eq!(error["code"], "invalid_request");
+
+    let (status, details) = get_json(
+        &client,
+        &format!("{base}/api/v1/browser/ports/details?port={open_port}"),
+    )
+    .await;
+    assert_eq!(status, 200, "details: {details}");
+    assert_eq!(details["port"], open_port as u64);
+    assert_eq!(details["isOpen"], true);
+    assert_eq!(details["protocol"], "TCP");
+    assert_eq!(details["localAddress"], format!("127.0.0.1:{open_port}"));
+    assert!(details["processes"].is_array());
+    assert!(details.get("processError").is_none_or(Value::is_string));
+
+    let (status, closed_details) = get_json(
+        &client,
+        &format!("{base}/api/v1/browser/ports/details?port={closed_port}"),
+    )
+    .await;
+    assert_eq!(status, 200, "closed details: {closed_details}");
+    assert_eq!(closed_details["port"], closed_port as u64);
+    assert_eq!(closed_details["isOpen"], false);
+    assert_eq!(closed_details["processes"], json!([]));
+    assert!(closed_details.get("processError").is_none());
+
+    for query in ["?port=0", "?port=70000", "?port=abc", "?port=", ""] {
+        let (status, error) = get_json(
+            &client,
+            &format!("{base}/api/v1/browser/ports/details{query}"),
+        )
+        .await;
+        assert_eq!(status, 400, "details query {query}: {error}");
+        assert_eq!(error["code"], "invalid_request", "query {query}: {error}");
+    }
+
+    drop(listener);
+    drop(client);
+    drop(server);
+}
+
+#[tokio::test]
+async fn browser_landing_settings_persist_in_ui_state_and_filter_invalid_entries() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let client = Client::new();
+    let payload = json!({
+        "revision": 2,
+        "shell": {"leftCollapsed": true},
+        "browser": {
+            "shortcuts": [
+                {"id": " ok ", "name": " Docs ", "url": "https://example.test ", "icon": "data:image/png;base64,AA==", "sortOrder": 1, "createdAt": 1},
+                {"id": "bad-url", "name": "Bad", "url": "javascript:alert(1)", "sortOrder": 2, "createdAt": 2},
+                {"id": "empty", "name": "   ", "url": "https://empty.test", "sortOrder": 3, "createdAt": 3},
+                {"id": "ok", "name": "Duplicate", "url": "https://dup.test", "sortOrder": 4, "createdAt": 4}
+            ],
+            "localPorts": [
+                {"id": "p1", "host": "localhost", "port": 3000, "label": " API ", "isAutoDiscovered": false, "healthy": true, "lastAliveAt": 1, "sortOrder": 1},
+                {"id": "p2", "host": "", "port": 3001, "sortOrder": 2, "lastAliveAt": 2},
+                {"id": "p3", "host": "localhost", "port": 0, "sortOrder": 3, "lastAliveAt": 3},
+                {"id": "p4", "host": "localhost", "port": 3000, "sortOrder": 4, "lastAliveAt": 4}
+            ],
+            "background": {
+                "mode": "image",
+                "fit": "repeat",
+                "assetPath": " C:/wall.png ",
+                "fileName": " wall.png ",
+                "volume": 2.0,
+                "adjust": {"scale": 99.0, "offsetX": -100.0, "offsetY": 100.0}
+            },
+            "configuredPorts": [8080, 0, 3000, 8080]
+        }
+    });
+    {
+        let server = spawn_server(&data, vec![]);
+        let url = format!("{}/api/v1/ui-state", server.base);
+        let (status, initial) = get_json(&client, &url).await;
+        assert_eq!(status, 200);
+        assert_eq!(initial["browser"]["shortcuts"], json!([]));
+        assert_eq!(initial["browser"]["localPorts"], json!([]));
+        assert_eq!(initial["browser"]["background"]["mode"], "default");
+        assert_eq!(initial["browser"]["background"]["fit"], "cover");
+        assert_eq!(
+            initial["browser"]["configuredPorts"]
+                .as_array()
+                .map(Vec::len),
+            Some(21)
+        );
+
+        let (status, saved) = put_json(&client, &url, payload.clone()).await;
+        assert_eq!(status, 200, "saved: {saved}");
+        assert_eq!(saved["revision"], 2);
+        let browser = &saved["browser"];
+        let shortcuts = browser["shortcuts"].as_array().unwrap();
+        assert_eq!(shortcuts.len(), 1, "shortcuts: {shortcuts:?}");
+        assert_eq!(shortcuts[0]["id"], "ok");
+        assert_eq!(shortcuts[0]["name"], "Docs");
+        assert_eq!(shortcuts[0]["url"], "https://example.test");
+        assert_eq!(shortcuts[0]["icon"], "data:image/png;base64,AA==");
+        let ports = browser["localPorts"].as_array().unwrap();
+        assert_eq!(ports.len(), 1, "ports: {ports:?}");
+        assert_eq!(ports[0]["id"], "p1");
+        assert_eq!(ports[0]["label"], "API");
+        assert_eq!(browser["configuredPorts"], json!([3000, 8080]));
+        assert_eq!(browser["background"]["assetPath"], "C:/wall.png");
+        assert_eq!(browser["background"]["fileName"], "wall.png");
+        assert_eq!(browser["background"]["volume"], 1.0);
+        assert_eq!(browser["background"]["adjust"]["scale"], 5.0);
+        assert_eq!(browser["background"]["adjust"]["offsetX"], -50.0);
+        assert_eq!(browser["background"]["adjust"]["offsetY"], 50.0);
+        assert_eq!(saved["shell"]["leftCollapsed"], true);
+
+        let (status, fetched) = get_json(&client, &url).await;
+        assert_eq!(status, 200);
+        assert_eq!(fetched, saved);
+
+        let (status, stale) = put_json(
+            &client,
+            &url,
+            json!({
+                "revision": 1,
+                "shell": null,
+                "browser": {"shortcuts": [], "localPorts": [], "configuredPorts": [1234]}
+            }),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(stale["revision"], 2);
+        assert_eq!(
+            stale["browser"]["shortcuts"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(stale["browser"]["configuredPorts"], json!([3000, 8080]));
+
+        let (status, error) = put_json(
+            &client,
+            &url,
+            json!({
+                "revision": 3,
+                "shell": null,
+                "browser": {"configuredPorts": [70000]}
+            }),
+        )
+        .await;
+        assert_eq!(status, 400, "invalid typed port: {error}");
+        assert_eq!(error["code"], "invalid_request");
+    }
+    {
+        let server = spawn_server(&data, vec![]);
+        let url = format!("{}/api/v1/ui-state", server.base);
+        let (status, restored) = get_json(&client, &url).await;
+        assert_eq!(status, 200);
+        assert_eq!(restored["revision"], 2);
+        assert_eq!(
+            restored["browser"]["shortcuts"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(restored["browser"]["shortcuts"][0]["name"], "Docs");
+        assert_eq!(
+            restored["browser"]["localPorts"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(restored["browser"]["configuredPorts"], json!([3000, 8080]));
+        assert_eq!(restored["browser"]["background"]["fit"], "repeat");
+    }
+    drop(client);
+}
+
+#[tokio::test]
+async fn app_info_reports_real_runtime_paths_and_current_workspace() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let server = spawn_server(&data, vec![]);
+    let client = Client::new();
+    let base = server.base.clone();
+
+    let (status, info) = get_json(&client, &format!("{base}/api/v1/app/info")).await;
+    assert_eq!(status, 200);
+    assert_eq!(info["appName"], "Adlo");
+    assert!(
+        info["version"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty())
+    );
+    assert_eq!(info["runtime"]["shell"], "native-wasm");
+    assert!(
+        info["runtime"]["os"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty())
+    );
+    assert!(
+        info["runtime"]["arch"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty())
+    );
+    assert!(
+        info["runtime"]["logDir"]
+            .as_str()
+            .unwrap()
+            .replace('\\', "/")
+            .ends_with("logs")
+    );
+    assert!(
+        info["dataDir"]
+            .as_str()
+            .unwrap()
+            .replace('\\', "/")
+            .ends_with("data")
+    );
+    assert!(info["currentWorkspace"].is_null());
+    assert!(info["runtime"].get("tauriVersion").is_none());
+    assert!(info["runtime"].get("webviewVersion").is_none());
+    assert_eq!(info["preferences"]["language"], "system");
+
+    let workspace = temp.path().join("workspace-info");
+    fs::create_dir_all(&workspace).unwrap();
+    let (status, _) = post_json(
+        &client,
+        &format!("{base}/api/v1/workspace/open"),
+        json!({"workspacePath": workspace.to_string_lossy()}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let (_, info) = get_json(&client, &format!("{base}/api/v1/app/info")).await;
+    assert_eq!(info["currentWorkspace"]["name"], "workspace-info");
+    drop(client);
+    drop(server);
+}
+
+#[tokio::test]
+async fn extended_preferences_validate_persist_across_restart_and_reset() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let client = Client::new();
+    let prefs_url;
+    {
+        let server = spawn_server(&data, vec![]);
+        let base = server.base.clone();
+        prefs_url = format!("{base}/api/v1/preferences");
+        let (status, prefs) = get_json(&client, &prefs_url).await;
+        assert_eq!(status, 200);
+        assert_eq!(prefs["language"], "system");
+        assert_eq!(prefs["logLevel"], "info");
+        assert_eq!(prefs["terminalLogMode"], "overwrite");
+        assert_eq!(prefs["debugLogMode"], "overwrite");
+        assert_eq!(prefs["maxConcurrentWorkspaces"], 6);
+        assert_eq!(prefs["linkOpenMethod"], "middle");
+        assert_eq!(prefs["agentLinkIntercept"], false);
+        assert_eq!(prefs["fonts"]["uiFont"], "");
+        assert!(prefs["keybinds"].as_object().unwrap().is_empty());
+
+        let (status, updated) = patch_json(
+            &client,
+            &prefs_url,
+            json!({
+                "themeMode": "dark",
+                "language": "en-US",
+                "logLevel": "debug",
+                "terminalLogMode": "append",
+                "debugLogMode": "multi",
+                "fonts": {"uiFont": "Inter", "codeFont": "JetBrains Mono", "terminalFont": ""},
+                "keybinds": {"settings.open": "mod+k"},
+                "maxConcurrentWorkspaces": 8,
+                "workspacePriorityIds": ["ws-a"],
+                "workspaceDeferredIds": ["ws-b"],
+                "workspaceNaturalOrder": ["ws-c", "ws-a"],
+                "linkOpenMethod": "panel",
+                "agentLinkIntercept": true
+            }),
+        )
+        .await;
+        assert_eq!(status, 200, "patch failed: {updated}");
+        assert_eq!(updated["logLevel"], "debug");
+        assert_eq!(updated["terminalLogMode"], "append");
+        assert_eq!(updated["debugLogMode"], "multi");
+        assert_eq!(updated["fonts"]["uiFont"], "Inter");
+        assert_eq!(updated["keybinds"]["settings.open"], "mod+k");
+        assert_eq!(updated["maxConcurrentWorkspaces"], 8);
+        assert_eq!(updated["workspacePriorityIds"], json!(["ws-a"]));
+        assert_eq!(updated["workspaceDeferredIds"], json!(["ws-b"]));
+        assert_eq!(updated["workspaceNaturalOrder"], json!(["ws-c", "ws-a"]));
+        assert_eq!(updated["linkOpenMethod"], "panel");
+        assert_eq!(updated["agentLinkIntercept"], true);
+
+        for bad in [
+            json!({}),
+            json!({"maxConcurrentWorkspaces": 0}),
+            json!({"maxConcurrentWorkspaces": 21}),
+            json!({"workspacePriorityIds": ["same"], "workspaceDeferredIds": ["same"]}),
+            json!({"workspacePriorityIds": ["dup", "dup"]}),
+            json!({"keybinds": {"settings.open": " "}}),
+            json!({"fonts": {"uiFont": "bad\nfont"}}),
+            json!({"envSources": {"nope": "auto"}}),
+        ] {
+            let (status, error) = patch_json(&client, &prefs_url, bad.clone()).await;
+            assert_eq!(status, 400, "expected 400 for {bad}, got {error}");
+            assert_eq!(error["code"], "invalid_request");
+        }
+        drop(client);
+        drop(server);
+    }
+    {
+        let server = spawn_server(&data, vec![]);
+        let base = server.base.clone();
+        let client = Client::new();
+        let (status, prefs) = get_json(&client, &format!("{base}/api/v1/preferences")).await;
+        assert_eq!(status, 200);
+        assert_eq!(prefs["themeMode"], "dark");
+        assert_eq!(prefs["language"], "en-US");
+        assert_eq!(prefs["logLevel"], "debug");
+        assert_eq!(prefs["terminalLogMode"], "append");
+        assert_eq!(prefs["debugLogMode"], "multi");
+        assert_eq!(prefs["fonts"]["codeFont"], "JetBrains Mono");
+        assert_eq!(prefs["keybinds"]["settings.open"], "mod+k");
+        assert_eq!(prefs["maxConcurrentWorkspaces"], 8);
+        assert_eq!(prefs["workspacePriorityIds"], json!(["ws-a"]));
+        assert_eq!(prefs["workspaceDeferredIds"], json!(["ws-b"]));
+        assert_eq!(prefs["workspaceNaturalOrder"], json!(["ws-c", "ws-a"]));
+        assert_eq!(prefs["linkOpenMethod"], "panel");
+        assert_eq!(prefs["agentLinkIntercept"], true);
+        let (_, info) = get_json(&client, &format!("{base}/api/v1/app/info")).await;
+        assert_eq!(info["preferences"]["keybinds"]["settings.open"], "mod+k");
+        let (status, reset) = patch_json(
+            &client,
+            &format!("{base}/api/v1/preferences"),
+            json!({"reset": true}),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(reset["language"], "system");
+        assert_eq!(reset["logLevel"], "info");
+        assert_eq!(reset["maxConcurrentWorkspaces"], 6);
+        assert!(reset["keybinds"].as_object().unwrap().is_empty());
+        assert_eq!(reset["linkOpenMethod"], "middle");
+    }
 }

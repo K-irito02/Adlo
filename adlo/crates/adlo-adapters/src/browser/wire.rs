@@ -70,8 +70,78 @@ pub fn stop_message(tab_id: u64) -> Value {
     json!({ "type": "stop", "tab_id": tab_id })
 }
 
-pub fn focus_tab_message(tab_id: u64) -> Value {
-    json!({ "type": "focus_tab", "tab_id": tab_id })
+pub fn focus_message(tab_id: u64, focused: bool) -> Value {
+    json!({ "type": "focus_tab", "tab_id": tab_id, "focused": focused })
+}
+
+pub fn mouse_move_message(tab_id: u64, x: f32, y: f32, mods: u8, leave: bool) -> Value {
+    json!({
+        "type": "mouse_move",
+        "tab_id": tab_id,
+        "x": x,
+        "y": y,
+        "mods": mods,
+        "leave": leave,
+    })
+}
+
+pub fn mouse_button_message(
+    tab_id: u64,
+    x: f32,
+    y: f32,
+    button: &str,
+    up: bool,
+    clicks: u32,
+    mods: u8,
+) -> Value {
+    json!({
+        "type": "mouse_button",
+        "tab_id": tab_id,
+        "x": x,
+        "y": y,
+        "button": button,
+        "up": up,
+        "clicks": clicks,
+        "mods": mods,
+    })
+}
+
+pub fn wheel_message(tab_id: u64, x: f32, y: f32, dx: f32, dy: f32, mods: u8) -> Value {
+    json!({
+        "type": "wheel",
+        "tab_id": tab_id,
+        "x": x,
+        "y": y,
+        "dx": dx,
+        "dy": dy,
+        "mods": mods,
+    })
+}
+
+pub fn key_message(
+    tab_id: u64,
+    down: bool,
+    text: Option<&str>,
+    named: Option<&str>,
+    mods: u8,
+) -> Value {
+    json!({
+        "type": "key",
+        "tab_id": tab_id,
+        "down": down,
+        "text": text,
+        "named": named,
+        "mods": mods,
+    })
+}
+
+pub fn ime_message(tab_id: u64, commit: Option<&str>, preedit: Option<&str>) -> Value {
+    json!({
+        "type": "ime",
+        "tab_id": tab_id,
+        "commit": commit,
+        "preedit": preedit,
+    })
 }
 
 pub fn close_tab_message(tab_id: u64) -> Value {
@@ -403,7 +473,41 @@ mod tests {
         assert_eq!(forward_message(3)["type"], "forward");
         assert_eq!(reload_message(3)["type"], "reload");
         assert_eq!(stop_message(3)["type"], "stop");
-        assert_eq!(focus_tab_message(3)["type"], "focus_tab");
+        let focus = focus_message(3, true);
+        assert_eq!(focus["type"], "focus_tab");
+        assert_eq!(focus["tab_id"], 3);
+        assert_eq!(focus["focused"], true);
+        assert_eq!(focus_message(3, false)["focused"], false);
+        let move_msg = mouse_move_message(3, 12.5, 20.0, 5, false);
+        assert_eq!(move_msg["type"], "mouse_move");
+        assert_eq!(move_msg["tab_id"], 3);
+        assert_eq!(move_msg["x"], 12.5);
+        assert_eq!(move_msg["y"], 20.0);
+        assert_eq!(move_msg["mods"], 5);
+        assert_eq!(move_msg["leave"], false);
+        let leave = mouse_move_message(3, 0.0, 0.0, 0, true);
+        assert_eq!(leave["leave"], true);
+        let button = mouse_button_message(3, 10.0, 11.0, "secondary", true, 2, 2);
+        assert_eq!(button["type"], "mouse_button");
+        assert_eq!(button["button"], "secondary");
+        assert_eq!(button["up"], true);
+        assert_eq!(button["clicks"], 2);
+        assert_eq!(button["mods"], 2);
+        let wheel = wheel_message(3, 5.0, 6.0, -4.0, 24.0, 1);
+        assert_eq!(wheel["type"], "wheel");
+        assert_eq!(wheel["dx"], -4.0);
+        assert_eq!(wheel["dy"], 24.0);
+        assert_eq!(wheel["mods"], 1);
+        let key = key_message(3, true, Some("a"), None, 1);
+        assert_eq!(key["type"], "key");
+        assert_eq!(key["down"], true);
+        assert_eq!(key["text"], "a");
+        assert_eq!(key["named"], Value::Null);
+        assert_eq!(key["mods"], 1);
+        let ime = ime_message(3, None, Some("ni"));
+        assert_eq!(ime["type"], "ime");
+        assert_eq!(ime["commit"], Value::Null);
+        assert_eq!(ime["preedit"], "ni");
         assert_eq!(close_tab_message(3)["type"], "close_tab");
         let resize = resize_message(3, 640.0, 480.0, 2.0);
         assert_eq!(resize["type"], "resize");

@@ -8,33 +8,60 @@ use super::*;
 pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
         Action::ThemeSelected(mode) => {
+            if state.settings_ui.preferences_rollback.is_none() {
+                state.settings_ui.preferences_rollback = Some(state.preferences.clone());
+            }
             state.theme_mode = mode;
             state.preferences.theme_mode = mode;
             let patch = PreferencesPatch {
                 theme_mode: Some(mode),
                 ..PreferencesPatch::default()
             };
+            if state.base_url.is_none() {
+                state.settings_ui.preferences_rollback = None;
+            }
             preferences_patch(state, patch, false)
         }
         Action::LanguageSelected(language) => {
+            if state.settings_ui.preferences_rollback.is_none() {
+                state.settings_ui.preferences_rollback = Some(state.preferences.clone());
+            }
             state.language = language;
-            state.preferences.language = language;
+            state.preferences.language = adlo_protocol::LanguagePreference::from(language);
             let patch = PreferencesPatch {
-                language: Some(language),
+                language: Some(state.preferences.language),
                 ..PreferencesPatch::default()
             };
+            if state.base_url.is_none() {
+                state.settings_ui.preferences_rollback = None;
+            }
             preferences_patch(state, patch, false)
         }
         Action::ResetPreferences => {
+            if state.settings_ui.preferences_rollback.is_none() {
+                state.settings_ui.preferences_rollback = Some(state.preferences.clone());
+            }
             state.preferences = Preferences::default();
             state.theme_mode = ThemeMode::System;
-            state.language = Language::ZhCn;
+            state.language = state
+                .preferences
+                .language
+                .resolve(i18n::detect_system_language());
             state.environment.set_sources(&state.preferences);
+            state
+                .settings_ui
+                .sync_inputs_from_preferences(&state.preferences);
+            state.settings_ui.workspace_pending = None;
+            state.settings_ui.workspace_inflight = None;
             toast(
                 state,
                 ToastKind::Success,
-                i18n::t(state.language, "settings.general.resetDone"),
+                i18n::t(state.language, "settingsResetComplete"),
             );
+            if state.base_url.is_none() {
+                state.settings_ui.preferences_rollback = None;
+                return Vec::new();
+            }
             preferences_patch(
                 state,
                 PreferencesPatch {
@@ -252,17 +279,35 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             if tool == ToolId::Plugins {
                 effects.extend(super::plugins::fetch_if_needed(state));
             }
+            if tool == ToolId::Settings {
+                effects.extend(ensure_settings_group_loaded(state));
+            }
             effects
         }
         Action::SelectGroup(group) => {
             state.shell.settings_group = group;
             state.shell.active_tool = ToolId::Settings;
-            persist_ui(state)
+            let mut effects = persist_ui(state);
+            effects.extend(ensure_settings_group_loaded(state));
+            effects
         }
+        Action::SettingsGroupEnsureLoaded => ensure_settings_group_loaded(state),
         Action::ClearToast(id) => {
             state.clear_toast(id);
             Vec::new()
         }
         _ => unreachable!("shell received an action outside its domain"),
+    }
+}
+
+/// Lazily load settings-group data when that group becomes visible.
+pub(super) fn ensure_settings_group_loaded(state: &mut AppState) -> Vec<Effect> {
+    let group = state.shell.settings_group;
+    match group {
+        SettingsGroup::Network => super::network::ensure_loaded(state),
+        SettingsGroup::Dsh | SettingsGroup::Opencode => {
+            super::harness::fetch_for_group(state, group)
+        }
+        _ => Vec::new(),
     }
 }

@@ -3,7 +3,11 @@
 //! The view only draws real runtime metadata/frames. Unavailable CEF, offline
 //! transport and frame-wait states are shown explicitly instead of a fake page.
 
-use rune::{El, Icon, ScrollSpec, TextStyle, col, el, icon, row, text_input};
+use adlo_protocol::{
+    BrowserImeAction, BrowserImeInput, BrowserKeyAction, BrowserKeyInput, BrowserModifiers,
+    BrowserPointerAction, BrowserPointerButton, BrowserPointerInput, BrowserWheelInput,
+};
+use rune::{El, Icon, PointerButton, ScrollSpec, TextStyle, col, el, icon, row, text_input};
 
 use crate::app::state::{AppState, CenterTabKind};
 use crate::app::update::{Action, dispatch};
@@ -41,6 +45,127 @@ pub fn panel(state: &AppState, tokens: AdloTokens, toolbar_collapsed: bool) -> E
 /// Center `CenterTabKind::Browser` host.
 pub fn center(state: &AppState, tokens: AdloTokens) -> El {
     host_view(state, tokens, BROWSER_HOST_CENTER, true, false)
+}
+
+pub(crate) fn browser_modifiers(mods: rune::Mods) -> BrowserModifiers {
+    BrowserModifiers {
+        ctrl: mods.ctrl,
+        shift: mods.shift,
+        alt: mods.alt,
+        super_key: mods.logo || (mods.cmd && !mods.ctrl),
+    }
+}
+
+fn browser_pointer_button(button: PointerButton) -> BrowserPointerButton {
+    match button {
+        PointerButton::Secondary => BrowserPointerButton::Right,
+        PointerButton::Middle => BrowserPointerButton::Middle,
+        _ => BrowserPointerButton::Left,
+    }
+}
+
+fn clamp_point(x: f32, y: f32, w: f32, h: f32) -> (f32, f32) {
+    let max_x = if w.is_finite() { w.max(0.0) } else { 0.0 };
+    let max_y = if h.is_finite() { h.max(0.0) } else { 0.0 };
+    let x = if x.is_finite() {
+        x.clamp(0.0, max_x)
+    } else {
+        0.0
+    };
+    let y = if y.is_finite() {
+        y.clamp(0.0, max_y)
+    } else {
+        0.0
+    };
+    (x, y)
+}
+
+/// Translate a Rune key event into the engine's logical `key` and printable
+/// `text` fields. Returns `None` for keys the page does not receive.
+pub(crate) fn browser_key_fields(event: &rune::KeyEvent) -> Option<(String, Option<String>)> {
+    match &event.key {
+        rune::Key::Text(text) => {
+            if text.is_empty() || text.chars().any(char::is_control) {
+                None
+            } else if text == " " {
+                Some(("space".to_string(), Some(" ".to_string())))
+            } else {
+                Some((text.clone(), Some(text.clone())))
+            }
+        }
+        rune::Key::Enter => Some(("enter".to_string(), None)),
+        rune::Key::Backspace => Some(("backspace".to_string(), None)),
+        rune::Key::Delete => Some(("delete".to_string(), None)),
+        rune::Key::Left => Some(("arrowleft".to_string(), None)),
+        rune::Key::Right => Some(("arrowright".to_string(), None)),
+        rune::Key::Up => Some(("arrowup".to_string(), None)),
+        rune::Key::Down => Some(("arrowdown".to_string(), None)),
+        rune::Key::Home => Some(("home".to_string(), None)),
+        rune::Key::End => Some(("end".to_string(), None)),
+        rune::Key::PageUp => Some(("pageup".to_string(), None)),
+        rune::Key::PageDown => Some(("pagedown".to_string(), None)),
+        rune::Key::Insert => Some(("insert".to_string(), None)),
+        rune::Key::Escape => Some(("escape".to_string(), None)),
+        rune::Key::Tab => Some(("tab".to_string(), None)),
+        rune::Key::Function(number) => Some((format!("f{number}"), None)),
+        rune::Key::Command(ch) => Some((ch.to_ascii_lowercase().to_string(), None)),
+        _ => None,
+    }
+}
+
+/// `App::on_ime` hook for browser page composition. Returns `true` when the
+/// focused browser frame consumed the event.
+pub fn browser_on_ime(state: &mut AppState, event: &rune::Ime, _tx: &mut rune::Tx) -> bool {
+    let Some(tab_id) = state.browser.page_focus_tab.clone() else {
+        return false;
+    };
+    let send = |state: &mut AppState, action: BrowserImeAction, text: String| {
+        dispatch(
+            state,
+            Action::BrowserImeInput(BrowserImeInput {
+                tab_id: tab_id.clone(),
+                action,
+                text,
+            }),
+        );
+    };
+    match event {
+        rune::Ime::Preedit(text, _cursor, _clauses) => {
+            if text.is_empty() {
+                if state.browser.ime_composing(&tab_id) {
+                    state.browser.clear_ime();
+                    send(state, BrowserImeAction::Cancel, String::new());
+                }
+            } else {
+                let action = if state.browser.ime_composing(&tab_id) {
+                    BrowserImeAction::Update
+                } else {
+                    BrowserImeAction::Start
+                };
+                send(state, action, text.clone());
+            }
+            true
+        }
+        rune::Ime::Commit(text) => {
+            let composing = state.browser.ime_composing(&tab_id);
+            state.browser.clear_ime();
+            if !text.is_empty() {
+                send(state, BrowserImeAction::Commit, text.clone());
+            } else if composing {
+                send(state, BrowserImeAction::Cancel, String::new());
+            }
+            true
+        }
+        rune::Ime::Enabled => true,
+        rune::Ime::Disabled => {
+            if state.browser.ime_composing(&tab_id) {
+                state.browser.clear_ime();
+                send(state, BrowserImeAction::Cancel, String::new());
+            }
+            true
+        }
+        rune::Ime::Select(_) => false,
+    }
 }
 
 fn track_layout(element: El, host: &str) -> El {
@@ -178,43 +303,6 @@ fn connecting_view(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     }
     viewport = viewport.child(body);
     track_layout(viewport, prefix)
-}
-
-fn new_tab_landing(state: &AppState, tokens: AdloTokens, prefix: &str, creating: bool) -> El {
-    let language = state.language;
-    let mut landing = col()
-        .key(format!("{prefix}-newtab"))
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .items_center()
-        .justify_center()
-        .gap(8.0)
-        .padding(16.0)
-        .child(txt(t(language, "browser.newTab"), tokens.text, 18.0, 600.0))
-        .child(hint(tokens, t(language, "browser.newTabHint")));
-    if creating {
-        landing = landing.child(
-            txt(
-                t(language, "browser.creating"),
-                tokens.text_secondary,
-                12.0,
-                400.0,
-            )
-            .key(format!("{prefix}-creating")),
-        );
-    } else {
-        let can_create = state.base_url.is_some() && !state.browser.creating;
-        landing = landing.child(button_sm::<AppState>(
-            tokens,
-            &format!("{prefix}-new-tab-landing"),
-            t(language, "browser.newTabAction"),
-            true,
-            can_create,
-            |s: &mut AppState| dispatch(s, Action::BrowserNewTab),
-        ));
-    }
-    landing
 }
 
 fn small_icon_button(
@@ -2116,6 +2204,202 @@ fn browser_tab_strip(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     strip
 }
 
+fn frame_view(frame: El, state: &AppState, prefix: &str, tab_id: &str, label: String) -> El {
+    let frame_key = format!("{prefix}-frame");
+    let focused = state.browser.page_focused(tab_id);
+    let mut frame = frame
+        .role("document")
+        .label(label)
+        .focusable(true)
+        .pointer_buttons([PointerButton::Secondary, PointerButton::Middle]);
+    if focused {
+        frame = frame.ime_cursor();
+    }
+
+    let focus_tab = tab_id.to_string();
+    frame = frame.on_focus_change(move |s: &mut AppState, focused: bool, _tx: &mut rune::Tx| {
+        dispatch(
+            s,
+            Action::BrowserPageFocus {
+                tab_id: focus_tab.clone(),
+                focused,
+            },
+        );
+    });
+
+    let drag_tab = tab_id.to_string();
+    let drag_key = frame_key.clone();
+    frame = frame.on_drag(
+        move |s: &mut AppState, drag: &mut rune::Drag, tx: &mut rune::Tx| {
+            let tab = drag_tab.clone();
+            let (x, y) = clamp_point(drag.x, drag.y, drag.w, drag.h);
+            let modifiers = browser_modifiers(tx.mods());
+            let button = browser_pointer_button(tx.button());
+            let clicks = drag.clicks.max(1);
+            match drag.phase {
+                rune::Phase::Down => {
+                    tx.focus(drag_key.clone(), true);
+                    dispatch(
+                        s,
+                        Action::BrowserPageFocus {
+                            tab_id: tab.clone(),
+                            focused: true,
+                        },
+                    );
+                    dispatch(
+                        s,
+                        Action::BrowserPointerInput(BrowserPointerInput {
+                            tab_id: tab,
+                            action: BrowserPointerAction::Down,
+                            x,
+                            y,
+                            button,
+                            modifiers,
+                            click_count: clicks,
+                        }),
+                    );
+                }
+                rune::Phase::Move => {
+                    dispatch(
+                        s,
+                        Action::BrowserPointerInput(BrowserPointerInput {
+                            tab_id: tab,
+                            action: BrowserPointerAction::Move,
+                            x,
+                            y,
+                            button,
+                            modifiers,
+                            click_count: clicks,
+                        }),
+                    );
+                }
+                rune::Phase::Up => {
+                    dispatch(
+                        s,
+                        Action::BrowserPointerInput(BrowserPointerInput {
+                            tab_id: tab,
+                            action: BrowserPointerAction::Up,
+                            x,
+                            y,
+                            button,
+                            modifiers,
+                            click_count: clicks,
+                        }),
+                    );
+                }
+            }
+        },
+    );
+
+    let move_tab = tab_id.to_string();
+    frame = frame.on_pointer_move_local(move |s: &mut AppState, event, tx: &mut rune::Tx| {
+        if event.pressing {
+            return;
+        }
+        let (x, y) = clamp_point(event.x, event.y, event.w, event.h);
+        dispatch(
+            s,
+            Action::BrowserPointerInput(BrowserPointerInput {
+                tab_id: move_tab.clone(),
+                action: BrowserPointerAction::Move,
+                x,
+                y,
+                button: BrowserPointerButton::Left,
+                modifiers: browser_modifiers(tx.mods()),
+                click_count: 1,
+            }),
+        );
+    });
+
+    let wheel_tab = tab_id.to_string();
+    frame = frame.on_wheel(
+        move |s: &mut AppState, event: rune::WheelEvent, _tx: &mut rune::Tx| {
+            dispatch(
+                s,
+                Action::BrowserWheelInput(BrowserWheelInput {
+                    tab_id: wheel_tab.clone(),
+                    x: if event.x.is_finite() {
+                        event.x.max(0.0)
+                    } else {
+                        0.0
+                    },
+                    y: if event.y.is_finite() {
+                        event.y.max(0.0)
+                    } else {
+                        0.0
+                    },
+                    delta_x: event.dx,
+                    delta_y: event.dy,
+                    modifiers: browser_modifiers(event.mods),
+                }),
+            );
+            true
+        },
+    );
+
+    let hover_tab = tab_id.to_string();
+    frame = frame.on_hover_change(move |s: &mut AppState, inside: bool, _tx: &mut rune::Tx| {
+        if !inside {
+            dispatch(
+                s,
+                Action::BrowserPointerLeave {
+                    tab_id: hover_tab.clone(),
+                },
+            );
+        }
+    });
+
+    let key_tab = tab_id.to_string();
+    frame = frame.on_key(
+        move |s: &mut AppState, event: &rune::KeyEvent, tx: &mut rune::Tx| {
+            if s.browser.ime_composing(&key_tab) || !s.browser.page_focused(&key_tab) {
+                return true;
+            }
+            let Some((key, text)) = browser_key_fields(event) else {
+                return true;
+            };
+            dispatch(
+                s,
+                Action::BrowserKeyInput(BrowserKeyInput {
+                    tab_id: key_tab.clone(),
+                    action: BrowserKeyAction::Press,
+                    key,
+                    text,
+                    modifiers: browser_modifiers(event.mods),
+                    repeat: tx.key_repeat(),
+                }),
+            );
+            true
+        },
+    );
+
+    let key_up_tab = tab_id.to_string();
+    frame = frame.on_key_up(
+        move |s: &mut AppState, event: &rune::KeyEvent, _tx: &mut rune::Tx| {
+            if s.browser.ime_composing(&key_up_tab) || !s.browser.page_focused(&key_up_tab) {
+                return true;
+            }
+            let Some((key, _)) = browser_key_fields(event) else {
+                return true;
+            };
+            dispatch(
+                s,
+                Action::BrowserKeyInput(BrowserKeyInput {
+                    tab_id: key_up_tab.clone(),
+                    action: BrowserKeyAction::Release,
+                    key,
+                    text: None,
+                    modifiers: browser_modifiers(event.mods),
+                    repeat: false,
+                }),
+            );
+            true
+        },
+    );
+
+    frame
+}
+
 fn host_view(
     state: &AppState,
     tokens: AdloTokens,
@@ -2229,16 +2513,28 @@ fn host_view(
     let pending_for_tab = tab_id
         .as_deref()
         .is_some_and(|id| state.browser.frame_pending_for(id));
+    let landing_host = if center {
+        BROWSER_HOST_CENTER
+    } else {
+        BROWSER_HOST_PANEL
+    };
 
     if let (Some(tab), Some(frame)) = (tab.as_ref(), frame_pixels)
         && !new_tab
     {
-        viewport = viewport.child(
-            el().key(format!("{prefix}-frame"))
-                .w_full()
-                .h_full()
-                .pixels_fit(&frame.pixels, rune::SurfaceFit::Fill),
-        );
+        let label = if !tab.title.trim().is_empty() {
+            tab.title.clone()
+        } else if !tab.url.trim().is_empty() {
+            tab.url.clone()
+        } else {
+            t(language, "browser.pageContent").to_string()
+        };
+        let frame_el = el()
+            .key(format!("{prefix}-frame"))
+            .w_full()
+            .h_full()
+            .pixels_fit(&frame.pixels, rune::SurfaceFit::Fill);
+        viewport = viewport.child(frame_view(frame_el, state, prefix, &tab.id, label));
         let stale_frame = !frame.url.is_empty() && frame.url != tab.url;
         if tab.loading || pending_for_tab || stale_frame {
             viewport = viewport.child(
@@ -2269,19 +2565,21 @@ fn host_view(
                     .child(hint(tokens, t(language, "browser.creating"))),
             );
         } else {
-            viewport = viewport.child(new_tab_landing(
+            viewport = viewport.child(super::landing_view::landing(
                 state,
                 tokens,
                 prefix,
-                state.browser.creating,
+                landing_host,
+                None,
             ));
         }
     } else if new_tab {
-        viewport = viewport.child(new_tab_landing(
+        viewport = viewport.child(super::landing_view::landing(
             state,
             tokens,
             prefix,
-            state.browser.creating,
+            landing_host,
+            tab_id.clone(),
         ));
     } else if tab_loading || pending_for_tab {
         viewport = viewport.child(

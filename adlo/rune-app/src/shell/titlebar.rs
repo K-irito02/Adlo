@@ -529,6 +529,40 @@ fn menu_action_row(
     row
 }
 
+fn menu_action_row_tx(
+    tokens: AdloTokens,
+    key: &str,
+    label: &str,
+    shortcut: Option<&str>,
+    handler: impl Fn(&mut AppState, &mut rune::Tx) + 'static,
+) -> El {
+    let mut row = row()
+        .key(key)
+        .role("menuitem")
+        .label(label.to_string())
+        .focusable(true)
+        .w_full()
+        .h(30.0)
+        .pl(12.0)
+        .pr(12.0)
+        .gap(12.0)
+        .items_center()
+        .justify_between()
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .on_press(handler)
+        .child(crate::kit::widgets::txt(label, tokens.text, 12.0, 400.0));
+    if let Some(shortcut) = shortcut {
+        row = row.child(crate::kit::widgets::txt(
+            shortcut,
+            tokens.text_secondary,
+            12.0,
+            400.0,
+        ));
+    }
+    row
+}
+
 fn menu_disabled_row(tokens: AdloTokens, key: &str, label: &str, shortcut: Option<&str>) -> El {
     let mut row = row()
         .key(key)
@@ -577,17 +611,23 @@ fn menu_items(state: &AppState, tokens: AdloTokens, menu: TitleMenu) -> El {
         TitleMenu::Root => {}
         TitleMenu::File => {
             items = items
-                .child(menu_disabled_row(
+                .child(menu_action_row_tx(
                     tokens,
                     "menu-new-workspace",
                     t(language, "menu.newWorkspace"),
                     Some("Ctrl+N"),
+                    |s, tx| {
+                        crate::features::settings::shortcuts::open_workspace_folder(s, tx, false);
+                    },
                 ))
-                .child(menu_disabled_row(
+                .child(menu_action_row_tx(
                     tokens,
                     "menu-add-workspace",
                     t(language, "menu.addWorkspace"),
                     Some("Ctrl+O"),
+                    |s, tx| {
+                        crate::features::settings::shortcuts::open_workspace_folder(s, tx, true);
+                    },
                 ))
                 .child(menu_separator(tokens, "menu-file-sep"))
                 .child(
@@ -691,17 +731,21 @@ fn menu_items(state: &AppState, tokens: AdloTokens, menu: TitleMenu) -> El {
         }
         TitleMenu::Help => {
             items = items
-                .child(menu_disabled_row(
+                .child(menu_action_row(
                     tokens,
                     "menu-shortcuts",
                     t(language, "menu.shortcuts"),
                     None,
+                    Action::OpenSettingsGroup(crate::app::state::SettingsGroup::Shortcuts),
                 ))
-                .child(menu_disabled_row(
+                .child(menu_action_row(
                     tokens,
                     "menu-license",
                     t(language, "menu.license"),
                     None,
+                    Action::SettingsAboutDialogOpen(
+                        crate::features::settings::model::AboutDialogKind::License,
+                    ),
                 ));
         }
     }

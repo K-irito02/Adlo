@@ -1,13 +1,82 @@
 //! Root action enum reduced by the update router.
 
+use adlo_protocol::{AppInfo, LanguagePreference, LinkOpenMethod, LogLevel, LogMode};
+
 use super::shared::*;
+use crate::features::harness::{HarnessChannel, HarnessKind, HarnessMutationOutcome};
+use crate::features::network::{NetworkResetKind, NetworkSourceChoice};
+use crate::features::settings::model::{
+    AboutDialogKind, LogModeKind, SettingsRow, WorkspaceListKind,
+};
+use crate::features::settings::shortcuts::CommandGroup;
+use adlo_protocol::{
+    DownloadSourceStatus, HarnessSettingsSnapshot, HarnessSourceMode, HarnessVersionTask,
+    ProxyMode, SourceTestResult,
+};
 
 /// Every user/system input is reduced through this enum.
 #[derive(Clone, Debug)]
 pub enum Action {
     ThemeSelected(ThemeMode),
     LanguageSelected(Language),
+    LanguagePreferenceSelected(LanguagePreference),
     ResetPreferences,
+    OpenSettingsGroup(SettingsGroup),
+    SettingsSearchHistoryPick(String),
+    SettingsSearchHistoryRemove(String),
+    SettingsSearchHistoryClear,
+    SettingsSearchActivate {
+        group: SettingsGroup,
+        anchor: String,
+        is_group: bool,
+    },
+    SettingsSearchIndexStep(i32),
+    SettingsSearchActivateSelected,
+    SettingsJumpConsumed,
+    SettingsResetGroupRequested(SettingsGroup),
+    SettingsResetGroupCancelled,
+    SettingsResetGroupConfirmed,
+    SettingsResetAllOpen,
+    SettingsResetAllClose,
+    SettingsResetAllConfirm,
+    SettingsResetRow(SettingsRow),
+    SettingsLogLevelSelected(LogLevel),
+    SettingsLogModeSelected {
+        kind: LogModeKind,
+        mode: LogMode,
+    },
+    SettingsFontCommit(usize),
+    SettingsFontReset(usize),
+    SettingsOpenMethodSelected(LinkOpenMethod),
+    SettingsAgentLinkInterceptToggle,
+    SettingsWorkspaceMaxChanged(u32),
+    SettingsWorkspaceMaxStep(i32),
+    SettingsWorkspaceMove {
+        list: WorkspaceListKind,
+        id: String,
+        up: bool,
+    },
+    SettingsWorkspaceRemove {
+        list: WorkspaceListKind,
+        id: String,
+    },
+    SettingsWorkspaceAssign {
+        list: WorkspaceListKind,
+        id: String,
+    },
+    SettingsWorkspaceFlush,
+    SettingsShortcutCaptureStart(String),
+    SettingsShortcutCaptureCancel,
+    SettingsShortcutCaptureKey(String),
+    SettingsShortcutCapturePreview(String),
+    SettingsShortcutResetOne(String),
+    SettingsShortcutResetGroup(CommandGroup),
+    AppInfoLoaded(AppInfo),
+    AppInfoFailed(String),
+    FetchAppInfoRequested,
+    SettingsAboutDialogOpen(AboutDialogKind),
+    SettingsAboutDialogClose,
+    WorkspaceAdd(String),
     ToggleLeft,
     ToggleRight,
     ToggleBoth,
@@ -746,6 +815,105 @@ pub enum Action {
     BrowserDeleteAllBookmarksCancel,
     BrowserDeleteAllBookmarksConfirm,
     BrowserLibraryActionFailed(String),
+    BrowserPointerInput(BrowserPointerInput),
+    BrowserPointerLeave {
+        tab_id: String,
+    },
+    BrowserWheelInput(BrowserWheelInput),
+    BrowserKeyInput(BrowserKeyInput),
+    BrowserImeInput(BrowserImeInput),
+    BrowserPageFocus {
+        tab_id: String,
+        focused: bool,
+    },
+    BrowserShortcutDialogOpenAdd,
+    BrowserShortcutDialogOpenEdit(String),
+    BrowserShortcutDialogClose,
+    BrowserShortcutDialogSubmit,
+    BrowserShortcutDelete(String),
+    BrowserShortcutMove {
+        id: String,
+        offset: i32,
+    },
+    BrowserOpenShortcut {
+        id: String,
+        center: bool,
+        tab_id: Option<String>,
+    },
+    BrowserOpenLandingUrl {
+        url: String,
+        center: bool,
+        tab_id: Option<String>,
+    },
+    BrowserOpenLocalPort {
+        port: u16,
+        center: bool,
+        tab_id: Option<String>,
+    },
+    BrowserOpenInCenter {
+        url: String,
+    },
+    BrowserPortScan,
+    BrowserPortScanLoaded {
+        generation: u64,
+        response: BrowserPortScanResponse,
+    },
+    BrowserPortScanFailed {
+        generation: u64,
+        message: String,
+    },
+    BrowserManualPortDialogOpen,
+    BrowserManualPortDialogClose,
+    BrowserManualPortDialogSubmit,
+    BrowserPortRemove(String),
+    BrowserPortRenameOpen(String),
+    BrowserPortRenameClose,
+    BrowserPortRenameSubmit,
+    BrowserPortDetailsOpen(u16),
+    BrowserPortDetailsClose,
+    BrowserPortDetailsLoaded {
+        port: u16,
+        generation: u64,
+        details: BrowserPortDetails,
+    },
+    BrowserPortDetailsFailed {
+        port: u16,
+        generation: u64,
+        message: String,
+    },
+    BrowserCopyPortPid(u16),
+    BrowserCopyFailed(String),
+    BrowserPortConfigOpen,
+    BrowserPortConfigClose,
+    BrowserPortConfigAdd,
+    BrowserPortConfigRemove(u16),
+    BrowserPortConfigReset,
+    BrowserPortConfigApply,
+    BrowserBackgroundDialogOpen,
+    BrowserBackgroundDialogClose,
+    BrowserBackgroundPicked {
+        path: String,
+    },
+    BrowserBackgroundLoaded {
+        path: String,
+        generation: u64,
+        bytes: Vec<u8>,
+    },
+    BrowserBackgroundFailed {
+        path: String,
+        generation: u64,
+        message: String,
+    },
+    BrowserBackgroundSetFit(BrowserBackgroundFit),
+    BrowserBackgroundScale {
+        delta: f32,
+    },
+    BrowserBackgroundOffset {
+        dx: f32,
+        dy: f32,
+    },
+    BrowserBackgroundResetAdjust,
+    BrowserBackgroundClear,
     SysmonCollapsedToggle,
     SysmonPoll,
     SysmonLoaded(SystemSnapshot),
@@ -800,6 +968,9 @@ pub enum Action {
     PluginUninstallConfirmed,
     PluginUninstalled(String),
     PluginRestore(String),
+    PluginRestoreRequested(String),
+    PluginRestoreCancelled,
+    PluginRestoreConfirmed,
     PluginRestored(PluginSummary),
     PluginActionFailed {
         id: Option<String>,
@@ -813,6 +984,179 @@ pub enum Action {
     PluginIconFailed {
         id: String,
     },
+    PluginNavigatorModeSelected(PluginNavigatorMode),
+    PluginSetNavigatorWidth(f32),
+    PluginStatusFilterToggle(PluginStatusFilter),
+    PluginSearchQueryChanged,
+    PluginCategorySelect(Option<String>),
+    PluginCategoryToggleExpanded(String),
+    PluginToggleExpandAll,
+    PluginOpenCategoryMenu(String),
+    PluginCloseCategoryMenu,
+    PluginOpenPluginMenu(String),
+    PluginClosePluginMenu,
+    PluginCategoryDialogOpen(CategoryDialogState),
+    PluginCategoryDialogCancel,
+    PluginCategoryDialogSubmit,
+    PluginCategoryDeleteRequested(String),
+    PluginCategoryDeleteCancelled,
+    PluginCategoryDeleteConfirmed,
+    PluginCategoryMove(PluginCategoryMove),
+    PluginDragStart {
+        payload: PluginDragPayload,
+        x: f32,
+        y: f32,
+    },
+    PluginDragMove {
+        x: f32,
+        y: f32,
+    },
+    PluginDragEnd {
+        x: f32,
+        y: f32,
+        cancelled: bool,
+    },
+    PluginRowMeasured {
+        node_key: String,
+        rect: [f32; 4],
+    },
+    PluginTreeMeasured {
+        rect: [f32; 4],
+    },
+    PluginToolbarVisibilityToggle {
+        plugin_id: String,
+        surface: PluginToolbarSurface,
+    },
     ServerEvent(EventEnvelope),
     WsConnected(bool),
+    SettingsGroupEnsureLoaded,
+    NetworkEnsureLoaded,
+    NetworkRefresh,
+    NetworkSelectSource(NetworkSourceChoice),
+    NetworkSelectProxyMode(ProxyMode),
+    NetworkSave,
+    NetworkTestConnection,
+    NetworkReset(NetworkResetKind),
+    NetworkStatusLoaded {
+        status: DownloadSourceStatus,
+        generation: u64,
+    },
+    NetworkStatusFailed {
+        message: String,
+        generation: u64,
+    },
+    NetworkConfigSaved(DownloadSourceStatus),
+    NetworkSaveFailed(String),
+    NetworkTestLoaded(SourceTestResult),
+    NetworkTestFailed(String),
+    HarnessRefresh {
+        kind: HarnessKind,
+    },
+    HarnessSnapshotLoaded {
+        kind: HarnessKind,
+        generation: u64,
+        snapshot: HarnessSettingsSnapshot,
+    },
+    HarnessSnapshotFailed {
+        kind: HarnessKind,
+        generation: u64,
+        message: String,
+    },
+    HarnessToggleChannelMenu {
+        kind: HarnessKind,
+        channel: HarnessChannel,
+    },
+    HarnessSelectChannelVersion {
+        kind: HarnessKind,
+        channel: HarnessChannel,
+        version: String,
+    },
+    HarnessSourceModeRequested {
+        kind: HarnessKind,
+        mode: HarnessSourceMode,
+    },
+    HarnessSourceModeConfirm {
+        kind: HarnessKind,
+    },
+    HarnessSourceModeCancel {
+        kind: HarnessKind,
+    },
+    HarnessSourceModeSaved {
+        kind: HarnessKind,
+        mode: HarnessSourceMode,
+    },
+    HarnessSourceModeFailed {
+        kind: HarnessKind,
+        message: String,
+    },
+    HarnessGroupReset {
+        kind: HarnessKind,
+    },
+    HarnessGroupResetDone {
+        kind: HarnessKind,
+    },
+    HarnessGroupResetFailed {
+        kind: HarnessKind,
+        message: String,
+    },
+    HarnessInstallVersion {
+        kind: HarnessKind,
+        version: String,
+    },
+    HarnessUpdate {
+        kind: HarnessKind,
+    },
+    HarnessSwitchVersion {
+        kind: HarnessKind,
+        version: String,
+    },
+    HarnessUninstallVersion {
+        kind: HarnessKind,
+        version: String,
+    },
+    HarnessReinstallVersion {
+        kind: HarnessKind,
+        version: String,
+    },
+    HarnessCancelTask {
+        kind: HarnessKind,
+    },
+    HarnessTaskPoll {
+        kind: HarnessKind,
+    },
+    HarnessTaskLoaded {
+        kind: HarnessKind,
+        task: Option<HarnessVersionTask>,
+    },
+    HarnessTaskFailed {
+        kind: HarnessKind,
+        message: String,
+    },
+    HarnessMutationSucceeded {
+        kind: HarnessKind,
+        outcome: HarnessMutationOutcome,
+        version: Option<String>,
+    },
+    HarnessMutationFailed {
+        kind: HarnessKind,
+        outcome: HarnessMutationOutcome,
+        row: String,
+        message: String,
+    },
+    HarnessCancelAcknowledged {
+        kind: HarnessKind,
+    },
+    HarnessCancelFailed {
+        kind: HarnessKind,
+        message: String,
+    },
+    HarnessSetIsolatedSessionDb {
+        enabled: bool,
+    },
+    HarnessIsolatedSaved {
+        enabled: bool,
+    },
+    HarnessIsolatedFailed {
+        message: String,
+    },
 }

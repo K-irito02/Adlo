@@ -1,6 +1,8 @@
 //! Adlo thin server: configuration, wiring, routes, WebSocket and task effects.
 
+mod harness;
 mod plugins;
+mod source;
 
 use std::collections::HashMap;
 use std::fs;
@@ -26,6 +28,9 @@ use adlo_adapters::environment::{
     CANCELLED, EnvContext, install_dep, probe_all, uninstall_dep, validate_custom_path,
 };
 use adlo_adapters::logging::{LogLevel, LogSink};
+use adlo_adapters::port_scan::{
+    PortDetails, get_port_details, scan_ports, validate_ports as validate_scan_ports,
+};
 use adlo_adapters::pty::TerminalManager;
 use adlo_adapters::sysmon::SystemMonitor;
 use adlo_adapters::workspace::{
@@ -47,33 +52,37 @@ use adlo_domain::environment::{DEPS, is_known_dep};
 use adlo_domain::settings::{apply_patch, default_preferences};
 use adlo_domain::task::{start_task, task_cancel, task_fail, task_progress, task_succeed};
 use adlo_protocol::{
-    APP_VERSION, ApiError, BrowserAddBookmarkRequest, BrowserBookmarksExportResponse,
-    BrowserBookmarksImportRequest, BrowserBookmarksImportResponse, BrowserBookmarksSnapshot,
-    BrowserCreateFolderRequest, BrowserCreateTabRequest, BrowserDeleteFolderRequest,
-    BrowserFrameQuery, BrowserHistoryDeleteRequest, BrowserHistoryQuery,
-    BrowserHistoryRecordRequest, BrowserHistoryResponse, BrowserHistoryTitleRequest,
-    BrowserHistoryUrlRequest, BrowserNavigateRequest, BrowserRemoveBookmarkRequest,
-    BrowserRemoveBookmarkUrlRequest, BrowserResizeRequest, BrowserSearchEngineDeleteRequest,
-    BrowserSearchEngineSaveRequest, BrowserSearchEngineSelectRequest, BrowserSearchEnginesSnapshot,
-    BrowserState, BrowserTab, BrowserTabClosed, BrowserTabRequest, BrowserToggleBookmarkRequest,
-    BrowserUpdateBookmarkRequest, BrowserUpdateFolderRequest, ClipboardChangeOperation,
-    ClipboardChanged, ClipboardIdRequest, ClipboardListQuery, ClipboardListResponse,
-    ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS, EnvStatusChanged, EnvStatusResponse, EnvTask,
-    ErrorCode, EventEnvelope, GitSnapshot, HealthResponse, PROTOCOL_VERSION, Preferences,
-    PreferencesPatch, RecheckRequest, SelectSourceRequest, ServerStatusPayload,
-    SetCustomPathRequest, SourceMode, SystemSnapshot, TaskAction, TaskStatus,
-    TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse, TerminalFocusRequest,
-    TerminalGraphicsResponse, TerminalInputRequest, TerminalKeyRequest, TerminalMouseRequest,
-    TerminalPasteRequest, TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest,
-    TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction, WizardDoneRequest,
-    WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
-    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
-    WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
-    WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
-    WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
-    WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery,
-    WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult, is_history_candidate,
-    strip_token_param,
+    APP_VERSION, ApiError, AppInfo, AppRuntimeInfo, BrowserAddBookmarkRequest,
+    BrowserBookmarksExportResponse, BrowserBookmarksImportRequest, BrowserBookmarksImportResponse,
+    BrowserBookmarksSnapshot, BrowserCreateFolderRequest, BrowserCreateTabRequest,
+    BrowserDeleteFolderRequest, BrowserFocusInput, BrowserFrameQuery, BrowserHistoryDeleteRequest,
+    BrowserHistoryQuery, BrowserHistoryRecordRequest, BrowserHistoryResponse,
+    BrowserHistoryTitleRequest, BrowserHistoryUrlRequest, BrowserImeInput, BrowserKeyInput,
+    BrowserNavigateRequest, BrowserPointerInput, BrowserPortDetails, BrowserPortProcess,
+    BrowserPortScanEntry, BrowserPortScanQuery, BrowserPortScanResponse,
+    BrowserRemoveBookmarkRequest, BrowserRemoveBookmarkUrlRequest, BrowserResizeRequest,
+    BrowserSearchEngineDeleteRequest, BrowserSearchEngineSaveRequest,
+    BrowserSearchEngineSelectRequest, BrowserSearchEnginesSnapshot, BrowserState, BrowserTab,
+    BrowserTabClosed, BrowserTabRequest, BrowserToggleBookmarkRequest,
+    BrowserUpdateBookmarkRequest, BrowserUpdateFolderRequest, BrowserWheelInput,
+    ClipboardChangeOperation, ClipboardChanged, ClipboardIdRequest, ClipboardListQuery,
+    ClipboardListResponse, ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS, EnvStatusChanged,
+    EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot, HealthResponse,
+    LogLevel as PreferenceLogLevel, PROTOCOL_VERSION, Preferences, PreferencesPatch,
+    RecheckRequest, SelectSourceRequest, ServerStatusPayload, SetCustomPathRequest, SourceMode,
+    SystemSnapshot, TaskAction, TaskStatus, TerminalCreateRequest, TerminalEventsQuery,
+    TerminalEventsResponse, TerminalFocusRequest, TerminalGraphicsResponse, TerminalInputRequest,
+    TerminalKeyRequest, TerminalMouseRequest, TerminalPasteRequest, TerminalResizeRequest,
+    TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState,
+    WizardDoneAction, WizardDoneRequest, WizardState, WorkspaceChangePreview,
+    WorkspaceCreateFileRequest, WorkspaceEntryRequest, WorkspaceFileDocument,
+    WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest, WorkspaceGitCommitRequest,
+    WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest, WorkspaceGitRequest,
+    WorkspaceIdRequest, WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem,
+    WorkspacePathPairRequest, WorkspacePathRequest, WorkspaceRemovedResponse,
+    WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
+    WorkspaceUpdateFileRequest, WslDetectionResult, default_browser_configured_ports,
+    is_history_candidate, strip_token_param,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
@@ -156,6 +165,7 @@ where
 #[derive(Clone)]
 pub struct ServerState {
     pub data_dir: PathBuf,
+    pub log_dir: PathBuf,
     pub port: u16,
     pub preferences: Arc<std::sync::Mutex<Preferences>>,
     pub env_config: Arc<std::sync::Mutex<EnvConfigFile>>,
@@ -175,6 +185,11 @@ pub struct ServerState {
     pub events: broadcast::Sender<EventEnvelope>,
     pub log: Arc<LogSink>,
     pub task_seq: Arc<AtomicU64>,
+    pub source_lock: Arc<tokio::sync::Mutex<()>>,
+    pub dsh_op_lock: Arc<tokio::sync::Mutex<()>>,
+    pub opencode_op_lock: Arc<tokio::sync::Mutex<()>>,
+    pub dsh_task: Arc<harness::HarnessTaskSlot>,
+    pub opencode_task: Arc<harness::HarnessTaskSlot>,
 }
 
 impl ServerState {
@@ -323,12 +338,21 @@ async fn get_preferences(
     Ok(Json(preferences))
 }
 
+fn runtime_log_level(level: PreferenceLogLevel) -> LogLevel {
+    match level {
+        PreferenceLogLevel::Error => LogLevel::Error,
+        PreferenceLogLevel::Warn => LogLevel::Warn,
+        PreferenceLogLevel::Info => LogLevel::Info,
+        PreferenceLogLevel::Debug | PreferenceLogLevel::Trace => LogLevel::Debug,
+    }
+}
+
 async fn patch_preferences(
     State(state): State<ServerState>,
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<Preferences>, ServerError> {
     let patch: PreferencesPatch = parse_body(body)?;
-    if patch.theme_mode.is_none() && patch.language.is_none() && patch.reset != Some(true) {
+    if patch.is_empty() {
         return Err(ServerError::new(
             ErrorCode::InvalidRequest,
             "preference patch must change at least one field or set reset",
@@ -361,8 +385,45 @@ async fn patch_preferences(
         return Err(internal(error));
     }
     drop(prefs);
+    if let Some(level) = patch.log_level {
+        state.log.set_level(runtime_log_level(level));
+    }
+    if patch.terminal_log_mode.is_some() || patch.debug_log_mode.is_some() {
+        state.log.log(
+            LogLevel::Info,
+            "settings",
+            "terminal/debug log mode preference persisted; runtime write mode is append in this build",
+        );
+    }
     state.broadcast_preferences(&next);
     Ok(Json(next))
+}
+
+async fn get_app_info(State(state): State<ServerState>) -> Result<Json<AppInfo>, ServerError> {
+    let preferences = state
+        .preferences
+        .lock()
+        .map_err(|_| internal("preferences lock poisoned"))?
+        .clone();
+    let current_workspace = state
+        .workspace_registry
+        .lock()
+        .map_err(|_| internal("workspace registry lock poisoned"))?
+        .current
+        .clone();
+    Ok(Json(AppInfo {
+        app_name: "Adlo".to_string(),
+        version: APP_VERSION.to_string(),
+        runtime: AppRuntimeInfo {
+            shell: "native-wasm".to_string(),
+            os: std::env::consts::OS.to_string(),
+            arch: std::env::consts::ARCH.to_string(),
+            log_dir: state.log_dir.to_string_lossy().into_owned(),
+        },
+        data_dir: state.data_dir.to_string_lossy().into_owned(),
+        current_workspace,
+        preferences,
+    }))
 }
 
 async fn get_env_status(State(state): State<ServerState>) -> Json<EnvStatusResponse> {
@@ -370,11 +431,12 @@ async fn get_env_status(State(state): State<ServerState>) -> Json<EnvStatusRespo
 }
 
 async fn get_ui_state(State(state): State<ServerState>) -> Result<Json<UiState>, ServerError> {
-    let ui_state = state
+    let mut ui_state = state
         .ui_state
         .lock()
         .map_err(|_| internal("ui state lock poisoned"))?
         .clone();
+    ui_state.browser = ui_state.browser.sanitized();
     Ok(Json(ui_state))
 }
 
@@ -382,7 +444,8 @@ async fn put_ui_state(
     State(state): State<ServerState>,
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<UiState>, ServerError> {
-    let next: UiState = parse_body(body)?;
+    let mut next: UiState = parse_body(body)?;
+    next.browser = next.browser.sanitized();
     let mut current = state
         .ui_state
         .lock()
@@ -390,7 +453,9 @@ async fn put_ui_state(
     // Several worker threads may save UI state; an older revision must not
     // overwrite a newer one that already landed.
     if next.revision <= current.revision {
-        return Ok(Json(current.clone()));
+        let mut current_state = current.clone();
+        current_state.browser = current_state.browser.sanitized();
+        return Ok(Json(current_state));
     }
     save_ui_state(&state.data_dir, &next).map_err(internal)?;
     *current = next.clone();
@@ -1505,14 +1570,49 @@ async fn browser_focus(
     State(state): State<ServerState>,
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<BrowserTab>, ServerError> {
-    let request: BrowserTabRequest = parse_body(body)?;
+    let request: BrowserFocusInput = parse_body(body)?;
     ensure_browser(&state);
     Ok(Json(
-        state
-            .browser
-            .focus(&request.tab_id)
-            .map_err(browser_error)?,
+        state.browser.focus_input(&request).map_err(browser_error)?,
     ))
+}
+
+async fn browser_pointer(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserPointerInput = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(
+        state.browser.pointer(&request).map_err(browser_error)?,
+    ))
+}
+
+async fn browser_wheel(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserWheelInput = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(state.browser.wheel(&request).map_err(browser_error)?))
+}
+
+async fn browser_key(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserKeyInput = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(state.browser.key(&request).map_err(browser_error)?))
+}
+
+async fn browser_ime(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserImeInput = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(state.browser.ime(&request).map_err(browser_error)?))
 }
 
 async fn browser_close(
@@ -1745,6 +1845,124 @@ async fn browser_search_engines_delete(
 ) -> Result<Json<BrowserSearchEnginesSnapshot>, ServerError> {
     let request: BrowserSearchEngineDeleteRequest = parse_body(body)?;
     with_browser_data(&state, |data| data.delete_search_engine(request))
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct RawPortQuery {
+    port: Option<String>,
+}
+
+fn invalid_request(message: impl Into<String>) -> ServerError {
+    ServerError::new(ErrorCode::InvalidRequest, message)
+}
+
+fn map_port_details(details: PortDetails) -> BrowserPortDetails {
+    BrowserPortDetails {
+        port: details.port,
+        is_open: details.is_open,
+        protocol: details.protocol,
+        local_address: details.local_address,
+        processes: details
+            .processes
+            .into_iter()
+            .map(|process| BrowserPortProcess {
+                pid: process.pid,
+                name: process.name,
+                command: process.command,
+            })
+            .collect(),
+        process_error: details.process_error,
+    }
+}
+
+fn parse_scan_ports(raw: Option<&str>) -> Result<Vec<u16>, ServerError> {
+    let Some(raw) = raw else {
+        return Ok(default_browser_configured_ports());
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(invalid_request("port list is empty"));
+    }
+    let mut ports = Vec::new();
+    for token in trimmed.split(',') {
+        let token = token.trim();
+        let port: u16 = token
+            .parse()
+            .map_err(|_| invalid_request(format!("invalid port number: {token}")))?;
+        ports.push(port);
+    }
+    validate_scan_ports(&ports).map_err(invalid_request)?;
+    Ok(ports)
+}
+
+fn parse_port_param(raw: Option<&str>) -> Result<u16, ServerError> {
+    let raw = raw
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| invalid_request("port is required"))?;
+    let port: u32 = raw
+        .parse()
+        .map_err(|_| invalid_request(format!("invalid port number: {raw}")))?;
+    if !(1..=65535).contains(&port) {
+        return Err(invalid_request(format!("invalid port number: {raw}")));
+    }
+    Ok(port as u16)
+}
+
+/// `GET /api/v1/browser/ports/scan?ports=3000,8080` — probes real localhost
+/// TCP ports and reports health, endpoint and listener process details.
+async fn browser_ports_scan(
+    Query(query): Query<BrowserPortScanQuery>,
+) -> Result<Json<BrowserPortScanResponse>, ServerError> {
+    let ports = parse_scan_ports(query.ports.as_deref())?;
+    let scanned = scan_ports(&ports).await.map_err(invalid_request)?;
+    let mut entries = Vec::with_capacity(scanned.len());
+    for item in scanned {
+        let details = if item.is_open {
+            Some(get_port_details(item.port).await)
+        } else {
+            None
+        };
+        let entry = match details {
+            Some(details) => {
+                let details = map_port_details(details);
+                BrowserPortScanEntry {
+                    port: item.port,
+                    is_open: details.is_open,
+                    healthy: details.is_open,
+                    response_time_ms: item.response_time_ms,
+                    host: "localhost".to_string(),
+                    protocol: details.protocol,
+                    local_address: details.local_address,
+                    processes: details.processes,
+                    process_error: details.process_error,
+                }
+            }
+            None => BrowserPortScanEntry {
+                port: item.port,
+                is_open: false,
+                healthy: false,
+                response_time_ms: item.response_time_ms,
+                host: "localhost".to_string(),
+                protocol: "TCP".to_string(),
+                local_address: format!("127.0.0.1:{}", item.port),
+                processes: Vec::new(),
+                process_error: None,
+            },
+        };
+        entries.push(entry);
+    }
+    Ok(Json(BrowserPortScanResponse { ports: entries }))
+}
+
+/// `GET /api/v1/browser/ports/details?port=3000` — probe one port and collect
+/// listening process details through the platform command runner.
+async fn browser_port_details(
+    Query(query): Query<RawPortQuery>,
+) -> Result<Json<BrowserPortDetails>, ServerError> {
+    let port = parse_port_param(query.port.as_deref())?;
+    let details = get_port_details(port).await;
+    Ok(Json(map_port_details(details)))
 }
 
 async fn select_source(
@@ -2225,6 +2443,7 @@ impl IntoResponse for ServerError {
 pub fn build_router(state: ServerState) -> Router {
     Router::new()
         .route("/api/v1/health", get(health))
+        .route("/api/v1/app/info", get(get_app_info))
         .route("/api/v1/events", get(ws_handler))
         .route(
             "/api/v1/preferences",
@@ -2299,6 +2518,10 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/api/v1/browser/reload", post(browser_reload))
         .route("/api/v1/browser/stop", post(browser_stop))
         .route("/api/v1/browser/focus", post(browser_focus))
+        .route("/api/v1/browser/pointer", post(browser_pointer))
+        .route("/api/v1/browser/wheel", post(browser_wheel))
+        .route("/api/v1/browser/key", post(browser_key))
+        .route("/api/v1/browser/ime", post(browser_ime))
         .route("/api/v1/browser/close", post(browser_close))
         .route("/api/v1/browser/resize", post(browser_resize))
         .route("/api/v1/browser/frame", get(browser_frame))
@@ -2372,6 +2595,8 @@ pub fn build_router(state: ServerState) -> Router {
             "/api/v1/browser/search-engines/delete",
             post(browser_search_engines_delete),
         )
+        .route("/api/v1/browser/ports/scan", get(browser_ports_scan))
+        .route("/api/v1/browser/ports/details", get(browser_port_details))
         .route("/api/v1/pty/create", post(pty_create))
         .route("/api/v1/pty/input", post(pty_input))
         .route("/api/v1/pty/key", post(pty_key))
@@ -2404,6 +2629,89 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/api/v1/env/cancel", post(cancel))
         .route("/api/v1/env/wizard", get(get_wizard))
         .route("/api/v1/env/wizard-done", post(wizard_done))
+        .route(
+            "/api/v1/source/config",
+            get(source::get_config).post(source::save_config),
+        )
+        .route("/api/v1/source/status", get(source::status))
+        .route("/api/v1/source/test", post(source::test_source))
+        .route(
+            "/api/v1/dsh/version-status",
+            get(harness::dsh_version_status),
+        )
+        .route(
+            "/api/v1/dsh/version-catalog",
+            get(harness::dsh_version_catalog),
+        )
+        .route(
+            "/api/v1/dsh/install-version",
+            post(harness::dsh_install_version),
+        )
+        .route("/api/v1/dsh/update", post(harness::dsh_update))
+        .route("/api/v1/dsh/revert", post(harness::dsh_revert))
+        .route("/api/v1/dsh/uninstall", post(harness::dsh_uninstall))
+        .route("/api/v1/dsh/reinstall", post(harness::dsh_reinstall))
+        .route("/api/v1/dsh/version-task", get(harness::dsh_version_task))
+        .route(
+            "/api/v1/dsh/cancel-version-task",
+            post(harness::dsh_cancel_version_task),
+        )
+        .route("/api/v1/dsh/source-status", get(harness::dsh_source_status))
+        .route(
+            "/api/v1/dsh/version-source",
+            post(harness::dsh_save_version_source),
+        )
+        .route(
+            "/api/v1/dsh/settings-snapshot",
+            get(harness::dsh_settings_snapshot),
+        )
+        .route(
+            "/api/v1/opencode/version-status",
+            get(harness::opencode_version_status),
+        )
+        .route(
+            "/api/v1/opencode/version-catalog",
+            get(harness::opencode_version_catalog),
+        )
+        .route(
+            "/api/v1/opencode/install-version",
+            post(harness::opencode_install_version),
+        )
+        .route("/api/v1/opencode/update", post(harness::opencode_update))
+        .route("/api/v1/opencode/revert", post(harness::opencode_revert))
+        .route(
+            "/api/v1/opencode/uninstall",
+            post(harness::opencode_uninstall),
+        )
+        .route(
+            "/api/v1/opencode/reinstall",
+            post(harness::opencode_reinstall),
+        )
+        .route(
+            "/api/v1/opencode/version-task",
+            get(harness::opencode_version_task),
+        )
+        .route(
+            "/api/v1/opencode/cancel-version-task",
+            post(harness::opencode_cancel_version_task),
+        )
+        .route(
+            "/api/v1/opencode/source-status",
+            get(harness::opencode_source_status),
+        )
+        .route(
+            "/api/v1/opencode/version-source",
+            post(harness::opencode_save_version_source),
+        )
+        .route(
+            "/api/v1/opencode/settings-snapshot",
+            get(harness::opencode_settings_snapshot),
+        )
+        .route(
+            "/api/v1/opencode/isolated-session-db",
+            get(harness::opencode_get_isolated_session_db)
+                .post(harness::opencode_set_isolated_session_db),
+        )
         .route("/api/v1/plugin/list", get(plugins::list))
         .route("/api/v1/plugin/import", post(plugins::import))
         .route("/api/v1/plugin/status", post(plugins::status))
@@ -2478,7 +2786,7 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
             dismissed: false,
         }
     });
-    let ui_state = load_ui_state(&config.data_dir).unwrap_or_else(|error| {
+    let mut ui_state = load_ui_state(&config.data_dir).unwrap_or_else(|error| {
         log.log(
             LogLevel::Warn,
             "config",
@@ -2486,6 +2794,7 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
         );
         UiState::default()
     });
+    ui_state.browser = ui_state.browser.sanitized();
     let workspace_registry = load_workspace_registry(&config.data_dir).unwrap_or_else(|error| {
         log.log(
             LogLevel::Warn,
@@ -2592,6 +2901,7 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
     let plugins = plugins::init(&config.data_dir, &log);
     let state = ServerState {
         data_dir: config.data_dir.clone(),
+        log_dir: config.log_dir.clone(),
         port,
         preferences: Arc::new(std::sync::Mutex::new(preferences)),
         env_config: Arc::new(std::sync::Mutex::new(env_config)),
@@ -2611,6 +2921,11 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
         events,
         log: Arc::clone(&log),
         task_seq: Arc::new(AtomicU64::new(0)),
+        source_lock: Arc::new(tokio::sync::Mutex::new(())),
+        dsh_op_lock: Arc::new(tokio::sync::Mutex::new(())),
+        opencode_op_lock: Arc::new(tokio::sync::Mutex::new(())),
+        dsh_task: Arc::new(harness::HarnessTaskSlot::new()),
+        opencode_task: Arc::new(harness::HarnessTaskSlot::new()),
     };
     sync_workspace_watcher(&state);
     let router = build_router(state.clone());

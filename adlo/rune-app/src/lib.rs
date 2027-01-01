@@ -88,11 +88,44 @@ pub fn setup_state(state: &mut AppState, waker: Waker) {
 
 /// Rune poll callback drains worker answers into the pure reducer.
 pub fn poll_state(state: &mut AppState, _seconds: f64, tx: &mut rune::Tx) -> bool {
+    state.settings_ui.clock = tx.clock();
     if state.revealed_center_tab != state.shell.center_active_tab_id {
         state.revealed_center_tab = state.shell.center_active_tab_id.clone();
         if let Some(id) = state.shell.center_active_tab_id.as_deref() {
             tx.scroll_into_view(format!("center-tab-{id}"));
         }
+    }
+    const SETTINGS_WAKE: rune::WakeKey = rune::WakeKey::new(4);
+    let mut settings_reschedule = false;
+    if let Some(jump) = state.settings_ui.jump.clone() {
+        state.settings_ui.jump = None;
+        match jump.kind {
+            crate::features::settings::model::JumpKind::Row => {
+                let key = format!("settings-anchor-{}-{}", jump.group.key(), jump.anchor);
+                state.settings_ui.revealed_anchor = Some(key.clone());
+                tx.scroll_into_view(key.clone());
+                tx.focus(key, false);
+            }
+            crate::features::settings::model::JumpKind::Group => {
+                state.settings_ui.revealed_anchor =
+                    Some(format!("settings-nav-{}", jump.group.key()));
+                tx.scroll_into_view(format!("settings-nav-{}", jump.group.key()));
+            }
+        }
+        settings_reschedule = true;
+    }
+    if let Some(pending) = state.settings_ui.workspace_pending.as_ref() {
+        let due = pending.due;
+        let clock = tx.clock();
+        if clock >= due {
+            dispatch(state, Action::SettingsWorkspaceFlush);
+            settings_reschedule = true;
+        } else {
+            tx.wake_at_key(SETTINGS_WAKE, due);
+            settings_reschedule = true;
+        }
+    } else {
+        tx.cancel_wake(SETTINGS_WAKE);
     }
     const SYSMON_WAKE: rune::WakeKey = rune::WakeKey::new(1);
     let mut reschedule = false;
@@ -207,6 +240,55 @@ pub fn poll_state(state: &mut AppState, _seconds: f64, tx: &mut rune::Tx) -> boo
             reschedule = true;
         }
     }
+    if state.screen != Screen::Gallery
+        && state.shell.active_tool == ToolId::Settings
+        && state.base_url.is_some()
+    {
+        let needs_load = match state.shell.settings_group {
+            crate::app::state::SettingsGroup::Network => {
+                !state.network.loaded && !state.network.loading
+            }
+            crate::app::state::SettingsGroup::Dsh => {
+                let page = &state.harness.dsh;
+                !page.version.loaded && !page.version.loading
+            }
+            crate::app::state::SettingsGroup::Opencode => {
+                let page = &state.harness.opencode;
+                !page.version.loaded && !page.version.loading
+            }
+            _ => false,
+        };
+        if needs_load {
+            dispatch(state, Action::SettingsGroupEnsureLoaded);
+            reschedule = true;
+        }
+    }
+    const HARNESS_WAKE: rune::WakeKey = rune::WakeKey::new(4);
+    let pending_kind = if state.harness.dsh.version.pending.is_some() {
+        Some(crate::features::harness::HarnessKind::Dsh)
+    } else if state.harness.opencode.version.pending.is_some() {
+        Some(crate::features::harness::HarnessKind::Opencode)
+    } else {
+        None
+    };
+    if state.screen != Screen::Gallery
+        && state.base_url.is_some()
+        && let Some(kind) = pending_kind
+    {
+        let clock = tx.clock();
+        let due = state.harness_task_next_poll.unwrap_or(clock);
+        if clock >= due {
+            state.harness_task_next_poll = Some(clock + 0.15);
+            tx.wake_at_key(HARNESS_WAKE, clock + 0.15);
+            dispatch(state, Action::HarnessTaskPoll { kind });
+            reschedule = true;
+        } else {
+            tx.wake_at_key(HARNESS_WAKE, due);
+        }
+    } else {
+        state.harness_task_next_poll = None;
+        tx.cancel_wake(HARNESS_WAKE);
+    }
     const GROUP_MENU_WAKE: rune::WakeKey = rune::WakeKey::new(3);
     let pending_hide = state
         .terminal
@@ -224,7 +306,7 @@ pub fn poll_state(state: &mut AppState, _seconds: f64, tx: &mut rune::Tx) -> boo
     } else {
         tx.cancel_wake(GROUP_MENU_WAKE);
     }
-    ops::poll(state) || reschedule
+    ops::poll(state) || reschedule || settings_reschedule
 }
 
 /// Entry point. Rune's own flags (`--scene`, `--tree`, `--snap`, `--script`,
@@ -348,13 +430,22 @@ pub fn start() {
     rune::App::new(spec)
         .args(rune_args)
         .titlebar(rune::Titlebar::new(design::TITLEBAR_HEIGHT).controls(false))
+        .modifier_keys()
         .on_focus(|state, focused, tx| {
             state.sysmon.window_focused = focused;
             state.sysmon.next_due = None;
             tx.wake_after(std::time::Duration::ZERO);
         })
-        .on_ime(features::terminal::view::terminal_on_ime)
+        .on_ime(on_ime_hook)
         .run();
+}
+
+/// Route IME events to the focused browser frame first, then the terminal.
+pub(crate) fn on_ime_hook(state: &mut AppState, event: &rune::Ime, tx: &mut rune::Tx) -> bool {
+    if features::browser::view::browser_on_ime(state, event, tx) {
+        return true;
+    }
+    features::terminal::view::terminal_on_ime(state, event, tx)
 }
 
 /// A stable root used by the wasm host when it renders the initial frame.
