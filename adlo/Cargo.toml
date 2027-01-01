@@ -6,6 +6,7 @@ members = [
     "crates/adlo-adapters",
     "crates/adlo-plugin",
     "crates/adlo-server",
+    "browser-engine",
     "rune-app",
 ]
 
@@ -33,6 +34,7 @@ tempfile = "3"
 semver = "1"
 sha2 = "0.10"
 hex = "0.4"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 regex = "1"
 sysinfo = "0.39"
 uuid = { version = "1", features = ["v4"] }
