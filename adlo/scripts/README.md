@@ -9,6 +9,7 @@
 - `check.mjs`：依次运行格式检查、clippy、workspace 测试、脚本测试、wasm32 check、场景 smoke 与 golden 回归。`--skip-wasm` / `--skip-tests` / `--skip-smoke` / `--skip-golden` 用于跳过对应步骤；`--fast` 是快速 Rust 回路（仅 fmt + clippy + `cargo test -p adlo-rune --lib`，跳过 workspace 测试、脚本测试、wasm、smoke、golden），默认全量门禁步骤不变。
 - `lib/process.mjs`：异步子进程封装与并发 promise 池（默认 4 路以内），供 golden/smoke 并行执行。
 - `lib/png.mjs`：零依赖的 8 位 PNG 编解码/像素差分，供视觉脚本与脚本测试共用。
+- `live.mjs` + `lib/evidence.mjs` + `live/*.json`：可复用真实服务 live 证据 runner（隔离 data/workspace、临时端口服务、真实 PowerShell/CEF 会话、截图/树/ui-state/sessions 归档、marks 与断言），支持旧 `r*-live-*.json` 脚本模式和声明式 spec；`--list`、`--spec NAME[,NAME]`、`--only`、`--jobs N`、`--out DIR`、`--keep`、`--timeout N`、`--no-build`。`live.test.mjs` 覆盖纯函数与 spec 校验。
 
 常用命令：
 

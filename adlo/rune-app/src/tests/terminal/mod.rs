@@ -1,0 +1,15 @@
+mod center;
+mod core;
+mod layout;
+mod more;
+mod navigator;
+mod pane;
+mod persist;
+mod rename_menus;
+mod restore;
+mod search;
+mod selection;
+mod split;
+mod tabs;
+mod workspace;
+mod wsl;
