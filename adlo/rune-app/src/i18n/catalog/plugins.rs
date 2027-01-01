@@ -293,4 +293,10 @@ pub(super) const ENTRIES: &[(&str, &str, &str)] = &[
     ("plugins.drop.insert", "移动到此", "Move here"),
     ("plugins.drop.into", "放入此分类", "Move into category"),
     ("plugins.drop.invalid", "无法放置", "Cannot drop here"),
+    ("plugins.panelOpen", "打开插件面板", "Open plugin panel"),
+    (
+        "plugins.panelReady",
+        "插件面板在真实 CEF 浏览器标签中打开，消息总线桥接本地存储接口。",
+        "The plugin panel opens in a real CEF browser tab with its message bus bridged to local storage.",
+    ),
 ];

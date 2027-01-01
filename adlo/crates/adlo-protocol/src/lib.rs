@@ -2781,6 +2781,78 @@ pub struct PluginAssetQuery {
     pub path: String,
 }
 
+/// `GET /api/v1/plugin/panel-host` query.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginPanelHostQuery {
+    pub id: String,
+}
+
+/// `GET /api/v1/plugin/content-scripts?url=...` query.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginContentScriptsQuery {
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_id: Option<String>,
+}
+
+/// One wrapped content script ready to evaluate in a page.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginContentScript {
+    pub plugin_id: String,
+    pub js: String,
+    #[serde(default)]
+    pub matches: Vec<String>,
+}
+
+/// Why a plugin's content script was not injected for the page URL.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginContentScriptSkip {
+    pub plugin_id: String,
+    pub reason: String,
+}
+
+/// Result of `GET /api/v1/plugin/content-scripts`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginContentScriptsResponse {
+    #[serde(default)]
+    pub scripts: Vec<PluginContentScript>,
+    #[serde(default)]
+    pub skipped: Vec<PluginContentScriptSkip>,
+    #[serde(default)]
+    pub url: String,
+}
+
+/// `POST /api/v1/plugin/inject` request.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginInjectRequest {
+    pub id: String,
+}
+
+/// `POST /api/v1/plugin/inject` result.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginInjectResponse {
+    pub dispatched: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<String>,
+    #[serde(default)]
+    pub url: String,
+}
+
+/// `POST /api/v1/browser/script` request: evaluate a wrapped script in the tab.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserScriptInput {
+    pub tab_id: String,
+    pub script: String,
+}
+
 /// Response of `GET /api/v1/health`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

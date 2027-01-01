@@ -400,6 +400,31 @@ impl BrowserRuntime {
 
     /// Host-bridged page clipboard copy/paste. The engine receives only the
     /// host clipboard text for paste and returns selected text as `copied_text`.
+    /// Evaluate a wrapped script in the tab's main frame through the engine CDP bridge.
+    pub fn evaluate_script(&self, input: &BrowserScriptInput) -> Result<bool, BrowserError> {
+        let engine_id = self.engine_id_for(&input.tab_id)?;
+        if input.script.trim().is_empty() {
+            return Err(BrowserError::invalid("script is required"));
+        }
+        static NEXT_SCRIPT_ID: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(700_000_000);
+        let request_id = NEXT_SCRIPT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let message = serde_json::json!({
+            "type": "cdp_call",
+            "tab_id": engine_id,
+            "request_id": request_id,
+            "method": "Runtime.evaluate",
+            "params": {
+                "expression": input.script,
+                "returnByValue": false,
+                "awaitPromise": false,
+            },
+            "session_id": null,
+        });
+        self.shared.send_host(&message)?;
+        Ok(true)
+    }
+
     pub fn clipboard(&self, input: &BrowserClipboardInput) -> Result<bool, BrowserError> {
         let engine_id = self.engine_id_for(&input.tab_id)?;
         let message = match input.action {

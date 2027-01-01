@@ -304,6 +304,9 @@ pub(super) fn reduce_part1(
                     && is_history_candidate(&history_url)
                     && (url_changed
                         || (title_changed && !is_placeholder_title(&history_title, &history_url)));
+                let script_tab_id = tab.id.clone();
+                let script_tab_url = tab.url.clone();
+                let script_tab_loading = tab.loading;
                 state.browser.apply_tab_updated(tab);
                 if state.browser.connected {
                     state.browser.error = None;
@@ -323,6 +326,24 @@ pub(super) fn reduce_part1(
                     if active_center_browser_id(state).is_some() {
                         effects.extend(maybe_resize_for_host(state, BROWSER_HOST_CENTER));
                     }
+                }
+                let script_prefix = format!("{script_tab_id}\n");
+                if script_tab_loading {
+                    state
+                        .browser
+                        .content_script_marks
+                        .retain(|key| !key.starts_with(&script_prefix));
+                } else if (script_tab_url.starts_with("http://")
+                    || script_tab_url.starts_with("https://"))
+                    && state
+                        .browser
+                        .content_script_marks
+                        .insert(format!("{script_tab_id}\n{script_tab_url}"))
+                {
+                    effects.push(Effect::BrowserFetchContentScripts {
+                        tab_id: script_tab_id,
+                        url: script_tab_url,
+                    });
                 }
                 effects
             })(),

@@ -16,6 +16,7 @@ mod harness;
 mod network;
 mod notifications;
 mod plugins;
+mod plugins_panel;
 mod settings;
 mod settings_pages;
 mod shared;
@@ -33,6 +34,7 @@ use crate::app::state::{AppState, EnvironmentUiState, ShellState};
 /// Pure root update: mutate state and return effects; never perform I/O.
 pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
+        Action::PluginOpenPanel(..) => plugins_panel::reduce(state, action),
         Action::ThemeSelected(..) | Action::LanguageSelected(..) | Action::ResetPreferences => {
             shell::reduce(state, action)
         }
@@ -311,6 +313,9 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::BrowserBookmarksExported(..)
         | Action::BrowserBookmarksTransferFailed(..)
         | Action::BrowserBookmarksTransferDismiss
+        | Action::BrowserAuthUrlResolved(..)
+        | Action::BrowserAuthUrlFailed(..)
+        | Action::BrowserScriptsLoaded(..)
         | Action::BrowserPointerInput(..)
         | Action::BrowserPointerLeave { .. }
         | Action::BrowserWheelInput(..)

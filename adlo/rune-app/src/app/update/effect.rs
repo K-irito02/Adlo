@@ -166,6 +166,11 @@ pub enum Effect {
     BrowserBookmarksExportFile {
         path: String,
     },
+    DshResolveAuthUrl {
+        url: String,
+        mode: BrowserOpenMode,
+        tab_id: Option<String>,
+    },
     BrowserFolderCreate {
         name: String,
         parent_id: Option<String>,
@@ -251,6 +256,14 @@ pub enum Effect {
     BrowserImeInput(BrowserImeInput),
     BrowserFocusInput(BrowserFocusInput),
     BrowserClipboardInput(BrowserClipboardInput),
+    BrowserFetchContentScripts {
+        tab_id: String,
+        url: String,
+    },
+    BrowserEvaluateScript {
+        tab_id: String,
+        script: String,
+    },
     WorkspaceSaveFile {
         relative_path: String,
         content: String,

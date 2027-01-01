@@ -1,0 +1,158 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adlo Plugin Panel</title>
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; color: #d8d8d8; font: 12px system-ui, sans-serif; }
+  #panel-frame { display: block; width: 100%; border: 0; background: transparent; min-height: 24px; }
+  #panel-host-status { padding: 8px; color: #b45309; }
+</style>
+</head>
+<body>
+<iframe id="panel-frame" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+<div id="panel-host-status" hidden></div>
+<script>
+(function () {
+  const context = __CONTEXT__;
+  const assetUrl = __ASSET_URL__;
+  const frame = document.getElementById('panel-frame');
+  const statusEl = document.getElementById('panel-host-status');
+  const KEY_MAX_BYTES = 256;
+  const PLUGIN_BUS_VERSION = 1;
+  const DEFAULT_HEIGHT = 240;
+  const MAX_HEIGHT = 900;
+  const POLICIES = {
+    'host.info': null,
+    'plugin.storage.get': 'plugin.storage',
+    'plugin.storage.set': 'plugin.storage',
+    'plugin.storage.delete': 'plugin.storage',
+    'browser.inject': 'browser.contentScript',
+    'translate.status': 'panel.ui',
+    'translate.install': 'panel.ui',
+    'translate.uninstall': 'panel.ui',
+  };
+  function success(id, data) { return { kind: 'response', id, ok: true, data: data }; }
+  function failure(id, code, message) { return { kind: 'response', id, ok: false, error: { code, message } }; }
+  function handleMessage(event) {
+    if (event.source !== frame.contentWindow) return;
+    if (event.origin !== 'null') return;
+    const payload = event.data;
+    if (!payload || typeof payload !== 'object') return;
+    if (payload.kind === 'adl-panel-resize') {
+      const next = Number(payload.height);
+      if (Number.isFinite(next) && next > 0) {
+        frame.style.height = Math.min(Math.ceil(next), MAX_HEIGHT) + 'px';
+      }
+      return;
+    }
+    if (payload.kind !== 'request' || typeof payload.id !== 'string' || !payload.id
+        || typeof payload.method !== 'string' || !payload.method) {
+      return;
+    }
+    void handleRequest(payload).then(function (response) {
+      if (!response) return;
+      try { frame.contentWindow.postMessage(response, '*'); } catch (_) {}
+    });
+  }
+  async function postJson(path, body) {
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const text = await response.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (_) { data = null; }
+    if (!response.ok) {
+      const message = data && data.message ? data.message : ('HTTP ' + response.status);
+      const error = new Error(message);
+      error.code = data && data.code ? data.code : 'PLUGIN_HOST_ERROR';
+      throw error;
+    }
+    return data;
+  }
+  function readKey(params) {
+    if (!params || typeof params !== 'object') return null;
+    const key = params.key;
+    if (typeof key !== 'string' || key.trim().length === 0) return null;
+    if (new TextEncoder().encode(key).length > KEY_MAX_BYTES) return null;
+    for (const char of key) {
+      const code = char.codePointAt(0) || 0;
+      if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) return null;
+    }
+    return key;
+  }
+  async function handleRequest(payload) {
+    const id = payload.id;
+    const method = payload.method;
+    if (!Object.prototype.hasOwnProperty.call(POLICIES, method)) {
+      return failure(id, 'PLUGIN_METHOD_UNKNOWN', 'unknown plugin bus method ' + method);
+    }
+    const required = POLICIES[method];
+    if (required !== null && !context.grants.includes(required)) {
+      return failure(id, 'PLUGIN_CAPABILITY_DENIED',
+        'plugin ' + context.pluginId + ' has not been granted capability ' + required);
+    }
+    if (method.indexOf('translate.') === 0) {
+      return failure(id, 'PLUGIN_CAPABILITY_DENIED', 'translation runtime is not available in this build');
+    }
+    if (context.status !== 'enabled') {
+      return failure(id, 'PLUGIN_CAPABILITY_DENIED', 'plugin ' + context.pluginId + ' is not enabled');
+    }
+    try {
+      switch (method) {
+        case 'host.info':
+          return success(id, {
+            busVersion: PLUGIN_BUS_VERSION,
+            pluginId: context.pluginId,
+            version: context.version,
+            grants: context.grants,
+            platform: navigator.platform || '',
+            language: context.language,
+            theme: context.theme,
+          });
+        case 'plugin.storage.get': {
+          const key = readKey(payload.params);
+          if (key === null) return failure(id, 'PLUGIN_BAD_PARAMS', 'storage key must be a non-empty string of at most 256 bytes');
+          const value = await postJson('/api/v1/plugin/storage/get', { id: context.pluginId, key: key });
+          return success(id, { value: value === undefined ? null : value });
+        }
+        case 'plugin.storage.set': {
+          const key = readKey(payload.params);
+          const value = payload.params && payload.params.value;
+          if (key === null || typeof value !== 'string') {
+            return failure(id, 'PLUGIN_BAD_PARAMS', 'writing requires a non-empty key and a string value');
+          }
+          await postJson('/api/v1/plugin/storage/set', { id: context.pluginId, key: key, value: value });
+          return success(id, {});
+        }
+        case 'plugin.storage.delete': {
+          const key = readKey(payload.params);
+          if (key === null) return failure(id, 'PLUGIN_BAD_PARAMS', 'storage key must be a non-empty string of at most 256 bytes');
+          const deleted = await postJson('/api/v1/plugin/storage/delete', { id: context.pluginId, key: key });
+          return success(id, { deleted: !!deleted });
+        }
+        case 'browser.inject': {
+          const result = await postJson('/api/v1/plugin/inject', { id: context.pluginId });
+          return success(id, result || { dispatched: false, skipped: 'NOT_SUPPORTED', url: '' });
+        }
+        default:
+          return failure(id, 'PLUGIN_METHOD_UNKNOWN', 'unknown plugin bus method ' + method);
+      }
+    } catch (error) {
+      return failure(id, (error && error.code) || 'PLUGIN_HOST_ERROR',
+        error instanceof Error ? error.message : 'host call failed');
+    }
+  }
+  window.addEventListener('message', handleMessage);
+  frame.addEventListener('error', function () {
+    statusEl.hidden = false;
+    statusEl.textContent = 'Plugin panel failed to load';
+  });
+  frame.src = assetUrl;
+})();
+</script>
+</body>
+</html>

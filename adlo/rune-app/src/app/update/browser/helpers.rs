@@ -247,9 +247,33 @@ pub(crate) fn browser_open_url(
     center: bool,
     tab_id: Option<String>,
 ) -> Vec<Effect> {
+    browser_open_url_with_auth(state, url, center, tab_id, true)
+}
+
+pub(crate) fn browser_open_url_with_auth(
+    state: &mut AppState,
+    url: &str,
+    center: bool,
+    tab_id: Option<String>,
+    resolve_local_auth: bool,
+) -> Vec<Effect> {
     let url = url.trim().to_string();
     if url.is_empty() {
         return Vec::new();
+    }
+    if resolve_local_auth
+        && state.base_url.is_some()
+        && landing::classify_local_auth_url(&url) == Some(landing::LocalAuthOpener::Dsh)
+    {
+        return vec![Effect::DshResolveAuthUrl {
+            url,
+            mode: if center {
+                BrowserOpenMode::Center
+            } else {
+                BrowserOpenMode::Current
+            },
+            tab_id,
+        }];
     }
     if center {
         return center_open_browser_url(state, Some(url));
@@ -257,9 +281,6 @@ pub(crate) fn browser_open_url(
     if state.base_url.is_none() {
         return set_offline(state);
     }
-    // DSH loopback auth URL resolution is not available yet; the original
-    // URL is opened truthfully instead of fabricating a tokenized entry URL.
-    let _ = landing::classify_local_auth_url(&url);
     if let Some(target) = resolve_tab_for_action(state, tab_id.as_deref()) {
         if state.browser.connected {
             state.browser.error = None;

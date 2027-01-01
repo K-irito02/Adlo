@@ -126,6 +126,15 @@ pub(crate) fn open_url_effects(
     raw: &str,
     mode: BrowserOpenMode,
 ) -> Vec<Effect> {
+    open_url_effects_inner(state, raw, mode, true)
+}
+
+pub(crate) fn open_url_effects_inner(
+    state: &mut AppState,
+    raw: &str,
+    mode: BrowserOpenMode,
+    resolve_local_auth: bool,
+) -> Vec<Effect> {
     let url = resolve_address_query(raw, Some(&state.browser.current_engine()));
     if url.is_empty() {
         return Vec::new();
@@ -133,6 +142,15 @@ pub(crate) fn open_url_effects(
     if state.base_url.is_none() {
         state.browser.error = Some(i18n::t(state.language, "browser.offline").to_string());
         return Vec::new();
+    }
+    if resolve_local_auth
+        && landing::classify_local_auth_url(&url) == Some(landing::LocalAuthOpener::Dsh)
+    {
+        return vec![Effect::DshResolveAuthUrl {
+            url,
+            mode,
+            tab_id: None,
+        }];
     }
     match mode {
         BrowserOpenMode::Current => {

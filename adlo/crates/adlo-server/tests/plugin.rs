@@ -805,3 +805,150 @@ async fn builtin_restore_reports_missing_host_source_truthfully() {
     assert_eq!(status, 404, "{body}");
     assert_eq!(body["code"], "not_found");
 }
+
+#[tokio::test]
+async fn panel_host_content_scripts_and_inject_routes_are_real() {
+    let temp = TempDir::new().unwrap();
+    let data = temp.path().join("data");
+    let server = spawn_server(&data);
+    let client = Client::new();
+    let base = server.base.clone();
+    let capabilities = r#"{ "id": "panel.ui" }, { "id": "plugin.storage" }, { "id": "browser.contentScript", "matches": ["https://example.com/*"], "js": "content.js" }"#;
+    let source = write_plugin(
+        temp.path(),
+        "demo",
+        "dev.example.demo",
+        "1.0.0",
+        capabilities,
+        "",
+        &[("content.js", b"document.body.dataset.adlo = '1';")],
+    );
+    let (status, body) = post_json(
+        &client,
+        &format!("{base}/api/v1/plugin/import"),
+        json!({ "sourcePath": source.to_string_lossy() }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["id"], "dev.example.demo");
+    let (status, body) = post_json(
+        &client,
+        &format!("{base}/api/v1/plugin/status"),
+        json!({ "id": "dev.example.demo", "status": "enabled" }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+
+    let (status, body) = get_json(
+        &client,
+        &format!("{base}/api/v1/plugin/panel-host?id=dev.example.demo"),
+    )
+    .await;
+    assert_eq!(status, 400, "ungranted panel must be rejected: {body}");
+    let (status, body) = get_json(
+        &client,
+        &format!(
+            "{base}/api/v1/plugin/content-scripts?url=https%3A%2F%2Fexample.com%2Fpage&pluginId=dev.example.demo"
+        ),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["scripts"].as_array().unwrap().len(), 0);
+    assert_eq!(body["skipped"][0]["reason"], "NOT_GRANTED");
+
+    let (status, body) = post_json(
+        &client,
+        &format!("{base}/api/v1/plugin/grants"),
+        json!({
+            "id": "dev.example.demo",
+            "grants": ["panel.ui", "plugin.storage", "browser.contentScript"]
+        }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+
+    let raw = get_raw(
+        &client,
+        &format!("{base}/api/v1/plugin/panel-host?id=dev.example.demo"),
+    )
+    .await;
+    assert_eq!(raw.status, 200);
+    assert_eq!(
+        header(&raw, "content-type").as_deref(),
+        Some("text/html; charset=utf-8")
+    );
+    assert!(
+        header(&raw, "content-security-policy")
+            .unwrap_or_default()
+            .contains("frame-src 'self'")
+    );
+    let html = String::from_utf8(raw.body).unwrap();
+    assert!(html.contains("sandbox=\"allow-scripts\""));
+    assert!(
+        html.contains("/api/v1/plugin-asset?id=dev.example.demo&amp;path=")
+            || html.contains("/api/v1/plugin-asset?id=dev.example.demo&path=")
+            || html.contains("/api/v1/plugin-asset?id=dev.example.demo\\u0026path=")
+            || html.contains("/api/v1/plugin-asset?id=dev.example.demo")
+    );
+    assert!(html.contains("\"pluginId\":\"dev.example.demo\""));
+    assert!(html.contains("plugin.storage.get"));
+    assert!(html.contains("PLUGIN_METHOD_UNKNOWN"));
+
+    let (status, body) = get_json(
+        &client,
+        &format!("{base}/api/v1/plugin/content-scripts?url=https%3A%2F%2Fexample.com%2Fpage"),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let scripts = body["scripts"].as_array().unwrap();
+    assert_eq!(scripts.len(), 1, "{body}");
+    assert_eq!(scripts[0]["pluginId"], "dev.example.demo");
+    let js = scripts[0]["js"].as_str().unwrap();
+    assert!(js.contains("document.body.dataset.adlo = '1'"), "{js}");
+    assert!(js.contains("__adloPluginInjected"), "{js}");
+
+    let (status, body) = get_json(
+        &client,
+        &format!(
+            "{base}/api/v1/plugin/content-scripts?url=https%3A%2F%2Fother.test%2F&pluginId=dev.example.demo"
+        ),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["scripts"].as_array().unwrap().len(), 0);
+    assert_eq!(body["skipped"][0]["reason"], "ORIGIN_MISMATCH");
+
+    let (status, body) = post_json(
+        &client,
+        &format!("{base}/api/v1/plugin/inject"),
+        json!({ "id": "dev.example.demo" }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["dispatched"], false);
+    assert_eq!(body["skipped"], "NO_ACTIVE_TAB");
+
+    let (status, body) = post_json(
+        &client,
+        &format!("{base}/api/v1/plugin/grants"),
+        json!({ "id": "dev.example.demo", "grants": ["plugin.storage"] }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = get_json(
+        &client,
+        &format!("{base}/api/v1/plugin/panel-host?id=dev.example.demo"),
+    )
+    .await;
+    assert_eq!(status, 400, "revoked grant blocks panel host: {body}");
+    let (status, body) = get_json(
+        &client,
+        &format!(
+            "{base}/api/v1/plugin/content-scripts?url=https%3A%2F%2Fexample.com%2Fpage&pluginId=dev.example.demo"
+        ),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["scripts"].as_array().unwrap().len(), 0);
+    assert_eq!(body["skipped"][0]["reason"], "NOT_GRANTED");
+}

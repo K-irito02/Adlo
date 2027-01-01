@@ -834,6 +834,62 @@ fn r5d_navigator_search_orders_sources_and_filters_scopes() {
 }
 
 #[test]
+fn r5f_dsh_auth_url_resolves_through_dsh_open_before_navigation() {
+    let mut state = library_state(
+        vec![tab_fixture("browser-1", "https://one.test/", "One")],
+        Some("browser-1"),
+        BrowserBookmarksSnapshot::default(),
+        empty_history(),
+        engine_snapshot("google"),
+    );
+    let effects = update(
+        &mut state,
+        Action::BrowserOpenUrl {
+            url: "http://127.0.0.1:3080/".into(),
+            mode: crate::features::browser::BrowserOpenMode::Current,
+        },
+    );
+    assert!(
+        matches!(
+            effects.as_slice(),
+            [Effect::DshResolveAuthUrl { url, mode: crate::features::browser::BrowserOpenMode::Current, .. }] if url == "http://127.0.0.1:3080/"
+        ),
+        "DSH loopback URLs resolve through /dsh/open first: {effects:?}"
+    );
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::BrowserNavigate { .. }))
+    );
+
+    let effects = update(
+        &mut state,
+        Action::BrowserAuthUrlResolved(
+            "http://127.0.0.1:3080/?token=abc".into(),
+            crate::features::browser::BrowserOpenMode::Current,
+            Some("browser-1".into()),
+        ),
+    );
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserNavigate { tab_id, url }]
+            if tab_id == "browser-1" && url == "http://127.0.0.1:3080/?token=abc"
+    ));
+
+    let _ = update(
+        &mut state,
+        Action::BrowserAuthUrlFailed("DSH port 3080 is occupied".into()),
+    );
+    assert!(
+        state
+            .browser
+            .error
+            .as_deref()
+            .is_some_and(|message| message.contains("occupied"))
+    );
+}
+
+#[test]
 fn r5d_open_url_center_and_bulk_close_actions() {
     let mut state = library_state(
         vec![

@@ -763,6 +763,9 @@ pub enum Action {
     BrowserBookmarksExported(String, usize),
     BrowserBookmarksTransferFailed(String),
     BrowserBookmarksTransferDismiss,
+    BrowserAuthUrlResolved(String, BrowserOpenMode, Option<String>),
+    BrowserAuthUrlFailed(String),
+    BrowserScriptsLoaded(String, String, Vec<PluginContentScript>),
     BrowserFolderCreate {
         name: String,
         parent_id: Option<String>,
@@ -1027,6 +1030,7 @@ pub enum Action {
         id: String,
         status: PluginStatus,
     },
+    PluginOpenPanel(String),
     PluginStatusChanged(PluginSummary),
     PluginSetGrants {
         id: String,

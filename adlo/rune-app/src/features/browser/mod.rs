@@ -13,7 +13,7 @@ pub mod restore;
 pub mod view;
 
 pub use restore::SavedBrowserTab;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use adlo_protocol::{
     BROWSER_HISTORY_MAX_ENTRIES, BROWSER_HISTORY_RETENTION_DAYS, BrowserBackgroundMode,
@@ -368,6 +368,8 @@ pub struct BrowserUiState {
     pub saved_tabs: Vec<SavedBrowserTab>,
     pub restore_queue: VecDeque<SavedBrowserTab>,
     pub restore_active: Option<SavedBrowserTab>,
+    /// Per-tab URL marks for already requested content-script injection.
+    pub content_script_marks: BTreeSet<String>,
 }
 
 /// Free helper used by the reducer and tests: display title for rows.

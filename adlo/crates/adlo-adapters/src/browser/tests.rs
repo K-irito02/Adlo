@@ -1276,6 +1276,34 @@ fn runtime_bridges_page_clipboard_wire_and_emits_copied_text() {
         }),
         Err(error) if error.kind == BrowserErrorKind::NotFound
     ));
+
+    runtime
+        .evaluate_script(&adlo_protocol::BrowserScriptInput {
+            tab_id: "browser-1".into(),
+            script: "document.body.dataset.adlo = '1';".into(),
+        })
+        .unwrap();
+    wait_until(|| {
+        engine.received.lock().unwrap().iter().any(|value| {
+            value["type"] == "cdp_call"
+                && value["method"] == "Runtime.evaluate"
+                && value["params"]["expression"] == "document.body.dataset.adlo = '1';"
+        })
+    });
+    assert!(matches!(
+        runtime.evaluate_script(&adlo_protocol::BrowserScriptInput {
+            tab_id: "missing".into(),
+            script: "1".into(),
+        }),
+        Err(error) if error.kind == BrowserErrorKind::NotFound
+    ));
+    assert!(matches!(
+        runtime.evaluate_script(&adlo_protocol::BrowserScriptInput {
+            tab_id: "browser-1".into(),
+            script: "   ".into(),
+        }),
+        Err(error) if error.kind == BrowserErrorKind::InvalidRequest
+    ));
 }
 
 #[test]

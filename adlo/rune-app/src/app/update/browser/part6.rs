@@ -360,6 +360,36 @@ pub(super) fn reduce_part6(
             })(),
             None,
         ),
+        Action::BrowserAuthUrlResolved(url, mode, _tab_id) => (
+            (|| -> Vec<Effect> { open_url_effects_inner(state, &url, mode, false) })(),
+            None,
+        ),
+        Action::BrowserScriptsLoaded(tab_id, url, scripts) => (
+            (|| -> Vec<Effect> {
+                let Some(tab) = state.browser.tab(&tab_id) else {
+                    return Vec::new();
+                };
+                if tab.url != url {
+                    return Vec::new();
+                }
+                scripts
+                    .into_iter()
+                    .map(|script| Effect::BrowserEvaluateScript {
+                        tab_id: tab_id.clone(),
+                        script: script.js,
+                    })
+                    .collect()
+            })(),
+            None,
+        ),
+        Action::BrowserAuthUrlFailed(message) => (
+            (|| -> Vec<Effect> {
+                state.browser.error = Some(message.clone());
+                toast(state, ToastKind::Warning, message);
+                Vec::new()
+            })(),
+            None,
+        ),
         Action::BrowserClipboardInput(input) => (
             (|| -> Vec<Effect> {
                 if !page_input_allowed(state, &input.tab_id) {

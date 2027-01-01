@@ -76,6 +76,7 @@ impl Default for BrowserUiState {
             saved_tabs: Vec::new(),
             restore_queue: VecDeque::new(),
             restore_active: None,
+            content_script_marks: BTreeSet::new(),
         }
     }
 }

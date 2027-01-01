@@ -170,6 +170,7 @@ fn failure_action(effect: &Effect, message: String) -> Action {
         Effect::BrowserBookmarksImportFile { .. } | Effect::BrowserBookmarksExportFile { .. } => {
             Action::BrowserBookmarksTransferFailed(message)
         }
+        Effect::DshResolveAuthUrl { .. } => Action::BrowserAuthUrlFailed(message),
         Effect::BrowserDownloadClearHistory | Effect::BrowserDownloadOpenFolder => {
             Action::BrowserDownloadActionFailed { id: None, message }
         }
@@ -178,7 +179,9 @@ fn failure_action(effect: &Effect, message: String) -> Action {
         | Effect::BrowserKeyInput(_)
         | Effect::BrowserImeInput(_)
         | Effect::BrowserFocusInput(_)
-        | Effect::BrowserClipboardInput(_) => Action::BrowserActionFailed(message),
+        | Effect::BrowserClipboardInput(_)
+        | Effect::BrowserFetchContentScripts { .. }
+        | Effect::BrowserEvaluateScript { .. } => Action::BrowserActionFailed(message),
         Effect::TerminalCreate { .. } => Action::TerminalCreateFailed(message),
         Effect::TerminalInput { .. } => Action::TerminalInputFailed(message),
         Effect::TerminalKey(request) => Action::TerminalKeyFailed {

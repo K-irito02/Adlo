@@ -142,7 +142,9 @@ fn r7a_plugins_panel_opens_via_select_tool_and_renders_grouped_list() {
         "plugin-capabilities",
         "plugin-grant-panel.ui",
         "plugin-grant-plugin.storage",
-        "plugin-sandbox-unavailable",
+        "plugin-sandbox-ready",
+        "plugin-sandbox-entry",
+        "plugin-panel-open",
         "plugin-storage-clear",
         "plugin-uninstall",
     ] {
@@ -638,4 +640,48 @@ fn r7a_plugins_icon_asset_loads_and_falls_back_truthfully() {
     assert!(state.plugins.icon_failed.contains(&demo.id));
     let rt = runtime(state, 1280.0, 800.0);
     assert!(rt.find("plugin-icon-fallback").is_some());
+}
+
+#[test]
+fn r7c_plugin_panel_open_creates_real_center_browser_tab_when_eligible() {
+    let demo = plugin(
+        "dev.example.demo",
+        "Demo",
+        PluginStatus::Enabled,
+        &["panel.ui", "browser.contentScript"],
+        &["panel.ui", "browser.contentScript"],
+    );
+    let mut state = loaded_state(vec![demo.clone()], Vec::new());
+    let effects = update(&mut state, Action::PluginOpenPanel(demo.id.clone()));
+    assert!(
+        state
+            .shell
+            .center_tabs
+            .iter()
+            .any(|tab| tab.kind == crate::app::state::CenterTabKind::Browser),
+        "open panel creates a real center browser tab"
+    );
+    assert!(matches!(
+        effects.iter().find(|effect| matches!(effect, Effect::BrowserCreateTab { .. })),
+        Some(Effect::BrowserCreateTab { request, .. })
+            if request.url.as_deref().is_some_and(|url| url.contains("/api/v1/plugin/panel-host?id=dev.example.demo"))
+    ));
+
+    let ungranted = plugin(
+        "dev.example.ungranted",
+        "Ungranted",
+        PluginStatus::Enabled,
+        &["panel.ui"],
+        &[],
+    );
+    let mut denied = loaded_state(vec![ungranted.clone()], Vec::new());
+    let effects = update(&mut denied, Action::PluginOpenPanel(ungranted.id.clone()));
+    assert!(effects.is_empty(), "missing panel.ui grant blocks opening");
+    assert!(
+        !denied
+            .shell
+            .center_tabs
+            .iter()
+            .any(|tab| tab.kind == crate::app::state::CenterTabKind::Browser)
+    );
 }

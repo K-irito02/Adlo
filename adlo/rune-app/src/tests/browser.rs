@@ -1005,6 +1005,69 @@ fn r5d_bookmark_import_export_actions_merge_snapshot_and_report_summary() {
 }
 
 #[test]
+fn r5f_content_scripts_fetch_once_per_loaded_url_and_evaluate_scripts() {
+    use adlo_protocol::PluginContentScript;
+    let mut state = browser_frame_state(
+        Some("http://127.0.0.1:9"),
+        vec![tab_fixture("browser-1", "https://page.test/", "Page")],
+        "browser-1",
+    );
+    let mut loading = tab_fixture("browser-1", "https://page.test/", "Page");
+    loading.loading = true;
+    let effects = update(&mut state, Action::BrowserTabUpdated(loading));
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::BrowserFetchContentScripts { .. })),
+        "loading tabs do not fetch content scripts yet"
+    );
+    let loaded = tab_fixture("browser-1", "https://page.test/", "Page");
+    let effects = update(&mut state, Action::BrowserTabUpdated(loaded.clone()));
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserFetchContentScripts { tab_id, url }]
+            if tab_id == "browser-1" && url == "https://page.test/"
+    ));
+    let effects = update(&mut state, Action::BrowserTabUpdated(loaded));
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::BrowserFetchContentScripts { .. })),
+        "the same loaded URL is fetched once"
+    );
+    let script = PluginContentScript {
+        plugin_id: "dev.example.demo".into(),
+        js: "document.body.dataset.adlo = '1';".into(),
+        matches: vec!["https://page.test/*".into()],
+    };
+    let effects = update(
+        &mut state,
+        Action::BrowserScriptsLoaded(
+            "browser-1".into(),
+            "https://page.test/".into(),
+            vec![script.clone()],
+        ),
+    );
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserEvaluateScript { tab_id, script: js }]
+            if tab_id == "browser-1" && js == "document.body.dataset.adlo = '1';"
+    ));
+    let effects = update(
+        &mut state,
+        Action::BrowserScriptsLoaded(
+            "browser-1".into(),
+            "https://other.test/".into(),
+            vec![script],
+        ),
+    );
+    assert!(
+        effects.is_empty(),
+        "stale content-script responses for a previous URL are ignored"
+    );
+}
+
+#[test]
 fn r5f_browser_tabs_persist_and_restore_against_the_real_engine() {
     use crate::app::state::{BootstrapData, CenterTab, CenterTabKind, ShellSnapshot, ToolId};
     use crate::features::browser::SavedBrowserTab;

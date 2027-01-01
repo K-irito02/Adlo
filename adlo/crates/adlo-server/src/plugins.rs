@@ -10,13 +10,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use adlo_adapters::logging::{LogLevel, LogSink};
 use adlo_plugin::{
-    BUILTIN_PLUGINS, CapabilityId, InstalledPlugin, PluginError, PluginRegistry, PluginStatus,
-    is_builtin_id, read_plugin_asset,
+    BUILTIN_PLUGINS, CapabilityId, ContentScriptDecision, HostEnv, InstalledPlugin, PluginError,
+    PluginRegistry, PluginStatus, is_builtin_id, read_plugin_asset, wrap_for_eval,
 };
 use adlo_protocol::{
-    ErrorCode, EventEnvelope, PluginAssetQuery, PluginBuiltin, PluginGrantsRequest,
-    PluginIdRequest, PluginImportRequest, PluginStatus as WirePluginStatus, PluginStatusRequest,
-    PluginStorageKeyRequest, PluginStorageSetRequest, PluginSummary,
+    BrowserScriptInput, ErrorCode, EventEnvelope, PluginAssetQuery, PluginBuiltin,
+    PluginContentScript, PluginContentScriptSkip, PluginContentScriptsQuery,
+    PluginContentScriptsResponse, PluginGrantsRequest, PluginIdRequest, PluginImportRequest,
+    PluginInjectRequest, PluginInjectResponse, PluginPanelHostQuery,
+    PluginStatus as WirePluginStatus, PluginStatusRequest, PluginStorageKeyRequest,
+    PluginStorageSetRequest, PluginSummary,
 };
 use axum::Json;
 use axum::Router;
@@ -358,6 +361,217 @@ pub(super) async fn asset(
         .into_response())
 }
 
+const PANEL_HOST_HTML: &str = include_str!("panel_host.html");
+
+fn query_escape(raw: &str) -> String {
+    let mut out = String::new();
+    for byte in raw.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(*byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+fn host_env(state: &ServerState) -> (String, String) {
+    let preferences = state
+        .preferences
+        .lock()
+        .map(|guard| guard.clone())
+        .unwrap_or_default();
+    (
+        preferences.language.as_str().to_string(),
+        preferences.theme_mode.as_str().to_string(),
+    )
+}
+
+/// `GET /api/v1/plugin/panel-host?id=<plugin>`: same-origin host page that
+/// sandboxes the plugin panel asset in an iframe and bridges its postMessage bus
+/// to the local storage/plugin routes.
+pub(super) async fn panel_host(
+    State(state): State<ServerState>,
+    Query(query): Query<PluginPanelHostQuery>,
+) -> Result<Response, ServerError> {
+    let registry = registry(&state)?;
+    let plugin = registry.get(&query.id).map_err(plugin_error)?;
+    let Some(entry) = plugin.panel_entry.clone() else {
+        return Err(ServerError::new(
+            ErrorCode::NotFound,
+            format!("plugin {} has no panel entry", query.id),
+        ));
+    };
+    if plugin.status != PluginStatus::Enabled || !plugin.grants.contains(&CapabilityId::PanelUi) {
+        return Err(ServerError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "plugin {} panel requires enabled status and panel.ui grant",
+                query.id
+            ),
+        ));
+    }
+    let (language, theme) = host_env(&state);
+    let grants: Vec<&str> = plugin.grants.iter().map(|grant| grant.as_str()).collect();
+    let context = json!({
+        "pluginId": plugin.id.as_str(),
+        "version": plugin.version.to_string(),
+        "grants": grants,
+        "status": "enabled",
+        "language": language,
+        "theme": theme,
+    });
+    let asset_url = format!(
+        "/api/v1/plugin-asset?id={}&path={}",
+        query_escape(plugin.id.as_str()),
+        query_escape(&entry)
+    );
+    let html = PANEL_HOST_HTML
+        .replace("__CONTEXT__", &context.to_string())
+        .replace(
+            "__ASSET_URL__",
+            &serde_json::to_string(&asset_url).unwrap_or_else(|_| "\"\"".to_string()),
+        );
+    Ok((
+        [
+            (
+                header::CONTENT_TYPE,
+                "text/html; charset=utf-8".to_string(),
+            ),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'self'; frame-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'"
+                    .to_string(),
+            ),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+        ],
+        html,
+    )
+        .into_response())
+}
+
+/// `GET /api/v1/plugin/content-scripts?url=<page>`: wrapped scripts that match
+/// `url` plus truthful skip reasons for plugins that declare content scripts.
+pub(super) async fn content_scripts(
+    State(state): State<ServerState>,
+    Query(query): Query<PluginContentScriptsQuery>,
+) -> Result<Json<PluginContentScriptsResponse>, ServerError> {
+    let registry = registry(&state)?;
+    let plugins = registry.list().map_err(plugin_error)?;
+    let (language, theme) = host_env(&state);
+    let env = HostEnv {
+        language: &language,
+        theme: &theme,
+    };
+    let mut response = PluginContentScriptsResponse {
+        url: query.url.clone(),
+        ..PluginContentScriptsResponse::default()
+    };
+    for plugin in plugins {
+        let id = plugin.id.as_str().to_string();
+        if let Some(filter) = query.plugin_id.as_deref()
+            && filter != id
+        {
+            continue;
+        }
+        if query.plugin_id.is_none() && !plugin.capabilities.contains(&CapabilityId::ContentScript)
+        {
+            continue;
+        }
+        match registry.content_scripts_for(&id, &query.url) {
+            Ok(ContentScriptDecision::Inject(scripts)) => {
+                let config = registry.config_of(&id).ok().flatten();
+                for script in scripts {
+                    let wrapped = wrap_for_eval(&script, config.as_deref(), env);
+                    response.scripts.push(PluginContentScript {
+                        plugin_id: id.clone(),
+                        js: wrapped,
+                        matches: script.matches,
+                    });
+                }
+            }
+            Ok(ContentScriptDecision::Skipped(reason)) => {
+                response.skipped.push(PluginContentScriptSkip {
+                    plugin_id: id,
+                    reason: reason.as_str().to_string(),
+                });
+            }
+            Err(_) => response.skipped.push(PluginContentScriptSkip {
+                plugin_id: id,
+                reason: "PLUGIN_UNAVAILABLE".to_string(),
+            }),
+        }
+    }
+    Ok(Json(response))
+}
+
+/// `POST /api/v1/plugin/inject`: evaluate the plugin's matching content scripts
+/// in the active browser tab (real CEF evaluation through the browser runtime).
+pub(super) async fn inject(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Result<Json<PluginInjectResponse>, ServerError> {
+    let request: PluginInjectRequest = parse_body(body)?;
+    let registry = registry(&state)?;
+    registry.get(&request.id).map_err(plugin_error)?;
+    let browser_state = state.browser.state();
+    let tab = browser_state
+        .active_tab_id
+        .as_deref()
+        .and_then(|id| browser_state.tabs.iter().find(|tab| tab.id == id))
+        .or_else(|| {
+            browser_state
+                .tabs
+                .iter()
+                .find(|tab| tab.url.starts_with("http://") || tab.url.starts_with("https://"))
+        });
+    let Some(tab) = tab else {
+        return Ok(Json(PluginInjectResponse {
+            dispatched: false,
+            skipped: Some("NO_ACTIVE_TAB".to_string()),
+            url: String::new(),
+        }));
+    };
+    let url = tab.url.clone();
+    let tab_id = tab.id.clone();
+    match registry
+        .content_scripts_for(&request.id, &url)
+        .map_err(plugin_error)?
+    {
+        ContentScriptDecision::Skipped(reason) => Ok(Json(PluginInjectResponse {
+            dispatched: false,
+            skipped: Some(reason.as_str().to_string()),
+            url,
+        })),
+        ContentScriptDecision::Inject(scripts) => {
+            let (language, theme) = host_env(&state);
+            let env = HostEnv {
+                language: &language,
+                theme: &theme,
+            };
+            let config = registry.config_of(&request.id).ok().flatten();
+            let mut dispatched = false;
+            for script in scripts {
+                let wrapped = wrap_for_eval(&script, config.as_deref(), env);
+                let ok = state
+                    .browser
+                    .evaluate_script(&BrowserScriptInput {
+                        tab_id: tab_id.clone(),
+                        script: wrapped,
+                    })
+                    .map_err(|error| ServerError::new(ErrorCode::Internal, error.message))?;
+                dispatched |= ok;
+            }
+            Ok(Json(PluginInjectResponse {
+                dispatched,
+                skipped: None,
+                url,
+            }))
+        }
+    }
+}
+
 /// Plugin routes merged into the main app router.
 pub(super) fn router() -> Router<ServerState> {
     Router::new()
@@ -373,4 +587,7 @@ pub(super) fn router() -> Router<ServerState> {
         .route("/api/v1/plugin/builtin", get(builtin))
         .route("/api/v1/plugin/restore", post(restore))
         .route("/api/v1/plugin-asset", get(asset))
+        .route("/api/v1/plugin/panel-host", get(panel_host))
+        .route("/api/v1/plugin/content-scripts", get(content_scripts))
+        .route("/api/v1/plugin/inject", post(inject))
 }

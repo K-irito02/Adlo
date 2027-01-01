@@ -21,7 +21,7 @@ fn offline_message(state: &AppState) -> String {
     i18n::t(state.language, "plugins.offline").to_string()
 }
 
-fn reject_offline(state: &mut AppState) -> Vec<Effect> {
+pub(super) fn reject_offline(state: &mut AppState) -> Vec<Effect> {
     let message = offline_message(state);
     state.plugins.action_error = Some(message.clone());
     toast(state, ToastKind::Error, message);

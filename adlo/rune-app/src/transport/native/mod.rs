@@ -8,29 +8,31 @@ use adlo_protocol::{
     BrowserFrameQuery, BrowserHistoryDeleteRequest, BrowserHistoryRecordRequest,
     BrowserHistoryResponse, BrowserNavigateRequest, BrowserPortDetails, BrowserPortDetailsQuery,
     BrowserPortScanQuery, BrowserPortScanResponse, BrowserRemoveBookmarkRequest,
-    BrowserRemoveBookmarkUrlRequest, BrowserResizeRequest, BrowserSearchEngineDeleteRequest,
-    BrowserSearchEngineSaveRequest, BrowserSearchEngineSelectRequest, BrowserSearchEnginesSnapshot,
-    BrowserState, BrowserTab, BrowserTabRequest, BrowserToggleBookmarkRequest,
-    BrowserUpdateBookmarkRequest, BrowserUpdateFolderRequest, ClipboardIdRequest, ClipboardItem,
-    ClipboardListResponse, ClipboardUpdateRequest, DefaultBrowserStatus, DepRequest,
-    DownloadSourceConfig, DownloadSourceStatus, DshOpenRequest, DshOpenResponse, DshRestartRequest,
+    BrowserRemoveBookmarkUrlRequest, BrowserResizeRequest, BrowserScriptInput,
+    BrowserSearchEngineDeleteRequest, BrowserSearchEngineSaveRequest,
+    BrowserSearchEngineSelectRequest, BrowserSearchEnginesSnapshot, BrowserState, BrowserTab,
+    BrowserTabRequest, BrowserToggleBookmarkRequest, BrowserUpdateBookmarkRequest,
+    BrowserUpdateFolderRequest, ClipboardIdRequest, ClipboardItem, ClipboardListResponse,
+    ClipboardUpdateRequest, DefaultBrowserStatus, DepRequest, DownloadSourceConfig,
+    DownloadSourceStatus, DshOpenRequest, DshOpenResponse, DshOpenStatus, DshRestartRequest,
     DshRestartResponse, DshRunningResponse, EnvStatusResponse, EnvTask, GitSnapshot,
     HarnessInstallVersionRequest, HarnessSettingsSnapshot, HarnessSourceMode,
     HarnessVersionRequest, HarnessVersionSourceRequest, HarnessVersionTaskResponse, HealthResponse,
     OpencodeIsolatedSessionDbRequest, OpencodeIsolatedSessionDbState, PluginAssetQuery,
-    PluginBuiltin, PluginGrantsRequest, PluginIdRequest, PluginImportRequest, PluginStatusRequest,
-    PluginSummary, Preferences, RecheckRequest, SelectSourceRequest, SetCustomPathRequest,
-    SourceTestRequest, SourceTestResult, StorageStatus, SystemSnapshot, TerminalCreateRequest,
-    TerminalEventsQuery, TerminalEventsResponse, TerminalGraphicsResponse, TerminalInputRequest,
-    TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot,
-    TerminalSnapshotQuery, UiState, UpdateCheckRequest, UpdateCheckResult, WizardDoneAction,
-    WizardDoneRequest, WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest,
-    WorkspaceEntryRequest, WorkspaceFileDocument, WorkspaceFileNameSearchResponse,
-    WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
-    WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
-    WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
-    WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery,
-    WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
+    PluginBuiltin, PluginContentScriptsQuery, PluginContentScriptsResponse, PluginGrantsRequest,
+    PluginIdRequest, PluginImportRequest, PluginStatusRequest, PluginSummary, Preferences,
+    RecheckRequest, SelectSourceRequest, SetCustomPathRequest, SourceTestRequest, SourceTestResult,
+    StorageStatus, SystemSnapshot, TerminalCreateRequest, TerminalEventsQuery,
+    TerminalEventsResponse, TerminalGraphicsResponse, TerminalInputRequest, TerminalResizeRequest,
+    TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState,
+    UpdateCheckRequest, UpdateCheckResult, WizardDoneAction, WizardDoneRequest, WizardState,
+    WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
+    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceGitCommitRequest,
+    WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest, WorkspaceGitRequest,
+    WorkspaceIdRequest, WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem,
+    WorkspacePathPairRequest, WorkspacePathRequest, WorkspaceRemovedResponse,
+    WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
+    WorkspaceUpdateFileRequest, WslDetectionResult,
 };
 
 use futures::{SinkExt, StreamExt};
@@ -231,9 +233,65 @@ fn perform_local(effect: &Effect) -> Option<Vec<Action>> {
 }
 
 fn perform_native(base: &str, effect: &Effect) -> Result<Vec<Action>, String> {
+    if let Effect::BrowserFetchContentScripts { tab_id, url } = effect {
+        let query = PluginContentScriptsQuery {
+            url: url.clone(),
+            plugin_id: None,
+        };
+        let response: PluginContentScriptsResponse =
+            get_query(base, "/plugin/content-scripts", &query)?;
+        return Ok(vec![Action::BrowserScriptsLoaded(
+            tab_id.clone(),
+            url.clone(),
+            response.scripts,
+        )]);
+    }
+    if let Effect::BrowserEvaluateScript { tab_id, script } = effect {
+        let _: bool = send(
+            base,
+            Method::POST,
+            "/browser/script",
+            &BrowserScriptInput {
+                tab_id: tab_id.clone(),
+                script: script.clone(),
+            },
+        )?;
+        return Ok(Vec::new());
+    }
     if let Effect::BrowserClipboardInput(input) = effect {
         let _: bool = send(base, Method::POST, "/browser/clipboard", input)?;
         return Ok(Vec::new());
+    }
+    if let Effect::DshResolveAuthUrl { url, mode, tab_id } = effect {
+        let _ = url;
+        let response: DshOpenResponse = get(base, "/dsh/open")?;
+        match response.status {
+            DshOpenStatus::Opened => {
+                let Some(resolved) = response.url.filter(|value| !value.trim().is_empty()) else {
+                    return Err("DSH open returned no authenticated URL".into());
+                };
+                return Ok(vec![Action::BrowserAuthUrlResolved(
+                    resolved,
+                    *mode,
+                    tab_id.clone(),
+                )]);
+            }
+            DshOpenStatus::PortOccupied => {
+                let occupant = response.occupant;
+                let detail = occupant
+                    .map(|info| {
+                        let pids = info
+                            .processes
+                            .iter()
+                            .map(|process| process.pid.to_string())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        format!("DSH port {} is occupied by process(es) {pids}", info.port)
+                    })
+                    .unwrap_or_else(|| "DSH port is occupied".to_string());
+                return Err(detail);
+            }
+        }
     }
     if let Effect::BrowserBookmarksImportFile { path } = effect {
         let metadata = std::fs::metadata(path)
