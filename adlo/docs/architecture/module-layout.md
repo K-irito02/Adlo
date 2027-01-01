@@ -22,10 +22,12 @@ slot-1/
 | --- | --- | --- |
 | `adlo-protocol` | HTTP/WS 路径、DTO、事件、错误码、协议版本、可生成 schema | 业务逻辑、IO、依赖其它 adlo crate |
 | `adlo-domain` | 领域模型、不变量、纯用例；按域模块（workspace/editor/terminal/browser/settings/environment/...） | 直接 fs/net/process/sqlite、依赖 adapters/server/UI |
-| `adlo-adapters` | 实现 domain 端口：SQLite、fs、git、pty、cef、进程、系统能力、http 客户端 | 业务规则、HTTP 路由 |
+| `adlo-adapters` | 实现 domain 端口：SQLite、fs、git、pty、cef、进程、系统能力、http 客户端；含 terminal 输入编码、browser 运行时监督器、download_source、harness_version、update/default_browser/port_scan | 业务规则、HTTP 路由 |
+| `adlo-plugin` | 插件内核：manifest/id/能力校验、SQLite 注册表与生命周期、配额存储、内容脚本判定、资产安全/CSP（不依赖 server/UI/Tauri） | Tauri/WebView2、直接 HTTP 路由 |
+| `browser-engine` | 独立 CEF OSR 引擎进程（默认 feature 不依赖 CEF，`cef` feature 可选；`adlo-browser-engine` 二进制、socket wire 协议、帧/下载/扩展） | 依赖 `adlo-server`/`adlo-rune`；默认构建下载 CEF |
 | `adlo-server` | 薄进程：配置、依赖装配、路由、WS、认证、日志、生命周期 | 领域规则、直接 SQL（应经 adapters） |
 
-依赖方向：`server → adapters → domain`、`server → protocol`、`adapters → protocol`、`domain → protocol`（只在需要共享类型时；否则 domain 自持模型）、`protocol` 无内部依赖。
+依赖方向：`server → adapters → domain`、`server → protocol`、`server → adlo-plugin`、`adapters → protocol`、`domain → protocol`（只在需要共享类型时；否则 domain 自持模型）、`protocol` 无内部依赖；`browser-engine` 为独立进程，不依赖其它 `adlo` crate。
 
 **域模块约定（`adlo-domain/src/<domain>/`）**：
 
@@ -79,7 +81,8 @@ src/
 - 所有新标识符、包、二进制、环境变量与协议使用 `adlo` / `ADLO_` 前缀；新代码禁止出现 `adl` 前缀。
 - 公开接口写 Rust doc；模块与目录说明写在就近 `README.md` 或 `//!`。
 - 文案使用 i18n key；动态用户数据包装为不翻译文本；颜色、间距、字体只消费 `design` token，不写魔法值。
-- 测试：领域纯函数同模块 `#[cfg(test)]`；UI 无头场景测试放 `rune-app/tests/` 或 feature 模块内；适配器集成测试用临时目录或临时数据库。
+- 测试：领域纯函数同模块 `#[cfg(test)]`；Rune 集成测试放 `rune-app/src/tests/{support,terminal,...}`（`lib.rs` 只保留 `#[cfg(test)] mod tests;`），场景 fixture 留在 `app/scenes*`，测试专用 helper 放 `src/tests/support`；适配器集成测试用临时目录或临时数据库。
+- 脚本：`scripts/lib/scenes.mjs` + `scripts/scenes/*.mjs` 是 36 场景/82 golden 的唯一清单（`golden.mjs`/`scene-smoke.mjs` 派生，支持 `--jobs/--only/--domain/--list`）；`scripts/live.mjs` + `scripts/live/*.json` 是可复用真实服务 live 证据 runner（隔离 data/workspace、临时端口、截图/树/ui-state/sessions 与断言）；`check.mjs --fast` 仅 fmt+clippy+`adlo-rune --lib`，默认全量门禁不变。
 - 所有新 HTTP/WS 契约同时更新 `adlo-protocol`、服务端路由、客户端 transport 与契约测试。
 
 ## 5. 验证入口（新脚本建立后）
