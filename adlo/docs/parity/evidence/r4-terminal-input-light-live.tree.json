@@ -641,12 +641,12 @@
         36.0
       ],
       "opacity": 1.0,
-      "layerOpacity": 0.4,
+      "layerOpacity": 1.0,
       "scale": 1.0,
       "blur": 0.0,
       "backdropBlur": 0.0,
-      "radius": 0.0,
-      "focusable": false,
+      "radius": 2.0,
+      "focusable": true,
       "focused": false,
       "focusVisible": false,
       "inert": false,
@@ -654,8 +654,7 @@
       "fill": "#00000000",
       "key": "titlebar-notifications",
       "label": "通知",
-      "help": "通知",
-      "disabled": true,
+      "help": "应用通知",
       "baseline": 25.5
     },
     {
@@ -668,7 +667,7 @@
         16.0
       ],
       "opacity": 1.0,
-      "layerOpacity": 0.4,
+      "layerOpacity": 1.0,
       "scale": 1.0,
       "blur": 0.0,
       "backdropBlur": 0.0,
@@ -679,8 +678,75 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "color": "#a0a0a0ff",
-      "disabled": true
+      "color": "#767676ff"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/#3/titlebar-notifications/titlebar-notifications-count",
+      "role": "status",
+      "rect": [
+        1044.0,
+        1.5,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 7.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#2563ebff",
+      "key": "titlebar-notifications-count",
+      "label": "1",
+      "baseline": 11.88
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/#3/titlebar-notifications/titlebar-notifications-count/#0",
+      "role": "text",
+      "rect": [
+        1049.09,
+        2.88,
+        3.81,
+        11.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "1",
+      "color": "#ffffffff",
+      "textStyle": {
+        "size": 9.0,
+        "weight": 600.0,
+        "lineHeight": 11.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        3.81,
+        11.25
+      ],
+      "baseline": 11.88,
+      "inkBounds": [
+        1049.09,
+        2.88,
+        3.81,
+        11.25
+      ]
     },
     {
       "path": "rune-frame/shell-root/titlebar/#0/#3/#4",
@@ -1913,7 +1979,7 @@
       "rect": [
         48.0,
         761.25,
-        7.08,
+        16.81,
         4.0
       ],
       "opacity": 1.0,
@@ -1933,9 +1999,9 @@
       "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-cpu/#1/#1",
       "role": "group",
       "rect": [
-        55.08,
+        64.81,
         761.25,
-        80.92,
+        71.19,
         4.0
       ],
       "opacity": 1.0,
@@ -1972,7 +2038,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "text": "8%",
+      "text": "19%",
       "color": "#767676ff",
       "textStyle": {
         "size": 10.0,
@@ -1983,14 +2049,14 @@
         "family": "Inter"
       },
       "textSize": [
-        16.02,
+        20.09,
         12.5
       ],
       "baseline": 767.0,
       "inkBounds": [
-        155.99,
+        151.91,
         757.0,
-        16.01,
+        20.09,
         12.5
       ]
     },
@@ -2090,7 +2156,7 @@
       "rect": [
         48.0,
         777.75,
-        28.42,
+        33.2,
         4.0
       ],
       "opacity": 1.0,
@@ -2110,9 +2176,9 @@
       "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-memory/#1/#1",
       "role": "group",
       "rect": [
-        76.42,
+        81.2,
         777.75,
-        59.58,
+        54.8,
         4.0
       ],
       "opacity": 1.0,
@@ -2149,7 +2215,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "text": "32%",
+      "text": "38%",
       "color": "#767676ff",
       "textStyle": {
         "size": 10.0,
@@ -2160,14 +2226,14 @@
         "family": "Inter"
       },
       "textSize": [
-        22.09,
+        22.19,
         12.5
       ],
       "baseline": 783.5,
       "inkBounds": [
-        149.91,
+        149.82,
         773.5,
-        22.09,
+        22.18,
         12.5
       ]
     },
@@ -7279,18 +7345,48 @@
                     ]
                   },
                   {
+                    "actions": [
+                      "click",
+                      "focus"
+                    ],
                     "bounds": [
                       1026.0,
                       -0.5,
                       36.0,
                       36.0
                     ],
+                    "children": [
+                      {
+                        "bounds": [
+                          1044.0,
+                          1.5,
+                          14.0,
+                          14.0
+                        ],
+                        "children": [
+                          {
+                            "bounds": [
+                              1049.1,
+                              2.9,
+                              3.8,
+                              11.3
+                            ],
+                            "name": "1",
+                            "role": "label"
+                          }
+                        ],
+                        "key": "titlebar-notifications-count",
+                        "name": "1",
+                        "role": "status",
+                        "states": [
+                          "live-polite"
+                        ]
+                      }
+                    ],
+                    "description": "应用通知",
                     "key": "titlebar-notifications",
                     "name": "通知",
-                    "role": "button",
-                    "states": [
-                      "disabled"
-                    ]
+                    "role": "button"
                   },
                   {
                     "bounds": [
@@ -7611,7 +7707,7 @@
                                       30.0,
                                       12.5
                                     ],
-                                    "name": "8%",
+                                    "name": "19%",
                                     "role": "label"
                                   }
                                 ],
@@ -7643,7 +7739,7 @@
                                       30.0,
                                       12.5
                                     ],
-                                    "name": "32%",
+                                    "name": "38%",
                                     "role": "label"
                                   }
                                 ],

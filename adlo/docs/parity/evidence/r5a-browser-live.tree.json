@@ -251,7 +251,7 @@
       "loopPhase": null,
       "fill": "#ffffff1f",
       "key": "center-tab-center-1",
-      "label": "data:text/html,<h1 style=\"font-size:48px\">Adlo R5 OSR</h1>",
+      "label": "https://www.google.com/search?q=data%3Atext%2Fhtml%2C%3Ch1%20style%3D%22font-size%3A48px%22%3EAdlo%20R5%20OSR%3C%2Fh1%3E&sei=DOM3a-q4EvzN1e8PmqrVkAI",
       "baseline": 24.5
     },
     {
@@ -298,7 +298,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "text": "data:text/html,<h1 style=\"font-size:48px\">Adlo R5 OSR</h1>",
+      "text": "https://www.google.com/search?q=data%3Atext%2Fhtml%2C%3Ch1%20style%3D%22font-size%3A48px%22%3EAdlo%20R5%20OSR%3C%2Fh1%3E&sei=DOM3a-q4EvzN1e8PmqrVkAI",
       "color": "#d8d8d8ff",
       "textStyle": {
         "size": 12.0,
@@ -309,14 +309,14 @@
         "family": "Inter"
       },
       "textSize": [
-        111.55,
+        115.16,
         15.0
       ],
       "baseline": 22.0,
       "inkBounds": [
         72.0,
         10.0,
-        111.54,
+        115.15,
         15.0
       ],
       "truncate": true,
@@ -593,12 +593,12 @@
         36.0
       ],
       "opacity": 1.0,
-      "layerOpacity": 0.4,
+      "layerOpacity": 1.0,
       "scale": 1.0,
       "blur": 0.0,
       "backdropBlur": 0.0,
-      "radius": 0.0,
-      "focusable": false,
+      "radius": 2.0,
+      "focusable": true,
       "focused": false,
       "focusVisible": false,
       "inert": false,
@@ -606,8 +606,7 @@
       "fill": "#00000000",
       "key": "titlebar-notifications",
       "label": "通知",
-      "help": "通知",
-      "disabled": true,
+      "help": "应用通知",
       "baseline": 25.5
     },
     {
@@ -620,7 +619,7 @@
         16.0
       ],
       "opacity": 1.0,
-      "layerOpacity": 0.4,
+      "layerOpacity": 1.0,
       "scale": 1.0,
       "blur": 0.0,
       "backdropBlur": 0.0,
@@ -631,8 +630,75 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "color": "#707070ff",
-      "disabled": true
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/#3/titlebar-notifications/titlebar-notifications-count",
+      "role": "status",
+      "rect": [
+        1044.0,
+        1.5,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 7.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#60a5faff",
+      "key": "titlebar-notifications-count",
+      "label": "1",
+      "baseline": 11.88
+    },
+    {
+      "path": "rune-frame/shell-root/titlebar/#0/#3/titlebar-notifications/titlebar-notifications-count/#0",
+      "role": "text",
+      "rect": [
+        1049.09,
+        2.88,
+        3.81,
+        11.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "1",
+      "color": "#141414ff",
+      "textStyle": {
+        "size": 9.0,
+        "weight": 600.0,
+        "lineHeight": 11.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        3.81,
+        11.25
+      ],
+      "baseline": 11.88,
+      "inkBounds": [
+        1049.09,
+        2.88,
+        3.81,
+        11.25
+      ]
     },
     {
       "path": "rune-frame/shell-root/titlebar/#0/#3/#4",
@@ -1865,7 +1931,7 @@
       "rect": [
         48.0,
         761.25,
-        27.3,
+        19.09,
         4.0
       ],
       "opacity": 1.0,
@@ -1885,9 +1951,9 @@
       "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-cpu/#1/#1",
       "role": "group",
       "rect": [
-        75.3,
+        67.09,
         761.25,
-        60.7,
+        68.91,
         4.0
       ],
       "opacity": 1.0,
@@ -1924,7 +1990,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "text": "31%",
+      "text": "22%",
       "color": "#9a9a9aff",
       "textStyle": {
         "size": 10.0,
@@ -1935,14 +2001,14 @@
         "family": "Inter"
       },
       "textSize": [
-        20.06,
+        22.02,
         12.5
       ],
       "baseline": 767.0,
       "inkBounds": [
-        151.94,
+        149.98,
         757.0,
-        20.06,
+        22.02,
         12.5
       ]
     },
@@ -2042,7 +2108,7 @@
       "rect": [
         48.0,
         777.75,
-        30.75,
+        31.73,
         4.0
       ],
       "opacity": 1.0,
@@ -2062,9 +2128,9 @@
       "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-memory/#1/#1",
       "role": "group",
       "rect": [
-        78.75,
+        79.73,
         777.75,
-        57.25,
+        56.27,
         4.0
       ],
       "opacity": 1.0,
@@ -2101,7 +2167,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "text": "35%",
+      "text": "36%",
       "color": "#9a9a9aff",
       "textStyle": {
         "size": 10.0,
@@ -2112,14 +2178,14 @@
         "family": "Inter"
       },
       "textSize": [
-        21.94,
+        22.2,
         12.5
       ],
       "baseline": 783.5,
       "inkBounds": [
-        150.07,
+        149.8,
         773.5,
-        21.93,
+        22.2,
         12.5
       ]
     },
@@ -2169,7 +2235,7 @@
       "fill": "#141414ff",
       "key": "center-pane",
       "label": "中心入口页",
-      "baseline": 58.5
+      "baseline": 54.63
     },
     {
       "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel",
@@ -2194,7 +2260,7 @@
       "fill": "#141414ff",
       "key": "center-browser-panel",
       "label": "浏览器",
-      "baseline": 58.5
+      "baseline": 54.63
     },
     {
       "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar",
@@ -2220,13 +2286,106 @@
       "key": "center-browser-toolbar",
       "label": "浏览器",
       "borderColor": "#ffffff14",
-      "baseline": 58.5
+      "baseline": 54.63
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-engine-button",
+      "role": "button",
+      "rect": [
+        188.0,
+        38.5,
+        59.56,
+        26.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 3.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#181818ff",
+      "key": "center-browser-engine-button",
+      "label": "搜索引擎: Google",
+      "borderColor": "#ffffff24",
+      "baseline": 54.63
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-engine-button/#0",
+      "role": "text",
+      "rect": [
+        193.0,
+        44.63,
+        37.56,
+        13.75
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "Google",
+      "color": "#9a9a9aff",
+      "textStyle": {
+        "size": 11.0,
+        "weight": 500.0,
+        "lineHeight": 13.75,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        37.56,
+        13.75
+      ],
+      "baseline": 54.63,
+      "inkBounds": [
+        193.0,
+        44.63,
+        37.56,
+        13.75
+      ],
+      "truncate": true
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-engine-button/#1",
+      "role": "icon",
+      "rect": [
+        232.56,
+        46.5,
+        10.0,
+        10.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#707070ff"
     },
     {
       "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-back",
       "role": "button",
       "rect": [
-        188.0,
+        251.56,
         38.5,
         26.0,
         26.0
@@ -2252,7 +2411,7 @@
       "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-back/#0",
       "role": "icon",
       "rect": [
-        194.0,
+        257.56,
         44.5,
         14.0,
         14.0
@@ -2275,7 +2434,7 @@
       "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-forward",
       "role": "button",
       "rect": [
-        218.0,
+        281.56,
         38.5,
         26.0,
         26.0
@@ -2302,7 +2461,7 @@
       "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-forward/#0",
       "role": "icon",
       "rect": [
-        224.0,
+        287.56,
         44.5,
         14.0,
         14.0
@@ -2326,7 +2485,7 @@
       "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-reload",
       "role": "button",
       "rect": [
-        248.0,
+        311.56,
         38.5,
         26.0,
         26.0
@@ -2352,7 +2511,7 @@
       "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-reload/#0",
       "role": "icon",
       "rect": [
-        254.0,
+        317.56,
         44.5,
         14.0,
         14.0
@@ -2375,7 +2534,7 @@
       "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-stop",
       "role": "button",
       "rect": [
-        278.0,
+        341.56,
         38.5,
         26.0,
         26.0
@@ -2402,7 +2561,7 @@
       "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-stop/#0",
       "role": "icon",
       "rect": [
-        284.0,
+        347.56,
         44.5,
         14.0,
         14.0
@@ -2426,9 +2585,9 @@
       "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-address",
       "role": "textbox",
       "rect": [
-        308.0,
+        371.56,
         38.5,
-        584.0,
+        430.44,
         26.0
       ],
       "opacity": 1.0,
@@ -2462,13 +2621,13 @@
       ],
       "baseline": 54.5,
       "inkBounds": [
-        312.0,
+        375.56,
         42.5,
         344.96,
         15.0
       ],
       "caret": [
-        656.96,
+        720.53,
         42.5,
         1.5,
         15.0
@@ -2478,6 +2637,153 @@
         58
       ],
       "cursor": "text"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-bookmark-star",
+      "role": "button",
+      "rect": [
+        806.0,
+        38.5,
+        26.0,
+        26.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 3.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "center-browser-bookmark-star",
+      "label": "收藏",
+      "help": "收藏",
+      "baseline": 58.0
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-bookmark-star/#0",
+      "role": "icon",
+      "rect": [
+        812.5,
+        45.0,
+        13.0,
+        13.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-bookmark-to-folder",
+      "role": "button",
+      "rect": [
+        836.0,
+        38.5,
+        26.0,
+        26.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 3.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "center-browser-bookmark-to-folder",
+      "label": "收藏标签页",
+      "help": "收藏标签页",
+      "baseline": 58.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-bookmark-to-folder/#0",
+      "role": "icon",
+      "rect": [
+        842.0,
+        44.5,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-downloads-button",
+      "role": "button",
+      "rect": [
+        866.0,
+        38.5,
+        26.0,
+        26.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 3.0,
+      "focusable": true,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "key": "center-browser-downloads-button",
+      "label": "下载",
+      "help": "下载",
+      "baseline": 58.5
+    },
+    {
+      "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-downloads-button/#0",
+      "role": "icon",
+      "rect": [
+        872.0,
+        44.5,
+        14.0,
+        14.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "color": "#9a9a9aff"
     },
     {
       "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-viewport",
@@ -2505,7 +2811,7 @@
     },
     {
       "path": "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-viewport/center-browser-frame",
-      "role": "group",
+      "role": "document",
       "rect": [
         180.0,
         67.0,
@@ -2518,13 +2824,14 @@
       "blur": 0.0,
       "backdropBlur": 0.0,
       "radius": 0.0,
-      "focusable": false,
+      "focusable": true,
       "focused": false,
       "focusVisible": false,
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "key": "center-browser-frame"
+      "key": "center-browser-frame",
+      "label": "https://www.google.com/search?q=data%3Atext%2Fhtml%2C%3Ch1%20style%3D%22font-size%3A48px%22%3EAdlo%20R5%20OSR%3C%2Fh1%3E&sei=DOM3a-q4EvzN1e8PmqrVkAI"
     },
     {
       "path": "rune-frame/shell-root/shell-body/rightpanel-dock-spacer",
@@ -4646,7 +4953,7 @@
   ],
   "warnings": [],
   "imeArea": [
-    656.96,
+    720.96,
     43.0,
     2.0,
     15.0
@@ -4654,7 +4961,7 @@
   "title": "Adlo",
   "pointer": {
     "at": [
-      600.0,
+      586.78,
       51.5
     ],
     "cursor": "text"
@@ -4758,7 +5065,7 @@
                               }
                             ],
                             "key": "center-tab-center-1",
-                            "name": "data:text/html,<h1 style=\"font-size:48px\">Adlo R5 OSR</h1>",
+                            "name": "https://www.google.com/search?q=data%3Atext%2Fhtml%2C%3Ch1%20style%3D%22font-size%3A48px%22%3EAdlo%20R5%20OSR%3C%2Fh1%3E&sei=DOM3a-q4EvzN1e8PmqrVkAI",
                             "role": "tab",
                             "states": [
                               "selected"
@@ -4822,18 +5129,48 @@
                     ]
                   },
                   {
+                    "actions": [
+                      "click",
+                      "focus"
+                    ],
                     "bounds": [
                       1026.0,
                       -0.5,
                       36.0,
                       36.0
                     ],
+                    "children": [
+                      {
+                        "bounds": [
+                          1044.0,
+                          1.5,
+                          14.0,
+                          14.0
+                        ],
+                        "children": [
+                          {
+                            "bounds": [
+                              1049.1,
+                              2.9,
+                              3.8,
+                              11.3
+                            ],
+                            "name": "1",
+                            "role": "label"
+                          }
+                        ],
+                        "key": "titlebar-notifications-count",
+                        "name": "1",
+                        "role": "status",
+                        "states": [
+                          "live-polite"
+                        ]
+                      }
+                    ],
+                    "description": "应用通知",
                     "key": "titlebar-notifications",
                     "name": "通知",
-                    "role": "button",
-                    "states": [
-                      "disabled"
-                    ]
+                    "role": "button"
                   },
                   {
                     "bounds": [
@@ -5154,7 +5491,7 @@
                                       30.0,
                                       12.5
                                     ],
-                                    "name": "31%",
+                                    "name": "22%",
                                     "role": "label"
                                   }
                                 ],
@@ -5186,7 +5523,7 @@
                                       30.0,
                                       12.5
                                     ],
-                                    "name": "35%",
+                                    "name": "36%",
                                     "role": "label"
                                   }
                                 ],
@@ -5249,6 +5586,21 @@
                                 "bounds": [
                                   188.0,
                                   38.5,
+                                  59.6,
+                                  26.0
+                                ],
+                                "key": "center-browser-engine-button",
+                                "name": "搜索引擎: Google",
+                                "role": "button"
+                              },
+                              {
+                                "actions": [
+                                  "click",
+                                  "focus"
+                                ],
+                                "bounds": [
+                                  251.6,
+                                  38.5,
                                   26.0,
                                   26.0
                                 ],
@@ -5258,7 +5610,7 @@
                               },
                               {
                                 "bounds": [
-                                  218.0,
+                                  281.6,
                                   38.5,
                                   26.0,
                                   26.0
@@ -5276,7 +5628,7 @@
                                   "focus"
                                 ],
                                 "bounds": [
-                                  248.0,
+                                  311.6,
                                   38.5,
                                   26.0,
                                   26.0
@@ -5287,7 +5639,7 @@
                               },
                               {
                                 "bounds": [
-                                  278.0,
+                                  341.6,
                                   38.5,
                                   26.0,
                                   26.0
@@ -5308,9 +5660,9 @@
                                   "set-text-selection"
                                 ],
                                 "bounds": [
-                                  308.0,
+                                  371.6,
                                   38.5,
-                                  584.0,
+                                  430.4,
                                   26.0
                                 ],
                                 "key": "center-browser-address",
@@ -5327,6 +5679,51 @@
                                   "focused"
                                 ],
                                 "value": "data:text/html,<h1 style=\"font-size:48px\">Adlo R5 OSR</h1>"
+                              },
+                              {
+                                "actions": [
+                                  "click",
+                                  "focus"
+                                ],
+                                "bounds": [
+                                  806.0,
+                                  38.5,
+                                  26.0,
+                                  26.0
+                                ],
+                                "key": "center-browser-bookmark-star",
+                                "name": "收藏",
+                                "role": "button"
+                              },
+                              {
+                                "actions": [
+                                  "click",
+                                  "focus"
+                                ],
+                                "bounds": [
+                                  836.0,
+                                  38.5,
+                                  26.0,
+                                  26.0
+                                ],
+                                "key": "center-browser-bookmark-to-folder",
+                                "name": "收藏标签页",
+                                "role": "button"
+                              },
+                              {
+                                "actions": [
+                                  "click",
+                                  "focus"
+                                ],
+                                "bounds": [
+                                  866.0,
+                                  38.5,
+                                  26.0,
+                                  26.0
+                                ],
+                                "key": "center-browser-downloads-button",
+                                "name": "下载",
+                                "role": "button"
                               }
                             ],
                             "key": "center-browser-toolbar",
@@ -5342,6 +5739,9 @@
                             ],
                             "children": [
                               {
+                                "actions": [
+                                  "focus"
+                                ],
                                 "bounds": [
                                   180.0,
                                   67.0,
@@ -5349,7 +5749,8 @@
                                   733.0
                                 ],
                                 "key": "center-browser-frame",
-                                "role": "image"
+                                "name": "https://www.google.com/search?q=data%3Atext%2Fhtml%2C%3Ch1%20style%3D%22font-size%3A48px%22%3EAdlo%20R5%20OSR%3C%2Fh1%3E&sei=DOM3a-q4EvzN1e8PmqrVkAI",
+                                "role": "document"
                               }
                             ],
                             "key": "center-browser-viewport",

@@ -1,7 +1,6 @@
 rune: GPU "NVIDIA GeForce RTX 3050 Laptop GPU" (wgpu; Dx12, DiscreteGpu): the GPU a window would get (it drives the primary display)
-rune: `a focus change` on "rune-frame/shell-root/shell-body/center-pane/center-browser-panel/center-browser-toolbar/center-browser-address" blocked 10 ms (CPU 1 ms) on the main thread: move IO off it with `rune::Latest` or a thread. (debug builds only; RUNE_PERF_WARN=0 silences)
 rune: focused text caret blink triggered a full paint build because the `retained-paint` feature is disabled: enable `retained-paint` (and `partial-damage` for partial GPU redraws) on `rune` (turned off by `default-features = false`). (debug builds only; RUNE_PERF_WARN=0 silences)
 rune-mark loaded 5.5
-rune: 391 frames at 60 fps, gpu init 782.5 ms, first frame 116.83 ms, frame cpu mean 7.020 ms p50 0.690 p95 35.232 max 165.271, 239 instances
-rune: frame cpu p99 127.118 ms, over budget 35 of 390 frames after the first (16.67 ms a frame at 60 fps)
-rune: animating frames 47 (cpu p50 9.394 p95 27.366 ms), at-rest frames 343 (the window draws none; forced cpu p50 0.660 p95 35.232 ms), layout nodes 172, glyphs 154
+rune: 391 frames at 60 fps, gpu init 693.6 ms, first frame 101.13 ms, frame cpu mean 5.719 ms p50 0.650 p95 22.017 max 101.132, 251 instances
+rune: frame cpu p99 55.184 ms, over budget 43 of 390 frames after the first (16.67 ms a frame at 60 fps)
+rune: animating frames 47 (cpu p50 9.971 p95 19.366 ms), at-rest frames 343 (the window draws none; forced cpu p50 0.623 p95 22.017 ms), layout nodes 183, glyphs 160

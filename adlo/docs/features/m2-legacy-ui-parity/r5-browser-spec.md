@@ -40,3 +40,12 @@
 - OSR 位图不暴露 WebView DOM 无障碍树（登记限制）。
 - 旧 WebView2 页面侧行为（init_script/下载完整续传/权限/媒体/插件注入）需在 CEF 引擎补齐，逐项登记。
 - CEF 沙箱/进程清理/性能（共享纹理、损坏区域、帧确认）为后续收口项；R5a 先保证真实可用与进程卫生。
+
+## 已交付（Round 27）
+
+- **R5a**：`adlo/browser-engine` + `adlo-adapters::browser` CEF 监督器/帧解码 + `/api/v1/browser/*` 路由/轻量事件 + Rune `Pixels` 中心/右侧浏览器宿主；真实 CEF live `r5a-browser{,-light}-live.*` 渲染 “Adlo R5 OSR”。
+- **R5b**：`UiState.browser` 新标签页快捷/本地端口/背景图与 `/browser/ports/{scan,details}` 真实端口探测，Rune landing 页与弹层。
+- **R5c**：页面指针/滚轮/键盘/IME/焦点转发（协议 + 适配器 wire + 服务端路由 + Rune frame 交互/有序输入队列）。
+- **R5d**：书签/文件夹/历史/搜索引擎持久化与路由、右侧导航器 tabs/bookmarks/history/search 与搜索源/星标/文件夹对话框。
+- **R5e**：下载账本/parser/events、`/browser/downloads/*` 路由、面板/中心下载弹层/进度/设置/缺失文件与错误态；引擎暂无暂停/续传 wire 时如实返回不可用。
+- 测试与门禁：`r27-full-check.log` 全绿（82 golden、36 smoke、协议 24、适配器 268、协议/服务端/Rune 278）。残差见 `feature-ledger.md` Round 27（DSH auth token/视频背景/favicon/页面剪贴板/Range 续传/导入导出 UI/拖拽/跨重启恢复/搜索源探测等）。
