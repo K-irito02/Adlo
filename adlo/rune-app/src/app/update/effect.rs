@@ -141,6 +141,52 @@ pub enum Effect {
         width: u32,
         height: u32,
     },
+    BrowserFetchLibrary {
+        generation: u64,
+    },
+    BrowserBookmarksAdd(BrowserAddBookmarkRequest),
+    BrowserBookmarkToggle {
+        url: String,
+        title: String,
+    },
+    BrowserBookmarkRemoveUrl(String),
+    BrowserBookmarkUpdate {
+        id: String,
+        url: String,
+        title: String,
+    },
+    BrowserBookmarkRemove {
+        id: String,
+        url: String,
+    },
+    BrowserBookmarksDeleteAll,
+    BrowserFolderCreate {
+        name: String,
+        parent_id: Option<String>,
+        parent_type: Option<String>,
+    },
+    BrowserFolderUpdate {
+        id: String,
+        name: String,
+    },
+    BrowserFolderDelete(String),
+    BrowserHistoryRecord {
+        url: String,
+        title: String,
+    },
+    BrowserHistoryDelete(String),
+    BrowserHistoryDeleteLevel {
+        level: String,
+        key: String,
+    },
+    BrowserHistoryClear,
+    BrowserSearchEngineSelect(String),
+    BrowserSearchEngineSave {
+        id: Option<String>,
+        name: String,
+        url_template: String,
+    },
+    BrowserSearchEngineDelete(String),
     BrowserPortScan {
         ports: Vec<u16>,
         generation: u64,
@@ -156,6 +202,43 @@ pub enum Effect {
     BrowserCopyText {
         text: String,
     },
+    BrowserDownloadsFetch {
+        generation: u64,
+    },
+    BrowserDownloadSettingsFetch {
+        generation: u64,
+    },
+    BrowserDownloadUpdateSettings {
+        request: BrowserDownloadSettingsRequest,
+        generation: u64,
+    },
+    BrowserDownloadOpen {
+        id: String,
+    },
+    BrowserDownloadShow {
+        id: String,
+    },
+    BrowserDownloadRemove {
+        id: String,
+    },
+    BrowserDownloadDeleteFile {
+        id: String,
+    },
+    BrowserDownloadPause {
+        id: String,
+    },
+    BrowserDownloadResume {
+        id: String,
+    },
+    BrowserDownloadCancel {
+        id: String,
+    },
+    BrowserDownloadRedownload {
+        id: String,
+        tab_id: Option<String>,
+    },
+    BrowserDownloadClearHistory,
+    BrowserDownloadOpenFolder,
     BrowserPointerInput(BrowserPointerInput),
     BrowserWheelInput(BrowserWheelInput),
     BrowserKeyInput(BrowserKeyInput),
@@ -254,6 +337,17 @@ pub enum Effect {
     },
     SetHarnessIsolatedSessionDb {
         enabled: bool,
+    },
+    DshOpen {
+        force: bool,
+        generation: u64,
+    },
+    DshRestart {
+        force: bool,
+        generation: u64,
+    },
+    FetchDshRunning {
+        generation: u64,
     },
     FetchAppInfo,
     CheckUpdate {

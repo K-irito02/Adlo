@@ -54,6 +54,7 @@ fn spawn_server(data_dir: &Path, envs: Vec<(String, OsString)>) -> ServerProcess
         "CEF_PATH",
         "ADLO_BROWSER_ENGINE",
         "ADLO_BROWSER_SOCKET",
+        "ADLO_BROWSER_DOWNLOAD_OPENER_LOG",
         "ADLO_INSTALL_SOURCE_DIR",
         "ADLO_ENV_TASK_DELAY_MS",
         "ADLO_UPDATE_SOURCES",
@@ -2690,6 +2691,396 @@ async fn browser_missing_engine_reports_unavailable_state_and_errors() {
 }
 
 #[tokio::test]
+async fn browser_library_routes_persist_validation_history_and_search_engines() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let server = spawn_server(&data, Vec::new());
+    let client = Client::new();
+    let base = server.base.clone();
+
+    // Defaults.
+    let (status, bookmarks) = get_json(&client, &format!("{base}/api/v1/browser/bookmarks")).await;
+    assert_eq!(status, 200);
+    assert_eq!(bookmarks["bookmarks"], json!([]));
+    assert_eq!(bookmarks["folders"], json!([]));
+    let (status, history) = get_json(&client, &format!("{base}/api/v1/browser/history")).await;
+    assert_eq!(status, 200);
+    assert_eq!(history["entries"], json!([]));
+    assert_eq!(history["retentionDays"], 180);
+    assert_eq!(history["maxEntries"], 1000);
+    let (status, engines) =
+        get_json(&client, &format!("{base}/api/v1/browser/search-engines")).await;
+    assert_eq!(status, 200);
+    assert_eq!(engines["defaultEngineId"], "google");
+    assert_eq!(engines["engines"].as_array().unwrap().len(), 7);
+
+    // Folder creation and validation.
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/folders/create"),
+        json!({"name": "   "}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+    let (status, snapshot) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/folders/create"),
+        json!({"name": "Docs"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{snapshot}");
+    let folder_id = snapshot["folders"][0]["id"].as_str().unwrap().to_string();
+    let (status, snapshot) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/folders/create"),
+        json!({"name": "Nested", "parentId": folder_id, "parentType": "folder"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let nested_id = snapshot["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|folder| folder["name"] == "Nested")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Add bookmark, duplicate conflict, and inline new folder creation.
+    let (status, snapshot) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/add"),
+        json!({
+            "url": "https://docs.test/start",
+            "title": "Docs",
+            "folderId": nested_id,
+            "sourceTabId": "browser-1"
+        }),
+    )
+    .await;
+    assert_eq!(status, 200, "{snapshot}");
+    assert_eq!(snapshot["bookmarks"].as_array().unwrap().len(), 1);
+    let entry_id = snapshot["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|folder| folder["id"] == nested_id.as_str())
+        .unwrap()["entries"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/add"),
+        json!({
+            "url": "https://docs.test/start",
+            "title": "Docs",
+            "folderId": nested_id
+        }),
+    )
+    .await;
+    assert_eq!(status, 409);
+    assert_eq!(error["code"], "conflict");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/add"),
+        json!({"url": "  ", "title": "Empty"}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+    let (status, snapshot) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/add"),
+        json!({
+            "url": "https://auto.test/",
+            "title": "Auto Saved",
+            "newFolderName": "Auto Folder"
+        }),
+    )
+    .await;
+    assert_eq!(status, 200, "{snapshot}");
+    let auto_folder_id = snapshot["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|folder| folder["name"] == "Auto Folder")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let auto_entry_id = snapshot["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|folder| folder["id"] == auto_folder_id.as_str())
+        .unwrap()["entries"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Folder rename and bookmark update/remove validations.
+    let (status, snapshot) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/folders/update"),
+        json!({"id": auto_folder_id, "name": "Renamed Auto"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(
+        snapshot["folders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|folder| folder["name"] == "Renamed Auto")
+    );
+    let (status, snapshot) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/update"),
+        json!({"id": auto_entry_id, "url": "https://auto.test/new", "title": "Updated Auto"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{snapshot}");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/update"),
+        json!({"id": "missing", "url": "https://auto.test/new", "title": "Updated Auto"}),
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert_eq!(error["code"], "not_found");
+    let (status, snapshot) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/remove"),
+        json!({"id": entry_id, "url": "https://docs.test/start"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{snapshot}");
+
+    // History record strips token, dedupes, searches, updates and deletes.
+    let (status, response) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/record"),
+        json!({"url": "https://hist.test/page?token=secret&x=1", "title": "Hist"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{response}");
+    assert_eq!(response["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(response["entries"][0]["url"], "https://hist.test/page?x=1");
+    let history_id = response["entries"][0]["id"].as_str().unwrap().to_string();
+    let (status, response) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/record"),
+        json!({"url": "https://hist.test/page?x=1", "title": "Hist"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(response["entries"].as_array().unwrap().len(), 1);
+    let (status, response) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/record"),
+        json!({"url": "https://second.test/", "title": "Second"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(response["entries"].as_array().unwrap().len(), 2);
+    let (status, filtered) = get_json(
+        &client,
+        &format!("{base}/api/v1/browser/history?query=second"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(filtered["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(filtered["entries"][0]["url"], "https://second.test/");
+    let (status, response) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/title"),
+        json!({"url": "https://hist.test/page?x=1", "title": "Hist Better"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(
+        response["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["title"] == "Hist Better")
+    );
+    let (status, response) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/url"),
+        json!({"oldUrl": "https://hist.test/page?x=1", "newUrl": "https://hist.test/final?token=s"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(
+        response["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["url"] == "https://hist.test/final")
+    );
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/delete"),
+        json!({"level": "day", "key": "bad"}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+    let (status, response) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/delete"),
+        json!({"id": history_id}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(response["entries"].as_array().unwrap().len(), 1);
+
+    // Search engines: custom save/select, template validation, built-in guard.
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/search-engines/save"),
+        json!({"name": "Bad", "urlTemplate": "https://bad.test/search"}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+    let (status, engines) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/search-engines/save"),
+        json!({"name": "Custom", "urlTemplate": "https://search.test/?q=%s"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{engines}");
+    let custom_id = engines["engines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|engine| engine["name"] == "Custom")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (status, engines) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/search-engines/select"),
+        json!({"id": custom_id}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(engines["defaultEngineId"], custom_id);
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/search-engines/delete"),
+        json!({"id": "google"}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+
+    // Import/export round-trip and duplicate skip.
+    let (status, exported) =
+        get_json(&client, &format!("{base}/api/v1/browser/bookmarks/export")).await;
+    assert_eq!(status, 200);
+    let html = exported["html"].as_str().unwrap_or_default();
+    assert!(html.contains("HREF=\"https://auto.test/new\""));
+    let (status, first_import) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/import"),
+        json!({"html": exported["html"].clone()}),
+    )
+    .await;
+    assert_eq!(status, 200, "{first_import}");
+    assert_eq!(first_import["imported"], 0);
+    assert!(first_import["skipped"].as_u64().unwrap() >= 1);
+    let (status, imported) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/import"),
+        json!({"html": "<DL><p><DT><A HREF=\"https://imported.test/\">Imported</A></DL>"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{imported}");
+    assert_eq!(imported["imported"], 1);
+    let (status, again) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/import"),
+        json!({"html": "<DL><p><DT><A HREF=\"https://imported.test/\">Imported</A></DL>"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(again["imported"], 0);
+    assert_eq!(again["skipped"], 1);
+
+    // Restart: persistent store survives a server process restart.
+    drop(client);
+    drop(server);
+    let server = spawn_server(&data, Vec::new());
+    let client = Client::new();
+    let base = server.base.clone();
+    let (status, bookmarks) = get_json(&client, &format!("{base}/api/v1/browser/bookmarks")).await;
+    assert_eq!(status, 200);
+    assert!(
+        bookmarks["folders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|folder| folder["name"] == "Renamed Auto")
+    );
+    assert!(
+        bookmarks["bookmarks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["url"] == "https://imported.test/")
+    );
+    let (status, engines) =
+        get_json(&client, &format!("{base}/api/v1/browser/search-engines")).await;
+    assert_eq!(status, 200);
+    assert_eq!(engines["defaultEngineId"], custom_id);
+    let (status, history) = get_json(&client, &format!("{base}/api/v1/browser/history")).await;
+    assert_eq!(status, 200);
+    assert_eq!(history["entries"].as_array().unwrap().len(), 1);
+
+    // Delete selected custom engine falls back to Google; delete-all keeps folders.
+    let (status, engines) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/search-engines/delete"),
+        json!({"id": custom_id}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(engines["defaultEngineId"], "google");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/toggle"),
+        json!({"url": "https://t.test/", "title": "T"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{error}");
+    let (status, cleared) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/bookmarks/delete-all"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(cleared["bookmarks"], json!([]));
+    assert!(!cleared["folders"].as_array().unwrap().is_empty());
+    let (status, response) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/history/clear"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(response["entries"], json!([]));
+    drop(client);
+    drop(server);
+}
+#[tokio::test]
 async fn browser_port_scan_routes_probe_real_local_sockets_and_report_details() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");
@@ -2953,6 +3344,570 @@ async fn browser_landing_settings_persist_in_ui_state_and_filter_invalid_entries
         assert_eq!(restored["browser"]["background"]["fit"], "repeat");
     }
     drop(client);
+}
+
+#[tokio::test]
+async fn browser_download_routes_persist_settings_and_manage_files_without_launching_apps() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let dl_dir = temp.path().join("downloads");
+    fs::create_dir_all(&dl_dir).unwrap();
+    let file_a = dl_dir.join("a.txt");
+    let file_b = dl_dir.join("b.txt");
+    let missing_file = dl_dir.join("missing.txt");
+    fs::write(&file_a, b"hello").unwrap();
+    fs::write(&file_b, b"world").unwrap();
+    let path_a = file_a.to_string_lossy().to_string();
+    let path_b = file_b.to_string_lossy().to_string();
+    let path_missing = missing_file.to_string_lossy().to_string();
+    let dir_text = dl_dir.to_string_lossy().to_string();
+    fs::create_dir_all(data.join("browser")).unwrap();
+    let ledger = json!({
+        "version": 1,
+        "settings": {
+            "mode": "auto",
+            "defaultDir": dir_text,
+            "migrateTrackedOnChange": false
+        },
+        "records": [
+            {
+                "id": "dl-1",
+                "tabId": "browser-1",
+                "url": "https://example.test/a.txt",
+                "filename": "a.txt",
+                "path": path_a,
+                "receivedBytes": 5,
+                "totalBytes": 5,
+                "state": "completed",
+                "startedAt": 10,
+                "completedAt": 11,
+                "canResume": false,
+                "paused": false,
+                "fromDefaultPath": true,
+                "fileExists": true
+            },
+            {
+                "id": "dl-2",
+                "url": "https://example.test/missing.txt",
+                "filename": "missing.txt",
+                "path": path_missing,
+                "receivedBytes": 3,
+                "totalBytes": 3,
+                "state": "completed",
+                "startedAt": 20,
+                "completedAt": 21,
+                "fromDefaultPath": true,
+                "fileExists": true
+            },
+            {
+                "id": "dl-3",
+                "url": "https://example.test/b.txt",
+                "filename": "b.txt",
+                "path": path_b,
+                "receivedBytes": 5,
+                "totalBytes": 5,
+                "state": "completed",
+                "startedAt": 30,
+                "completedAt": 31,
+                "fromDefaultPath": true,
+                "fileExists": true
+            }
+        ]
+    });
+    fs::write(
+        data.join("browser").join("downloads.json"),
+        serde_json::to_string_pretty(&ledger).unwrap(),
+    )
+    .unwrap();
+    let opener_log = temp.path().join("opener.log");
+    let server = spawn_server(
+        &data,
+        vec![(
+            "ADLO_BROWSER_DOWNLOAD_OPENER_LOG".to_string(),
+            opener_log.clone().into_os_string(),
+        )],
+    );
+    let base = server.base.clone();
+    let client = Client::new();
+
+    let (status, list) = get_json(&client, &format!("{base}/api/v1/browser/downloads")).await;
+    assert_eq!(status, 200, "list: {list}");
+    let records = list.as_array().unwrap();
+    assert_eq!(records.len(), 3);
+    assert_eq!(records[0]["id"], "dl-3");
+    assert_eq!(records[0]["filename"], "b.txt");
+    assert_eq!(records[0]["receivedBytes"], 5);
+    assert_eq!(records[0]["state"], "completed");
+    assert_eq!(records[0]["fromDefaultPath"], true);
+    assert_eq!(records[0]["fileExists"], true);
+    assert_eq!(records[1]["fileExists"], false);
+    assert_eq!(records[1]["state"], "completed");
+
+    let (status, settings) = get_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/settings"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(settings["mode"], "auto");
+    assert_eq!(settings["defaultDir"], dir_text);
+    assert_eq!(settings["migrateTrackedOnChange"], false);
+
+    let (status, opened) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/open"),
+        json!({"id": "dl-1"}),
+    )
+    .await;
+    assert_eq!(status, 200, "open: {opened}");
+    assert_eq!(opened, true);
+    let (status, shown) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/show"),
+        json!({"id": "dl-1"}),
+    )
+    .await;
+    assert_eq!(status, 200, "show: {shown}");
+    assert_eq!(shown, true);
+    let (status, revealed) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/reveal"),
+        json!({"id": "dl-1"}),
+    )
+    .await;
+    assert_eq!(status, 200, "reveal: {revealed}");
+    let (status, folder) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/open-folder"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 200, "open-folder: {folder}");
+    assert_eq!(folder, true);
+    let log_text = fs::read_to_string(&opener_log).unwrap();
+    assert!(log_text.contains(&format!("open\t{path_a}")), "{log_text}");
+    assert!(
+        log_text.contains(&format!("reveal\t{path_a}")),
+        "{log_text}"
+    );
+    assert!(
+        log_text.matches(&format!("reveal\t{path_a}")).count() >= 2,
+        "both show and reveal must invoke the injected opener: {log_text}"
+    );
+    assert!(
+        log_text.contains(&format!("open-folder\t{dir_text}")),
+        "{log_text}"
+    );
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/open"),
+        json!({"id": "dl-2"}),
+    )
+    .await;
+    assert_eq!(status, 404, "missing file open: {error}");
+    assert_eq!(error["code"], "not_found");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/open"),
+        json!({"id": "missing"}),
+    )
+    .await;
+    assert_eq!(status, 404, "unknown id: {error}");
+    assert_eq!(error["code"], "not_found");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/redownload"),
+        json!({"id": "dl-1", "tabId": "browser-1"}),
+    )
+    .await;
+    assert_eq!(status, 503, "redownload: {error}");
+    assert_eq!(error["code"], "unavailable");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("redownload")
+    );
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/remove"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 400, "missing id body: {error}");
+    assert_eq!(error["code"], "invalid_request");
+
+    let (status, updated) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/update-settings"),
+        json!({"mode": "ask"}),
+    )
+    .await;
+    assert_eq!(status, 200, "update-settings: {updated}");
+    assert_eq!(updated["mode"], "ask");
+    assert_eq!(updated["defaultDir"], dir_text);
+    assert_eq!(updated["migrateTrackedOnChange"], false);
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/update-settings"),
+        json!({"defaultDir": "relative/downloads"}),
+    )
+    .await;
+    assert_eq!(status, 400, "relative dir: {error}");
+    assert_eq!(error["code"], "invalid_request");
+
+    let (status, deleted) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/delete-file"),
+        json!({"id": "dl-3"}),
+    )
+    .await;
+    assert_eq!(status, 200, "delete-file: {deleted}");
+    assert_eq!(deleted, true);
+    assert!(!file_b.exists());
+    assert!(file_a.exists());
+    let (status, remaining) = get_json(&client, &format!("{base}/api/v1/browser/downloads")).await;
+    assert_eq!(status, 200);
+    assert_eq!(remaining.as_array().unwrap().len(), 2);
+
+    let (status, removed) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/remove"),
+        json!({"id": "dl-2"}),
+    )
+    .await;
+    assert_eq!(status, 200, "remove: {removed}");
+    assert_eq!(removed, true);
+    assert!(!file_b.exists());
+    let (status, cleared) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/clear-history"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 200, "clear-history: {cleared}");
+    assert_eq!(cleared, 1);
+    let (status, empty) = get_json(&client, &format!("{base}/api/v1/browser/downloads")).await;
+    assert_eq!(status, 200);
+    assert_eq!(empty, json!([]));
+    assert!(file_a.exists(), "clear history must not delete files");
+
+    drop(client);
+    drop(server);
+    let restarted = spawn_server(
+        &data,
+        vec![(
+            "ADLO_BROWSER_DOWNLOAD_OPENER_LOG".to_string(),
+            opener_log.into_os_string(),
+        )],
+    );
+    let client = Client::new();
+    let (status, settings) = get_json(
+        &client,
+        &format!("{}/api/v1/browser/downloads/settings", restarted.base),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(settings["mode"], "ask");
+    assert_eq!(settings["defaultDir"], dir_text);
+    let (status, list) = get_json(
+        &client,
+        &format!("{}/api/v1/browser/downloads", restarted.base),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(list, json!([]));
+    drop(client);
+}
+
+struct FakeDownloadEngine {
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl FakeDownloadEngine {
+    fn spawn(socket: PathBuf, file_a: PathBuf, file_b: PathBuf) -> Self {
+        let _ = fs::remove_file(&socket);
+        let listener = ContractUnixListener::bind(&socket).expect("bind fake download socket");
+        let path_a = file_a.to_string_lossy().to_string();
+        let path_b = file_b.to_string_lossy().to_string();
+        let handle = std::thread::spawn(move || {
+            let Ok((stream, _)) = listener.accept() else {
+                return;
+            };
+            let mut writer = stream.try_clone().expect("clone fake socket");
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
+                    continue;
+                };
+                match value.get("type").and_then(Value::as_str) {
+                    Some("hello") => send_browser_line(
+                        &mut writer,
+                        &json!({
+                            "type": "ready",
+                            "chromium_major": 158,
+                            "pid": 77,
+                            "downloads": true,
+                            "extensions": false,
+                            "software_frames": true,
+                            "cpu_shm_version": 0
+                        }),
+                    ),
+                    Some("open_tab") => {
+                        let tab_id = value["tab_id"].as_u64().unwrap_or(0);
+                        let files = [
+                            json!({"id":"file_1","name":"a.txt","mime":"text/plain","bytes":0,"state":"pending","path":path_a,"source_url":"https://example.test/a.txt"}),
+                            json!({"id":"file_1","name":"a.txt","mime":"text/plain","bytes":5,"state":"completed","path":path_a,"source_url":"https://example.test/a.txt"}),
+                            json!({"id":"file_2","name":"b.txt","mime":"text/plain","bytes":1,"state":"pending","path":path_b,"source_url":"https://example.test/b.txt"}),
+                        ];
+                        for file in files {
+                            send_browser_line(
+                                &mut writer,
+                                &json!({"type": "download", "tab_id": tab_id, "file": file}),
+                            );
+                        }
+                    }
+                    Some("close_tab") => {
+                        let tab_id = value["tab_id"].as_u64().unwrap_or(0);
+                        send_browser_line(
+                            &mut writer,
+                            &json!({ "type": "tab_closed", "tab_id": tab_id }),
+                        );
+                    }
+                    Some("shutdown") => break,
+                    _ => {}
+                }
+            }
+        });
+        Self {
+            handle: Some(handle),
+        }
+    }
+
+    fn join(mut self) {
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+async fn wait_downloads(client: &Client, base: &str, predicate: impl Fn(&Value) -> bool) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let (status, list) = get_json(client, &format!("{base}/api/v1/browser/downloads")).await;
+        assert_eq!(status, 200);
+        if predicate(&list) {
+            return list;
+        }
+        if Instant::now() >= deadline {
+            panic!("downloads did not match before timeout: {list}");
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn browser_download_events_and_controls_follow_real_fake_engine_stream() {
+    let temp = tempfile::tempdir().unwrap();
+    let socket = temp.path().join("browser-downloads.sock");
+    let data = temp.path().join("data");
+    let old_dir = temp.path().join("old-dl");
+    let new_dir = temp.path().join("new-dl");
+    fs::create_dir_all(&old_dir).unwrap();
+    fs::create_dir_all(&new_dir).unwrap();
+    let file_a = old_dir.join("a.txt");
+    let file_b = old_dir.join("b.txt");
+    fs::write(&file_a, b"hello").unwrap();
+    let engine = FakeDownloadEngine::spawn(socket.clone(), file_a.clone(), file_b.clone());
+    let server = spawn_server(
+        &data,
+        vec![(
+            "ADLO_BROWSER_SOCKET".to_string(),
+            socket.clone().into_os_string(),
+        )],
+    );
+    let base = server.base.clone();
+    let client = Client::new();
+    let mut ws = connect_ws(server.port).await;
+    let _ = next_event(&mut ws, 3000).await;
+
+    let (status, state) = get_json(&client, &format!("{base}/api/v1/browser/state")).await;
+    assert_eq!(status, 200, "state: {state}");
+    assert_eq!(state["connected"], true);
+
+    let (status, tab) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/tabs"),
+        json!({"url": "https://example.test/page", "widthPt": 640, "heightPt": 480}),
+    )
+    .await;
+    assert_eq!(status, 200, "tab: {tab}");
+    assert_eq!(tab["id"], "browser-1");
+
+    let list = wait_downloads(&client, &base, |list| {
+        let records = list.as_array().map(Vec::as_slice).unwrap_or(&[]);
+        records.len() >= 2
+            && records
+                .iter()
+                .any(|record| record["id"] == "file_1" && record["state"] == "completed")
+    })
+    .await;
+    let records = list.as_array().unwrap();
+    let a = records
+        .iter()
+        .find(|record| record["id"] == "file_1")
+        .unwrap();
+    assert_eq!(a["tabId"], "browser-1");
+    assert_eq!(a["filename"], "a.txt");
+    assert_eq!(a["url"], "https://example.test/a.txt");
+    assert_eq!(a["receivedBytes"], 5);
+    assert_eq!(a["fileExists"], true);
+    assert!(a["completedAt"].is_number());
+    let b = records
+        .iter()
+        .find(|record| record["id"] == "file_2")
+        .unwrap();
+    assert_eq!(b["state"], "inProgress");
+    assert_eq!(b["fileExists"], false);
+
+    // Wait for the download event on the existing websocket stream.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut saw_updated = false;
+    while Instant::now() < deadline {
+        let event = next_event(&mut ws, 300).await;
+        if event["type"] == "browser.download.updated"
+            && event["payload"]["id"] == "file_1"
+            && event["payload"]["state"] == "completed"
+        {
+            assert_eq!(event["payload"]["filename"], "a.txt");
+            saw_updated = true;
+            break;
+        }
+    }
+    assert!(saw_updated, "expected browser.download.updated event");
+
+    for (route, expected_status, expected_code) in [
+        ("pause", 503, "unavailable"),
+        ("cancel", 503, "unavailable"),
+    ] {
+        let (status, error) = post_json(
+            &client,
+            &format!("{base}/api/v1/browser/downloads/{route}"),
+            json!({"id": "file_2"}),
+        )
+        .await;
+        assert_eq!(status, expected_status, "{route}: {error}");
+        assert_eq!(error["code"], expected_code);
+    }
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/redownload"),
+        json!({"id": "file_1", "tabId": "browser-1"}),
+    )
+    .await;
+    assert_eq!(status, 503, "redownload: {error}");
+    assert_eq!(error["code"], "unavailable");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/redownload"),
+        json!({"id": "file_2", "tabId": "browser-1"}),
+    )
+    .await;
+    assert_eq!(status, 400, "active redownload: {error}");
+    assert_eq!(error["code"], "invalid_request");
+
+    let old_text = old_dir.to_string_lossy().to_string();
+    let new_text = new_dir.to_string_lossy().to_string();
+    let (status, settings) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/update-settings"),
+        json!({"defaultDir": old_text}),
+    )
+    .await;
+    assert_eq!(status, 200, "old dir settings: {settings}");
+    let list = wait_downloads(&client, &base, |list| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .any(|record| record["id"] == "file_1" && record["fromDefaultPath"] == true)
+    })
+    .await;
+    assert!(!list.as_array().unwrap().is_empty());
+
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/update-settings"),
+        json!({"defaultDir": new_text, "migrateTrackedOnChange": true}),
+    )
+    .await;
+    assert_eq!(status, 400, "migration with active download: {error}");
+    assert_eq!(error["code"], "invalid_request");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("downloads_active")
+    );
+    assert!(file_a.is_file());
+
+    let (status, removed) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/remove"),
+        json!({"id": "file_2"}),
+    )
+    .await;
+    assert_eq!(status, 200, "remove active record: {removed}");
+    assert_eq!(removed, true);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut saw_changed = false;
+    while Instant::now() < deadline {
+        let event = next_event(&mut ws, 300).await;
+        if event["type"] == "browser.downloads.changed" {
+            let downloads = event["payload"]["downloads"].as_array().unwrap();
+            if downloads.iter().all(|record| record["id"] != "file_2") {
+                saw_changed = true;
+                break;
+            }
+        }
+    }
+    assert!(saw_changed, "expected browser.downloads.changed event");
+
+    let (status, settings) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/update-settings"),
+        json!({"defaultDir": new_text, "migrateTrackedOnChange": true}),
+    )
+    .await;
+    assert_eq!(status, 200, "migrate: {settings}");
+    assert_eq!(settings["defaultDir"], new_text);
+    assert_eq!(settings["migrateTrackedOnChange"], true);
+    let moved_a = new_dir.join("a.txt");
+    assert!(moved_a.is_file());
+    assert!(!file_a.exists());
+    let list = wait_downloads(&client, &base, |list| {
+        list.as_array().unwrap().iter().any(|record| {
+            record["id"] == "file_1"
+                && record["path"] == moved_a.to_string_lossy().as_ref()
+                && record["fromDefaultPath"] == true
+        })
+    })
+    .await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    drop(client);
+    drop(ws);
+    drop(server);
+    engine.join();
+    let _ = fs::remove_file(&socket);
 }
 
 #[tokio::test]

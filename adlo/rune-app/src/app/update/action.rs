@@ -12,8 +12,8 @@ use crate::features::settings::model::{
 };
 use crate::features::settings::shortcuts::CommandGroup;
 use adlo_protocol::{
-    DownloadSourceStatus, HarnessSettingsSnapshot, HarnessSourceMode, HarnessVersionTask,
-    ProxyMode, SourceTestResult,
+    DownloadSourceStatus, DshOpenResponse, DshRestartResponse, DshRunningResponse,
+    HarnessSettingsSnapshot, HarnessSourceMode, HarnessVersionTask, ProxyMode, SourceTestResult,
 };
 
 /// Every user/system input is reduced through this enum.
@@ -741,6 +741,96 @@ pub enum Action {
         rect: [f32; 4],
         scale: f32,
     },
+    BrowserFetchLibrary {
+        silent: bool,
+    },
+    BrowserLibraryLoaded {
+        bookmarks: BrowserBookmarksSnapshot,
+        history: BrowserHistoryResponse,
+        search_engines: BrowserSearchEnginesSnapshot,
+        generation: u64,
+    },
+    BrowserLibraryFailed {
+        message: String,
+        generation: u64,
+    },
+    BrowserBookmarksUpdated(BrowserBookmarksSnapshot),
+    BrowserBookmarksAdd(BrowserAddBookmarkRequest),
+    BrowserBookmarkToggle {
+        url: String,
+        title: String,
+    },
+    BrowserBookmarkRemoveUrl(String),
+    BrowserBookmarkUpdate {
+        id: String,
+        url: String,
+        title: String,
+    },
+    BrowserBookmarkRemove {
+        id: String,
+        url: String,
+    },
+    BrowserBookmarksDeleteAll,
+    BrowserFolderCreate {
+        name: String,
+        parent_id: Option<String>,
+        parent_type: Option<String>,
+    },
+    BrowserFolderRenameStart(String),
+    BrowserFolderRenameSubmit,
+    BrowserFolderRenameCancel,
+    BrowserFolderDelete(String),
+    BrowserNewFolderStart {
+        parent_id: Option<String>,
+    },
+    BrowserNewFolderSubmit,
+    BrowserNewFolderCancel,
+    BrowserHistoryUpdated(BrowserHistoryResponse),
+    BrowserHistoryRecord {
+        url: String,
+        title: String,
+    },
+    BrowserHistoryDelete(String),
+    BrowserHistoryDeleteLevel {
+        level: String,
+        key: String,
+    },
+    BrowserHistoryClear,
+    BrowserSearchEnginesUpdated(BrowserSearchEnginesSnapshot),
+    BrowserSelectSearchEngine(String),
+    BrowserSearchEngineMenuToggle,
+    BrowserSearchEngineMenuClose,
+    BrowserSearchEngineAddStart,
+    BrowserSearchEngineEditStart(String),
+    BrowserSearchEngineFormCancel,
+    BrowserSearchEngineFormSave,
+    BrowserSearchEngineDelete(String),
+    BrowserNavigatorToggle,
+    BrowserNavigatorModeSelected(BrowserNavMode),
+    BrowserNavScopeSelected(BrowserSearchScope),
+    BrowserNavFolderToggle(String),
+    BrowserNavFolderSelect(Option<String>),
+    BrowserNavExpandAll,
+    BrowserNavCollapseAll,
+    BrowserOpenUrl {
+        url: String,
+        mode: BrowserOpenMode,
+    },
+    BrowserCloseOthers {
+        keep_tab_id: Option<String>,
+    },
+    BrowserCloseAll,
+    BrowserBookmarkDialogOpen,
+    BrowserBookmarkDialogClose,
+    BrowserBookmarkDialogSelectFolder(Option<String>),
+    BrowserBookmarkDialogNewFolderToggle,
+    BrowserBookmarkDialogSubmit {
+        open_after: bool,
+    },
+    BrowserDeleteAllBookmarksRequest,
+    BrowserDeleteAllBookmarksCancel,
+    BrowserDeleteAllBookmarksConfirm,
+    BrowserLibraryActionFailed(String),
     BrowserPointerInput(BrowserPointerInput),
     BrowserPointerLeave {
         tab_id: String,
@@ -840,6 +930,73 @@ pub enum Action {
     },
     BrowserBackgroundResetAdjust,
     BrowserBackgroundClear,
+    BrowserDownloadsToggle,
+    BrowserDownloadsClose,
+    BrowserDownloadsFetch {
+        generation: u64,
+    },
+    BrowserDownloadsLoaded {
+        generation: u64,
+        downloads: Vec<BrowserDownloadRecord>,
+    },
+    BrowserDownloadsFailed {
+        generation: u64,
+        message: String,
+    },
+    BrowserDownloadsSnapshot {
+        downloads: Vec<BrowserDownloadRecord>,
+    },
+    BrowserDownloadSettingsFetch {
+        generation: u64,
+    },
+    BrowserDownloadSettingsLoaded {
+        generation: u64,
+        settings: BrowserDownloadSettings,
+    },
+    BrowserDownloadSettingsFailed {
+        generation: u64,
+        message: String,
+    },
+    BrowserDownloadSettingsDialogOpen,
+    BrowserDownloadSettingsDialogClose,
+    BrowserDownloadSettingsModeSelected(BrowserDownloadMode),
+    BrowserDownloadSettingsDefaultDirPicked {
+        path: String,
+    },
+    BrowserDownloadSettingsMigrateToggle,
+    BrowserDownloadSettingsUpdated {
+        generation: u64,
+        settings: BrowserDownloadSettings,
+        downloads: Vec<BrowserDownloadRecord>,
+    },
+    BrowserDownloadSettingsUpdateFailed {
+        generation: u64,
+        message: String,
+    },
+    BrowserDownloadUpdated {
+        record: BrowserDownloadRecord,
+        at: f64,
+    },
+    BrowserDownloadOpen(String),
+    BrowserDownloadShow(String),
+    BrowserDownloadCopyLink(String),
+    BrowserDownloadRemove(String),
+    BrowserDownloadDeleteFile(String),
+    BrowserDownloadPause(String),
+    BrowserDownloadPauseConfirm,
+    BrowserDownloadPauseCancel,
+    BrowserDownloadResume(String),
+    BrowserDownloadCancel(String),
+    BrowserDownloadRedownload(String),
+    BrowserDownloadsClear,
+    BrowserDownloadsOpenFolder,
+    BrowserDownloadActionDone {
+        action: String,
+    },
+    BrowserDownloadActionFailed {
+        id: Option<String>,
+        message: String,
+    },
     SysmonCollapsedToggle,
     SysmonPoll,
     SysmonLoaded(SystemSnapshot),
@@ -1084,5 +1241,37 @@ pub enum Action {
     },
     HarnessIsolatedFailed {
         message: String,
+    },
+    DshOpenRequested,
+    DshOpenLoaded {
+        generation: u64,
+        response: DshOpenResponse,
+    },
+    DshOpenFailed {
+        generation: u64,
+        message: String,
+    },
+    DshPortConflictConfirm,
+    DshPortConflictCancel,
+    DshRestartRequested {
+        from_launcher: bool,
+    },
+    DshRestartConfirm,
+    DshRestartCancel,
+    DshRestartLoaded {
+        generation: u64,
+        response: DshRestartResponse,
+    },
+    DshRestartFailed {
+        generation: u64,
+        message: String,
+    },
+    DshPoll,
+    DshRunningLoaded {
+        generation: u64,
+        response: DshRunningResponse,
+    },
+    DshRunningFailed {
+        generation: u64,
     },
 }

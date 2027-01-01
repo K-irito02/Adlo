@@ -113,9 +113,20 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
     {
         root = root.child(dialog);
     }
+    if let Some(dialog) = crate::features::browser::view::overlay(state, tokens, width, height) {
+        root = root.child(dialog);
+    }
     if let Some(dialog) =
         crate::features::browser::landing_view::overlay(state, tokens, width, height)
     {
+        root = root.child(dialog);
+    }
+    if let Some(dialog) =
+        crate::features::browser::downloads_view::overlay(state, tokens, width, height)
+    {
+        root = root.child(dialog);
+    }
+    if let Some(dialog) = crate::features::dsh::view::overlay(state, tokens, width, height) {
         root = root.child(dialog);
     }
     root = root.on_key_preview(
@@ -181,7 +192,16 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
     root = root.on_key(
         |s: &mut AppState, event: &rune::KeyEvent, tx: &mut rune::Tx| {
             let terminal_host = crate::features::terminal::view::active_host(s);
-            if event.key == rune::Key::Escape && s.settings_ui.about_dialog.is_some() {
+            if event.key == rune::Key::Escape && s.dsh.port_occupant.is_some() {
+                dispatch(s, Action::DshPortConflictCancel);
+                true
+            } else if event.key == rune::Key::Escape
+                && s.dsh.restart_confirm_open
+                && !s.dsh.restarting
+            {
+                dispatch(s, Action::DshRestartCancel);
+                true
+            } else if event.key == rune::Key::Escape && s.settings_ui.about_dialog.is_some() {
                 dispatch(s, Action::SettingsAboutDialogClose);
                 true
             } else if event.key == rune::Key::Escape && s.settings_ui.reset_group_pending.is_some()
@@ -196,6 +216,15 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
                 true
             } else if event.key == rune::Key::Escape && s.files.workspace_remove_confirm.is_some() {
                 dispatch(s, Action::WorkspaceRemoveCancelled);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.delete_all_confirm {
+                dispatch(s, Action::BrowserDeleteAllBookmarksCancel);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.bookmark_dialog.is_some() {
+                dispatch(s, Action::BrowserBookmarkDialogClose);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.search_engine_menu_open {
+                dispatch(s, Action::BrowserSearchEngineMenuClose);
                 true
             } else if event.key == rune::Key::Escape && s.terminal.search_open {
                 dispatch(s, Action::TerminalCloseSearch);
@@ -246,6 +275,16 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
                 true
             } else if event.key == rune::Key::Escape && s.browser.background_dialog_open {
                 dispatch(s, Action::BrowserBackgroundDialogClose);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.downloads.pause_confirm.is_some()
+            {
+                dispatch(s, Action::BrowserDownloadPauseCancel);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.downloads.settings_dialog_open {
+                dispatch(s, Action::BrowserDownloadSettingsDialogClose);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.downloads.open {
+                dispatch(s, Action::BrowserDownloadsClose);
                 true
             } else {
                 false

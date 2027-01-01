@@ -7,7 +7,10 @@
 //! missing. Nothing here requires CEF headers or the `cef` feature at compile
 //! time; tests use a fake local-socket engine.
 
+mod downloads;
 mod wire;
+
+pub use downloads::{DownloadOpenKind, MAX_DOWNLOAD_HISTORY, system_download_dir};
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::{OsStr, OsString};
@@ -20,12 +23,15 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use adlo_protocol::{
-    BrowserCreateTabRequest, BrowserFocusInput, BrowserFrameMeta, BrowserImeAction,
-    BrowserImeInput, BrowserKeyAction, BrowserKeyInput, BrowserModifiers, BrowserPointerAction,
-    BrowserPointerButton, BrowserPointerInput, BrowserResizeRequest, BrowserState, BrowserTab,
-    BrowserWheelInput, EnvStatusKind, Preferences,
+    BrowserCreateTabRequest, BrowserDownloadRecord, BrowserDownloadSettings,
+    BrowserDownloadSettingsRequest, BrowserDownloadState, BrowserFocusInput, BrowserFrameMeta,
+    BrowserImeAction, BrowserImeInput, BrowserKeyAction, BrowserKeyInput, BrowserModifiers,
+    BrowserPointerAction, BrowserPointerButton, BrowserPointerInput, BrowserResizeRequest,
+    BrowserState, BrowserTab, BrowserWheelInput, EnvStatusKind, Preferences,
 };
 use serde_json::Value;
+
+use downloads::{DownloadStore, unsupported_control_error};
 
 use crate::environment::EnvContext;
 
@@ -99,9 +105,87 @@ pub enum BrowserEvent {
     TabUpdated(BrowserTab),
     TabClosed { tab_id: String },
     FrameUpdated(BrowserFrameMeta),
+    DownloadUpdated(BrowserDownloadRecord),
+    DownloadsChanged(Vec<BrowserDownloadRecord>),
 }
 
 type EventSink = Arc<dyn Fn(BrowserEvent) + Send + Sync>;
+type DownloadOpener = Arc<dyn Fn(DownloadOpenKind, &Path) -> Result<(), String> + Send + Sync>;
+
+/// Platform opener used for download open/reveal actions. Tests and headless
+/// checks can inject a recorder instead of launching external apps.
+fn system_download_opener(kind: DownloadOpenKind, path: &Path) -> Result<(), String> {
+    let path_text = path.to_string_lossy().to_string();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut command = match kind {
+            DownloadOpenKind::OpenFile | DownloadOpenKind::OpenFolder => {
+                let mut command = Command::new("explorer.exe");
+                command.arg(&path_text);
+                command
+            }
+            DownloadOpenKind::RevealFile => {
+                let mut command = Command::new("explorer.exe");
+                command.arg(format!("/select,{path_text}"));
+                command
+            }
+        };
+        command.creation_flags(WINDOWS_CREATE_NO_WINDOW);
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        command
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("launch system opener: {error}"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut command = Command::new("open");
+        match kind {
+            DownloadOpenKind::OpenFile | DownloadOpenKind::OpenFolder => {
+                command.arg(&path_text);
+            }
+            DownloadOpenKind::RevealFile => {
+                command.arg("-R").arg(&path_text);
+            }
+        }
+        command
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("launch system opener: {error}"))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let mut command = Command::new("xdg-open");
+        match kind {
+            DownloadOpenKind::OpenFile | DownloadOpenKind::OpenFolder => {
+                command.arg(&path_text);
+            }
+            DownloadOpenKind::RevealFile => {
+                if let Some(parent) = path.parent() {
+                    command.arg(parent);
+                } else {
+                    command.arg(&path_text);
+                }
+            }
+        }
+        command
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("launch system opener: {error}"))
+    }
+}
+
+fn open_kind_label(kind: DownloadOpenKind) -> &'static str {
+    match kind {
+        DownloadOpenKind::OpenFile => "open",
+        DownloadOpenKind::RevealFile => "reveal",
+        DownloadOpenKind::OpenFolder => "open-folder",
+    }
+}
 
 /// How the runtime should obtain an engine connection.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -233,6 +317,8 @@ struct Shared {
     writer: Mutex<Option<Box<dyn Write + Send>>>,
     sink: Mutex<Option<EventSink>>,
     lifecycle: Mutex<Lifecycle>,
+    downloads: Mutex<DownloadStore>,
+    opener: Mutex<Option<DownloadOpener>>,
 }
 
 impl Shared {
@@ -383,6 +469,28 @@ pub struct BrowserRuntime {
 
 impl BrowserRuntime {
     pub fn new(config: BrowserRuntimeConfig) -> Self {
+        let downloads_path = config.data_dir.join("browser").join("downloads.json");
+        let downloads = DownloadStore::load(downloads_path);
+        let opener = std::env::var_os("ADLO_BROWSER_DOWNLOAD_OPENER_LOG")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .map(|log_path| {
+                let opener: DownloadOpener = Arc::new(move |kind, path| {
+                    let line = format!("{}\t{}\n", open_kind_label(kind), path.to_string_lossy());
+                    if let Some(parent) = log_path.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    use std::io::Write as _;
+                    let mut file = fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(&log_path)
+                        .map_err(|error| format!("open download opener log: {error}"))?;
+                    file.write_all(line.as_bytes())
+                        .map_err(|error| format!("write download opener log: {error}"))
+                });
+                opener
+            });
         Self {
             shared: Arc::new(Shared {
                 config,
@@ -394,6 +502,8 @@ impl BrowserRuntime {
                     child: None,
                     owns_socket: false,
                 }),
+                downloads: Mutex::new(downloads),
+                opener: Mutex::new(opener),
             }),
         }
     }
@@ -406,6 +516,16 @@ impl BrowserRuntime {
     {
         if let Ok(mut guard) = self.shared.sink.lock() {
             *guard = Some(Arc::new(sink));
+        }
+    }
+
+    /// Replace the external opener used by download open/reveal actions.
+    pub fn set_download_opener<F>(&self, opener: F)
+    where
+        F: Fn(DownloadOpenKind, &Path) -> Result<(), String> + Send + Sync + 'static,
+    {
+        if let Ok(mut guard) = self.shared.opener.lock() {
+            *guard = Some(Arc::new(opener));
         }
     }
 
@@ -444,6 +564,9 @@ impl BrowserRuntime {
         self.teardown(&mut lifecycle);
         if let Ok(mut core) = self.shared.core.lock() {
             core.reset_session();
+        }
+        if let Ok(mut downloads) = self.shared.downloads.lock() {
+            downloads.clear_live_mappings();
         }
         lifecycle.phase = LifecyclePhase::Stopped;
 
@@ -979,6 +1102,195 @@ impl BrowserRuntime {
         Some((**frame).clone())
     }
 
+    /// Authoritative download records sorted newest first, with live file
+    /// existence and default-directory flags refreshed from disk.
+    pub fn downloads(&self) -> Vec<BrowserDownloadRecord> {
+        match self.shared.downloads.lock() {
+            Ok(mut store) => store.list(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    pub fn download_settings(&self) -> BrowserDownloadSettings {
+        match self.shared.downloads.lock() {
+            Ok(store) => store.settings(),
+            Err(_) => BrowserDownloadSettings::default(),
+        }
+    }
+
+    fn emit_downloads_changed(&self) {
+        let records = self.downloads();
+        self.shared.emit(BrowserEvent::DownloadsChanged(records));
+    }
+
+    pub fn update_download_settings(
+        &self,
+        request: &BrowserDownloadSettingsRequest,
+    ) -> Result<BrowserDownloadSettings, BrowserError> {
+        let settings = {
+            let mut store = self
+                .shared
+                .downloads
+                .lock()
+                .map_err(|_| BrowserError::internal("download store lock poisoned"))?;
+            store.update_settings(request)?
+        };
+        self.emit_downloads_changed();
+        Ok(settings)
+    }
+
+    pub fn clear_download_history(&self) -> Result<usize, BrowserError> {
+        let removed = {
+            let mut store = self
+                .shared
+                .downloads
+                .lock()
+                .map_err(|_| BrowserError::internal("download store lock poisoned"))?;
+            store.clear_history()?
+        };
+        self.emit_downloads_changed();
+        Ok(removed)
+    }
+
+    pub fn remove_download(&self, id: &str) -> Result<bool, BrowserError> {
+        let removed = {
+            let mut store = self
+                .shared
+                .downloads
+                .lock()
+                .map_err(|_| BrowserError::internal("download store lock poisoned"))?;
+            store.remove_record(id)?
+        };
+        self.emit_downloads_changed();
+        Ok(removed)
+    }
+
+    pub fn delete_download_file(&self, id: &str) -> Result<bool, BrowserError> {
+        let deleted = {
+            let mut store = self
+                .shared
+                .downloads
+                .lock()
+                .map_err(|_| BrowserError::internal("download store lock poisoned"))?;
+            store.delete_file(id)?
+        };
+        self.emit_downloads_changed();
+        Ok(deleted)
+    }
+
+    fn run_download_opener(&self, kind: DownloadOpenKind, path: &Path) -> Result<(), BrowserError> {
+        let opener = match self.shared.opener.lock() {
+            Ok(guard) => guard.clone(),
+            Err(_) => None,
+        };
+        let result = match opener {
+            Some(opener) => opener(kind, path),
+            None => system_download_opener(kind, path),
+        };
+        result.map_err(BrowserError::internal)
+    }
+
+    pub fn open_download(&self, id: &str) -> Result<bool, BrowserError> {
+        let path = {
+            let store = self
+                .shared
+                .downloads
+                .lock()
+                .map_err(|_| BrowserError::internal("download store lock poisoned"))?;
+            store.openable_path(id, false)?
+        };
+        self.run_download_opener(DownloadOpenKind::OpenFile, &path)?;
+        Ok(true)
+    }
+
+    pub fn reveal_download(&self, id: &str) -> Result<bool, BrowserError> {
+        let path = {
+            let store = self
+                .shared
+                .downloads
+                .lock()
+                .map_err(|_| BrowserError::internal("download store lock poisoned"))?;
+            store.openable_path(id, false)?
+        };
+        self.run_download_opener(DownloadOpenKind::RevealFile, &path)?;
+        Ok(true)
+    }
+
+    pub fn open_download_folder(&self) -> Result<bool, BrowserError> {
+        let dir = {
+            let store = self
+                .shared
+                .downloads
+                .lock()
+                .map_err(|_| BrowserError::internal("download store lock poisoned"))?;
+            store.default_folder_for_open()?
+        };
+        self.run_download_opener(DownloadOpenKind::OpenFolder, &dir)?;
+        Ok(true)
+    }
+
+    fn require_download_record(&self, id: &str) -> Result<BrowserDownloadRecord, BrowserError> {
+        let store = self
+            .shared
+            .downloads
+            .lock()
+            .map_err(|_| BrowserError::internal("download store lock poisoned"))?;
+        store
+            .record(id)
+            .ok_or_else(|| BrowserError::not_found(format!("download not found: {id}")))
+    }
+
+    pub fn pause_download(&self, id: &str) -> Result<BrowserDownloadRecord, BrowserError> {
+        let record = self.require_download_record(id)?;
+        if record.state != BrowserDownloadState::InProgress {
+            return Err(BrowserError::invalid(format!(
+                "download is not active: {id}"
+            )));
+        }
+        Err(unsupported_control_error("pause"))
+    }
+
+    pub fn resume_download(&self, id: &str) -> Result<BrowserDownloadRecord, BrowserError> {
+        let record = self.require_download_record(id)?;
+        if record.state != BrowserDownloadState::Paused {
+            return Err(BrowserError::invalid(format!(
+                "download is not paused: {id}"
+            )));
+        }
+        Err(unsupported_control_error("resume"))
+    }
+
+    pub fn cancel_download(&self, id: &str) -> Result<BrowserDownloadRecord, BrowserError> {
+        let record = self.require_download_record(id)?;
+        if record.state != BrowserDownloadState::InProgress {
+            return Err(BrowserError::invalid(format!(
+                "download is not active: {id}"
+            )));
+        }
+        Err(unsupported_control_error("cancel"))
+    }
+
+    pub fn redownload_download(
+        &self,
+        id: &str,
+        _tab_id: Option<&str>,
+    ) -> Result<BrowserDownloadRecord, BrowserError> {
+        let record = self.require_download_record(id)?;
+        if record.state == BrowserDownloadState::InProgress {
+            return Err(BrowserError::invalid(
+                "download is already in progress and cannot be re-downloaded",
+            ));
+        }
+        let url = record.url.trim();
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return Err(BrowserError::invalid(format!(
+                "cannot re-download a non-http(s) URL: {}",
+                record.url
+            )));
+        }
+        Err(unsupported_control_error("redownload"))
+    }
+
     fn engine_id_for(&self, tab_id: &str) -> Result<u64, BrowserError> {
         let core = self
             .shared
@@ -1236,6 +1548,25 @@ fn reader_loop(
                     Err(_) => continue,
                 };
                 shared.emit(BrowserEvent::FrameUpdated(meta));
+            }
+            wire::EngineInbound::Download { tab_id, file } => {
+                let logical_tab = match shared.core.lock() {
+                    Ok(core) => core.engine_to_logical.get(&tab_id).cloned(),
+                    Err(_) => None,
+                };
+                let applied = match shared.downloads.lock() {
+                    Ok(mut store) => {
+                        let result = store.apply_engine_download(logical_tab, file);
+                        if result.is_ok() {
+                            let _ = store.persist();
+                        }
+                        result
+                    }
+                    Err(_) => continue,
+                };
+                if let Ok(record) = applied {
+                    shared.emit(BrowserEvent::DownloadUpdated(record));
+                }
             }
             wire::EngineInbound::Error { message } => {
                 let snapshot = match shared.core.lock() {
@@ -1826,6 +2157,367 @@ mod tests {
             event,
             BrowserEvent::StateChanged(state) if !state.connected
         )));
+    }
+
+    #[test]
+    fn runtime_tracks_engine_downloads_persists_migrates_and_opens_files() {
+        use adlo_protocol::{
+            BrowserDownloadMode, BrowserDownloadSettingsRequest, BrowserDownloadState,
+        };
+
+        let temp = tempfile::tempdir().unwrap();
+        let socket = unique_socket_path("downloads");
+        let old_dir = temp.path().join("old-dl");
+        let new_dir = temp.path().join("new-dl");
+        fs::create_dir_all(&old_dir).unwrap();
+        fs::create_dir_all(&new_dir).unwrap();
+        let file_a = old_dir.join("a.bin");
+        let file_b = old_dir.join("b.bin");
+        let file_c = old_dir.join("c.bin");
+        let file_d = old_dir.join("d.bin");
+        let file_e = old_dir.join("e.bin");
+        fs::write(&file_a, b"hello").unwrap();
+        fs::write(&file_e, b"world").unwrap();
+        let path_a = file_a.to_string_lossy().to_string();
+        let path_b = file_b.to_string_lossy().to_string();
+        let path_c = file_c.to_string_lossy().to_string();
+        let path_d = file_d.to_string_lossy().to_string();
+        let path_e = file_e.to_string_lossy().to_string();
+
+        let _ = fs::remove_file(&socket);
+        let listener = UnixListener::bind(&socket).expect("bind download fake socket");
+        let script_a = path_a.clone();
+        let script_b = path_b.clone();
+        let script_c = path_c.clone();
+        let script_d = path_d.clone();
+        let script_e = path_e.clone();
+        let engine = thread::spawn(move || {
+            let Ok((stream, _)) = listener.accept() else {
+                return;
+            };
+            let mut writer = stream.try_clone().unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
+                    continue;
+                };
+                match value.get("type").and_then(Value::as_str) {
+                    Some("hello") => send_line(
+                        &mut writer,
+                        &json!({
+                            "type": "ready",
+                            "chromium_major": 158,
+                            "pid": 7,
+                            "downloads": true,
+                            "extensions": false,
+                            "software_frames": true
+                        }),
+                    ),
+                    Some("open_tab") => {
+                        let tab_id = value["tab_id"].as_u64().unwrap_or(0);
+                        let files = [
+                            json!({"id":"file_1","name":"a.bin","mime":"application/octet-stream","bytes":0,"total_bytes":100,"state":"pending","path":script_a,"source_url":"https://example.test/a.bin"}),
+                            json!({"id":"file_1","name":"a.bin","mime":"application/octet-stream","bytes":40,"total_bytes":100,"state":"pending","path":script_a,"source_url":"https://example.test/a.bin"}),
+                            json!({"id":"file_1","name":"a.bin","mime":"application/octet-stream","bytes":100,"total_bytes":100,"state":"completed","path":script_a,"source_url":"https://example.test/a.bin"}),
+                            json!({"id":"file_2","name":"b.bin","mime":"text/plain","bytes":5,"total_bytes":10,"state":"failed","path":script_b,"error":"network_failed","source_url":"https://example.test/b.bin"}),
+                            json!({"id":"file_3","name":"c.bin","mime":"text/plain","bytes":2,"state":"failed","path":script_c,"error":"canceled","source_url":"https://example.test/c.bin"}),
+                            json!({"id":"file_4","name":"d.bin","mime":"text/plain","bytes":1,"state":"pending","path":script_d,"source_url":"https://example.test/d.bin"}),
+                            json!({"id":"file_5","name":"e.bin","mime":"text/plain","bytes":8,"total_bytes":8,"state":"completed","path":script_e,"source_url":"https://example.test/e.bin"}),
+                        ];
+                        for file in files {
+                            send_line(
+                                &mut writer,
+                                &json!({"type": "download", "tab_id": tab_id, "file": file}),
+                            );
+                        }
+                    }
+                    Some("shutdown") => break,
+                    _ => {}
+                }
+            }
+        });
+
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let sink_events = Arc::clone(&events);
+        let data_dir = temp.path().join("data");
+        let runtime = BrowserRuntime::new(
+            BrowserRuntimeConfig::new(&data_dir)
+                .with_socket_path(&socket)
+                .with_timeouts(Duration::from_secs(2), Duration::from_millis(10)),
+        );
+        runtime.set_event_sink(move |event| {
+            sink_events.lock().unwrap().push(event);
+        });
+        let state = runtime.ensure_started(|| {
+            Ok(BrowserLaunch::Connect {
+                socket_path: socket.clone(),
+            })
+        });
+        assert!(state.connected, "state: {state:?}");
+        let tab = runtime
+            .create_tab(&BrowserCreateTabRequest::default())
+            .unwrap();
+        assert_eq!(tab.id, "browser-1");
+        wait_until(|| runtime.downloads().len() >= 5);
+        wait_until(|| {
+            runtime.downloads().iter().any(|record| {
+                record.id == "file_5" && record.state == BrowserDownloadState::Completed
+            })
+        });
+        let downloads = runtime.downloads();
+        let a = downloads
+            .iter()
+            .find(|record| record.filename == "a.bin")
+            .unwrap();
+        assert_eq!(a.id, "file_1");
+        assert_eq!(a.tab_id.as_deref(), Some("browser-1"));
+        assert_eq!(a.url, "https://example.test/a.bin");
+        assert_eq!(a.received_bytes, 100);
+        assert_eq!(a.total_bytes, Some(100));
+        assert_eq!(a.state, BrowserDownloadState::Completed);
+        assert!(a.file_exists);
+        assert!(a.completed_at.is_some());
+        assert!(!a.from_default_path);
+        let b = downloads
+            .iter()
+            .find(|record| record.filename == "b.bin")
+            .unwrap();
+        assert_eq!(b.state, BrowserDownloadState::Failed);
+        assert_eq!(b.error.as_deref(), Some("network_failed"));
+        let c = downloads
+            .iter()
+            .find(|record| record.filename == "c.bin")
+            .unwrap();
+        assert_eq!(c.state, BrowserDownloadState::Canceled);
+        assert_eq!(c.error.as_deref(), Some("canceled"));
+        let d = downloads
+            .iter()
+            .find(|record| record.filename == "d.bin")
+            .unwrap();
+        assert_eq!(d.state, BrowserDownloadState::InProgress);
+        assert!(!d.file_exists);
+
+        {
+            let guard = events.lock().unwrap();
+            assert!(guard.iter().any(|event| matches!(
+                event,
+                BrowserEvent::DownloadUpdated(record) if record.id == "file_1"
+            )));
+            assert!(guard.iter().any(|event| matches!(
+                event,
+                BrowserEvent::DownloadUpdated(record)
+                    if record.id == "file_2" && record.state == BrowserDownloadState::Failed
+            )));
+        }
+
+        // Unsupported transfer controls fail truthfully instead of faking state.
+        assert!(matches!(
+            runtime.pause_download("file_4"),
+            Err(BrowserError {
+                kind: BrowserErrorKind::Unavailable,
+                ..
+            })
+        ));
+        assert!(matches!(
+            runtime.cancel_download("file_4"),
+            Err(BrowserError {
+                kind: BrowserErrorKind::Unavailable,
+                ..
+            })
+        ));
+        assert!(matches!(
+            runtime.resume_download("file_4"),
+            Err(BrowserError {
+                kind: BrowserErrorKind::InvalidRequest,
+                ..
+            })
+        ));
+        assert!(matches!(
+            runtime.redownload_download("file_1", Some("browser-1")),
+            Err(BrowserError {
+                kind: BrowserErrorKind::Unavailable,
+                ..
+            })
+        ));
+        assert!(matches!(
+            runtime.pause_download("missing"),
+            Err(BrowserError {
+                kind: BrowserErrorKind::NotFound,
+                ..
+            })
+        ));
+
+        let old_dir_text = old_dir.to_string_lossy().to_string();
+        let settings = runtime
+            .update_download_settings(&BrowserDownloadSettingsRequest {
+                mode: Some(BrowserDownloadMode::Ask),
+                default_dir: Some(old_dir_text.clone()),
+                migrate_tracked_on_change: Some(false),
+            })
+            .unwrap();
+        assert_eq!(settings.mode, BrowserDownloadMode::Ask);
+        assert_eq!(settings.default_dir, old_dir_text);
+        assert!(
+            runtime
+                .downloads()
+                .iter()
+                .find(|record| record.filename == "a.bin")
+                .unwrap()
+                .from_default_path
+        );
+
+        // Migration refuses while a transfer is active.
+        let new_dir_text = new_dir.to_string_lossy().to_string();
+        assert!(matches!(
+            runtime.update_download_settings(&BrowserDownloadSettingsRequest {
+                default_dir: Some(new_dir_text.clone()),
+                migrate_tracked_on_change: Some(true),
+                ..BrowserDownloadSettingsRequest::default()
+            }),
+            Err(BrowserError {
+                kind: BrowserErrorKind::InvalidRequest,
+                ..
+            })
+        ));
+        assert!(runtime.remove_download("file_4").unwrap());
+        assert!(
+            runtime
+                .downloads()
+                .iter()
+                .all(|record| record.id != "file_4")
+        );
+        let before_changed = events.lock().unwrap().len();
+        let migrated = runtime
+            .update_download_settings(&BrowserDownloadSettingsRequest {
+                default_dir: Some(new_dir_text.clone()),
+                migrate_tracked_on_change: Some(true),
+                ..BrowserDownloadSettingsRequest::default()
+            })
+            .unwrap();
+        assert_eq!(migrated.mode, BrowserDownloadMode::Ask);
+        assert_eq!(migrated.default_dir, new_dir_text);
+        assert!(migrated.migrate_tracked_on_change);
+        let moved_a = new_dir.join("a.bin");
+        let moved_e = new_dir.join("e.bin");
+        assert!(moved_a.is_file());
+        assert!(moved_e.is_file());
+        assert!(!file_a.exists());
+        let moved_record = runtime
+            .downloads()
+            .into_iter()
+            .find(|record| record.filename == "a.bin")
+            .unwrap();
+        assert_eq!(PathBuf::from(&moved_record.path), moved_a);
+        assert!(moved_record.from_default_path);
+        assert!(
+            events.lock().unwrap()[before_changed..]
+                .iter()
+                .any(|event| matches!(
+                    event,
+                    BrowserEvent::DownloadsChanged(records)
+                        if records.iter().any(|record| record.filename == "a.bin")
+                ))
+        );
+
+        // Opener is injectable and validates real paths before opening.
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let recorder = Arc::clone(&opened);
+        runtime.set_download_opener(move |kind, path| {
+            recorder
+                .lock()
+                .unwrap()
+                .push((kind, path.to_string_lossy().to_string()));
+            Ok(())
+        });
+        assert!(runtime.open_download("file_1").unwrap());
+        assert!(runtime.reveal_download("file_1").unwrap());
+        assert!(runtime.open_download_folder().unwrap());
+        let calls = opened.lock().unwrap().clone();
+        assert_eq!(
+            calls,
+            vec![
+                (
+                    DownloadOpenKind::OpenFile,
+                    moved_a.to_string_lossy().to_string()
+                ),
+                (
+                    DownloadOpenKind::RevealFile,
+                    moved_a.to_string_lossy().to_string()
+                ),
+                (DownloadOpenKind::OpenFolder, new_dir_text.clone()),
+            ]
+        );
+        assert!(matches!(
+            runtime.open_download("file_4"),
+            Err(BrowserError {
+                kind: BrowserErrorKind::NotFound,
+                ..
+            })
+        ));
+
+        // Delete removes the real tracked file and its record.
+        assert!(runtime.delete_download_file("file_5").unwrap());
+        assert!(!moved_e.exists());
+        assert!(
+            runtime
+                .downloads()
+                .iter()
+                .all(|record| record.id != "file_5")
+        );
+
+        // Remove the moved a.bin behind the ledger's back: list refreshes
+        // `file_exists` and open fails truthfully.
+        fs::remove_file(&moved_a).unwrap();
+        let missing = runtime
+            .downloads()
+            .into_iter()
+            .find(|record| record.id == "file_1")
+            .unwrap();
+        assert!(!missing.file_exists);
+        assert!(matches!(
+            runtime.open_download("file_1"),
+            Err(BrowserError {
+                kind: BrowserErrorKind::NotFound,
+                ..
+            })
+        ));
+
+        // Persisted settings and records survive a fresh runtime instance.
+        runtime.shutdown();
+        drop(runtime);
+        engine.join().unwrap();
+        let _ = fs::remove_file(&socket);
+
+        let reopened = BrowserRuntime::new(BrowserRuntimeConfig::new(&data_dir));
+        assert_eq!(reopened.download_settings().mode, BrowserDownloadMode::Ask);
+        assert_eq!(reopened.download_settings().default_dir, new_dir_text);
+        let persisted = reopened.downloads();
+        let a = persisted
+            .iter()
+            .find(|record| record.id == "file_1")
+            .unwrap();
+        assert_eq!(a.filename, "a.bin");
+        assert_eq!(a.path, moved_a.to_string_lossy().to_string());
+        assert_eq!(a.state, BrowserDownloadState::Completed);
+        assert!(!a.file_exists);
+        assert!(persisted.iter().all(|record| record.id != "file_4"));
+        let ledger = fs::read_to_string(data_dir.join("browser").join("downloads.json")).unwrap();
+        assert!(ledger.contains("\"defaultDir\""));
+        assert!(ledger.contains("\"records\""));
+
+        // Clear history removes every record.
+        assert_eq!(reopened.clear_download_history().unwrap(), 3);
+        assert!(reopened.downloads().is_empty());
+        assert_eq!(reopened.clear_download_history().unwrap(), 0);
     }
 
     #[test]

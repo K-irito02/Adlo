@@ -8,6 +8,7 @@ mod bootstrap;
 mod browser;
 mod changes;
 mod clipboard;
+mod dsh;
 mod effect;
 mod environment;
 mod files;
@@ -151,6 +152,19 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::HarnessSetIsolatedSessionDb { .. }
         | Action::HarnessIsolatedSaved { .. }
         | Action::HarnessIsolatedFailed { .. } => harness::reduce(state, action),
+        Action::DshOpenRequested
+        | Action::DshOpenLoaded { .. }
+        | Action::DshOpenFailed { .. }
+        | Action::DshPortConflictConfirm
+        | Action::DshPortConflictCancel
+        | Action::DshRestartRequested { .. }
+        | Action::DshRestartConfirm
+        | Action::DshRestartCancel
+        | Action::DshRestartLoaded { .. }
+        | Action::DshRestartFailed { .. }
+        | Action::DshPoll
+        | Action::DshRunningLoaded { .. }
+        | Action::DshRunningFailed { .. } => dsh::reduce(state, action),
         Action::BootstrapLoaded(..)
         | Action::BootstrapFailed(..)
         | Action::RetryBootstrap
@@ -216,6 +230,57 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::BrowserFrameLoaded { .. }
         | Action::BrowserFrameFailed { .. }
         | Action::BrowserLayoutMeasured { .. }
+        | Action::BrowserFetchLibrary { .. }
+        | Action::BrowserLibraryLoaded { .. }
+        | Action::BrowserLibraryFailed { .. }
+        | Action::BrowserBookmarksUpdated(..)
+        | Action::BrowserBookmarksAdd(..)
+        | Action::BrowserBookmarkToggle { .. }
+        | Action::BrowserBookmarkRemoveUrl(..)
+        | Action::BrowserBookmarkUpdate { .. }
+        | Action::BrowserBookmarkRemove { .. }
+        | Action::BrowserBookmarksDeleteAll
+        | Action::BrowserFolderCreate { .. }
+        | Action::BrowserFolderRenameStart(..)
+        | Action::BrowserFolderRenameSubmit
+        | Action::BrowserFolderRenameCancel
+        | Action::BrowserFolderDelete(..)
+        | Action::BrowserNewFolderStart { .. }
+        | Action::BrowserNewFolderSubmit
+        | Action::BrowserNewFolderCancel
+        | Action::BrowserHistoryUpdated(..)
+        | Action::BrowserHistoryRecord { .. }
+        | Action::BrowserHistoryDelete(..)
+        | Action::BrowserHistoryDeleteLevel { .. }
+        | Action::BrowserHistoryClear
+        | Action::BrowserSearchEnginesUpdated(..)
+        | Action::BrowserSelectSearchEngine(..)
+        | Action::BrowserSearchEngineMenuToggle
+        | Action::BrowserSearchEngineMenuClose
+        | Action::BrowserSearchEngineAddStart
+        | Action::BrowserSearchEngineEditStart(..)
+        | Action::BrowserSearchEngineFormCancel
+        | Action::BrowserSearchEngineFormSave
+        | Action::BrowserSearchEngineDelete(..)
+        | Action::BrowserNavigatorToggle
+        | Action::BrowserNavigatorModeSelected(..)
+        | Action::BrowserNavScopeSelected(..)
+        | Action::BrowserNavFolderToggle(..)
+        | Action::BrowserNavFolderSelect(..)
+        | Action::BrowserNavExpandAll
+        | Action::BrowserNavCollapseAll
+        | Action::BrowserOpenUrl { .. }
+        | Action::BrowserCloseOthers { .. }
+        | Action::BrowserCloseAll
+        | Action::BrowserBookmarkDialogOpen
+        | Action::BrowserBookmarkDialogClose
+        | Action::BrowserBookmarkDialogSelectFolder(..)
+        | Action::BrowserBookmarkDialogNewFolderToggle
+        | Action::BrowserBookmarkDialogSubmit { .. }
+        | Action::BrowserDeleteAllBookmarksRequest
+        | Action::BrowserDeleteAllBookmarksCancel
+        | Action::BrowserDeleteAllBookmarksConfirm
+        | Action::BrowserLibraryActionFailed(..)
         | Action::BrowserPointerInput(..)
         | Action::BrowserPointerLeave { .. }
         | Action::BrowserWheelInput(..)
@@ -263,7 +328,39 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::BrowserBackgroundScale { .. }
         | Action::BrowserBackgroundOffset { .. }
         | Action::BrowserBackgroundResetAdjust
-        | Action::BrowserBackgroundClear => browser::reduce(state, action),
+        | Action::BrowserBackgroundClear
+        | Action::BrowserDownloadsToggle
+        | Action::BrowserDownloadsClose
+        | Action::BrowserDownloadsFetch { .. }
+        | Action::BrowserDownloadsLoaded { .. }
+        | Action::BrowserDownloadsFailed { .. }
+        | Action::BrowserDownloadsSnapshot { .. }
+        | Action::BrowserDownloadSettingsFetch { .. }
+        | Action::BrowserDownloadSettingsLoaded { .. }
+        | Action::BrowserDownloadSettingsFailed { .. }
+        | Action::BrowserDownloadSettingsDialogOpen
+        | Action::BrowserDownloadSettingsDialogClose
+        | Action::BrowserDownloadSettingsModeSelected(..)
+        | Action::BrowserDownloadSettingsDefaultDirPicked { .. }
+        | Action::BrowserDownloadSettingsMigrateToggle
+        | Action::BrowserDownloadSettingsUpdated { .. }
+        | Action::BrowserDownloadSettingsUpdateFailed { .. }
+        | Action::BrowserDownloadUpdated { .. }
+        | Action::BrowserDownloadOpen(..)
+        | Action::BrowserDownloadShow(..)
+        | Action::BrowserDownloadCopyLink(..)
+        | Action::BrowserDownloadRemove(..)
+        | Action::BrowserDownloadDeleteFile(..)
+        | Action::BrowserDownloadPause(..)
+        | Action::BrowserDownloadPauseConfirm
+        | Action::BrowserDownloadPauseCancel
+        | Action::BrowserDownloadResume(..)
+        | Action::BrowserDownloadCancel(..)
+        | Action::BrowserDownloadRedownload(..)
+        | Action::BrowserDownloadsClear
+        | Action::BrowserDownloadsOpenFolder
+        | Action::BrowserDownloadActionDone { .. }
+        | Action::BrowserDownloadActionFailed { .. } => browser::reduce(state, action),
         Action::WorkspaceLoaded(..)
         | Action::WorkspaceListLoaded(..)
         | Action::WorkspaceFailed(..)

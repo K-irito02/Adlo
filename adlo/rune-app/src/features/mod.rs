@@ -4,6 +4,7 @@
 pub mod browser;
 pub mod changes;
 pub mod clipboard;
+pub mod dsh;
 pub mod environment;
 pub mod files;
 pub mod harness;

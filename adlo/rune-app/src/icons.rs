@@ -57,6 +57,11 @@ pub static SWAP_POSITIONS: Icon = Icon::svg(
     r#"<svg viewBox="0 0 24 24" fill="none"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M10.0068 3.44714C10.3121 3.72703 10.3328 4.20146 10.0529 4.5068L5.70494 9.25H20C20.4142 9.25 20.75 9.58579 20.75 10C20.75 10.4142 20.4142 10.75 20 10.75H4.00002C3.70259 10.75 3.43327 10.5742 3.3135 10.302C3.19374 10.0298 3.24617 9.71246 3.44715 9.49321L8.94715 3.49321C9.22704 3.18787 9.70147 3.16724 10.0068 3.44714Z"/><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M20.6865 13.698C20.5668 13.4258 20.2974 13.25 20 13.25L4.00001 13.25C3.5858 13.25 3.25001 13.5858 3.25001 14C3.25001 14.4142 3.5858 14.75 4.00001 14.75L18.2951 14.75L13.9472 19.4932C13.6673 19.7985 13.6879 20.273 13.9932 20.5529C14.2986 20.8328 14.773 20.8121 15.0529 20.5068L20.5529 14.5068C20.7539 14.2876 20.8063 13.9703 20.6865 13.698Z"/></svg>"#,
 );
 stroke_icon!(
+    BOOKMARK,
+    "adlo-bookmark",
+    r#"<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z"/>"#
+);
+stroke_icon!(
     FOLDER_PLUS,
     "adlo-folder-plus",
     r#"<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M12 11v6"/><path d="M9 14h6"/>"#
@@ -270,6 +275,27 @@ stroke_icon!(
     LIST,
     "adlo-list",
     r#"<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>"#
+);
+stroke_icon!(
+    DOWNLOAD,
+    "adlo-download",
+    r#"<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>"#
+);
+stroke_icon!(
+    PAUSE,
+    "adlo-pause",
+    r#"<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>"#
+);
+stroke_icon!(PLAY, "adlo-play", r#"<path d="m7 4 13 8-13 8Z"/>"#);
+stroke_icon!(
+    COPY,
+    "adlo-copy",
+    r#"<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>"#
+);
+stroke_icon!(
+    DELETE,
+    "adlo-delete",
+    r#"<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/><path d="m10 11 4 4"/><path d="m14 11-4 4"/>"#
 );
 stroke_icon!(
     FOLD_VERTICAL,

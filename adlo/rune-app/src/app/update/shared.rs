@@ -3,9 +3,12 @@
 use super::Effect;
 
 pub(super) use adlo_protocol::{
-    BrowserBackgroundFit, BrowserCreateTabRequest, BrowserFocusInput, BrowserFrameMeta,
-    BrowserImeAction, BrowserImeInput, BrowserKeyInput, BrowserModifiers, BrowserPointerAction,
-    BrowserPointerButton, BrowserPointerInput, BrowserPortDetails, BrowserPortScanResponse,
+    BrowserAddBookmarkRequest, BrowserBackgroundFit, BrowserBookmarksSnapshot,
+    BrowserCreateTabRequest, BrowserDownloadMode, BrowserDownloadRecord, BrowserDownloadSettings,
+    BrowserDownloadSettingsRequest, BrowserDownloadState, BrowserDownloadsChanged,
+    BrowserFocusInput, BrowserFrameMeta, BrowserHistoryResponse, BrowserImeAction, BrowserImeInput,
+    BrowserKeyInput, BrowserModifiers, BrowserPointerAction, BrowserPointerButton,
+    BrowserPointerInput, BrowserPortDetails, BrowserPortScanResponse, BrowserSearchEnginesSnapshot,
     BrowserState, BrowserTab, BrowserWheelInput, ClipboardKind, ClipboardListResponse,
     EnvStatusChanged, EnvStatusKind, EnvStatusResponse, EnvTask, EventEnvelope, GitSnapshot,
     Language, PluginBuiltin, PluginStatus, PluginSummary, Preferences, PreferencesPatch,
@@ -23,6 +26,7 @@ pub(super) use crate::app::state::{
     AppState, BootstrapData, CenterTab, CenterTabKind, ConnectionState, DEP_ORDER, HealthInfo,
     SettingsGroup, ShellSnapshot, ShellState, ToastKind, ToolId, WizardRunState,
 };
+pub(super) use crate::features::browser::{BrowserNavMode, BrowserOpenMode, BrowserSearchScope};
 pub(super) use crate::features::changes::{ChangeState, ChangesMode, DiffLayout, GitAction};
 pub(super) use crate::features::files::{
     FileEditor, FileOpKind, FilesNavigatorMode, FilesSearchMode, WorkspaceMutation,
