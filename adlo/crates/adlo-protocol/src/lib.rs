@@ -1360,6 +1360,176 @@ pub struct BrowserFrameMeta {
     pub height: u32,
 }
 
+fn default_browser_click_count() -> u32 {
+    1
+}
+
+fn default_browser_focus_true() -> bool {
+    true
+}
+
+/// Keyboard modifiers forwarded to a browser page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserModifiers {
+    #[serde(default)]
+    pub ctrl: bool,
+    #[serde(default)]
+    pub shift: bool,
+    #[serde(default)]
+    pub alt: bool,
+    #[serde(default, rename = "super")]
+    pub super_key: bool,
+}
+
+impl BrowserModifiers {
+    pub fn is_empty(&self) -> bool {
+        !(self.ctrl || self.shift || self.alt || self.super_key)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserPointerAction {
+    #[default]
+    Move,
+    Down,
+    Up,
+    Leave,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserPointerButton {
+    #[default]
+    Left,
+    Middle,
+    Right,
+}
+
+/// `POST /api/v1/browser/pointer`. Coordinates are relative to the page
+/// viewport in CSS points; `clickCount` is the 1-based multi-click run count.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserPointerInput {
+    pub tab_id: String,
+    #[serde(default)]
+    pub action: BrowserPointerAction,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default)]
+    pub button: BrowserPointerButton,
+    #[serde(default)]
+    pub modifiers: BrowserModifiers,
+    #[serde(default = "default_browser_click_count")]
+    pub click_count: u32,
+}
+
+impl Default for BrowserPointerInput {
+    fn default() -> Self {
+        Self {
+            tab_id: String::new(),
+            action: BrowserPointerAction::Move,
+            x: 0.0,
+            y: 0.0,
+            button: BrowserPointerButton::Left,
+            modifiers: BrowserModifiers::default(),
+            click_count: default_browser_click_count(),
+        }
+    }
+}
+
+/// `POST /api/v1/browser/wheel`. Deltas are in points, positive moving the
+/// page content right and down (the same convention as Rune's wheel event).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserWheelInput {
+    pub tab_id: String,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default)]
+    pub delta_x: f32,
+    #[serde(default)]
+    pub delta_y: f32,
+    #[serde(default)]
+    pub modifiers: BrowserModifiers,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserKeyAction {
+    #[default]
+    Press,
+    Release,
+    /// Text-only insertion (no named key code); `char` is accepted as an alias.
+    #[serde(alias = "char")]
+    Text,
+}
+
+/// `POST /api/v1/browser/key`. `key` is either a named engine key
+/// (`enter`, `tab`, `space`, `escape`, `arrowleft`, ...) or a printable
+/// character; `text` carries printable text when different from `key`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserKeyInput {
+    pub tab_id: String,
+    #[serde(default)]
+    pub action: BrowserKeyAction,
+    #[serde(default)]
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub modifiers: BrowserModifiers,
+    #[serde(default)]
+    pub repeat: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserImeAction {
+    #[default]
+    Start,
+    Update,
+    Commit,
+    Cancel,
+}
+
+/// `POST /api/v1/browser/ime`. `start`/`update` send marked preedit text,
+/// `commit` commits composed text, and `cancel` ends the composition.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserImeInput {
+    pub tab_id: String,
+    #[serde(default)]
+    pub action: BrowserImeAction,
+    #[serde(default)]
+    pub text: String,
+}
+
+/// `POST /api/v1/browser/focus`. `focused` defaults to `true` so older
+/// tab-activation requests keep focusing the page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserFocusInput {
+    pub tab_id: String,
+    #[serde(default = "default_browser_focus_true")]
+    pub focused: bool,
+}
+
+impl Default for BrowserFocusInput {
+    fn default() -> Self {
+        Self {
+            tab_id: String::new(),
+            focused: true,
+        }
+    }
+}
+
 /// Payload of `browser.state.changed`.
 pub type BrowserStateChanged = BrowserState;
 
@@ -2131,6 +2301,125 @@ mod tests {
         })
         .unwrap();
         assert_eq!(closed["tabId"], "browser-1");
+
+        let pointer: BrowserPointerInput = serde_json::from_value(serde_json::json!({
+            "tabId": "browser-1",
+            "action": "down",
+            "x": 12.5,
+            "y": 20.0,
+            "button": "right",
+            "modifiers": { "ctrl": true, "shift": false, "alt": true, "super": true },
+            "clickCount": 2
+        }))
+        .unwrap();
+        assert_eq!(pointer.action, BrowserPointerAction::Down);
+        assert_eq!(pointer.button, BrowserPointerButton::Right);
+        assert_eq!(pointer.click_count, 2);
+        assert!(pointer.modifiers.ctrl && pointer.modifiers.alt && pointer.modifiers.super_key);
+        assert!(!pointer.modifiers.shift);
+        let pointer_default: BrowserPointerInput =
+            serde_json::from_value(serde_json::json!({ "tabId": "browser-1" })).unwrap();
+        assert_eq!(pointer_default.action, BrowserPointerAction::Move);
+        assert_eq!(pointer_default.button, BrowserPointerButton::Left);
+        assert_eq!(pointer_default.click_count, 1);
+        let pointer_value = serde_json::to_value(BrowserPointerInput {
+            tab_id: "browser-1".into(),
+            action: BrowserPointerAction::Up,
+            x: 1.0,
+            y: 2.0,
+            button: BrowserPointerButton::Middle,
+            modifiers: BrowserModifiers {
+                super_key: true,
+                ..BrowserModifiers::default()
+            },
+            click_count: 3,
+        })
+        .unwrap();
+        assert_eq!(pointer_value["tabId"], "browser-1");
+        assert_eq!(pointer_value["action"], "up");
+        assert_eq!(pointer_value["button"], "middle");
+        assert_eq!(pointer_value["modifiers"]["super"], true);
+        assert_eq!(pointer_value["clickCount"], 3);
+
+        let wheel: BrowserWheelInput = serde_json::from_value(serde_json::json!({
+            "tabId": "browser-1",
+            "x": 10.0,
+            "y": 12.0,
+            "deltaX": -4.0,
+            "deltaY": 24.0,
+            "modifiers": { "alt": true }
+        }))
+        .unwrap();
+        assert_eq!(wheel.delta_x, -4.0);
+        assert_eq!(wheel.delta_y, 24.0);
+        assert!(wheel.modifiers.alt);
+
+        let key: BrowserKeyInput = serde_json::from_value(serde_json::json!({
+            "tabId": "browser-1",
+            "action": "press",
+            "key": "a",
+            "text": "A",
+            "modifiers": { "shift": true },
+            "repeat": true
+        }))
+        .unwrap();
+        assert_eq!(key.action, BrowserKeyAction::Press);
+        assert_eq!(key.text.as_deref(), Some("A"));
+        assert!(key.repeat);
+        let char_key: BrowserKeyInput = serde_json::from_value(serde_json::json!({
+            "tabId": "browser-1",
+            "action": "char",
+            "text": "x"
+        }))
+        .unwrap();
+        assert_eq!(char_key.action, BrowserKeyAction::Text);
+        let key_value = serde_json::to_value(BrowserKeyInput {
+            tab_id: "browser-1".into(),
+            action: BrowserKeyAction::Release,
+            key: "enter".into(),
+            text: None,
+            modifiers: BrowserModifiers::default(),
+            repeat: false,
+        })
+        .unwrap();
+        assert_eq!(key_value["action"], "release");
+        assert!(key_value.get("text").is_none());
+
+        let ime: BrowserImeInput = serde_json::from_value(serde_json::json!({
+            "tabId": "browser-1",
+            "action": "update",
+            "text": "ni"
+        }))
+        .unwrap();
+        assert_eq!(ime.action, BrowserImeAction::Update);
+        assert_eq!(ime.text, "ni");
+        assert_eq!(
+            serde_json::to_value(BrowserImeInput {
+                tab_id: "browser-1".into(),
+                action: BrowserImeAction::Cancel,
+                text: String::new(),
+            })
+            .unwrap()["action"],
+            "cancel"
+        );
+
+        let focus: BrowserFocusInput =
+            serde_json::from_value(serde_json::json!({ "tabId": "browser-1" })).unwrap();
+        assert!(focus.focused, "older focus requests default to focused");
+        let blur: BrowserFocusInput = serde_json::from_value(serde_json::json!({
+            "tabId": "browser-1",
+            "focused": false
+        }))
+        .unwrap();
+        assert!(!blur.focused);
+        assert_eq!(
+            serde_json::to_value(BrowserFocusInput {
+                tab_id: "browser-1".into(),
+                focused: false,
+            })
+            .unwrap()["focused"],
+            false
+        );
     }
 
     #[test]

@@ -656,6 +656,17 @@ pub enum Action {
         rect: [f32; 4],
         scale: f32,
     },
+    BrowserPointerInput(BrowserPointerInput),
+    BrowserPointerLeave {
+        tab_id: String,
+    },
+    BrowserWheelInput(BrowserWheelInput),
+    BrowserKeyInput(BrowserKeyInput),
+    BrowserImeInput(BrowserImeInput),
+    BrowserPageFocus {
+        tab_id: String,
+        focused: bool,
+    },
     SysmonCollapsedToggle,
     SysmonPoll,
     SysmonLoaded(SystemSnapshot),

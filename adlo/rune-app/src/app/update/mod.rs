@@ -117,7 +117,13 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::BrowserFrameUpdated(..)
         | Action::BrowserFrameLoaded { .. }
         | Action::BrowserFrameFailed { .. }
-        | Action::BrowserLayoutMeasured { .. } => browser::reduce(state, action),
+        | Action::BrowserLayoutMeasured { .. }
+        | Action::BrowserPointerInput(..)
+        | Action::BrowserPointerLeave { .. }
+        | Action::BrowserWheelInput(..)
+        | Action::BrowserKeyInput(..)
+        | Action::BrowserImeInput(..)
+        | Action::BrowserPageFocus { .. } => browser::reduce(state, action),
         Action::WorkspaceLoaded(..)
         | Action::WorkspaceListLoaded(..)
         | Action::WorkspaceFailed(..)

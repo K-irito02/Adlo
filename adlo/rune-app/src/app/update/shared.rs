@@ -3,7 +3,9 @@
 use super::Effect;
 
 pub(super) use adlo_protocol::{
-    BrowserCreateTabRequest, BrowserFrameMeta, BrowserState, BrowserTab, ClipboardKind,
+    BrowserCreateTabRequest, BrowserFocusInput, BrowserFrameMeta, BrowserImeAction,
+    BrowserImeInput, BrowserKeyInput, BrowserModifiers, BrowserPointerAction, BrowserPointerButton,
+    BrowserPointerInput, BrowserState, BrowserTab, BrowserWheelInput, ClipboardKind,
     ClipboardListResponse, EnvStatusChanged, EnvStatusKind, EnvStatusResponse, EnvTask,
     EventEnvelope, GitSnapshot, Language, PluginBuiltin, PluginStatus, PluginSummary, Preferences,
     PreferencesPatch, ServerStatusPayload, SourceMode, SystemSnapshot, TaskStatus,

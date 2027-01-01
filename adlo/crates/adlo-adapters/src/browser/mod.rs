@@ -20,8 +20,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use adlo_protocol::{
-    BrowserCreateTabRequest, BrowserFrameMeta, BrowserResizeRequest, BrowserState, BrowserTab,
-    EnvStatusKind, Preferences,
+    BrowserCreateTabRequest, BrowserFocusInput, BrowserFrameMeta, BrowserImeAction,
+    BrowserImeInput, BrowserKeyAction, BrowserKeyInput, BrowserModifiers, BrowserPointerAction,
+    BrowserPointerButton, BrowserPointerInput, BrowserResizeRequest, BrowserState, BrowserTab,
+    BrowserWheelInput, EnvStatusKind, Preferences,
 };
 use serde_json::Value;
 
@@ -739,25 +741,153 @@ impl BrowserRuntime {
     }
 
     pub fn focus(&self, tab_id: &str) -> Result<BrowserTab, BrowserError> {
+        self.focus_with(tab_id, true)
+    }
+
+    /// Send page focus (`focused = true`) or blur (`focused = false`) to the engine.
+    pub fn focus_input(&self, input: &BrowserFocusInput) -> Result<BrowserTab, BrowserError> {
+        self.focus_with(&input.tab_id, input.focused)
+    }
+
+    fn focus_with(&self, tab_id: &str, focused: bool) -> Result<BrowserTab, BrowserError> {
         let engine_id = self.engine_id_for(tab_id)?;
-        self.shared.send_host(&wire::focus_tab_message(engine_id))?;
+        self.shared
+            .send_host(&wire::focus_message(engine_id, focused))?;
         let (tab, snapshot) = {
             let mut core = self
                 .shared
                 .core
                 .lock()
                 .map_err(|_| BrowserError::internal("browser runtime lock poisoned"))?;
-            let Some(tab) = core.find_mut(tab_id) else {
+            let Some(tab) = core.find(tab_id).cloned() else {
                 return Err(BrowserError::not_found(format!(
                     "browser tab not found: {tab_id}"
                 )));
             };
-            let tab = tab.clone();
-            core.active_tab_id = Some(tab_id.to_string());
-            (tab, core.snapshot())
+            let snapshot = if focused {
+                core.active_tab_id = Some(tab_id.to_string());
+                Some(core.snapshot())
+            } else {
+                None
+            };
+            (tab, snapshot)
         };
-        self.shared.emit(BrowserEvent::StateChanged(snapshot));
+        if let Some(snapshot) = snapshot {
+            self.shared.emit(BrowserEvent::StateChanged(snapshot));
+        }
         Ok(tab)
+    }
+
+    /// Forward one page pointer event (move/down/up/leave) to the engine.
+    pub fn pointer(&self, input: &BrowserPointerInput) -> Result<bool, BrowserError> {
+        validate_point(input.x, input.y)?;
+        let engine_id = self.engine_id_for(&input.tab_id)?;
+        let mods = mods_bits(input.modifiers);
+        let message = match input.action {
+            BrowserPointerAction::Move => {
+                wire::mouse_move_message(engine_id, input.x, input.y, mods, false)
+            }
+            BrowserPointerAction::Leave => {
+                wire::mouse_move_message(engine_id, input.x, input.y, mods, true)
+            }
+            BrowserPointerAction::Down | BrowserPointerAction::Up => {
+                let button = match input.button {
+                    BrowserPointerButton::Left => "primary",
+                    BrowserPointerButton::Middle => "middle",
+                    BrowserPointerButton::Right => "secondary",
+                };
+                let clicks = input.click_count.max(1);
+                let up = matches!(input.action, BrowserPointerAction::Up);
+                wire::mouse_button_message(engine_id, input.x, input.y, button, up, clicks, mods)
+            }
+        };
+        self.shared.send_host(&message)?;
+        Ok(true)
+    }
+
+    /// Forward one page wheel event to the engine.
+    pub fn wheel(&self, input: &BrowserWheelInput) -> Result<bool, BrowserError> {
+        validate_point(input.x, input.y)?;
+        if !input.delta_x.is_finite() || !input.delta_y.is_finite() {
+            return Err(BrowserError::invalid(
+                "deltaX and deltaY must be finite numbers",
+            ));
+        }
+        let engine_id = self.engine_id_for(&input.tab_id)?;
+        let mods = mods_bits(input.modifiers);
+        self.shared.send_host(&wire::wheel_message(
+            engine_id,
+            input.x,
+            input.y,
+            input.delta_x,
+            input.delta_y,
+            mods,
+        ))?;
+        Ok(true)
+    }
+
+    /// Forward one page key press/release/text event to the engine.
+    pub fn key(&self, input: &BrowserKeyInput) -> Result<bool, BrowserError> {
+        let engine_id = self.engine_id_for(&input.tab_id)?;
+        let mods = mods_bits(input.modifiers);
+        let named = named_key_name(&input.key);
+        let explicit_text = input
+            .text
+            .as_deref()
+            .filter(|text| !text.is_empty() && !text.chars().any(char::is_control));
+        let message = match input.action {
+            BrowserKeyAction::Press => {
+                if input.key.is_empty() && explicit_text.is_none() {
+                    return Err(BrowserError::invalid(
+                        "key press requires a key or non-empty text",
+                    ));
+                }
+                let chord =
+                    input.modifiers.ctrl || input.modifiers.alt || input.modifiers.super_key;
+                let text = match (named.as_deref(), explicit_text) {
+                    (Some(_), text) => text,
+                    (None, Some(text)) => Some(text),
+                    (None, None) if input.key.chars().count() == 1 && !chord => {
+                        Some(input.key.as_str())
+                    }
+                    (None, None) if input.key.chars().count() == 1 => None,
+                    (None, None) => {
+                        return Err(BrowserError::invalid(
+                            "printable key press requires a single-character text or key",
+                        ));
+                    }
+                };
+                wire::key_message(engine_id, true, text, named.as_deref(), mods)
+            }
+            BrowserKeyAction::Release => {
+                if input.key.is_empty() {
+                    return Err(BrowserError::invalid("key release requires key"));
+                }
+                wire::key_message(engine_id, false, None, named.as_deref(), mods)
+            }
+            BrowserKeyAction::Text => {
+                let text = explicit_text
+                    .or_else(|| (!input.key.is_empty()).then_some(input.key.as_str()))
+                    .ok_or_else(|| BrowserError::invalid("text key requires non-empty text"))?;
+                wire::key_message(engine_id, true, Some(text), None, mods)
+            }
+        };
+        self.shared.send_host(&message)?;
+        Ok(true)
+    }
+
+    /// Forward one IME composition/commit/cancel event to the engine.
+    pub fn ime(&self, input: &BrowserImeInput) -> Result<bool, BrowserError> {
+        let engine_id = self.engine_id_for(&input.tab_id)?;
+        let message = match input.action {
+            BrowserImeAction::Start | BrowserImeAction::Update => {
+                wire::ime_message(engine_id, None, Some(&input.text))
+            }
+            BrowserImeAction::Commit => wire::ime_message(engine_id, Some(&input.text), None),
+            BrowserImeAction::Cancel => wire::ime_message(engine_id, None, Some("")),
+        };
+        self.shared.send_host(&message)?;
+        Ok(true)
     }
 
     pub fn close(&self, tab_id: &str) -> Result<bool, BrowserError> {
@@ -886,6 +1016,73 @@ fn validate_scale(scale: f32) -> Result<(), BrowserError> {
         ));
     }
     Ok(())
+}
+
+fn validate_point(x: f32, y: f32) -> Result<(), BrowserError> {
+    if !x.is_finite() || !y.is_finite() || x < 0.0 || y < 0.0 {
+        return Err(BrowserError::invalid(
+            "x and y must be finite non-negative viewport coordinates",
+        ));
+    }
+    Ok(())
+}
+
+fn mods_bits(modifiers: BrowserModifiers) -> u8 {
+    let mut bits = 0u8;
+    if modifiers.shift {
+        bits |= 1;
+    }
+    if modifiers.ctrl {
+        bits |= 2;
+    }
+    if modifiers.alt {
+        bits |= 4;
+    }
+    if modifiers.super_key {
+        bits |= 8;
+    }
+    bits
+}
+
+fn named_key_name(key: &str) -> Option<String> {
+    if key.is_empty() {
+        return None;
+    }
+    let lower = key.to_ascii_lowercase();
+    const NAMED: &[&str] = &[
+        "backspace",
+        "tab",
+        "enter",
+        "return",
+        "escape",
+        "esc",
+        "space",
+        "pageup",
+        "pagedown",
+        "end",
+        "home",
+        "arrowleft",
+        "left",
+        "arrowup",
+        "up",
+        "arrowright",
+        "right",
+        "arrowdown",
+        "down",
+        "delete",
+        "insert",
+    ];
+    if NAMED.contains(&lower.as_str()) {
+        return Some(lower);
+    }
+    if lower.len() > 1
+        && lower
+            .strip_prefix('f')
+            .is_some_and(|rest| rest.parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)))
+    {
+        return Some(lower);
+    }
+    None
 }
 
 fn reader_loop(
@@ -1629,6 +1826,387 @@ mod tests {
             event,
             BrowserEvent::StateChanged(state) if !state.connected
         )));
+    }
+
+    #[test]
+    fn runtime_forwards_page_pointer_wheel_key_ime_and_focus_wire_messages() {
+        let temp = tempfile::tempdir().unwrap();
+        let socket = unique_socket_path("input");
+        let engine = FakeEngine::spawn(socket.clone(), false);
+        let runtime = BrowserRuntime::new(runtime_config(&temp, &socket));
+        let state = runtime.ensure_started(|| {
+            Ok(BrowserLaunch::Connect {
+                socket_path: socket.clone(),
+            })
+        });
+        assert!(state.connected, "state: {state:?}");
+        let tab = runtime
+            .create_tab(&BrowserCreateTabRequest::default())
+            .unwrap();
+        assert_eq!(tab.id, "browser-1");
+
+        let ctrl_alt = BrowserModifiers {
+            ctrl: true,
+            alt: true,
+            ..BrowserModifiers::default()
+        };
+        for input in [
+            BrowserPointerInput {
+                tab_id: "browser-1".into(),
+                action: BrowserPointerAction::Move,
+                x: 12.5,
+                y: 20.0,
+                button: BrowserPointerButton::Left,
+                modifiers: BrowserModifiers::default(),
+                click_count: 1,
+            },
+            BrowserPointerInput {
+                tab_id: "browser-1".into(),
+                action: BrowserPointerAction::Down,
+                x: 30.0,
+                y: 40.0,
+                button: BrowserPointerButton::Right,
+                modifiers: ctrl_alt,
+                click_count: 2,
+            },
+            BrowserPointerInput {
+                tab_id: "browser-1".into(),
+                action: BrowserPointerAction::Up,
+                x: 30.0,
+                y: 40.0,
+                button: BrowserPointerButton::Right,
+                modifiers: ctrl_alt,
+                click_count: 2,
+            },
+            BrowserPointerInput {
+                tab_id: "browser-1".into(),
+                action: BrowserPointerAction::Leave,
+                x: 0.0,
+                y: 0.0,
+                button: BrowserPointerButton::Left,
+                modifiers: BrowserModifiers::default(),
+                click_count: 1,
+            },
+        ] {
+            assert!(runtime.pointer(&input).unwrap());
+        }
+        assert!(
+            runtime
+                .wheel(&BrowserWheelInput {
+                    tab_id: "browser-1".into(),
+                    x: 5.0,
+                    y: 6.5,
+                    delta_x: -4.0,
+                    delta_y: 24.0,
+                    modifiers: BrowserModifiers {
+                        shift: true,
+                        ..BrowserModifiers::default()
+                    },
+                })
+                .unwrap()
+        );
+        for input in [
+            BrowserKeyInput {
+                tab_id: "browser-1".into(),
+                action: BrowserKeyAction::Press,
+                key: "a".into(),
+                text: Some("A".into()),
+                modifiers: BrowserModifiers {
+                    shift: true,
+                    ..BrowserModifiers::default()
+                },
+                repeat: false,
+            },
+            BrowserKeyInput {
+                tab_id: "browser-1".into(),
+                action: BrowserKeyAction::Press,
+                key: "space".into(),
+                text: Some(" ".into()),
+                modifiers: BrowserModifiers::default(),
+                repeat: true,
+            },
+            BrowserKeyInput {
+                tab_id: "browser-1".into(),
+                action: BrowserKeyAction::Release,
+                key: "enter".into(),
+                text: None,
+                modifiers: BrowserModifiers::default(),
+                repeat: false,
+            },
+            BrowserKeyInput {
+                tab_id: "browser-1".into(),
+                action: BrowserKeyAction::Press,
+                key: "c".into(),
+                text: None,
+                modifiers: BrowserModifiers {
+                    ctrl: true,
+                    ..BrowserModifiers::default()
+                },
+                repeat: false,
+            },
+            BrowserKeyInput {
+                tab_id: "browser-1".into(),
+                action: BrowserKeyAction::Text,
+                key: String::new(),
+                text: Some("你".into()),
+                modifiers: BrowserModifiers::default(),
+                repeat: false,
+            },
+        ] {
+            assert!(runtime.key(&input).unwrap());
+        }
+        for input in [
+            BrowserImeInput {
+                tab_id: "browser-1".into(),
+                action: BrowserImeAction::Start,
+                text: "ni".into(),
+            },
+            BrowserImeInput {
+                tab_id: "browser-1".into(),
+                action: BrowserImeAction::Update,
+                text: "nih".into(),
+            },
+            BrowserImeInput {
+                tab_id: "browser-1".into(),
+                action: BrowserImeAction::Commit,
+                text: "你好".into(),
+            },
+            BrowserImeInput {
+                tab_id: "browser-1".into(),
+                action: BrowserImeAction::Cancel,
+                text: String::new(),
+            },
+        ] {
+            assert!(runtime.ime(&input).unwrap());
+        }
+        assert!(
+            runtime
+                .focus_input(&BrowserFocusInput {
+                    tab_id: "browser-1".into(),
+                    focused: false,
+                })
+                .unwrap()
+                .id
+                == "browser-1"
+        );
+        assert!(
+            runtime
+                .focus_input(&BrowserFocusInput {
+                    tab_id: "browser-1".into(),
+                    focused: true,
+                })
+                .unwrap()
+                .id
+                == "browser-1"
+        );
+
+        wait_until(|| engine.received.lock().unwrap().len() >= 18);
+        let received = engine.received.lock().unwrap().clone();
+        let input_messages: Vec<&Value> = received
+            .iter()
+            .filter(|value| {
+                matches!(
+                    value["type"].as_str(),
+                    Some("mouse_move" | "mouse_button" | "wheel" | "key" | "ime" | "focus_tab")
+                )
+            })
+            .collect();
+        assert_eq!(input_messages.len(), 16, "messages: {input_messages:#?}");
+        let moves: Vec<&&Value> = input_messages
+            .iter()
+            .filter(|value| value["type"] == "mouse_move")
+            .collect();
+        assert_eq!(moves.len(), 2);
+        assert_eq!(moves[0]["tab_id"], 1);
+        assert_eq!(moves[0]["x"], 12.5);
+        assert_eq!(moves[0]["y"], 20.0);
+        assert_eq!(moves[0]["leave"], false);
+        assert_eq!(moves[0]["mods"], 0);
+        assert_eq!(moves[1]["leave"], true);
+
+        let buttons: Vec<&&Value> = input_messages
+            .iter()
+            .filter(|value| value["type"] == "mouse_button")
+            .collect();
+        assert_eq!(buttons.len(), 2);
+        assert_eq!(buttons[0]["tab_id"], 1);
+        assert_eq!(buttons[0]["x"], 30.0);
+        assert_eq!(buttons[0]["y"], 40.0);
+        assert_eq!(buttons[0]["button"], "secondary");
+        assert_eq!(buttons[0]["up"], false);
+        assert_eq!(buttons[0]["clicks"], 2);
+        assert_eq!(buttons[0]["mods"], 6);
+        assert_eq!(buttons[1]["up"], true);
+        assert_eq!(buttons[1]["clicks"], 2);
+
+        let wheel = input_messages
+            .iter()
+            .find(|value| value["type"] == "wheel")
+            .unwrap();
+        assert_eq!(wheel["tab_id"], 1);
+        assert_eq!(wheel["x"], 5.0);
+        assert_eq!(wheel["y"], 6.5);
+        assert_eq!(wheel["dx"], -4.0);
+        assert_eq!(wheel["dy"], 24.0);
+        assert_eq!(wheel["mods"], 1);
+
+        let keys: Vec<&&Value> = input_messages
+            .iter()
+            .filter(|value| value["type"] == "key")
+            .collect();
+        assert_eq!(keys.len(), 5);
+        assert_eq!(keys[0]["down"], true);
+        assert_eq!(keys[0]["text"], "A");
+        assert_eq!(keys[0]["named"], Value::Null);
+        assert_eq!(keys[0]["mods"], 1);
+        assert_eq!(keys[1]["down"], true);
+        assert_eq!(keys[1]["named"], "space");
+        assert_eq!(keys[1]["text"], " ");
+        assert_eq!(keys[1]["mods"], 0);
+        assert_eq!(keys[2]["down"], false);
+        assert_eq!(keys[2]["named"], "enter");
+        assert_eq!(keys[2]["text"], Value::Null);
+        assert_eq!(keys[3]["down"], true);
+        assert_eq!(keys[3]["text"], Value::Null);
+        assert_eq!(keys[3]["mods"], 2);
+        assert_eq!(keys[4]["down"], true);
+        assert_eq!(keys[4]["text"], "你");
+        assert_eq!(keys[4]["named"], Value::Null);
+
+        let imes: Vec<&&Value> = input_messages
+            .iter()
+            .filter(|value| value["type"] == "ime")
+            .collect();
+        assert_eq!(imes.len(), 4);
+        assert_eq!(imes[0]["preedit"], "ni");
+        assert_eq!(imes[0]["commit"], Value::Null);
+        assert_eq!(imes[1]["preedit"], "nih");
+        assert_eq!(imes[2]["commit"], "你好");
+        assert_eq!(imes[2]["preedit"], Value::Null);
+        assert_eq!(imes[3]["preedit"], "");
+        assert_eq!(imes[3]["commit"], Value::Null);
+
+        let focuses: Vec<&&Value> = input_messages
+            .iter()
+            .filter(|value| value["type"] == "focus_tab")
+            .collect();
+        assert_eq!(focuses.len(), 2);
+        assert_eq!(focuses[0]["tab_id"], 1);
+        assert_eq!(focuses[0]["focused"], false);
+        assert_eq!(focuses[1]["focused"], true);
+
+        // Invalid coordinates, deltas, and key payloads map to InvalidRequest.
+        for pointer in [
+            BrowserPointerInput {
+                tab_id: "browser-1".into(),
+                x: -1.0,
+                ..BrowserPointerInput::default()
+            },
+            BrowserPointerInput {
+                tab_id: "browser-1".into(),
+                x: f32::NAN,
+                ..BrowserPointerInput::default()
+            },
+        ] {
+            assert!(matches!(
+                runtime.pointer(&pointer),
+                Err(BrowserError {
+                    kind: BrowserErrorKind::InvalidRequest,
+                    ..
+                })
+            ));
+        }
+        assert!(matches!(
+            runtime.wheel(&BrowserWheelInput {
+                tab_id: "browser-1".into(),
+                x: 1.0,
+                y: 1.0,
+                delta_x: 0.0,
+                delta_y: f32::INFINITY,
+                modifiers: BrowserModifiers::default(),
+            }),
+            Err(BrowserError {
+                kind: BrowserErrorKind::InvalidRequest,
+                ..
+            })
+        ));
+        assert!(matches!(
+            runtime.key(&BrowserKeyInput {
+                tab_id: "browser-1".into(),
+                action: BrowserKeyAction::Press,
+                key: String::new(),
+                text: None,
+                modifiers: BrowserModifiers::default(),
+                repeat: false,
+            }),
+            Err(BrowserError {
+                kind: BrowserErrorKind::InvalidRequest,
+                ..
+            })
+        ));
+        assert!(matches!(
+            runtime.pointer(&BrowserPointerInput {
+                tab_id: "missing".into(),
+                ..BrowserPointerInput::default()
+            }),
+            Err(BrowserError {
+                kind: BrowserErrorKind::NotFound,
+                ..
+            })
+        ));
+
+        // Disconnected/unstarted runtime returns a real Unavailable error (no panic).
+        let offline = BrowserRuntime::new(runtime_config(&temp, &unique_socket_path("offline")));
+        assert!(matches!(
+            offline.pointer(&BrowserPointerInput {
+                tab_id: "browser-1".into(),
+                ..BrowserPointerInput::default()
+            }),
+            Err(BrowserError {
+                kind: BrowserErrorKind::Unavailable,
+                ..
+            })
+        ));
+        assert!(matches!(
+            offline.key(&BrowserKeyInput {
+                tab_id: "browser-1".into(),
+                action: BrowserKeyAction::Press,
+                key: "a".into(),
+                text: Some("a".into()),
+                modifiers: BrowserModifiers::default(),
+                repeat: false,
+            }),
+            Err(BrowserError {
+                kind: BrowserErrorKind::Unavailable,
+                ..
+            })
+        ));
+        assert!(matches!(
+            offline.ime(&BrowserImeInput {
+                tab_id: "browser-1".into(),
+                action: BrowserImeAction::Commit,
+                text: "x".into(),
+            }),
+            Err(BrowserError {
+                kind: BrowserErrorKind::Unavailable,
+                ..
+            })
+        ));
+        assert!(matches!(
+            offline.focus_input(&BrowserFocusInput {
+                tab_id: "browser-1".into(),
+                focused: false,
+            }),
+            Err(BrowserError {
+                kind: BrowserErrorKind::Unavailable,
+                ..
+            })
+        ));
+
+        runtime.shutdown();
+        drop(runtime);
+        engine.join();
+        let _ = fs::remove_file(&socket);
     }
 
     #[test]

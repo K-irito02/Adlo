@@ -87,6 +87,11 @@ fn failure_action(effect: &Effect, message: String) -> Action {
             generation: *generation,
             message,
         },
+        Effect::BrowserPointerInput(_)
+        | Effect::BrowserWheelInput(_)
+        | Effect::BrowserKeyInput(_)
+        | Effect::BrowserImeInput(_)
+        | Effect::BrowserFocusInput(_) => Action::BrowserActionFailed(message),
         Effect::TerminalCreate { .. } => Action::TerminalCreateFailed(message),
         Effect::TerminalInput { .. } => Action::TerminalInputFailed(message),
         Effect::TerminalKey(request) => Action::TerminalKeyFailed {
@@ -959,6 +964,26 @@ mod native {
                     bytes,
                 }])
             }
+            Effect::BrowserPointerInput(input) => {
+                let _: bool = send(base, Method::POST, "/browser/pointer", input)?;
+                Ok(Vec::new())
+            }
+            Effect::BrowserWheelInput(input) => {
+                let _: bool = send(base, Method::POST, "/browser/wheel", input)?;
+                Ok(Vec::new())
+            }
+            Effect::BrowserKeyInput(input) => {
+                let _: bool = send(base, Method::POST, "/browser/key", input)?;
+                Ok(Vec::new())
+            }
+            Effect::BrowserImeInput(input) => {
+                let _: bool = send(base, Method::POST, "/browser/ime", input)?;
+                Ok(Vec::new())
+            }
+            Effect::BrowserFocusInput(input) => {
+                let _: BrowserTab = send(base, Method::POST, "/browser/focus", input)?;
+                Ok(Vec::new())
+            }
             Effect::TerminalProfiles => {
                 let profiles: Vec<String> = get(base, "/pty/profiles")?;
                 Ok(vec![Action::TerminalProfilesLoaded(profiles)])
@@ -1464,5 +1489,28 @@ mod tests {
             failure_action(&Effect::Bootstrap, "x".into()),
             Action::BootstrapFailed(_)
         ));
+    }
+
+    #[test]
+    fn browser_input_failures_map_to_browser_action_failed() {
+        use adlo_protocol::{
+            BrowserFocusInput, BrowserImeInput, BrowserKeyInput, BrowserPointerInput,
+            BrowserWheelInput,
+        };
+        let effects = [
+            Effect::BrowserPointerInput(BrowserPointerInput::default()),
+            Effect::BrowserWheelInput(BrowserWheelInput::default()),
+            Effect::BrowserKeyInput(BrowserKeyInput::default()),
+            Effect::BrowserImeInput(BrowserImeInput::default()),
+            Effect::BrowserFocusInput(BrowserFocusInput::default()),
+        ];
+        for effect in effects {
+            match failure_action(&effect, "unavailable: engine disconnected".into()) {
+                Action::BrowserActionFailed(message) => {
+                    assert_eq!(message, "unavailable: engine disconnected");
+                }
+                other => panic!("unexpected failure action: {other:?}"),
+            }
+        }
     }
 }

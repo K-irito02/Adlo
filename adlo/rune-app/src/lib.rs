@@ -349,8 +349,16 @@ pub fn start() {
             state.sysmon.next_due = None;
             tx.wake_after(std::time::Duration::ZERO);
         })
-        .on_ime(features::terminal::view::terminal_on_ime)
+        .on_ime(on_ime_hook)
         .run();
+}
+
+/// Route IME events to the focused browser frame first, then the terminal.
+pub(crate) fn on_ime_hook(state: &mut AppState, event: &rune::Ime, tx: &mut rune::Tx) -> bool {
+    if features::browser::view::browser_on_ime(state, event, tx) {
+        return true;
+    }
+    features::terminal::view::terminal_on_ime(state, event, tx)
 }
 
 /// A stable root used by the wasm host when it renders the initial frame.

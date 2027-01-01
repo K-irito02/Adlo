@@ -138,6 +138,11 @@ pub enum Effect {
         width: u32,
         height: u32,
     },
+    BrowserPointerInput(BrowserPointerInput),
+    BrowserWheelInput(BrowserWheelInput),
+    BrowserKeyInput(BrowserKeyInput),
+    BrowserImeInput(BrowserImeInput),
+    BrowserFocusInput(BrowserFocusInput),
     WorkspaceSaveFile {
         relative_path: String,
         content: String,
