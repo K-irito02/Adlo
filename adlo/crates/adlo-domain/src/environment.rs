@@ -7,9 +7,8 @@ use adlo_protocol::{EnvDepStatus, EnvStatusKind, SourceMode};
 pub const CEF_BASELINE: &str = "158.1.0";
 /// Files that must exist in a usable Adlo Browser Engine distribution. Paths
 /// are relative to the CEF distribution root.
-pub const CEF_REQUIRED_FILES: [&str; 12] = [
+pub const CEF_REQUIRED_FILES: [&str; 11] = [
     "Adlo Browser Engine/adlo-browser-engine.exe",
-    "Adlo Browser Engine/adlo-browser-engine.dll",
     "Adlo Browser Engine/chrome_elf.dll",
     "Adlo Browser Engine/libcef.dll",
     "Adlo Browser Engine/dxcompiler.dll",
@@ -351,7 +350,7 @@ mod tests {
             ["node", "git", "bash", "cef", "dsh", "opencode"]
         );
         assert_eq!(spec("cef").unwrap().baseline, "158.1.0");
-        assert_eq!(CEF_REQUIRED_FILES.len(), 12);
+        assert_eq!(CEF_REQUIRED_FILES.len(), 11);
         let removed = ["web", "view2"].concat();
         assert!(!is_known_dep(&removed));
     }

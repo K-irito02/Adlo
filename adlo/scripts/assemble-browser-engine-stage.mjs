@@ -8,9 +8,8 @@
  *
  * Usage:
  *   node scripts/assemble-browser-engine-stage.mjs \
- *     --cef <extracted cef_windows_x86_64/Release> \
+ *     --cef <extracted cef build Release dir or extracted root> \
  *     --wrapper <adlo-browser-engine.exe> \
- *     --wrapper-dll <adlo-browser-engine.dll> \
  *     --out <stage-dir> [--version 158.1.0]
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -37,26 +36,50 @@ export const CEF_RUNTIME_FILES = [
   "LICENSE.txt",
 ];
 
-function requiredWrapper(wrapperExe, wrapperDll) {
-  for (const file of [wrapperExe, wrapperDll]) {
-    if (!existsSync(file)) {
-      throw new Error(`wrapper input not found: ${file}`);
-    }
+function requiredFile(file, label) {
+  if (!file || !existsSync(file)) {
+    throw new Error(`${label} not found: ${file}`);
   }
+}
+
+export function resolveCefSources(cefInput) {
+  if (!existsSync(cefInput) || !readdirSync(cefInput).length) {
+    throw new Error(`extracted CEF directory is empty or missing: ${cefInput}`);
+  }
+  // Accept either the extracted CEF root (with Release/ and Resources/) or the
+  // Release directory itself (Resources is then its sibling).
+  const releaseDir = existsSync(path.join(cefInput, "Release", "libcef.dll"))
+    ? path.join(cefInput, "Release")
+    : cefInput;
+  const resourceCandidates = [
+    path.join(cefInput, "Resources"),
+    path.join(path.dirname(cefInput), "Resources"),
+    releaseDir,
+  ];
+  const resourcesDir = resourceCandidates.find((dir) => existsSync(path.join(dir, "resources.pak"))) ?? releaseDir;
+  const localesDir = [path.join(resourcesDir, "locales"), path.join(releaseDir, "locales")].find((dir) =>
+    existsSync(dir),
+  );
+  const rootDir = existsSync(path.join(cefInput, "Release")) ? cefInput : path.dirname(releaseDir);
+  return { rootDir, releaseDir, resourcesDir, localesDir };
 }
 
 export function assembleStage({
   cefDir,
   wrapperExe,
-  wrapperDll,
   outDir,
   version = CEF_BUILD_VERSION,
 }) {
-  if (!existsSync(cefDir) || !readdirSync(cefDir).length) {
-    throw new Error(`extracted CEF release directory is empty or missing: ${cefDir}`);
-  }
-  requiredWrapper(wrapperExe, wrapperDll);
-  const missingCef = CEF_RUNTIME_FILES.filter((name) => !existsSync(path.join(cefDir, name)));
+  requiredFile(wrapperExe, "wrapper input");
+  const { rootDir, releaseDir, resourcesDir, localesDir } = resolveCefSources(cefDir);
+  const runtimeSource = (name) => {
+    for (const dir of [resourcesDir, releaseDir, rootDir]) {
+      const candidate = path.join(dir, name);
+      if (existsSync(candidate)) return candidate;
+    }
+    return path.join(releaseDir, name);
+  };
+  const missingCef = CEF_RUNTIME_FILES.filter((name) => !existsSync(runtimeSource(name)));
   if (missingCef.length > 0) {
     throw new Error(`CEF release is missing runtime files: ${missingCef.join(", ")}`);
   }
@@ -69,20 +92,22 @@ export function assembleStage({
   // version (`158.0.7-77`).
   writeFileSync(path.join(outDir, STAGE_VERSION_FILE), `${version}\n`);
   for (const name of CEF_RUNTIME_FILES) {
-    copyFileSync(path.join(cefDir, name), path.join(bundle, name));
+    copyFileSync(runtimeSource(name), path.join(bundle, name));
   }
-  // The wrapper replaces CEF's bootstrap.exe (same bootstrap role, Adlo identity).
+  // The engine (built with the `cef` feature) doubles as the CEF subprocess
+  // bootstrap; CEF requires it to be named `adlo-browser-engine.exe`.
   copyFileSync(wrapperExe, path.join(bundle, "adlo-browser-engine.exe"));
-  copyFileSync(wrapperDll, path.join(bundle, "adlo-browser-engine.dll"));
-  const chromeElf = path.join(cefDir, "chrome_elf.dll");
-  copyFileSync(chromeElf, path.join(bundle, "chrome_elf.dll"));
+  const extraRuntime = ["d3dcompiler_47.dll", "vk_swiftshader_icd.json", "vk_swiftshader.dll", "vulkan-1.dll"];
+  for (const name of extraRuntime) {
+    const source = path.join(releaseDir, name);
+    if (existsSync(source)) copyFileSync(source, path.join(bundle, name));
+  }
   let locales = 0;
-  const cefLocales = path.join(cefDir, "locales");
-  if (existsSync(cefLocales)) {
+  if (localesDir && existsSync(localesDir)) {
     const target = path.join(bundle, "locales");
     mkdirSync(target, { recursive: true });
-    for (const name of readdirSync(cefLocales).filter((entry) => entry.endsWith(".pak"))) {
-      copyFileSync(path.join(cefLocales, name), path.join(target, name));
+    for (const name of readdirSync(localesDir).filter((entry) => entry.endsWith(".pak"))) {
+      copyFileSync(path.join(localesDir, name), path.join(target, name));
       locales += 1;
     }
   }
@@ -102,9 +127,9 @@ function parseArgs(argv) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = parseArgs(process.argv.slice(2));
-  if (!args.cef || !args.wrapper || !args["wrapper-dll"] || !args.out) {
+  if (!args.cef || !args.wrapper || !args.out) {
     console.error(
-      "usage: node scripts/assemble-browser-engine-stage.mjs --cef <dir> --wrapper <exe> --wrapper-dll <dll> --out <stage> [--version 158.1.0]",
+      "usage: node scripts/assemble-browser-engine-stage.mjs --cef <dir> --wrapper <exe> --out <stage> [--version 158.1.0]",
     );
     process.exit(2);
   }
@@ -112,7 +137,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const result = assembleStage({
       cefDir: path.resolve(args.cef),
       wrapperExe: path.resolve(args.wrapper),
-      wrapperDll: path.resolve(args["wrapper-dll"]),
       outDir: path.resolve(args.out),
       version: args.version ?? CEF_BUILD_VERSION,
     });

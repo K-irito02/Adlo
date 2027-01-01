@@ -1,6 +1,5 @@
 [
   "Adlo Browser Engine/adlo-browser-engine.exe",
-  "Adlo Browser Engine/adlo-browser-engine.dll",
   "Adlo Browser Engine/chrome_elf.dll",
   "Adlo Browser Engine/libcef.dll",
   "Adlo Browser Engine/dxcompiler.dll",
