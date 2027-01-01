@@ -1073,6 +1073,151 @@ pub struct TerminalStyledLine {
     pub runs: Vec<TerminalStyleRun>,
 }
 
+fn default_browser_scale() -> f32 {
+    1.0
+}
+
+/// One browser tab owned by the server-side CEF OSR runtime.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserTab {
+    /// Server-assigned stable id (`browser-1`, `browser-2`, ...).
+    pub id: String,
+    /// Numeric tab id used on the engine wire protocol while attached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_id: Option<u64>,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub loading: bool,
+    #[serde(default)]
+    pub can_go_back: bool,
+    #[serde(default)]
+    pub can_go_forward: bool,
+    #[serde(default)]
+    pub width_pt: f32,
+    #[serde(default)]
+    pub height_pt: f32,
+    #[serde(default = "default_browser_scale")]
+    pub scale: f32,
+}
+
+impl Default for BrowserTab {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            engine_id: None,
+            url: String::new(),
+            title: String::new(),
+            loading: false,
+            can_go_back: false,
+            can_go_forward: false,
+            width_pt: 0.0,
+            height_pt: 0.0,
+            scale: default_browser_scale(),
+        }
+    }
+}
+
+/// Authoritative browser runtime snapshot returned by `GET /api/v1/browser/state`.
+/// `connected = false` with `error` set represents a real unavailable state; no
+/// placeholder page or tab is fabricated.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserState {
+    #[serde(default)]
+    pub connected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub tabs: Vec<BrowserTab>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_tab_id: Option<String>,
+}
+
+/// `POST /api/v1/browser/tabs`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserCreateTabRequest {
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub width_pt: Option<f32>,
+    #[serde(default)]
+    pub height_pt: Option<f32>,
+    #[serde(default)]
+    pub scale: Option<f32>,
+}
+
+/// Request for tab-scoped browser actions (`back`/`forward`/`reload`/`stop`/`focus`/`close`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserTabRequest {
+    pub tab_id: String,
+}
+
+/// `POST /api/v1/browser/navigate`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserNavigateRequest {
+    pub tab_id: String,
+    pub url: String,
+}
+
+/// `POST /api/v1/browser/resize`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserResizeRequest {
+    pub tab_id: String,
+    #[serde(default)]
+    pub width_pt: Option<f32>,
+    #[serde(default)]
+    pub height_pt: Option<f32>,
+    #[serde(default)]
+    pub scale: Option<f32>,
+}
+
+/// Query for `GET /api/v1/browser/frame?tabId=&frameId=`. A missing `frameId`
+/// returns the latest retained frame; a stale id returns `204 No Content`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserFrameQuery {
+    pub tab_id: String,
+    #[serde(default)]
+    pub frame_id: Option<u64>,
+}
+
+/// Metadata-only frame notification; pixel bytes are fetched from
+/// `GET /api/v1/browser/frame` and never broadcast over the event stream.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserFrameMeta {
+    pub tab_id: String,
+    pub frame_id: u64,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Payload of `browser.state.changed`.
+pub type BrowserStateChanged = BrowserState;
+
+/// Payload of `browser.tab.updated`.
+pub type BrowserTabUpdated = BrowserTab;
+
+/// Payload of `browser.tab.closed`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserTabClosed {
+    pub tab_id: String,
+}
+
+/// Payload of `browser.frame.updated`.
+pub type BrowserFrameUpdated = BrowserFrameMeta;
+
 /// Response of `GET /api/v1/health`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1531,6 +1676,96 @@ mod tests {
         .unwrap();
         assert_eq!(bell["kind"], "bell");
         assert_eq!(bell["seq"], 1);
+    }
+
+    #[test]
+    fn browser_dtos_round_trip_camel_case_with_defaults() {
+        let tab: BrowserTab = serde_json::from_value(serde_json::json!({
+            "id": "browser-1",
+            "url": "https://example.test"
+        }))
+        .unwrap();
+        assert_eq!(tab.id, "browser-1");
+        assert_eq!(tab.engine_id, None);
+        assert_eq!(tab.scale, 1.0);
+        assert!(!tab.loading);
+        assert!(!tab.can_go_back);
+
+        let value = serde_json::to_value(BrowserTab {
+            id: "browser-1".into(),
+            engine_id: Some(7),
+            url: "https://example.test".into(),
+            title: "Example".into(),
+            loading: true,
+            can_go_back: true,
+            can_go_forward: false,
+            width_pt: 800.0,
+            height_pt: 600.0,
+            scale: 1.25,
+        })
+        .unwrap();
+        assert_eq!(value["id"], "browser-1");
+        assert_eq!(value["engineId"], 7);
+        assert_eq!(value["canGoBack"], true);
+        assert_eq!(value["canGoForward"], false);
+        assert_eq!(value["widthPt"], 800.0);
+        assert_eq!(value["heightPt"], 600.0);
+        assert_eq!(value["scale"], 1.25);
+
+        let state: BrowserState = serde_json::from_value(serde_json::json!({
+            "connected": false,
+            "error": "CEF unavailable",
+            "tabs": []
+        }))
+        .unwrap();
+        assert!(!state.connected);
+        assert_eq!(state.error.as_deref(), Some("CEF unavailable"));
+        assert_eq!(state.engine_version, None);
+        assert_eq!(state.active_tab_id, None);
+
+        let create: BrowserCreateTabRequest = serde_json::from_value(serde_json::json!({
+            "url": "https://example.test",
+            "widthPt": 1024.0,
+            "heightPt": 768.0,
+            "scale": 2.0
+        }))
+        .unwrap();
+        assert_eq!(create.width_pt, Some(1024.0));
+        assert_eq!(create.scale, Some(2.0));
+
+        let resize: BrowserResizeRequest = serde_json::from_value(serde_json::json!({
+            "tabId": "browser-1",
+            "widthPt": 640.0,
+            "heightPt": 480.0,
+            "scale": 1.0
+        }))
+        .unwrap();
+        assert_eq!(resize.tab_id, "browser-1");
+        assert_eq!(resize.scale, Some(1.0));
+
+        let frame_query: BrowserFrameQuery = serde_json::from_value(serde_json::json!({
+            "tabId": "browser-1",
+            "frameId": 3
+        }))
+        .unwrap();
+        assert_eq!(frame_query.frame_id, Some(3));
+
+        let meta = BrowserFrameMeta {
+            tab_id: "browser-1".into(),
+            frame_id: 3,
+            width: 800,
+            height: 600,
+        };
+        let meta_value = serde_json::to_value(&meta).unwrap();
+        assert_eq!(meta_value["tabId"], "browser-1");
+        assert_eq!(meta_value["frameId"], 3);
+        assert!(meta_value.get("rgba").is_none());
+
+        let closed = serde_json::to_value(BrowserTabClosed {
+            tab_id: "browser-1".into(),
+        })
+        .unwrap();
+        assert_eq!(closed["tabId"], "browser-1");
     }
 
     #[test]

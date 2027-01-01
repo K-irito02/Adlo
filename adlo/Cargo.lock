@@ -34,6 +34,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.27",
  "tokio",
+ "uds_windows",
  "uuid",
 ]
 
@@ -124,6 +125,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite",
+ "uds_windows",
 ]
 
 [[package]]

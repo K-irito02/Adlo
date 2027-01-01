@@ -8,6 +8,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use adlo_adapters::browser::{
+    BrowserError as AdapterBrowserError, BrowserErrorKind, BrowserEvent, BrowserRuntime,
+    BrowserRuntimeConfig,
+};
 use adlo_adapters::clipboard::{
     ClipboardAsset, ClipboardStore, SharedClipboardStore, spawn_monitor, write_item_to_clipboard,
 };
@@ -40,22 +44,24 @@ use adlo_domain::environment::{DEPS, is_known_dep};
 use adlo_domain::settings::{apply_patch, default_preferences};
 use adlo_domain::task::{start_task, task_cancel, task_fail, task_progress, task_succeed};
 use adlo_protocol::{
-    APP_VERSION, ApiError, ClipboardChangeOperation, ClipboardChanged, ClipboardIdRequest,
-    ClipboardListQuery, ClipboardListResponse, ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS,
-    EnvStatusChanged, EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot,
-    HealthResponse, PROTOCOL_VERSION, Preferences, PreferencesPatch, RecheckRequest,
-    SelectSourceRequest, ServerStatusPayload, SetCustomPathRequest, SourceMode, SystemSnapshot,
-    TaskAction, TaskStatus, TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse,
-    TerminalInputRequest, TerminalKeyRequest, TerminalMouseRequest, TerminalPasteRequest,
-    TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot,
-    TerminalSnapshotQuery, UiState, WizardDoneAction, WizardDoneRequest, WizardState,
-    WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
-    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
-    WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
-    WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
-    WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
-    WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery,
-    WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
+    APP_VERSION, ApiError, BrowserCreateTabRequest, BrowserFrameQuery, BrowserNavigateRequest,
+    BrowserResizeRequest, BrowserState, BrowserTab, BrowserTabClosed, BrowserTabRequest,
+    ClipboardChangeOperation, ClipboardChanged, ClipboardIdRequest, ClipboardListQuery,
+    ClipboardListResponse, ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS, EnvStatusChanged,
+    EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot, HealthResponse,
+    PROTOCOL_VERSION, Preferences, PreferencesPatch, RecheckRequest, SelectSourceRequest,
+    ServerStatusPayload, SetCustomPathRequest, SourceMode, SystemSnapshot, TaskAction, TaskStatus,
+    TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse, TerminalInputRequest,
+    TerminalKeyRequest, TerminalMouseRequest, TerminalPasteRequest, TerminalResizeRequest,
+    TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState,
+    WizardDoneAction, WizardDoneRequest, WizardState, WorkspaceChangePreview,
+    WorkspaceCreateFileRequest, WorkspaceEntryRequest, WorkspaceFileDocument,
+    WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest, WorkspaceGitCommitRequest,
+    WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest, WorkspaceGitRequest,
+    WorkspaceIdRequest, WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem,
+    WorkspacePathPairRequest, WorkspacePathRequest, WorkspaceRemovedResponse,
+    WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
+    WorkspaceUpdateFileRequest, WslDetectionResult,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
@@ -146,6 +152,7 @@ pub struct ServerState {
     pub clipboard_store: SharedClipboardStore,
     pub sysmon: Arc<std::sync::Mutex<SystemMonitor>>,
     pub pty_manager: Arc<tokio::sync::Mutex<TerminalManager>>,
+    pub browser: BrowserRuntime,
     pub workspace_registry: Arc<std::sync::Mutex<WorkspaceRegistry>>,
     pub workspace_watcher: Arc<std::sync::Mutex<Option<WorkspaceWatcher>>>,
     pub tasks: Arc<std::sync::Mutex<HashMap<String, EnvTask>>>,
@@ -1342,6 +1349,172 @@ async fn workspace_outline(
     ))
 }
 
+fn browser_error(error: AdapterBrowserError) -> ServerError {
+    let code = match error.kind {
+        BrowserErrorKind::InvalidRequest => ErrorCode::InvalidRequest,
+        BrowserErrorKind::NotFound => ErrorCode::NotFound,
+        BrowserErrorKind::Unavailable => ErrorCode::Unavailable,
+        BrowserErrorKind::Internal => ErrorCode::Internal,
+    };
+    ServerError::new(code, error.message)
+}
+
+fn ensure_browser(state: &ServerState) -> BrowserState {
+    state.browser.ensure_started(|| {
+        let preferences = state
+            .preferences
+            .lock()
+            .map_err(|_| "preferences lock poisoned".to_string())?
+            .clone();
+        let custom_paths = state
+            .env_config
+            .lock()
+            .map_err(|_| "environment config lock poisoned".to_string())?
+            .custom_paths
+            .clone();
+        adlo_adapters::browser::resolve_browser_launch(
+            &state.data_dir,
+            &preferences,
+            &custom_paths,
+            &state.env_ctx,
+        )
+    })
+}
+
+async fn browser_state(State(state): State<ServerState>) -> Json<BrowserState> {
+    Json(ensure_browser(&state))
+}
+
+async fn browser_create_tab(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserTab>, ServerError> {
+    let request: BrowserCreateTabRequest = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(
+        state.browser.create_tab(&request).map_err(browser_error)?,
+    ))
+}
+
+async fn browser_navigate(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserTab>, ServerError> {
+    let request: BrowserNavigateRequest = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(
+        state
+            .browser
+            .navigate(&request.tab_id, &request.url)
+            .map_err(browser_error)?,
+    ))
+}
+
+async fn browser_back(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserTab>, ServerError> {
+    let request: BrowserTabRequest = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(
+        state.browser.back(&request.tab_id).map_err(browser_error)?,
+    ))
+}
+
+async fn browser_forward(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserTab>, ServerError> {
+    let request: BrowserTabRequest = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(
+        state
+            .browser
+            .forward(&request.tab_id)
+            .map_err(browser_error)?,
+    ))
+}
+
+async fn browser_reload(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserTab>, ServerError> {
+    let request: BrowserTabRequest = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(
+        state
+            .browser
+            .reload(&request.tab_id)
+            .map_err(browser_error)?,
+    ))
+}
+
+async fn browser_stop(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserTab>, ServerError> {
+    let request: BrowserTabRequest = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(
+        state.browser.stop(&request.tab_id).map_err(browser_error)?,
+    ))
+}
+
+async fn browser_focus(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserTab>, ServerError> {
+    let request: BrowserTabRequest = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(
+        state
+            .browser
+            .focus(&request.tab_id)
+            .map_err(browser_error)?,
+    ))
+}
+
+async fn browser_close(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserTabRequest = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(
+        state
+            .browser
+            .close(&request.tab_id)
+            .map_err(browser_error)?,
+    ))
+}
+
+async fn browser_resize(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserTab>, ServerError> {
+    let request: BrowserResizeRequest = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(state.browser.resize(&request).map_err(browser_error)?))
+}
+
+async fn browser_frame(
+    State(state): State<ServerState>,
+    Query(query): Query<BrowserFrameQuery>,
+) -> Response {
+    ensure_browser(&state);
+    match state.browser.frame(&query.tab_id, query.frame_id) {
+        Some(frame) => (
+            [
+                (header::CONTENT_TYPE, "application/octet-stream"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            frame.rgba.as_ref().clone(),
+        )
+            .into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    }
+}
+
 async fn select_source(
     State(state): State<ServerState>,
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
@@ -1886,6 +2059,17 @@ pub fn build_router(state: ServerState) -> Router {
             post(workspace_git_discard_all),
         )
         .route("/api/v1/workspace/git/commit", post(workspace_git_commit))
+        .route("/api/v1/browser/state", get(browser_state))
+        .route("/api/v1/browser/tabs", post(browser_create_tab))
+        .route("/api/v1/browser/navigate", post(browser_navigate))
+        .route("/api/v1/browser/back", post(browser_back))
+        .route("/api/v1/browser/forward", post(browser_forward))
+        .route("/api/v1/browser/reload", post(browser_reload))
+        .route("/api/v1/browser/stop", post(browser_stop))
+        .route("/api/v1/browser/focus", post(browser_focus))
+        .route("/api/v1/browser/close", post(browser_close))
+        .route("/api/v1/browser/resize", post(browser_resize))
+        .route("/api/v1/browser/frame", get(browser_frame))
         .route("/api/v1/pty/create", post(pty_create))
         .route("/api/v1/pty/input", post(pty_input))
         .route("/api/v1/pty/key", post(pty_key))
@@ -2015,6 +2199,31 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
             let _ = events.send(EventEnvelope::new("clipboard.changed", json!(change)));
         }
     });
+    let browser = BrowserRuntime::new(BrowserRuntimeConfig::new(config.data_dir.clone()));
+    {
+        let events = events.clone();
+        browser.set_event_sink(move |event| {
+            let envelope = match event {
+                BrowserEvent::StateChanged(state) => EventEnvelope::new(
+                    "browser.state.changed",
+                    serde_json::to_value(state).unwrap_or(Value::Null),
+                ),
+                BrowserEvent::TabUpdated(tab) => EventEnvelope::new(
+                    "browser.tab.updated",
+                    serde_json::to_value(tab).unwrap_or(Value::Null),
+                ),
+                BrowserEvent::TabClosed { tab_id } => EventEnvelope::new(
+                    "browser.tab.closed",
+                    serde_json::to_value(BrowserTabClosed { tab_id }).unwrap_or(Value::Null),
+                ),
+                BrowserEvent::FrameUpdated(meta) => EventEnvelope::new(
+                    "browser.frame.updated",
+                    serde_json::to_value(meta).unwrap_or(Value::Null),
+                ),
+            };
+            let _ = events.send(envelope);
+        });
+    }
     let state = ServerState {
         data_dir: config.data_dir.clone(),
         port,
@@ -2025,6 +2234,7 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
         clipboard_store,
         sysmon: Arc::new(std::sync::Mutex::new(SystemMonitor::new())),
         pty_manager: Arc::new(tokio::sync::Mutex::new(TerminalManager::new())),
+        browser,
         workspace_registry: Arc::new(std::sync::Mutex::new(workspace_registry)),
         workspace_watcher: Arc::new(std::sync::Mutex::new(None)),
         tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
