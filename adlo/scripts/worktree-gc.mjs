@@ -84,8 +84,15 @@ const candidates = [];
 for (const entry of entries) {
   if (entry.branch === 'slot-1' || entry.branch === 'slot-2' || entry.branch === 'main') continue;
   if (!entry.branch || !entry.branch.startsWith('adlo-')) continue;
-  const name = path.basename(entry.path.replaceAll('\\', '/'));
-  if (!name.startsWith('slot-1-') || path.dirname(entry.path) !== worktreesRoot) continue;
+  const normalizedPath = path.resolve(entry.path);
+  const name = path.basename(normalizedPath);
+  const parent = path.resolve(path.dirname(normalizedPath));
+  if (
+    !name.startsWith('slot-1-') ||
+    parent.toLowerCase() !== path.resolve(worktreesRoot).toLowerCase()
+  ) {
+    continue;
+  }
   if (keep.has(name) || keep.has(entry.branch)) continue;
   let merged = false;
   try {
