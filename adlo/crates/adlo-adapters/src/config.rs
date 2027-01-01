@@ -185,6 +185,7 @@ mod tests {
                 "leftCollapsed": true,
                 "centerTabs": [{"id": "center-1", "kind": "launcher"}]
             })),
+            ..UiState::default()
         };
         save_ui_state(dir.path(), &state).unwrap();
         assert_eq!(load_ui_state(dir.path()).unwrap(), state);

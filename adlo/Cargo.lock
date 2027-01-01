@@ -101,6 +101,7 @@ name = "adlo-rune"
 version = "0.1.0"
 dependencies = [
  "adlo-protocol",
+ "clipboard-win",
  "futures",
  "image",
  "js-sys",

@@ -117,7 +117,49 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::BrowserFrameUpdated(..)
         | Action::BrowserFrameLoaded { .. }
         | Action::BrowserFrameFailed { .. }
-        | Action::BrowserLayoutMeasured { .. } => browser::reduce(state, action),
+        | Action::BrowserLayoutMeasured { .. }
+        | Action::BrowserShortcutDialogOpenAdd
+        | Action::BrowserShortcutDialogOpenEdit(..)
+        | Action::BrowserShortcutDialogClose
+        | Action::BrowserShortcutDialogSubmit
+        | Action::BrowserShortcutDelete(..)
+        | Action::BrowserShortcutMove { .. }
+        | Action::BrowserOpenShortcut { .. }
+        | Action::BrowserOpenLandingUrl { .. }
+        | Action::BrowserOpenLocalPort { .. }
+        | Action::BrowserOpenInCenter { .. }
+        | Action::BrowserPortScan
+        | Action::BrowserPortScanLoaded { .. }
+        | Action::BrowserPortScanFailed { .. }
+        | Action::BrowserManualPortDialogOpen
+        | Action::BrowserManualPortDialogClose
+        | Action::BrowserManualPortDialogSubmit
+        | Action::BrowserPortRemove(..)
+        | Action::BrowserPortRenameOpen(..)
+        | Action::BrowserPortRenameClose
+        | Action::BrowserPortRenameSubmit
+        | Action::BrowserPortDetailsOpen(..)
+        | Action::BrowserPortDetailsClose
+        | Action::BrowserPortDetailsLoaded { .. }
+        | Action::BrowserPortDetailsFailed { .. }
+        | Action::BrowserCopyPortPid(..)
+        | Action::BrowserCopyFailed(..)
+        | Action::BrowserPortConfigOpen
+        | Action::BrowserPortConfigClose
+        | Action::BrowserPortConfigAdd
+        | Action::BrowserPortConfigRemove(..)
+        | Action::BrowserPortConfigReset
+        | Action::BrowserPortConfigApply
+        | Action::BrowserBackgroundDialogOpen
+        | Action::BrowserBackgroundDialogClose
+        | Action::BrowserBackgroundPicked { .. }
+        | Action::BrowserBackgroundLoaded { .. }
+        | Action::BrowserBackgroundFailed { .. }
+        | Action::BrowserBackgroundSetFit(..)
+        | Action::BrowserBackgroundScale { .. }
+        | Action::BrowserBackgroundOffset { .. }
+        | Action::BrowserBackgroundResetAdjust
+        | Action::BrowserBackgroundClear => browser::reduce(state, action),
         Action::WorkspaceLoaded(..)
         | Action::WorkspaceListLoaded(..)
         | Action::WorkspaceFailed(..)

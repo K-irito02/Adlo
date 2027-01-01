@@ -87,6 +87,21 @@ fn failure_action(effect: &Effect, message: String) -> Action {
             generation: *generation,
             message,
         },
+        Effect::BrowserPortScan { generation, .. } => Action::BrowserPortScanFailed {
+            generation: *generation,
+            message,
+        },
+        Effect::BrowserPortDetails { port, generation } => Action::BrowserPortDetailsFailed {
+            port: *port,
+            generation: *generation,
+            message,
+        },
+        Effect::BrowserBackgroundLoad { path, generation } => Action::BrowserBackgroundFailed {
+            path: path.clone(),
+            generation: *generation,
+            message,
+        },
+        Effect::BrowserCopyText { .. } => Action::BrowserCopyFailed(message),
         Effect::TerminalCreate { .. } => Action::TerminalCreateFailed(message),
         Effect::TerminalInput { .. } => Action::TerminalInputFailed(message),
         Effect::TerminalKey(request) => Action::TerminalKeyFailed {
@@ -206,20 +221,21 @@ mod native {
     use std::time::Duration;
 
     use adlo_protocol::{
-        ApiError, BrowserFrameQuery, BrowserNavigateRequest, BrowserResizeRequest, BrowserState,
-        BrowserTab, BrowserTabRequest, ClipboardIdRequest, ClipboardItem, ClipboardListResponse,
-        ClipboardUpdateRequest, DepRequest, EnvStatusResponse, EnvTask, GitSnapshot,
-        HealthResponse, PluginAssetQuery, PluginBuiltin, PluginGrantsRequest, PluginIdRequest,
-        PluginImportRequest, PluginStatusRequest, PluginSummary, Preferences, RecheckRequest,
-        SelectSourceRequest, SetCustomPathRequest, SystemSnapshot, TerminalCreateRequest,
-        TerminalEventsQuery, TerminalEventsResponse, TerminalGraphicsResponse,
-        TerminalInputRequest, TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest,
-        TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction, WizardDoneRequest,
-        WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
-        WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceGitCommitRequest,
-        WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest,
-        WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery, WorkspaceMeta,
-        WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
+        ApiError, BrowserFrameQuery, BrowserNavigateRequest, BrowserPortDetails,
+        BrowserPortDetailsQuery, BrowserPortScanQuery, BrowserPortScanResponse,
+        BrowserResizeRequest, BrowserState, BrowserTab, BrowserTabRequest, ClipboardIdRequest,
+        ClipboardItem, ClipboardListResponse, ClipboardUpdateRequest, DepRequest,
+        EnvStatusResponse, EnvTask, GitSnapshot, HealthResponse, PluginAssetQuery, PluginBuiltin,
+        PluginGrantsRequest, PluginIdRequest, PluginImportRequest, PluginStatusRequest,
+        PluginSummary, Preferences, RecheckRequest, SelectSourceRequest, SetCustomPathRequest,
+        SystemSnapshot, TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse,
+        TerminalGraphicsResponse, TerminalInputRequest, TerminalResizeRequest, TerminalSessionInfo,
+        TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction,
+        WizardDoneRequest, WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest,
+        WorkspaceEntryRequest, WorkspaceFileDocument, WorkspaceFileNameSearchResponse,
+        WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
+        WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
+        WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
         WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse,
         WorkspaceTreeQuery, WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
     };
@@ -354,6 +370,57 @@ mod native {
     ) -> Result<T, String> {
         let request = client()?.request(method, url(base, path)).json(body);
         execute(request)
+    }
+
+    #[cfg(windows)]
+    fn write_text_to_clipboard(text: &str) -> Result<(), String> {
+        use clipboard_win::{Clipboard, raw};
+        let _clipboard = Clipboard::new_attempts(10)
+            .map_err(|error| format!("clipboard open failed: {error}"))?;
+        clipboard_win::empty().map_err(|error| format!("clipboard clear failed: {error}"))?;
+        raw::set_string(text).map_err(|error| format!("clipboard text write: {error}"))
+    }
+
+    #[cfg(not(windows))]
+    fn write_text_to_clipboard(_text: &str) -> Result<(), String> {
+        Err("clipboard text write is not supported on this platform".to_string())
+    }
+
+    fn read_background_file(path: &str, generation: u64) -> Result<Vec<Action>, String> {
+        const MAX_BACKGROUND_BYTES: u64 = 64 * 1024 * 1024;
+        let metadata = std::fs::metadata(path)
+            .map_err(|error| format!("background image read failed: {error}"))?;
+        if metadata.len() > MAX_BACKGROUND_BYTES {
+            return Err("background image exceeds the 64 MiB limit".to_string());
+        }
+        let bytes = std::fs::read(path)
+            .map_err(|error| format!("background image read failed: {error}"))?;
+        Ok(vec![Action::BrowserBackgroundLoaded {
+            path: path.to_string(),
+            generation,
+            bytes,
+        }])
+    }
+
+    /// Effects that use only local host capabilities and need no server URL.
+    fn perform_local(effect: &Effect) -> Option<Vec<Action>> {
+        match effect {
+            Effect::BrowserBackgroundLoad { path, generation } => {
+                Some(match read_background_file(path, *generation) {
+                    Ok(actions) => actions,
+                    Err(message) => vec![Action::BrowserBackgroundFailed {
+                        path: path.clone(),
+                        generation: *generation,
+                        message,
+                    }],
+                })
+            }
+            Effect::BrowserCopyText { text } => Some(match write_text_to_clipboard(text) {
+                Ok(()) => Vec::new(),
+                Err(message) => vec![Action::BrowserCopyFailed(message)],
+            }),
+            _ => None,
+        }
     }
 
     fn perform_native(base: &str, effect: &Effect) -> Result<Vec<Action>, String> {
@@ -959,6 +1026,42 @@ mod native {
                     bytes,
                 }])
             }
+            Effect::BrowserPortScan { ports, generation } => {
+                let query = BrowserPortScanQuery {
+                    ports: if ports.is_empty() {
+                        None
+                    } else {
+                        Some(
+                            ports
+                                .iter()
+                                .map(u16::to_string)
+                                .collect::<Vec<_>>()
+                                .join(","),
+                        )
+                    },
+                };
+                let response: BrowserPortScanResponse =
+                    get_query(base, "/browser/ports/scan", &query)?;
+                Ok(vec![Action::BrowserPortScanLoaded {
+                    generation: *generation,
+                    response,
+                }])
+            }
+            Effect::BrowserPortDetails { port, generation } => {
+                let details: BrowserPortDetails = get_query(
+                    base,
+                    "/browser/ports/details",
+                    &BrowserPortDetailsQuery { port: *port },
+                )?;
+                Ok(vec![Action::BrowserPortDetailsLoaded {
+                    port: *port,
+                    generation: *generation,
+                    details,
+                }])
+            }
+            Effect::BrowserBackgroundLoad { .. } | Effect::BrowserCopyText { .. } => {
+                perform_local(effect).ok_or_else(|| "local browser effect".to_string())
+            }
             Effect::TerminalProfiles => {
                 let profiles: Vec<String> = get(base, "/pty/profiles")?;
                 Ok(vec![Action::TerminalProfilesLoaded(profiles)])
@@ -1278,6 +1381,9 @@ mod native {
 
     /// Execute one Effect across the real HTTP contract.
     pub fn perform(base: Option<&str>, effect: &Effect) -> Vec<Action> {
+        if let Some(actions) = perform_local(effect) {
+            return actions;
+        }
         let Some(base) = base else {
             return vec![failure_action(effect, "server is not configured".into())];
         };

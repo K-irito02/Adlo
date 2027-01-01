@@ -25,6 +25,9 @@ use adlo_adapters::environment::{
     CANCELLED, EnvContext, install_dep, probe_all, uninstall_dep, validate_custom_path,
 };
 use adlo_adapters::logging::{LogLevel, LogSink};
+use adlo_adapters::port_scan::{
+    PortDetails, get_port_details, scan_ports, validate_ports as validate_scan_ports,
+};
 use adlo_adapters::pty::TerminalManager;
 use adlo_adapters::sysmon::SystemMonitor;
 use adlo_adapters::workspace::{
@@ -47,23 +50,25 @@ use adlo_domain::settings::{apply_patch, default_preferences};
 use adlo_domain::task::{start_task, task_cancel, task_fail, task_progress, task_succeed};
 use adlo_protocol::{
     APP_VERSION, ApiError, BrowserCreateTabRequest, BrowserFrameQuery, BrowserNavigateRequest,
-    BrowserResizeRequest, BrowserState, BrowserTab, BrowserTabClosed, BrowserTabRequest,
-    ClipboardChangeOperation, ClipboardChanged, ClipboardIdRequest, ClipboardListQuery,
-    ClipboardListResponse, ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS, EnvStatusChanged,
-    EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot, HealthResponse,
-    PROTOCOL_VERSION, Preferences, PreferencesPatch, RecheckRequest, SelectSourceRequest,
-    ServerStatusPayload, SetCustomPathRequest, SourceMode, SystemSnapshot, TaskAction, TaskStatus,
-    TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse, TerminalFocusRequest,
-    TerminalGraphicsResponse, TerminalInputRequest, TerminalKeyRequest, TerminalMouseRequest,
-    TerminalPasteRequest, TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest,
-    TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction, WizardDoneRequest,
-    WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
-    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
-    WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
-    WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
-    WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
-    WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery,
-    WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
+    BrowserPortDetails, BrowserPortProcess, BrowserPortScanEntry, BrowserPortScanQuery,
+    BrowserPortScanResponse, BrowserResizeRequest, BrowserState, BrowserTab, BrowserTabClosed,
+    BrowserTabRequest, ClipboardChangeOperation, ClipboardChanged, ClipboardIdRequest,
+    ClipboardListQuery, ClipboardListResponse, ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS,
+    EnvStatusChanged, EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot,
+    HealthResponse, PROTOCOL_VERSION, Preferences, PreferencesPatch, RecheckRequest,
+    SelectSourceRequest, ServerStatusPayload, SetCustomPathRequest, SourceMode, SystemSnapshot,
+    TaskAction, TaskStatus, TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse,
+    TerminalFocusRequest, TerminalGraphicsResponse, TerminalInputRequest, TerminalKeyRequest,
+    TerminalMouseRequest, TerminalPasteRequest, TerminalResizeRequest, TerminalSessionInfo,
+    TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction,
+    WizardDoneRequest, WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest,
+    WorkspaceEntryRequest, WorkspaceFileDocument, WorkspaceFileNameSearchResponse,
+    WorkspaceFileSearchRequest, WorkspaceGitCommitRequest, WorkspaceGitFileRequest,
+    WorkspaceGitInitRequest, WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest,
+    WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest,
+    WorkspacePathRequest, WorkspaceRemovedResponse, WorkspaceRenameRequest,
+    WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse, WorkspaceUpdateFileRequest,
+    WslDetectionResult, default_browser_configured_ports,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
@@ -359,11 +364,12 @@ async fn get_env_status(State(state): State<ServerState>) -> Json<EnvStatusRespo
 }
 
 async fn get_ui_state(State(state): State<ServerState>) -> Result<Json<UiState>, ServerError> {
-    let ui_state = state
+    let mut ui_state = state
         .ui_state
         .lock()
         .map_err(|_| internal("ui state lock poisoned"))?
         .clone();
+    ui_state.browser = ui_state.browser.sanitized();
     Ok(Json(ui_state))
 }
 
@@ -371,7 +377,8 @@ async fn put_ui_state(
     State(state): State<ServerState>,
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<UiState>, ServerError> {
-    let next: UiState = parse_body(body)?;
+    let mut next: UiState = parse_body(body)?;
+    next.browser = next.browser.sanitized();
     let mut current = state
         .ui_state
         .lock()
@@ -379,7 +386,9 @@ async fn put_ui_state(
     // Several worker threads may save UI state; an older revision must not
     // overwrite a newer one that already landed.
     if next.revision <= current.revision {
-        return Ok(Json(current.clone()));
+        let mut current_state = current.clone();
+        current_state.browser = current_state.browser.sanitized();
+        return Ok(Json(current_state));
     }
     save_ui_state(&state.data_dir, &next).map_err(internal)?;
     *current = next.clone();
@@ -1545,6 +1554,124 @@ async fn browser_frame(
     }
 }
 
+#[derive(Debug, serde::Deserialize)]
+struct RawPortQuery {
+    port: Option<String>,
+}
+
+fn invalid_request(message: impl Into<String>) -> ServerError {
+    ServerError::new(ErrorCode::InvalidRequest, message)
+}
+
+fn map_port_details(details: PortDetails) -> BrowserPortDetails {
+    BrowserPortDetails {
+        port: details.port,
+        is_open: details.is_open,
+        protocol: details.protocol,
+        local_address: details.local_address,
+        processes: details
+            .processes
+            .into_iter()
+            .map(|process| BrowserPortProcess {
+                pid: process.pid,
+                name: process.name,
+                command: process.command,
+            })
+            .collect(),
+        process_error: details.process_error,
+    }
+}
+
+fn parse_scan_ports(raw: Option<&str>) -> Result<Vec<u16>, ServerError> {
+    let Some(raw) = raw else {
+        return Ok(default_browser_configured_ports());
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(invalid_request("port list is empty"));
+    }
+    let mut ports = Vec::new();
+    for token in trimmed.split(',') {
+        let token = token.trim();
+        let port: u16 = token
+            .parse()
+            .map_err(|_| invalid_request(format!("invalid port number: {token}")))?;
+        ports.push(port);
+    }
+    validate_scan_ports(&ports).map_err(invalid_request)?;
+    Ok(ports)
+}
+
+fn parse_port_param(raw: Option<&str>) -> Result<u16, ServerError> {
+    let raw = raw
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| invalid_request("port is required"))?;
+    let port: u32 = raw
+        .parse()
+        .map_err(|_| invalid_request(format!("invalid port number: {raw}")))?;
+    if !(1..=65535).contains(&port) {
+        return Err(invalid_request(format!("invalid port number: {raw}")));
+    }
+    Ok(port as u16)
+}
+
+/// `GET /api/v1/browser/ports/scan?ports=3000,8080` — probes real localhost
+/// TCP ports and reports health, endpoint and listener process details.
+async fn browser_ports_scan(
+    Query(query): Query<BrowserPortScanQuery>,
+) -> Result<Json<BrowserPortScanResponse>, ServerError> {
+    let ports = parse_scan_ports(query.ports.as_deref())?;
+    let scanned = scan_ports(&ports).await.map_err(invalid_request)?;
+    let mut entries = Vec::with_capacity(scanned.len());
+    for item in scanned {
+        let details = if item.is_open {
+            Some(get_port_details(item.port).await)
+        } else {
+            None
+        };
+        let entry = match details {
+            Some(details) => {
+                let details = map_port_details(details);
+                BrowserPortScanEntry {
+                    port: item.port,
+                    is_open: details.is_open,
+                    healthy: details.is_open,
+                    response_time_ms: item.response_time_ms,
+                    host: "localhost".to_string(),
+                    protocol: details.protocol,
+                    local_address: details.local_address,
+                    processes: details.processes,
+                    process_error: details.process_error,
+                }
+            }
+            None => BrowserPortScanEntry {
+                port: item.port,
+                is_open: false,
+                healthy: false,
+                response_time_ms: item.response_time_ms,
+                host: "localhost".to_string(),
+                protocol: "TCP".to_string(),
+                local_address: format!("127.0.0.1:{}", item.port),
+                processes: Vec::new(),
+                process_error: None,
+            },
+        };
+        entries.push(entry);
+    }
+    Ok(Json(BrowserPortScanResponse { ports: entries }))
+}
+
+/// `GET /api/v1/browser/ports/details?port=3000` — probe one port and collect
+/// listening process details through the platform command runner.
+async fn browser_port_details(
+    Query(query): Query<RawPortQuery>,
+) -> Result<Json<BrowserPortDetails>, ServerError> {
+    let port = parse_port_param(query.port.as_deref())?;
+    let details = get_port_details(port).await;
+    Ok(Json(map_port_details(details)))
+}
+
 async fn select_source(
     State(state): State<ServerState>,
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
@@ -2100,6 +2227,8 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/api/v1/browser/close", post(browser_close))
         .route("/api/v1/browser/resize", post(browser_resize))
         .route("/api/v1/browser/frame", get(browser_frame))
+        .route("/api/v1/browser/ports/scan", get(browser_ports_scan))
+        .route("/api/v1/browser/ports/details", get(browser_port_details))
         .route("/api/v1/pty/create", post(pty_create))
         .route("/api/v1/pty/input", post(pty_input))
         .route("/api/v1/pty/key", post(pty_key))
@@ -2206,7 +2335,7 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
             dismissed: false,
         }
     });
-    let ui_state = load_ui_state(&config.data_dir).unwrap_or_else(|error| {
+    let mut ui_state = load_ui_state(&config.data_dir).unwrap_or_else(|error| {
         log.log(
             LogLevel::Warn,
             "config",
@@ -2214,6 +2343,7 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
         );
         UiState::default()
     });
+    ui_state.browser = ui_state.browser.sanitized();
     let workspace_registry = load_workspace_registry(&config.data_dir).unwrap_or_else(|error| {
         log.log(
             LogLevel::Warn,
