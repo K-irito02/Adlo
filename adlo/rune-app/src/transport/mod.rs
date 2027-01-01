@@ -8,6 +8,9 @@
 use adlo_protocol::EventEnvelope;
 
 use crate::app::update::{Action, Effect};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::features::harness::HarnessKind;
+use crate::features::harness::HarnessMutationOutcome;
 
 /// Map a failed Effect to the reducer action that displays it in the right
 /// place (row error, preferences error or wizard error).
@@ -174,6 +177,72 @@ fn failure_action(effect: &Effect, message: String) -> Action {
             message,
         },
         Effect::FetchPluginIcon { id, .. } => Action::PluginIconFailed { id: id.clone() },
+        Effect::FetchDownloadSourceStatus { generation } => Action::NetworkStatusFailed {
+            message,
+            generation: *generation,
+        },
+        Effect::SaveDownloadSourceConfig(_) => Action::NetworkSaveFailed(message),
+        Effect::TestDownloadSource { .. } => Action::NetworkTestFailed(message),
+        Effect::FetchHarnessSnapshot { kind, generation } => Action::HarnessSnapshotFailed {
+            kind: *kind,
+            generation: *generation,
+            message,
+        },
+        Effect::HarnessInstallVersion {
+            kind,
+            version,
+            select,
+        } => Action::HarnessMutationFailed {
+            kind: *kind,
+            outcome: if *select {
+                HarnessMutationOutcome::Install
+            } else {
+                HarnessMutationOutcome::Reinstall
+            },
+            row: version.clone(),
+            message,
+        },
+        Effect::HarnessUpdate { kind } => Action::HarnessMutationFailed {
+            kind: *kind,
+            outcome: HarnessMutationOutcome::Update,
+            row: "update".to_string(),
+            message,
+        },
+        Effect::HarnessRevertVersion { kind, version } => Action::HarnessMutationFailed {
+            kind: *kind,
+            outcome: HarnessMutationOutcome::Revert,
+            row: version.clone(),
+            message,
+        },
+        Effect::HarnessUninstallVersion { kind, version } => Action::HarnessMutationFailed {
+            kind: *kind,
+            outcome: HarnessMutationOutcome::Uninstall,
+            row: version.clone(),
+            message,
+        },
+        Effect::HarnessReinstallVersion { kind, version } => Action::HarnessMutationFailed {
+            kind: *kind,
+            outcome: HarnessMutationOutcome::Reinstall,
+            row: version.clone(),
+            message,
+        },
+        Effect::HarnessCancelTask { kind } => Action::HarnessCancelFailed {
+            kind: *kind,
+            message,
+        },
+        Effect::FetchHarnessVersionTask { kind } => Action::HarnessTaskFailed {
+            kind: *kind,
+            message,
+        },
+        Effect::SetHarnessVersionSource { kind, .. } => Action::HarnessSourceModeFailed {
+            kind: *kind,
+            message,
+        },
+        Effect::HarnessGroupReset { kind } => Action::HarnessGroupResetFailed {
+            kind: *kind,
+            message,
+        },
+        Effect::SetHarnessIsolatedSessionDb { .. } => Action::HarnessIsolatedFailed { message },
     }
 }
 
@@ -208,18 +277,22 @@ mod native {
     use adlo_protocol::{
         ApiError, BrowserFrameQuery, BrowserNavigateRequest, BrowserResizeRequest, BrowserState,
         BrowserTab, BrowserTabRequest, ClipboardIdRequest, ClipboardItem, ClipboardListResponse,
-        ClipboardUpdateRequest, DepRequest, EnvStatusResponse, EnvTask, GitSnapshot,
-        HealthResponse, PluginAssetQuery, PluginBuiltin, PluginGrantsRequest, PluginIdRequest,
-        PluginImportRequest, PluginStatusRequest, PluginSummary, Preferences, RecheckRequest,
-        SelectSourceRequest, SetCustomPathRequest, SystemSnapshot, TerminalCreateRequest,
-        TerminalEventsQuery, TerminalEventsResponse, TerminalGraphicsResponse,
-        TerminalInputRequest, TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest,
-        TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction, WizardDoneRequest,
-        WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
-        WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceGitCommitRequest,
-        WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest,
-        WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery, WorkspaceMeta,
-        WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
+        ClipboardUpdateRequest, DepRequest, DownloadSourceConfig, DownloadSourceStatus,
+        EnvStatusResponse, EnvTask, GitSnapshot, HarnessInstallVersionRequest,
+        HarnessSettingsSnapshot, HarnessSourceMode, HarnessVersionRequest,
+        HarnessVersionSourceRequest, HarnessVersionTaskResponse, HealthResponse,
+        OpencodeIsolatedSessionDbRequest, OpencodeIsolatedSessionDbState, PluginAssetQuery,
+        PluginBuiltin, PluginGrantsRequest, PluginIdRequest, PluginImportRequest,
+        PluginStatusRequest, PluginSummary, Preferences, RecheckRequest, SelectSourceRequest,
+        SetCustomPathRequest, SourceTestRequest, SourceTestResult, SystemSnapshot,
+        TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse,
+        TerminalGraphicsResponse, TerminalInputRequest, TerminalResizeRequest, TerminalSessionInfo,
+        TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction,
+        WizardDoneRequest, WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest,
+        WorkspaceEntryRequest, WorkspaceFileDocument, WorkspaceFileNameSearchResponse,
+        WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
+        WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
+        WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
         WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse,
         WorkspaceTreeQuery, WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
     };
@@ -1271,6 +1344,181 @@ mod native {
                 Ok(vec![Action::PluginIconLoaded {
                     id: id.clone(),
                     bytes,
+                }])
+            }
+            Effect::FetchDownloadSourceStatus { generation } => {
+                let status: DownloadSourceStatus = get(base, "/source/status")?;
+                Ok(vec![Action::NetworkStatusLoaded {
+                    status,
+                    generation: *generation,
+                }])
+            }
+            Effect::SaveDownloadSourceConfig(config) => {
+                let _: DownloadSourceConfig = send(base, Method::POST, "/source/config", config)?;
+                let status: DownloadSourceStatus = get(base, "/source/status")?;
+                Ok(vec![Action::NetworkConfigSaved(status)])
+            }
+            Effect::TestDownloadSource { url } => {
+                let result: SourceTestResult = send(
+                    base,
+                    Method::POST,
+                    "/source/test",
+                    &SourceTestRequest { url: url.clone() },
+                )?;
+                Ok(vec![Action::NetworkTestLoaded(result)])
+            }
+            Effect::FetchHarnessSnapshot { kind, generation } => {
+                let snapshot: HarnessSettingsSnapshot =
+                    get(base, &format!("/{}/settings-snapshot", kind.key()))?;
+                Ok(vec![Action::HarnessSnapshotLoaded {
+                    kind: *kind,
+                    generation: *generation,
+                    snapshot,
+                }])
+            }
+            Effect::HarnessInstallVersion {
+                kind,
+                version,
+                select,
+            } => {
+                let installed: String = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/install-version", kind.key()),
+                    &HarnessInstallVersionRequest {
+                        version: version.clone(),
+                        select: Some(*select),
+                    },
+                )?;
+                let outcome = if *select {
+                    HarnessMutationOutcome::Install
+                } else {
+                    HarnessMutationOutcome::Reinstall
+                };
+                Ok(vec![Action::HarnessMutationSucceeded {
+                    kind: *kind,
+                    outcome,
+                    version: Some(installed),
+                }])
+            }
+            Effect::HarnessUpdate { kind } => {
+                let updated: String = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/update", kind.key()),
+                    &serde_json::json!({}),
+                )?;
+                Ok(vec![Action::HarnessMutationSucceeded {
+                    kind: *kind,
+                    outcome: HarnessMutationOutcome::Update,
+                    version: Some(updated),
+                }])
+            }
+            Effect::HarnessRevertVersion { kind, version } => {
+                let switched: String = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/revert", kind.key()),
+                    &HarnessVersionRequest {
+                        version: version.clone(),
+                    },
+                )?;
+                Ok(vec![Action::HarnessMutationSucceeded {
+                    kind: *kind,
+                    outcome: HarnessMutationOutcome::Revert,
+                    version: Some(switched),
+                }])
+            }
+            Effect::HarnessUninstallVersion { kind, version } => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/uninstall", kind.key()),
+                    &HarnessVersionRequest {
+                        version: version.clone(),
+                    },
+                )?;
+                Ok(vec![Action::HarnessMutationSucceeded {
+                    kind: *kind,
+                    outcome: HarnessMutationOutcome::Uninstall,
+                    version: Some(version.clone()),
+                }])
+            }
+            Effect::HarnessReinstallVersion { kind, version } => {
+                let reinstalled: String = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/reinstall", kind.key()),
+                    &serde_json::json!({}),
+                )?;
+                let result_version = if reinstalled.trim().is_empty() {
+                    version.clone()
+                } else {
+                    reinstalled
+                };
+                Ok(vec![Action::HarnessMutationSucceeded {
+                    kind: *kind,
+                    outcome: HarnessMutationOutcome::Reinstall,
+                    version: Some(result_version),
+                }])
+            }
+            Effect::HarnessCancelTask { kind } => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/cancel-version-task", kind.key()),
+                    &serde_json::json!({}),
+                )?;
+                Ok(vec![Action::HarnessCancelAcknowledged { kind: *kind }])
+            }
+            Effect::FetchHarnessVersionTask { kind } => {
+                let response: HarnessVersionTaskResponse =
+                    get(base, &format!("/{}/version-task", kind.key()))?;
+                Ok(vec![Action::HarnessTaskLoaded {
+                    kind: *kind,
+                    task: response.task,
+                }])
+            }
+            Effect::SetHarnessVersionSource { kind, mode } => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/version-source", kind.key()),
+                    &HarnessVersionSourceRequest { mode: *mode },
+                )?;
+                Ok(vec![Action::HarnessSourceModeSaved {
+                    kind: *kind,
+                    mode: *mode,
+                }])
+            }
+            Effect::HarnessGroupReset { kind } => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    &format!("/{}/version-source", kind.key()),
+                    &HarnessVersionSourceRequest {
+                        mode: HarnessSourceMode::Auto,
+                    },
+                )?;
+                if *kind == HarnessKind::Opencode {
+                    let _: OpencodeIsolatedSessionDbState = send(
+                        base,
+                        Method::POST,
+                        "/opencode/isolated-session-db",
+                        &OpencodeIsolatedSessionDbRequest { enabled: false },
+                    )?;
+                }
+                Ok(vec![Action::HarnessGroupResetDone { kind: *kind }])
+            }
+            Effect::SetHarnessIsolatedSessionDb { enabled } => {
+                let state: OpencodeIsolatedSessionDbState = send(
+                    base,
+                    Method::POST,
+                    "/opencode/isolated-session-db",
+                    &OpencodeIsolatedSessionDbRequest { enabled: *enabled },
+                )?;
+                Ok(vec![Action::HarnessIsolatedSaved {
+                    enabled: state.enabled,
                 }])
             }
         }

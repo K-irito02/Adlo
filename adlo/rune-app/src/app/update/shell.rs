@@ -252,17 +252,35 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             if tool == ToolId::Plugins {
                 effects.extend(super::plugins::fetch_if_needed(state));
             }
+            if tool == ToolId::Settings {
+                effects.extend(ensure_settings_group_loaded(state));
+            }
             effects
         }
         Action::SelectGroup(group) => {
             state.shell.settings_group = group;
             state.shell.active_tool = ToolId::Settings;
-            persist_ui(state)
+            let mut effects = persist_ui(state);
+            effects.extend(ensure_settings_group_loaded(state));
+            effects
         }
+        Action::SettingsGroupEnsureLoaded => ensure_settings_group_loaded(state),
         Action::ClearToast(id) => {
             state.clear_toast(id);
             Vec::new()
         }
         _ => unreachable!("shell received an action outside its domain"),
+    }
+}
+
+/// Lazily load settings-group data when that group becomes visible.
+pub(super) fn ensure_settings_group_loaded(state: &mut AppState) -> Vec<Effect> {
+    let group = state.shell.settings_group;
+    match group {
+        SettingsGroup::Network => super::network::ensure_loaded(state),
+        SettingsGroup::Dsh | SettingsGroup::Opencode => {
+            super::harness::fetch_for_group(state, group)
+        }
+        _ => Vec::new(),
     }
 }

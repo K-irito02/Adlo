@@ -16,6 +16,8 @@ use crate::features::browser::BrowserUiState;
 use crate::features::changes::ChangesUiState;
 use crate::features::clipboard::ClipboardUiState;
 use crate::features::files::FilesUiState;
+use crate::features::harness::HarnessUiState;
+use crate::features::network::NetworkUiState;
 use crate::features::plugins::PluginsUiState;
 use crate::features::sysmon::SysmonUiState;
 use crate::features::terminal::{TerminalPreferences, TerminalUiState};
@@ -592,6 +594,9 @@ pub struct AppState {
     pub changes: ChangesUiState,
     pub files: FilesUiState,
     pub plugins: PluginsUiState,
+    pub network: NetworkUiState,
+    pub harness: HarnessUiState,
+    pub harness_task_next_poll: Option<f64>,
     pub gallery_input: TextEdit,
     pub settings_search: TextEdit,
     /// Whether the legacy settings header search field is expanded.
@@ -650,6 +655,9 @@ impl AppState {
             changes: ChangesUiState::default(),
             files: FilesUiState::default(),
             plugins: PluginsUiState::default(),
+            network: NetworkUiState::default(),
+            harness: HarnessUiState::default(),
+            harness_task_next_poll: None,
             gallery_input: TextEdit::new(""),
             settings_search: TextEdit::new(""),
             settings_search_open: false,

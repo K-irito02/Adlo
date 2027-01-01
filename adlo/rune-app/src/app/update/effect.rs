@@ -1,6 +1,8 @@
 //! Side effects returned by the pure reducer.
 
 use super::shared::*;
+use crate::features::harness::HarnessKind;
+use adlo_protocol::{DownloadSourceConfig, HarnessSourceMode};
 
 /// Side effects returned by the pure reducer and executed outside `view`.
 #[derive(Clone, Debug)]
@@ -184,5 +186,52 @@ pub enum Effect {
     FetchPluginIcon {
         id: String,
         path: String,
+    },
+    FetchDownloadSourceStatus {
+        generation: u64,
+    },
+    SaveDownloadSourceConfig(DownloadSourceConfig),
+    TestDownloadSource {
+        url: String,
+    },
+    FetchHarnessSnapshot {
+        kind: HarnessKind,
+        generation: u64,
+    },
+    HarnessInstallVersion {
+        kind: HarnessKind,
+        version: String,
+        select: bool,
+    },
+    HarnessUpdate {
+        kind: HarnessKind,
+    },
+    HarnessRevertVersion {
+        kind: HarnessKind,
+        version: String,
+    },
+    HarnessUninstallVersion {
+        kind: HarnessKind,
+        version: String,
+    },
+    HarnessReinstallVersion {
+        kind: HarnessKind,
+        version: String,
+    },
+    HarnessCancelTask {
+        kind: HarnessKind,
+    },
+    FetchHarnessVersionTask {
+        kind: HarnessKind,
+    },
+    SetHarnessVersionSource {
+        kind: HarnessKind,
+        mode: HarnessSourceMode,
+    },
+    HarnessGroupReset {
+        kind: HarnessKind,
+    },
+    SetHarnessIsolatedSessionDb {
+        enabled: bool,
     },
 }
