@@ -51,26 +51,28 @@ use adlo_domain::environment::{DEPS, is_known_dep};
 use adlo_domain::settings::{apply_patch, default_preferences};
 use adlo_domain::task::{start_task, task_cancel, task_fail, task_progress, task_succeed};
 use adlo_protocol::{
-    APP_VERSION, ApiError, BrowserCreateTabRequest, BrowserFrameQuery, BrowserNavigateRequest,
-    BrowserPortDetails, BrowserPortProcess, BrowserPortScanEntry, BrowserPortScanQuery,
-    BrowserPortScanResponse, BrowserResizeRequest, BrowserState, BrowserTab, BrowserTabClosed,
-    BrowserTabRequest, ClipboardChangeOperation, ClipboardChanged, ClipboardIdRequest,
-    ClipboardListQuery, ClipboardListResponse, ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS,
-    EnvStatusChanged, EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot,
-    HealthResponse, PROTOCOL_VERSION, Preferences, PreferencesPatch, RecheckRequest,
-    SelectSourceRequest, ServerStatusPayload, SetCustomPathRequest, SourceMode, SystemSnapshot,
-    TaskAction, TaskStatus, TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse,
-    TerminalFocusRequest, TerminalGraphicsResponse, TerminalInputRequest, TerminalKeyRequest,
-    TerminalMouseRequest, TerminalPasteRequest, TerminalResizeRequest, TerminalSessionInfo,
-    TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction,
-    WizardDoneRequest, WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest,
-    WorkspaceEntryRequest, WorkspaceFileDocument, WorkspaceFileNameSearchResponse,
-    WorkspaceFileSearchRequest, WorkspaceGitCommitRequest, WorkspaceGitFileRequest,
-    WorkspaceGitInitRequest, WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest,
-    WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest,
-    WorkspacePathRequest, WorkspaceRemovedResponse, WorkspaceRenameRequest,
-    WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse, WorkspaceUpdateFileRequest,
-    WslDetectionResult, default_browser_configured_ports,
+    APP_VERSION, ApiError, BrowserCreateTabRequest, BrowserDownloadRecord,
+    BrowserDownloadRedownloadRequest, BrowserDownloadRequest, BrowserDownloadSettings,
+    BrowserDownloadSettingsRequest, BrowserFrameQuery, BrowserNavigateRequest, BrowserPortDetails,
+    BrowserPortProcess, BrowserPortScanEntry, BrowserPortScanQuery, BrowserPortScanResponse,
+    BrowserResizeRequest, BrowserState, BrowserTab, BrowserTabClosed, BrowserTabRequest,
+    ClipboardChangeOperation, ClipboardChanged, ClipboardIdRequest, ClipboardListQuery,
+    ClipboardListResponse, ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS, EnvStatusChanged,
+    EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot, HealthResponse,
+    PROTOCOL_VERSION, Preferences, PreferencesPatch, RecheckRequest, SelectSourceRequest,
+    ServerStatusPayload, SetCustomPathRequest, SourceMode, SystemSnapshot, TaskAction, TaskStatus,
+    TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse, TerminalFocusRequest,
+    TerminalGraphicsResponse, TerminalInputRequest, TerminalKeyRequest, TerminalMouseRequest,
+    TerminalPasteRequest, TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest,
+    TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction, WizardDoneRequest,
+    WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
+    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
+    WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
+    WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
+    WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
+    WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery,
+    WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
+    default_browser_configured_ports,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
@@ -1561,6 +1563,155 @@ async fn browser_frame(
     }
 }
 
+async fn browser_downloads(State(state): State<ServerState>) -> Json<Vec<BrowserDownloadRecord>> {
+    Json(state.browser.downloads())
+}
+
+async fn browser_download_settings(
+    State(state): State<ServerState>,
+) -> Json<BrowserDownloadSettings> {
+    Json(state.browser.download_settings())
+}
+
+async fn browser_download_update_settings(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserDownloadSettings>, ServerError> {
+    let request: BrowserDownloadSettingsRequest = parse_body(body)?;
+    Ok(Json(
+        state
+            .browser
+            .update_download_settings(&request)
+            .map_err(browser_error)?,
+    ))
+}
+
+async fn browser_download_clear_history(
+    State(state): State<ServerState>,
+) -> Result<Json<usize>, ServerError> {
+    Ok(Json(
+        state
+            .browser
+            .clear_download_history()
+            .map_err(browser_error)?,
+    ))
+}
+
+async fn browser_download_remove(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserDownloadRequest = parse_body(body)?;
+    Ok(Json(
+        state
+            .browser
+            .remove_download(&request.id)
+            .map_err(browser_error)?,
+    ))
+}
+
+async fn browser_download_delete_file(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserDownloadRequest = parse_body(body)?;
+    Ok(Json(
+        state
+            .browser
+            .delete_download_file(&request.id)
+            .map_err(browser_error)?,
+    ))
+}
+
+async fn browser_download_open(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserDownloadRequest = parse_body(body)?;
+    Ok(Json(
+        state
+            .browser
+            .open_download(&request.id)
+            .map_err(browser_error)?,
+    ))
+}
+
+async fn browser_download_show(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserDownloadRequest = parse_body(body)?;
+    Ok(Json(
+        state
+            .browser
+            .reveal_download(&request.id)
+            .map_err(browser_error)?,
+    ))
+}
+
+async fn browser_download_open_folder(
+    State(state): State<ServerState>,
+) -> Result<Json<bool>, ServerError> {
+    Ok(Json(
+        state
+            .browser
+            .open_download_folder()
+            .map_err(browser_error)?,
+    ))
+}
+
+async fn browser_download_pause(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserDownloadRecord>, ServerError> {
+    let request: BrowserDownloadRequest = parse_body(body)?;
+    Ok(Json(
+        state
+            .browser
+            .pause_download(&request.id)
+            .map_err(browser_error)?,
+    ))
+}
+
+async fn browser_download_resume(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserDownloadRecord>, ServerError> {
+    let request: BrowserDownloadRequest = parse_body(body)?;
+    Ok(Json(
+        state
+            .browser
+            .resume_download(&request.id)
+            .map_err(browser_error)?,
+    ))
+}
+
+async fn browser_download_cancel(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserDownloadRecord>, ServerError> {
+    let request: BrowserDownloadRequest = parse_body(body)?;
+    Ok(Json(
+        state
+            .browser
+            .cancel_download(&request.id)
+            .map_err(browser_error)?,
+    ))
+}
+
+async fn browser_download_redownload(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserDownloadRecord>, ServerError> {
+    let request: BrowserDownloadRedownloadRequest = parse_body(body)?;
+    Ok(Json(
+        state
+            .browser
+            .redownload_download(&request.id, request.tab_id.as_deref())
+            .map_err(browser_error)?,
+    ))
+}
+
 #[derive(Debug, serde::Deserialize)]
 struct RawPortQuery {
     port: Option<String>,
@@ -2234,6 +2385,59 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/api/v1/browser/close", post(browser_close))
         .route("/api/v1/browser/resize", post(browser_resize))
         .route("/api/v1/browser/frame", get(browser_frame))
+        .route("/api/v1/browser/downloads", get(browser_downloads))
+        .route(
+            "/api/v1/browser/downloads/settings",
+            get(browser_download_settings),
+        )
+        .route(
+            "/api/v1/browser/downloads/update-settings",
+            post(browser_download_update_settings),
+        )
+        .route(
+            "/api/v1/browser/downloads/clear-history",
+            post(browser_download_clear_history),
+        )
+        .route(
+            "/api/v1/browser/downloads/remove",
+            post(browser_download_remove),
+        )
+        .route(
+            "/api/v1/browser/downloads/delete-file",
+            post(browser_download_delete_file),
+        )
+        .route(
+            "/api/v1/browser/downloads/open",
+            post(browser_download_open),
+        )
+        .route(
+            "/api/v1/browser/downloads/show",
+            post(browser_download_show),
+        )
+        .route(
+            "/api/v1/browser/downloads/reveal",
+            post(browser_download_show),
+        )
+        .route(
+            "/api/v1/browser/downloads/open-folder",
+            post(browser_download_open_folder),
+        )
+        .route(
+            "/api/v1/browser/downloads/pause",
+            post(browser_download_pause),
+        )
+        .route(
+            "/api/v1/browser/downloads/resume",
+            post(browser_download_resume),
+        )
+        .route(
+            "/api/v1/browser/downloads/cancel",
+            post(browser_download_cancel),
+        )
+        .route(
+            "/api/v1/browser/downloads/redownload",
+            post(browser_download_redownload),
+        )
         .route("/api/v1/browser/ports/scan", get(browser_ports_scan))
         .route("/api/v1/browser/ports/details", get(browser_port_details))
         .route("/api/v1/pty/create", post(pty_create))
@@ -2486,6 +2690,15 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
                 BrowserEvent::FrameUpdated(meta) => EventEnvelope::new(
                     "browser.frame.updated",
                     serde_json::to_value(meta).unwrap_or(Value::Null),
+                ),
+                BrowserEvent::DownloadUpdated(record) => EventEnvelope::new(
+                    "browser.download.updated",
+                    serde_json::to_value(record).unwrap_or(Value::Null),
+                ),
+                BrowserEvent::DownloadsChanged(downloads) => EventEnvelope::new(
+                    "browser.downloads.changed",
+                    serde_json::to_value(adlo_protocol::BrowserDownloadsChanged { downloads })
+                        .unwrap_or(Value::Null),
                 ),
             };
             let _ = events.send(envelope);

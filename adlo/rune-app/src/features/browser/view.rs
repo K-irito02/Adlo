@@ -194,6 +194,64 @@ fn address_input(state: &AppState, tokens: AdloTokens, prefix: &str, tab_id: Opt
         })
 }
 
+fn downloads_button(
+    state: &AppState,
+    tokens: AdloTokens,
+    prefix: &str,
+    center: bool,
+    size: f32,
+) -> El {
+    let language = state.language;
+    let label = t(language, "browser.downloadTitle").to_string();
+    let active_count = state.browser.downloads.active_count();
+    let key = if center {
+        format!("{prefix}-downloads-button")
+    } else {
+        "browser-downloads-button".to_string()
+    };
+    let mut button = row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .help(label)
+        .focusable(true)
+        .size(size, size)
+        .items_center()
+        .justify_center()
+        .radius(3.0)
+        .fill(if state.browser.downloads.open {
+            tokens.pressed
+        } else {
+            rune::Color::TRANSPARENT
+        })
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .child(icon(&icons::DOWNLOAD, 14.0).color(tokens.text_secondary))
+        .on_press(|s: &mut AppState| dispatch(s, Action::BrowserDownloadsToggle));
+    if active_count > 0 {
+        button = button.child(
+            row()
+                .key(if center {
+                    format!("{prefix}-downloads-badge")
+                } else {
+                    "browser-downloads-badge".to_string()
+                })
+                .role("status")
+                .label(active_count.to_string())
+                .absolute(size - 8.0, 0.0)
+                .min_w(14.0)
+                .h(14.0)
+                .padding(2.0)
+                .items_center()
+                .justify_center()
+                .radius(7.0)
+                .fill(tokens.accent)
+                .child(txt(active_count.to_string(), tokens.on_accent, 9.0, 600.0)),
+        );
+    }
+    button
+}
+
 fn browser_toolbar(
     state: &AppState,
     tokens: AdloTokens,
@@ -290,7 +348,8 @@ fn browser_toolbar(
                 );
             },
         ))
-        .child(address_input(state, tokens, prefix, tab_id));
+        .child(address_input(state, tokens, prefix, tab_id))
+        .child(downloads_button(state, tokens, prefix, center, button_size));
     if !center {
         toolbar = toolbar.child(nav_button(
             tokens,

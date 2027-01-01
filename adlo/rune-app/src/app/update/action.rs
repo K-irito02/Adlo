@@ -750,6 +750,73 @@ pub enum Action {
     },
     BrowserBackgroundResetAdjust,
     BrowserBackgroundClear,
+    BrowserDownloadsToggle,
+    BrowserDownloadsClose,
+    BrowserDownloadsFetch {
+        generation: u64,
+    },
+    BrowserDownloadsLoaded {
+        generation: u64,
+        downloads: Vec<BrowserDownloadRecord>,
+    },
+    BrowserDownloadsFailed {
+        generation: u64,
+        message: String,
+    },
+    BrowserDownloadsSnapshot {
+        downloads: Vec<BrowserDownloadRecord>,
+    },
+    BrowserDownloadSettingsFetch {
+        generation: u64,
+    },
+    BrowserDownloadSettingsLoaded {
+        generation: u64,
+        settings: BrowserDownloadSettings,
+    },
+    BrowserDownloadSettingsFailed {
+        generation: u64,
+        message: String,
+    },
+    BrowserDownloadSettingsDialogOpen,
+    BrowserDownloadSettingsDialogClose,
+    BrowserDownloadSettingsModeSelected(BrowserDownloadMode),
+    BrowserDownloadSettingsDefaultDirPicked {
+        path: String,
+    },
+    BrowserDownloadSettingsMigrateToggle,
+    BrowserDownloadSettingsUpdated {
+        generation: u64,
+        settings: BrowserDownloadSettings,
+        downloads: Vec<BrowserDownloadRecord>,
+    },
+    BrowserDownloadSettingsUpdateFailed {
+        generation: u64,
+        message: String,
+    },
+    BrowserDownloadUpdated {
+        record: BrowserDownloadRecord,
+        at: f64,
+    },
+    BrowserDownloadOpen(String),
+    BrowserDownloadShow(String),
+    BrowserDownloadCopyLink(String),
+    BrowserDownloadRemove(String),
+    BrowserDownloadDeleteFile(String),
+    BrowserDownloadPause(String),
+    BrowserDownloadPauseConfirm,
+    BrowserDownloadPauseCancel,
+    BrowserDownloadResume(String),
+    BrowserDownloadCancel(String),
+    BrowserDownloadRedownload(String),
+    BrowserDownloadsClear,
+    BrowserDownloadsOpenFolder,
+    BrowserDownloadActionDone {
+        action: String,
+    },
+    BrowserDownloadActionFailed {
+        id: Option<String>,
+        message: String,
+    },
     SysmonCollapsedToggle,
     SysmonPoll,
     SysmonLoaded(SystemSnapshot),

@@ -542,6 +542,75 @@ fn active_center_browser_id(state: &AppState) -> Option<String> {
         .map(|tab| tab.id.clone())
 }
 
+fn begin_downloads_fetch(state: &mut AppState) -> Vec<Effect> {
+    if state.base_url.is_none() {
+        state.browser.downloads.loading = false;
+        state.browser.downloads.loaded = true;
+        state.browser.downloads.pending_list = None;
+        state.browser.downloads.error =
+            Some(i18n::t(state.language, "browser.offline").to_string());
+        return Vec::new();
+    }
+    let generation = state.browser.downloads.next_list_generation();
+    state.browser.downloads.loading = true;
+    state.browser.downloads.error = None;
+    state.browser.downloads.pending_list = Some(generation);
+    vec![Effect::BrowserDownloadsFetch { generation }]
+}
+
+fn begin_download_settings_fetch(state: &mut AppState) -> Vec<Effect> {
+    if state.base_url.is_none() {
+        state.browser.downloads.settings_loading = false;
+        state.browser.downloads.pending_settings = None;
+        state.browser.downloads.settings_error =
+            Some(i18n::t(state.language, "browser.offline").to_string());
+        return Vec::new();
+    }
+    let generation = state.browser.downloads.next_settings_generation();
+    state.browser.downloads.settings_loading = true;
+    state.browser.downloads.settings_error = None;
+    state.browser.downloads.pending_settings = Some(generation);
+    vec![Effect::BrowserDownloadSettingsFetch { generation }]
+}
+
+fn begin_download_settings_update(
+    state: &mut AppState,
+    request: BrowserDownloadSettingsRequest,
+) -> Vec<Effect> {
+    if state.base_url.is_none() {
+        let message = i18n::t(state.language, "browser.offline").to_string();
+        state.browser.downloads.settings_error = Some(message.clone());
+        toast(state, ToastKind::Warning, message);
+        return Vec::new();
+    }
+    let generation = state.browser.downloads.next_settings_generation();
+    state.browser.downloads.settings_loading = true;
+    state.browser.downloads.settings_error = None;
+    state.browser.downloads.pending_settings = Some(generation);
+    vec![Effect::BrowserDownloadUpdateSettings {
+        request,
+        generation,
+    }]
+}
+
+fn download_action_failed(
+    state: &mut AppState,
+    id: Option<String>,
+    message: String,
+) -> Vec<Effect> {
+    if let Some(id) = id {
+        state.browser.downloads.redownloading.remove(&id);
+    }
+    state.browser.downloads.action_error = Some(message.clone());
+    toast(state, ToastKind::Warning, message);
+    Vec::new()
+}
+
+fn download_offline_failure(state: &mut AppState, id: Option<String>) -> Vec<Effect> {
+    let message = i18n::t(state.language, "browser.offline").to_string();
+    download_action_failed(state, id, message)
+}
+
 /// Reduce browser actions; returns effects for the root executor.
 pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
@@ -1271,6 +1340,334 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             landing::clear_background(&mut state.browser.landing);
             state.browser.clear_background_runtime();
             persist_ui(state)
+        }
+        Action::BrowserDownloadsToggle => {
+            let open = !state.browser.downloads.open;
+            state.browser.downloads.open = open;
+            if !open {
+                state.browser.downloads.pause_confirm = None;
+                return Vec::new();
+            }
+            state.browser.downloads.action_error = None;
+            state.browser.downloads.notice = None;
+            let mut effects = begin_downloads_fetch(state);
+            effects.extend(begin_download_settings_fetch(state));
+            effects
+        }
+        Action::BrowserDownloadsClose => {
+            state.browser.downloads.open = false;
+            state.browser.downloads.pause_confirm = None;
+            Vec::new()
+        }
+        Action::BrowserDownloadsFetch { .. } => begin_downloads_fetch(state),
+        Action::BrowserDownloadsLoaded {
+            generation,
+            downloads,
+        } => {
+            if state.browser.downloads.pending_list != Some(generation) {
+                return Vec::new();
+            }
+            state.browser.downloads.apply_snapshot(downloads);
+            Vec::new()
+        }
+        Action::BrowserDownloadsFailed {
+            generation,
+            message,
+        } => {
+            if state.browser.downloads.pending_list != Some(generation) {
+                return Vec::new();
+            }
+            state.browser.downloads.pending_list = None;
+            state.browser.downloads.loading = false;
+            state.browser.downloads.loaded = true;
+            state.browser.downloads.error = Some(message);
+            Vec::new()
+        }
+        Action::BrowserDownloadsSnapshot { downloads } => {
+            state.browser.downloads.apply_snapshot(downloads);
+            Vec::new()
+        }
+        Action::BrowserDownloadSettingsFetch { .. } => begin_download_settings_fetch(state),
+        Action::BrowserDownloadSettingsLoaded {
+            generation,
+            settings,
+        } => {
+            if state.browser.downloads.pending_settings != Some(generation) {
+                return Vec::new();
+            }
+            state.browser.downloads.apply_settings(settings);
+            Vec::new()
+        }
+        Action::BrowserDownloadSettingsFailed {
+            generation,
+            message,
+        } => {
+            if state.browser.downloads.pending_settings != Some(generation) {
+                return Vec::new();
+            }
+            state.browser.downloads.pending_settings = None;
+            state.browser.downloads.settings_loading = false;
+            state.browser.downloads.settings_loaded = true;
+            state.browser.downloads.settings_error = Some(message);
+            Vec::new()
+        }
+        Action::BrowserDownloadSettingsDialogOpen => {
+            state.browser.downloads.settings_dialog_open = true;
+            state.browser.downloads.settings_error = None;
+            if state.base_url.is_none() {
+                state.browser.downloads.settings_error =
+                    Some(i18n::t(state.language, "browser.offline").to_string());
+                return Vec::new();
+            }
+            if !state.browser.downloads.settings_loading {
+                begin_download_settings_fetch(state)
+            } else {
+                Vec::new()
+            }
+        }
+        Action::BrowserDownloadSettingsDialogClose => {
+            state.browser.downloads.settings_dialog_open = false;
+            Vec::new()
+        }
+        Action::BrowserDownloadSettingsModeSelected(mode) => {
+            if state.browser.downloads.settings_loading {
+                return Vec::new();
+            }
+            begin_download_settings_update(
+                state,
+                BrowserDownloadSettingsRequest {
+                    mode: Some(mode),
+                    ..BrowserDownloadSettingsRequest::default()
+                },
+            )
+        }
+        Action::BrowserDownloadSettingsDefaultDirPicked { path } => {
+            let path = path.trim().to_string();
+            if path.is_empty()
+                || path == state.browser.downloads.settings.default_dir.trim()
+                || state.browser.downloads.settings_loading
+            {
+                return Vec::new();
+            }
+            begin_download_settings_update(
+                state,
+                BrowserDownloadSettingsRequest {
+                    default_dir: Some(path),
+                    ..BrowserDownloadSettingsRequest::default()
+                },
+            )
+        }
+        Action::BrowserDownloadSettingsMigrateToggle => {
+            if state.browser.downloads.settings_loading {
+                return Vec::new();
+            }
+            let next = !state.browser.downloads.settings.migrate_tracked_on_change;
+            begin_download_settings_update(
+                state,
+                BrowserDownloadSettingsRequest {
+                    migrate_tracked_on_change: Some(next),
+                    ..BrowserDownloadSettingsRequest::default()
+                },
+            )
+        }
+        Action::BrowserDownloadSettingsUpdated {
+            generation,
+            settings,
+            downloads,
+        } => {
+            if state.browser.downloads.pending_settings != Some(generation) {
+                return Vec::new();
+            }
+            state.browser.downloads.apply_settings(settings);
+            state.browser.downloads.apply_snapshot(downloads);
+            Vec::new()
+        }
+        Action::BrowserDownloadSettingsUpdateFailed {
+            generation,
+            message,
+        } => {
+            if state.browser.downloads.pending_settings != Some(generation) {
+                return Vec::new();
+            }
+            state.browser.downloads.pending_settings = None;
+            state.browser.downloads.settings_loading = false;
+            state.browser.downloads.settings_error = Some(message.clone());
+            toast(state, ToastKind::Error, message);
+            Vec::new()
+        }
+        Action::BrowserDownloadUpdated { record, at } => {
+            state.browser.downloads.upsert_record(record, at);
+            Vec::new()
+        }
+        Action::BrowserDownloadOpen(id) => {
+            let Some(record) = state.browser.downloads.record(&id).cloned() else {
+                return Vec::new();
+            };
+            if state.base_url.is_none() {
+                return download_offline_failure(state, None);
+            }
+            if record.state != BrowserDownloadState::Completed || record.path.trim().is_empty() {
+                return Vec::new();
+            }
+            vec![Effect::BrowserDownloadOpen { id }]
+        }
+        Action::BrowserDownloadShow(id) => {
+            let Some(record) = state.browser.downloads.record(&id).cloned() else {
+                return Vec::new();
+            };
+            if state.base_url.is_none() {
+                return download_offline_failure(state, None);
+            }
+            if record.state != BrowserDownloadState::Completed || record.path.trim().is_empty() {
+                return Vec::new();
+            }
+            vec![Effect::BrowserDownloadShow { id }]
+        }
+        Action::BrowserDownloadCopyLink(id) => {
+            let Some(record) = state.browser.downloads.record(&id).cloned() else {
+                return Vec::new();
+            };
+            if record.url.trim().is_empty() {
+                return Vec::new();
+            }
+            state.browser.downloads.notice =
+                Some(i18n::t(state.language, "browser.downloadCopyDone").to_string());
+            vec![Effect::BrowserCopyText { text: record.url }]
+        }
+        Action::BrowserDownloadRemove(id) => {
+            if state.browser.downloads.record(&id).is_none() {
+                return Vec::new();
+            }
+            if state.base_url.is_none() {
+                return download_offline_failure(state, Some(id));
+            }
+            vec![Effect::BrowserDownloadRemove { id }]
+        }
+        Action::BrowserDownloadDeleteFile(id) => {
+            let Some(record) = state.browser.downloads.record(&id).cloned() else {
+                return Vec::new();
+            };
+            if state.base_url.is_none() {
+                return download_offline_failure(state, Some(id));
+            }
+            if matches!(
+                record.state,
+                BrowserDownloadState::InProgress | BrowserDownloadState::Paused
+            ) {
+                return Vec::new();
+            }
+            vec![Effect::BrowserDownloadDeleteFile { id }]
+        }
+        Action::BrowserDownloadPause(id) => {
+            let Some(record) = state.browser.downloads.record(&id).cloned() else {
+                return Vec::new();
+            };
+            if record.state != BrowserDownloadState::InProgress {
+                return Vec::new();
+            }
+            if !record.can_resume {
+                state.browser.downloads.pause_confirm = Some(id);
+                return Vec::new();
+            }
+            if state.base_url.is_none() {
+                return download_offline_failure(state, Some(id));
+            }
+            vec![Effect::BrowserDownloadPause { id }]
+        }
+        Action::BrowserDownloadPauseConfirm => {
+            let Some(id) = state.browser.downloads.pause_confirm.take() else {
+                return Vec::new();
+            };
+            if state.base_url.is_none() {
+                return download_offline_failure(state, Some(id));
+            }
+            vec![Effect::BrowserDownloadPause { id }]
+        }
+        Action::BrowserDownloadPauseCancel => {
+            state.browser.downloads.pause_confirm = None;
+            Vec::new()
+        }
+        Action::BrowserDownloadResume(id) => {
+            let Some(record) = state.browser.downloads.record(&id).cloned() else {
+                return Vec::new();
+            };
+            if record.state != BrowserDownloadState::Paused {
+                return Vec::new();
+            }
+            if state.base_url.is_none() {
+                return download_offline_failure(state, Some(id));
+            }
+            vec![Effect::BrowserDownloadResume { id }]
+        }
+        Action::BrowserDownloadCancel(id) => {
+            let Some(record) = state.browser.downloads.record(&id).cloned() else {
+                return Vec::new();
+            };
+            if !matches!(
+                record.state,
+                BrowserDownloadState::InProgress | BrowserDownloadState::Paused
+            ) {
+                return Vec::new();
+            }
+            if state.base_url.is_none() {
+                return download_offline_failure(state, Some(id));
+            }
+            vec![Effect::BrowserDownloadCancel { id }]
+        }
+        Action::BrowserDownloadRedownload(id) => {
+            let Some(record) = state.browser.downloads.record(&id).cloned() else {
+                return Vec::new();
+            };
+            if record.state == BrowserDownloadState::InProgress {
+                return Vec::new();
+            }
+            let url = record.url.trim();
+            if !(url.starts_with("http://") || url.starts_with("https://")) {
+                let message = format!(
+                    "{}: non-http(s) URL",
+                    i18n::t(state.language, "browser.downloadActionFailed")
+                );
+                return download_action_failed(state, Some(id), message);
+            }
+            if state.base_url.is_none() {
+                return download_offline_failure(state, Some(id));
+            }
+            state.browser.downloads.redownloading.insert(id.clone());
+            vec![Effect::BrowserDownloadRedownload {
+                id,
+                tab_id: focused_tab_id(state),
+            }]
+        }
+        Action::BrowserDownloadsClear => {
+            if state.base_url.is_none() {
+                return download_offline_failure(state, None);
+            }
+            vec![Effect::BrowserDownloadClearHistory]
+        }
+        Action::BrowserDownloadsOpenFolder => {
+            if state.base_url.is_none() {
+                return download_offline_failure(state, None);
+            }
+            vec![Effect::BrowserDownloadOpenFolder]
+        }
+        Action::BrowserDownloadActionDone { action } => {
+            state.browser.downloads.action_error = None;
+            let key = match action.as_str() {
+                "open" => Some("browser.downloadOpenedFile"),
+                "show" => Some("browser.downloadShownInFolder"),
+                "open-folder" => Some("browser.downloadFolderOpened"),
+                "remove" => Some("browser.downloadRemoved"),
+                "delete-file" => Some("browser.downloadFileDeleted"),
+                "clear" => Some("browser.downloadsCleared"),
+                _ => None,
+            };
+            if let Some(key) = key {
+                state.browser.downloads.notice = Some(i18n::t(state.language, key).to_string());
+            }
+            Vec::new()
+        }
+        Action::BrowserDownloadActionFailed { id, message } => {
+            download_action_failed(state, id, message)
         }
         _ => unreachable!("browser received an action outside its domain"),
     }

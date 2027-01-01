@@ -204,7 +204,39 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::BrowserBackgroundScale { .. }
         | Action::BrowserBackgroundOffset { .. }
         | Action::BrowserBackgroundResetAdjust
-        | Action::BrowserBackgroundClear => browser::reduce(state, action),
+        | Action::BrowserBackgroundClear
+        | Action::BrowserDownloadsToggle
+        | Action::BrowserDownloadsClose
+        | Action::BrowserDownloadsFetch { .. }
+        | Action::BrowserDownloadsLoaded { .. }
+        | Action::BrowserDownloadsFailed { .. }
+        | Action::BrowserDownloadsSnapshot { .. }
+        | Action::BrowserDownloadSettingsFetch { .. }
+        | Action::BrowserDownloadSettingsLoaded { .. }
+        | Action::BrowserDownloadSettingsFailed { .. }
+        | Action::BrowserDownloadSettingsDialogOpen
+        | Action::BrowserDownloadSettingsDialogClose
+        | Action::BrowserDownloadSettingsModeSelected(..)
+        | Action::BrowserDownloadSettingsDefaultDirPicked { .. }
+        | Action::BrowserDownloadSettingsMigrateToggle
+        | Action::BrowserDownloadSettingsUpdated { .. }
+        | Action::BrowserDownloadSettingsUpdateFailed { .. }
+        | Action::BrowserDownloadUpdated { .. }
+        | Action::BrowserDownloadOpen(..)
+        | Action::BrowserDownloadShow(..)
+        | Action::BrowserDownloadCopyLink(..)
+        | Action::BrowserDownloadRemove(..)
+        | Action::BrowserDownloadDeleteFile(..)
+        | Action::BrowserDownloadPause(..)
+        | Action::BrowserDownloadPauseConfirm
+        | Action::BrowserDownloadPauseCancel
+        | Action::BrowserDownloadResume(..)
+        | Action::BrowserDownloadCancel(..)
+        | Action::BrowserDownloadRedownload(..)
+        | Action::BrowserDownloadsClear
+        | Action::BrowserDownloadsOpenFolder
+        | Action::BrowserDownloadActionDone { .. }
+        | Action::BrowserDownloadActionFailed { .. } => browser::reduce(state, action),
         Action::WorkspaceLoaded(..)
         | Action::WorkspaceListLoaded(..)
         | Action::WorkspaceFailed(..)

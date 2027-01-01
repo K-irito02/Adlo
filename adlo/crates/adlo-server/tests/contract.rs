@@ -54,6 +54,7 @@ fn spawn_server(data_dir: &Path, envs: Vec<(String, OsString)>) -> ServerProcess
         "CEF_PATH",
         "ADLO_BROWSER_ENGINE",
         "ADLO_BROWSER_SOCKET",
+        "ADLO_BROWSER_DOWNLOAD_OPENER_LOG",
         "ADLO_INSTALL_SOURCE_DIR",
         "ADLO_ENV_TASK_DELAY_MS",
     ] {
@@ -2690,4 +2691,568 @@ async fn browser_landing_settings_persist_in_ui_state_and_filter_invalid_entries
         assert_eq!(restored["browser"]["background"]["fit"], "repeat");
     }
     drop(client);
+}
+
+#[tokio::test]
+async fn browser_download_routes_persist_settings_and_manage_files_without_launching_apps() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let dl_dir = temp.path().join("downloads");
+    fs::create_dir_all(&dl_dir).unwrap();
+    let file_a = dl_dir.join("a.txt");
+    let file_b = dl_dir.join("b.txt");
+    let missing_file = dl_dir.join("missing.txt");
+    fs::write(&file_a, b"hello").unwrap();
+    fs::write(&file_b, b"world").unwrap();
+    let path_a = file_a.to_string_lossy().to_string();
+    let path_b = file_b.to_string_lossy().to_string();
+    let path_missing = missing_file.to_string_lossy().to_string();
+    let dir_text = dl_dir.to_string_lossy().to_string();
+    fs::create_dir_all(data.join("browser")).unwrap();
+    let ledger = json!({
+        "version": 1,
+        "settings": {
+            "mode": "auto",
+            "defaultDir": dir_text,
+            "migrateTrackedOnChange": false
+        },
+        "records": [
+            {
+                "id": "dl-1",
+                "tabId": "browser-1",
+                "url": "https://example.test/a.txt",
+                "filename": "a.txt",
+                "path": path_a,
+                "receivedBytes": 5,
+                "totalBytes": 5,
+                "state": "completed",
+                "startedAt": 10,
+                "completedAt": 11,
+                "canResume": false,
+                "paused": false,
+                "fromDefaultPath": true,
+                "fileExists": true
+            },
+            {
+                "id": "dl-2",
+                "url": "https://example.test/missing.txt",
+                "filename": "missing.txt",
+                "path": path_missing,
+                "receivedBytes": 3,
+                "totalBytes": 3,
+                "state": "completed",
+                "startedAt": 20,
+                "completedAt": 21,
+                "fromDefaultPath": true,
+                "fileExists": true
+            },
+            {
+                "id": "dl-3",
+                "url": "https://example.test/b.txt",
+                "filename": "b.txt",
+                "path": path_b,
+                "receivedBytes": 5,
+                "totalBytes": 5,
+                "state": "completed",
+                "startedAt": 30,
+                "completedAt": 31,
+                "fromDefaultPath": true,
+                "fileExists": true
+            }
+        ]
+    });
+    fs::write(
+        data.join("browser").join("downloads.json"),
+        serde_json::to_string_pretty(&ledger).unwrap(),
+    )
+    .unwrap();
+    let opener_log = temp.path().join("opener.log");
+    let server = spawn_server(
+        &data,
+        vec![(
+            "ADLO_BROWSER_DOWNLOAD_OPENER_LOG".to_string(),
+            opener_log.clone().into_os_string(),
+        )],
+    );
+    let base = server.base.clone();
+    let client = Client::new();
+
+    let (status, list) = get_json(&client, &format!("{base}/api/v1/browser/downloads")).await;
+    assert_eq!(status, 200, "list: {list}");
+    let records = list.as_array().unwrap();
+    assert_eq!(records.len(), 3);
+    assert_eq!(records[0]["id"], "dl-3");
+    assert_eq!(records[0]["filename"], "b.txt");
+    assert_eq!(records[0]["receivedBytes"], 5);
+    assert_eq!(records[0]["state"], "completed");
+    assert_eq!(records[0]["fromDefaultPath"], true);
+    assert_eq!(records[0]["fileExists"], true);
+    assert_eq!(records[1]["fileExists"], false);
+    assert_eq!(records[1]["state"], "completed");
+
+    let (status, settings) = get_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/settings"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(settings["mode"], "auto");
+    assert_eq!(settings["defaultDir"], dir_text);
+    assert_eq!(settings["migrateTrackedOnChange"], false);
+
+    let (status, opened) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/open"),
+        json!({"id": "dl-1"}),
+    )
+    .await;
+    assert_eq!(status, 200, "open: {opened}");
+    assert_eq!(opened, true);
+    let (status, shown) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/show"),
+        json!({"id": "dl-1"}),
+    )
+    .await;
+    assert_eq!(status, 200, "show: {shown}");
+    assert_eq!(shown, true);
+    let (status, revealed) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/reveal"),
+        json!({"id": "dl-1"}),
+    )
+    .await;
+    assert_eq!(status, 200, "reveal: {revealed}");
+    let (status, folder) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/open-folder"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 200, "open-folder: {folder}");
+    assert_eq!(folder, true);
+    let log_text = fs::read_to_string(&opener_log).unwrap();
+    assert!(log_text.contains(&format!("open\t{path_a}")), "{log_text}");
+    assert!(
+        log_text.contains(&format!("reveal\t{path_a}")),
+        "{log_text}"
+    );
+    assert!(
+        log_text.matches(&format!("reveal\t{path_a}")).count() >= 2,
+        "both show and reveal must invoke the injected opener: {log_text}"
+    );
+    assert!(
+        log_text.contains(&format!("open-folder\t{dir_text}")),
+        "{log_text}"
+    );
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/open"),
+        json!({"id": "dl-2"}),
+    )
+    .await;
+    assert_eq!(status, 404, "missing file open: {error}");
+    assert_eq!(error["code"], "not_found");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/open"),
+        json!({"id": "missing"}),
+    )
+    .await;
+    assert_eq!(status, 404, "unknown id: {error}");
+    assert_eq!(error["code"], "not_found");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/redownload"),
+        json!({"id": "dl-1", "tabId": "browser-1"}),
+    )
+    .await;
+    assert_eq!(status, 503, "redownload: {error}");
+    assert_eq!(error["code"], "unavailable");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("redownload")
+    );
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/remove"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 400, "missing id body: {error}");
+    assert_eq!(error["code"], "invalid_request");
+
+    let (status, updated) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/update-settings"),
+        json!({"mode": "ask"}),
+    )
+    .await;
+    assert_eq!(status, 200, "update-settings: {updated}");
+    assert_eq!(updated["mode"], "ask");
+    assert_eq!(updated["defaultDir"], dir_text);
+    assert_eq!(updated["migrateTrackedOnChange"], false);
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/update-settings"),
+        json!({"defaultDir": "relative/downloads"}),
+    )
+    .await;
+    assert_eq!(status, 400, "relative dir: {error}");
+    assert_eq!(error["code"], "invalid_request");
+
+    let (status, deleted) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/delete-file"),
+        json!({"id": "dl-3"}),
+    )
+    .await;
+    assert_eq!(status, 200, "delete-file: {deleted}");
+    assert_eq!(deleted, true);
+    assert!(!file_b.exists());
+    assert!(file_a.exists());
+    let (status, remaining) = get_json(&client, &format!("{base}/api/v1/browser/downloads")).await;
+    assert_eq!(status, 200);
+    assert_eq!(remaining.as_array().unwrap().len(), 2);
+
+    let (status, removed) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/remove"),
+        json!({"id": "dl-2"}),
+    )
+    .await;
+    assert_eq!(status, 200, "remove: {removed}");
+    assert_eq!(removed, true);
+    assert!(!file_b.exists());
+    let (status, cleared) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/clear-history"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 200, "clear-history: {cleared}");
+    assert_eq!(cleared, 1);
+    let (status, empty) = get_json(&client, &format!("{base}/api/v1/browser/downloads")).await;
+    assert_eq!(status, 200);
+    assert_eq!(empty, json!([]));
+    assert!(file_a.exists(), "clear history must not delete files");
+
+    drop(client);
+    drop(server);
+    let restarted = spawn_server(
+        &data,
+        vec![(
+            "ADLO_BROWSER_DOWNLOAD_OPENER_LOG".to_string(),
+            opener_log.into_os_string(),
+        )],
+    );
+    let client = Client::new();
+    let (status, settings) = get_json(
+        &client,
+        &format!("{}/api/v1/browser/downloads/settings", restarted.base),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(settings["mode"], "ask");
+    assert_eq!(settings["defaultDir"], dir_text);
+    let (status, list) = get_json(
+        &client,
+        &format!("{}/api/v1/browser/downloads", restarted.base),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(list, json!([]));
+    drop(client);
+}
+
+struct FakeDownloadEngine {
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl FakeDownloadEngine {
+    fn spawn(socket: PathBuf, file_a: PathBuf, file_b: PathBuf) -> Self {
+        let _ = fs::remove_file(&socket);
+        let listener = ContractUnixListener::bind(&socket).expect("bind fake download socket");
+        let path_a = file_a.to_string_lossy().to_string();
+        let path_b = file_b.to_string_lossy().to_string();
+        let handle = std::thread::spawn(move || {
+            let Ok((stream, _)) = listener.accept() else {
+                return;
+            };
+            let mut writer = stream.try_clone().expect("clone fake socket");
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
+                    continue;
+                };
+                match value.get("type").and_then(Value::as_str) {
+                    Some("hello") => send_browser_line(
+                        &mut writer,
+                        &json!({
+                            "type": "ready",
+                            "chromium_major": 158,
+                            "pid": 77,
+                            "downloads": true,
+                            "extensions": false,
+                            "software_frames": true,
+                            "cpu_shm_version": 0
+                        }),
+                    ),
+                    Some("open_tab") => {
+                        let tab_id = value["tab_id"].as_u64().unwrap_or(0);
+                        let files = [
+                            json!({"id":"file_1","name":"a.txt","mime":"text/plain","bytes":0,"state":"pending","path":path_a,"source_url":"https://example.test/a.txt"}),
+                            json!({"id":"file_1","name":"a.txt","mime":"text/plain","bytes":5,"state":"completed","path":path_a,"source_url":"https://example.test/a.txt"}),
+                            json!({"id":"file_2","name":"b.txt","mime":"text/plain","bytes":1,"state":"pending","path":path_b,"source_url":"https://example.test/b.txt"}),
+                        ];
+                        for file in files {
+                            send_browser_line(
+                                &mut writer,
+                                &json!({"type": "download", "tab_id": tab_id, "file": file}),
+                            );
+                        }
+                    }
+                    Some("close_tab") => {
+                        let tab_id = value["tab_id"].as_u64().unwrap_or(0);
+                        send_browser_line(
+                            &mut writer,
+                            &json!({ "type": "tab_closed", "tab_id": tab_id }),
+                        );
+                    }
+                    Some("shutdown") => break,
+                    _ => {}
+                }
+            }
+        });
+        Self {
+            handle: Some(handle),
+        }
+    }
+
+    fn join(mut self) {
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+async fn wait_downloads(client: &Client, base: &str, predicate: impl Fn(&Value) -> bool) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let (status, list) = get_json(client, &format!("{base}/api/v1/browser/downloads")).await;
+        assert_eq!(status, 200);
+        if predicate(&list) {
+            return list;
+        }
+        if Instant::now() >= deadline {
+            panic!("downloads did not match before timeout: {list}");
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn browser_download_events_and_controls_follow_real_fake_engine_stream() {
+    let temp = tempfile::tempdir().unwrap();
+    let socket = temp.path().join("browser-downloads.sock");
+    let data = temp.path().join("data");
+    let old_dir = temp.path().join("old-dl");
+    let new_dir = temp.path().join("new-dl");
+    fs::create_dir_all(&old_dir).unwrap();
+    fs::create_dir_all(&new_dir).unwrap();
+    let file_a = old_dir.join("a.txt");
+    let file_b = old_dir.join("b.txt");
+    fs::write(&file_a, b"hello").unwrap();
+    let engine = FakeDownloadEngine::spawn(socket.clone(), file_a.clone(), file_b.clone());
+    let server = spawn_server(
+        &data,
+        vec![(
+            "ADLO_BROWSER_SOCKET".to_string(),
+            socket.clone().into_os_string(),
+        )],
+    );
+    let base = server.base.clone();
+    let client = Client::new();
+    let mut ws = connect_ws(server.port).await;
+    let _ = next_event(&mut ws, 3000).await;
+
+    let (status, state) = get_json(&client, &format!("{base}/api/v1/browser/state")).await;
+    assert_eq!(status, 200, "state: {state}");
+    assert_eq!(state["connected"], true);
+
+    let (status, tab) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/tabs"),
+        json!({"url": "https://example.test/page", "widthPt": 640, "heightPt": 480}),
+    )
+    .await;
+    assert_eq!(status, 200, "tab: {tab}");
+    assert_eq!(tab["id"], "browser-1");
+
+    let list = wait_downloads(&client, &base, |list| {
+        let records = list.as_array().map(Vec::as_slice).unwrap_or(&[]);
+        records.len() >= 2
+            && records
+                .iter()
+                .any(|record| record["id"] == "file_1" && record["state"] == "completed")
+    })
+    .await;
+    let records = list.as_array().unwrap();
+    let a = records
+        .iter()
+        .find(|record| record["id"] == "file_1")
+        .unwrap();
+    assert_eq!(a["tabId"], "browser-1");
+    assert_eq!(a["filename"], "a.txt");
+    assert_eq!(a["url"], "https://example.test/a.txt");
+    assert_eq!(a["receivedBytes"], 5);
+    assert_eq!(a["fileExists"], true);
+    assert!(a["completedAt"].is_number());
+    let b = records
+        .iter()
+        .find(|record| record["id"] == "file_2")
+        .unwrap();
+    assert_eq!(b["state"], "inProgress");
+    assert_eq!(b["fileExists"], false);
+
+    // Wait for the download event on the existing websocket stream.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut saw_updated = false;
+    while Instant::now() < deadline {
+        let event = next_event(&mut ws, 300).await;
+        if event["type"] == "browser.download.updated"
+            && event["payload"]["id"] == "file_1"
+            && event["payload"]["state"] == "completed"
+        {
+            assert_eq!(event["payload"]["filename"], "a.txt");
+            saw_updated = true;
+            break;
+        }
+    }
+    assert!(saw_updated, "expected browser.download.updated event");
+
+    for (route, expected_status, expected_code) in [
+        ("pause", 503, "unavailable"),
+        ("cancel", 503, "unavailable"),
+    ] {
+        let (status, error) = post_json(
+            &client,
+            &format!("{base}/api/v1/browser/downloads/{route}"),
+            json!({"id": "file_2"}),
+        )
+        .await;
+        assert_eq!(status, expected_status, "{route}: {error}");
+        assert_eq!(error["code"], expected_code);
+    }
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/redownload"),
+        json!({"id": "file_1", "tabId": "browser-1"}),
+    )
+    .await;
+    assert_eq!(status, 503, "redownload: {error}");
+    assert_eq!(error["code"], "unavailable");
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/redownload"),
+        json!({"id": "file_2", "tabId": "browser-1"}),
+    )
+    .await;
+    assert_eq!(status, 400, "active redownload: {error}");
+    assert_eq!(error["code"], "invalid_request");
+
+    let old_text = old_dir.to_string_lossy().to_string();
+    let new_text = new_dir.to_string_lossy().to_string();
+    let (status, settings) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/update-settings"),
+        json!({"defaultDir": old_text}),
+    )
+    .await;
+    assert_eq!(status, 200, "old dir settings: {settings}");
+    let list = wait_downloads(&client, &base, |list| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .any(|record| record["id"] == "file_1" && record["fromDefaultPath"] == true)
+    })
+    .await;
+    assert!(!list.as_array().unwrap().is_empty());
+
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/update-settings"),
+        json!({"defaultDir": new_text, "migrateTrackedOnChange": true}),
+    )
+    .await;
+    assert_eq!(status, 400, "migration with active download: {error}");
+    assert_eq!(error["code"], "invalid_request");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("downloads_active")
+    );
+    assert!(file_a.is_file());
+
+    let (status, removed) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/remove"),
+        json!({"id": "file_2"}),
+    )
+    .await;
+    assert_eq!(status, 200, "remove active record: {removed}");
+    assert_eq!(removed, true);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut saw_changed = false;
+    while Instant::now() < deadline {
+        let event = next_event(&mut ws, 300).await;
+        if event["type"] == "browser.downloads.changed" {
+            let downloads = event["payload"]["downloads"].as_array().unwrap();
+            if downloads.iter().all(|record| record["id"] != "file_2") {
+                saw_changed = true;
+                break;
+            }
+        }
+    }
+    assert!(saw_changed, "expected browser.downloads.changed event");
+
+    let (status, settings) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/downloads/update-settings"),
+        json!({"defaultDir": new_text, "migrateTrackedOnChange": true}),
+    )
+    .await;
+    assert_eq!(status, 200, "migrate: {settings}");
+    assert_eq!(settings["defaultDir"], new_text);
+    assert_eq!(settings["migrateTrackedOnChange"], true);
+    let moved_a = new_dir.join("a.txt");
+    assert!(moved_a.is_file());
+    assert!(!file_a.exists());
+    let list = wait_downloads(&client, &base, |list| {
+        list.as_array().unwrap().iter().any(|record| {
+            record["id"] == "file_1"
+                && record["path"] == moved_a.to_string_lossy().as_ref()
+                && record["fromDefaultPath"] == true
+        })
+    })
+    .await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    drop(client);
+    drop(ws);
+    drop(server);
+    engine.join();
+    let _ = fs::remove_file(&socket);
 }

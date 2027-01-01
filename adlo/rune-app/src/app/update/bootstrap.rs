@@ -110,6 +110,27 @@ pub(super) fn update_server_event(state: &mut AppState, event: EventEnvelope) ->
                 return update(state, Action::BrowserFrameUpdated(meta));
             }
         }
+        "browser.download.updated" => {
+            if let Ok(record) = serde_json::from_value::<BrowserDownloadRecord>(event.payload) {
+                return update(
+                    state,
+                    Action::BrowserDownloadUpdated {
+                        record,
+                        at: crate::features::browser::downloads::now_unix_secs_f64(),
+                    },
+                );
+            }
+        }
+        "browser.downloads.changed" => {
+            if let Ok(changed) = serde_json::from_value::<BrowserDownloadsChanged>(event.payload) {
+                return update(
+                    state,
+                    Action::BrowserDownloadsSnapshot {
+                        downloads: changed.downloads,
+                    },
+                );
+            }
+        }
         _ => {}
     }
     Vec::new()

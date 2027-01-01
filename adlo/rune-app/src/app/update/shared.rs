@@ -3,17 +3,19 @@
 use super::Effect;
 
 pub(super) use adlo_protocol::{
-    BrowserBackgroundFit, BrowserCreateTabRequest, BrowserFrameMeta, BrowserPortDetails,
-    BrowserPortScanResponse, BrowserState, BrowserTab, ClipboardKind, ClipboardListResponse,
-    EnvStatusChanged, EnvStatusKind, EnvStatusResponse, EnvTask, EventEnvelope, GitSnapshot,
-    Language, PluginBuiltin, PluginStatus, PluginSummary, Preferences, PreferencesPatch,
-    ServerStatusPayload, SourceMode, SystemSnapshot, TaskStatus, TerminalEventRecord,
-    TerminalFocusRequest, TerminalGraphic, TerminalKeyAction, TerminalKeyRequest,
-    TerminalMouseAction, TerminalMouseButton, TerminalMouseGeometry, TerminalMouseRequest,
-    TerminalPasteRequest, TerminalSessionInfo, TerminalSnapshot, TerminalWin32Key, ThemeMode,
-    UiState, WizardDoneAction, WizardState, WorkspaceChangePreview, WorkspaceFileDocument,
-    WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest, WorkspaceMeta,
-    WorkspaceOutlineItem, WorkspaceSearchResponse, WorkspaceTreeResponse, WslDetectionResult,
+    BrowserBackgroundFit, BrowserCreateTabRequest, BrowserDownloadMode, BrowserDownloadRecord,
+    BrowserDownloadSettings, BrowserDownloadSettingsRequest, BrowserDownloadState,
+    BrowserDownloadsChanged, BrowserFrameMeta, BrowserPortDetails, BrowserPortScanResponse,
+    BrowserState, BrowserTab, ClipboardKind, ClipboardListResponse, EnvStatusChanged,
+    EnvStatusKind, EnvStatusResponse, EnvTask, EventEnvelope, GitSnapshot, Language, PluginBuiltin,
+    PluginStatus, PluginSummary, Preferences, PreferencesPatch, ServerStatusPayload, SourceMode,
+    SystemSnapshot, TaskStatus, TerminalEventRecord, TerminalFocusRequest, TerminalGraphic,
+    TerminalKeyAction, TerminalKeyRequest, TerminalMouseAction, TerminalMouseButton,
+    TerminalMouseGeometry, TerminalMouseRequest, TerminalPasteRequest, TerminalSessionInfo,
+    TerminalSnapshot, TerminalWin32Key, ThemeMode, UiState, WizardDoneAction, WizardState,
+    WorkspaceChangePreview, WorkspaceFileDocument, WorkspaceFileNameSearchResponse,
+    WorkspaceFileSearchRequest, WorkspaceMeta, WorkspaceOutlineItem, WorkspaceSearchResponse,
+    WorkspaceTreeResponse, WslDetectionResult,
 };
 pub(super) use std::collections::{BTreeMap, BTreeSet};
 

@@ -155,6 +155,43 @@ pub enum Effect {
     BrowserCopyText {
         text: String,
     },
+    BrowserDownloadsFetch {
+        generation: u64,
+    },
+    BrowserDownloadSettingsFetch {
+        generation: u64,
+    },
+    BrowserDownloadUpdateSettings {
+        request: BrowserDownloadSettingsRequest,
+        generation: u64,
+    },
+    BrowserDownloadOpen {
+        id: String,
+    },
+    BrowserDownloadShow {
+        id: String,
+    },
+    BrowserDownloadRemove {
+        id: String,
+    },
+    BrowserDownloadDeleteFile {
+        id: String,
+    },
+    BrowserDownloadPause {
+        id: String,
+    },
+    BrowserDownloadResume {
+        id: String,
+    },
+    BrowserDownloadCancel {
+        id: String,
+    },
+    BrowserDownloadRedownload {
+        id: String,
+        tab_id: Option<String>,
+    },
+    BrowserDownloadClearHistory,
+    BrowserDownloadOpenFolder,
     WorkspaceSaveFile {
         relative_path: String,
         content: String,

@@ -105,6 +105,36 @@ fn failure_action(effect: &Effect, message: String) -> Action {
             message,
         },
         Effect::BrowserCopyText { .. } => Action::BrowserCopyFailed(message),
+        Effect::BrowserDownloadsFetch { generation } => Action::BrowserDownloadsFailed {
+            generation: *generation,
+            message,
+        },
+        Effect::BrowserDownloadSettingsFetch { generation } => {
+            Action::BrowserDownloadSettingsFailed {
+                generation: *generation,
+                message,
+            }
+        }
+        Effect::BrowserDownloadUpdateSettings { generation, .. } => {
+            Action::BrowserDownloadSettingsUpdateFailed {
+                generation: *generation,
+                message,
+            }
+        }
+        Effect::BrowserDownloadOpen { id }
+        | Effect::BrowserDownloadShow { id }
+        | Effect::BrowserDownloadRemove { id }
+        | Effect::BrowserDownloadDeleteFile { id }
+        | Effect::BrowserDownloadPause { id }
+        | Effect::BrowserDownloadResume { id }
+        | Effect::BrowserDownloadCancel { id }
+        | Effect::BrowserDownloadRedownload { id, .. } => Action::BrowserDownloadActionFailed {
+            id: Some(id.clone()),
+            message,
+        },
+        Effect::BrowserDownloadClearHistory | Effect::BrowserDownloadOpenFolder => {
+            Action::BrowserDownloadActionFailed { id: None, message }
+        }
         Effect::TerminalCreate { .. } => Action::TerminalCreateFailed(message),
         Effect::TerminalInput { .. } => Action::TerminalInputFailed(message),
         Effect::TerminalKey(request) => Action::TerminalKeyFailed {
@@ -290,7 +320,8 @@ mod native {
     use std::time::Duration;
 
     use adlo_protocol::{
-        ApiError, BrowserFrameQuery, BrowserNavigateRequest, BrowserPortDetails,
+        ApiError, BrowserDownloadRecord, BrowserDownloadRedownloadRequest, BrowserDownloadRequest,
+        BrowserDownloadSettings, BrowserFrameQuery, BrowserNavigateRequest, BrowserPortDetails,
         BrowserPortDetailsQuery, BrowserPortScanQuery, BrowserPortScanResponse,
         BrowserResizeRequest, BrowserState, BrowserTab, BrowserTabRequest, ClipboardIdRequest,
         ClipboardItem, ClipboardListResponse, ClipboardUpdateRequest, DepRequest,
@@ -1135,6 +1166,166 @@ mod native {
             Effect::BrowserBackgroundLoad { .. } | Effect::BrowserCopyText { .. } => {
                 perform_local(effect).ok_or_else(|| "local browser effect".to_string())
             }
+            Effect::BrowserDownloadsFetch { generation } => {
+                let downloads: Vec<BrowserDownloadRecord> = get(base, "/browser/downloads")?;
+                Ok(vec![Action::BrowserDownloadsLoaded {
+                    generation: *generation,
+                    downloads,
+                }])
+            }
+            Effect::BrowserDownloadSettingsFetch { generation } => {
+                let settings: BrowserDownloadSettings = get(base, "/browser/downloads/settings")?;
+                Ok(vec![Action::BrowserDownloadSettingsLoaded {
+                    generation: *generation,
+                    settings,
+                }])
+            }
+            Effect::BrowserDownloadUpdateSettings {
+                request,
+                generation,
+            } => {
+                let settings: BrowserDownloadSettings = send(
+                    base,
+                    Method::POST,
+                    "/browser/downloads/update-settings",
+                    request,
+                )?;
+                let downloads: Vec<BrowserDownloadRecord> = get(base, "/browser/downloads")?;
+                Ok(vec![Action::BrowserDownloadSettingsUpdated {
+                    generation: *generation,
+                    settings,
+                    downloads,
+                }])
+            }
+            Effect::BrowserDownloadOpen { id } => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    "/browser/downloads/open",
+                    &BrowserDownloadRequest { id: id.clone() },
+                )?;
+                Ok(vec![Action::BrowserDownloadActionDone {
+                    action: "open".into(),
+                }])
+            }
+            Effect::BrowserDownloadShow { id } => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    "/browser/downloads/show",
+                    &BrowserDownloadRequest { id: id.clone() },
+                )?;
+                Ok(vec![Action::BrowserDownloadActionDone {
+                    action: "show".into(),
+                }])
+            }
+            Effect::BrowserDownloadRemove { id } => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    "/browser/downloads/remove",
+                    &BrowserDownloadRequest { id: id.clone() },
+                )?;
+                let downloads: Vec<BrowserDownloadRecord> = get(base, "/browser/downloads")?;
+                Ok(vec![
+                    Action::BrowserDownloadActionDone {
+                        action: "remove".into(),
+                    },
+                    Action::BrowserDownloadsSnapshot { downloads },
+                ])
+            }
+            Effect::BrowserDownloadDeleteFile { id } => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    "/browser/downloads/delete-file",
+                    &BrowserDownloadRequest { id: id.clone() },
+                )?;
+                let downloads: Vec<BrowserDownloadRecord> = get(base, "/browser/downloads")?;
+                Ok(vec![
+                    Action::BrowserDownloadActionDone {
+                        action: "delete-file".into(),
+                    },
+                    Action::BrowserDownloadsSnapshot { downloads },
+                ])
+            }
+            Effect::BrowserDownloadPause { id } => {
+                let record: BrowserDownloadRecord = send(
+                    base,
+                    Method::POST,
+                    "/browser/downloads/pause",
+                    &BrowserDownloadRequest { id: id.clone() },
+                )?;
+                Ok(vec![Action::BrowserDownloadUpdated {
+                    record,
+                    at: crate::features::browser::downloads::now_unix_secs_f64(),
+                }])
+            }
+            Effect::BrowserDownloadResume { id } => {
+                let record: BrowserDownloadRecord = send(
+                    base,
+                    Method::POST,
+                    "/browser/downloads/resume",
+                    &BrowserDownloadRequest { id: id.clone() },
+                )?;
+                Ok(vec![Action::BrowserDownloadUpdated {
+                    record,
+                    at: crate::features::browser::downloads::now_unix_secs_f64(),
+                }])
+            }
+            Effect::BrowserDownloadCancel { id } => {
+                let record: BrowserDownloadRecord = send(
+                    base,
+                    Method::POST,
+                    "/browser/downloads/cancel",
+                    &BrowserDownloadRequest { id: id.clone() },
+                )?;
+                Ok(vec![Action::BrowserDownloadUpdated {
+                    record,
+                    at: crate::features::browser::downloads::now_unix_secs_f64(),
+                }])
+            }
+            Effect::BrowserDownloadRedownload { id, tab_id } => {
+                let record: BrowserDownloadRecord = send(
+                    base,
+                    Method::POST,
+                    "/browser/downloads/redownload",
+                    &BrowserDownloadRedownloadRequest {
+                        id: id.clone(),
+                        tab_id: tab_id.clone(),
+                    },
+                )?;
+                Ok(vec![Action::BrowserDownloadUpdated {
+                    record,
+                    at: crate::features::browser::downloads::now_unix_secs_f64(),
+                }])
+            }
+            Effect::BrowserDownloadClearHistory => {
+                let _: usize = send(
+                    base,
+                    Method::POST,
+                    "/browser/downloads/clear-history",
+                    &serde_json::json!({}),
+                )?;
+                let downloads: Vec<BrowserDownloadRecord> = get(base, "/browser/downloads")?;
+                Ok(vec![
+                    Action::BrowserDownloadActionDone {
+                        action: "clear".into(),
+                    },
+                    Action::BrowserDownloadsSnapshot { downloads },
+                ])
+            }
+            Effect::BrowserDownloadOpenFolder => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    "/browser/downloads/open-folder",
+                    &serde_json::json!({}),
+                )?;
+                Ok(vec![Action::BrowserDownloadActionDone {
+                    action: "open-folder".into(),
+                }])
+            }
             Effect::TerminalProfiles => {
                 let profiles: Vec<String> = get(base, "/pty/profiles")?;
                 Ok(vec![Action::TerminalProfilesLoaded(profiles)])
@@ -1792,6 +1983,59 @@ mod tests {
 
     #[test]
     fn failures_map_to_the_right_state_bucket() {
+        assert!(matches!(
+            failure_action(&Effect::BrowserDownloadsFetch { generation: 3 }, "x".into()),
+            Action::BrowserDownloadsFailed { generation: 3, .. }
+        ));
+        assert!(matches!(
+            failure_action(
+                &Effect::BrowserDownloadSettingsFetch { generation: 4 },
+                "x".into()
+            ),
+            Action::BrowserDownloadSettingsFailed { generation: 4, .. }
+        ));
+        assert!(matches!(
+            failure_action(
+                &Effect::BrowserDownloadUpdateSettings {
+                    request: adlo_protocol::BrowserDownloadSettingsRequest::default(),
+                    generation: 5,
+                },
+                "x".into()
+            ),
+            Action::BrowserDownloadSettingsUpdateFailed { generation: 5, .. }
+        ));
+        assert!(matches!(
+            failure_action(
+                &Effect::BrowserDownloadOpen { id: "d1".into() },
+                "x".into()
+            ),
+            Action::BrowserDownloadActionFailed { id: Some(id), .. } if id == "d1"
+        ));
+        assert!(matches!(
+            failure_action(
+                &Effect::BrowserDownloadPause { id: "d1".into() },
+                "x".into()
+            ),
+            Action::BrowserDownloadActionFailed { id: Some(id), .. } if id == "d1"
+        ));
+        assert!(matches!(
+            failure_action(
+                &Effect::BrowserDownloadRedownload {
+                    id: "d1".into(),
+                    tab_id: None,
+                },
+                "x".into()
+            ),
+            Action::BrowserDownloadActionFailed { id: Some(id), .. } if id == "d1"
+        ));
+        assert!(matches!(
+            failure_action(&Effect::BrowserDownloadClearHistory, "x".into()),
+            Action::BrowserDownloadActionFailed { id: None, .. }
+        ));
+        assert!(matches!(
+            failure_action(&Effect::BrowserDownloadOpenFolder, "x".into()),
+            Action::BrowserDownloadActionFailed { id: None, .. }
+        ));
         assert!(matches!(
             failure_action(&Effect::Install("node".into()), "x".into()),
             Action::RequestFailed { dep: Some(_), .. }

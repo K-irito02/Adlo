@@ -115,6 +115,11 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
     {
         root = root.child(dialog);
     }
+    if let Some(dialog) =
+        crate::features::browser::downloads_view::overlay(state, tokens, width, height)
+    {
+        root = root.child(dialog);
+    }
     root = root.on_key_preview(
         |s: &mut AppState, event: &rune::KeyEvent, tx: &mut rune::Tx| {
             let search_shortcut = event.mods.cmd
@@ -195,6 +200,16 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
                 true
             } else if event.key == rune::Key::Escape && s.browser.background_dialog_open {
                 dispatch(s, Action::BrowserBackgroundDialogClose);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.downloads.pause_confirm.is_some()
+            {
+                dispatch(s, Action::BrowserDownloadPauseCancel);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.downloads.settings_dialog_open {
+                dispatch(s, Action::BrowserDownloadSettingsDialogClose);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.downloads.open {
+                dispatch(s, Action::BrowserDownloadsClose);
                 true
             } else {
                 false
