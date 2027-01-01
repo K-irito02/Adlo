@@ -39,7 +39,9 @@ dependencies = [
  "thiserror 2.0.27",
  "tokio",
  "tracing",
+ "url",
  "uuid",
+ "windows 0.62.2",
  "windows-registry 0.6.1",
 ]
 
