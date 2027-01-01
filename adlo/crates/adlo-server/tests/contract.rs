@@ -1059,6 +1059,194 @@ async fn terminal_pty_create_input_resize_snapshot_kill_work_against_real_proces
 }
 
 #[tokio::test]
+async fn terminal_key_paste_mouse_events_and_snapshot_modes_work_against_real_process() {
+    let temp = tempfile::tempdir().unwrap();
+    let client = Client::new();
+    let server = spawn_server(&temp.path().join("data"), vec![]);
+    let api = format!("{}/api/v1/pty", server.base);
+    let shell = if cfg!(windows) { "cmd" } else { "sh" };
+
+    let (status, created) = post_json(
+        &client,
+        &format!("{api}/create"),
+        json!({"shell": shell, "cols": 80, "rows": 24}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let session_id = created["sessionId"].as_str().unwrap().to_string();
+
+    // Snapshot exposes stable mode/event state with defaults for a new session.
+    let (status, snapshot) =
+        get_json(&client, &format!("{api}/snapshot?sessionId={session_id}")).await;
+    assert_eq!(status, 200);
+    for key in [
+        "bracketedPaste",
+        "focusReporting",
+        "mouseTracking",
+        "applicationCursor",
+        "alternateScreen",
+        "synchronizedOutput",
+        "win32Input",
+    ] {
+        assert_eq!(snapshot[key], false, "expected default false for {key}");
+    }
+    assert!(snapshot.get("title").is_none());
+    assert!(snapshot.get("cwd").is_none());
+    assert!(snapshot.get("mouseShape").is_none());
+    assert!(snapshot.get("hyperlinks").is_none());
+    assert!(snapshot["eventSeq"].is_u64());
+
+    // Events endpoint returns a well-formed cursor window and validates session.
+    let (status, events) = get_json(
+        &client,
+        &format!("{api}/events?sessionId={session_id}&since=0"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(events["events"].is_array());
+    assert!(events["nextSeq"].is_u64());
+    assert_eq!(events["dropped"], 0);
+    let (status, _) = get_json(&client, &format!("{api}/events?sessionId=missing&since=0")).await;
+    assert_eq!(status, 404);
+
+    // Key route writes real bytes to the PTY: type a command and press Enter.
+    for ch in "echo adlo-key-route".chars() {
+        let body = if ch == ' ' {
+            json!({"sessionId": session_id, "key": "space", "text": " "})
+        } else {
+            json!({"sessionId": session_id, "key": ch.to_string(), "text": ch.to_string()})
+        };
+        let (status, ok) = post_json(&client, &format!("{api}/key"), body).await;
+        assert_eq!(status, 200);
+        assert_eq!(ok, true);
+    }
+    let (status, ok) = post_json(
+        &client,
+        &format!("{api}/key"),
+        json!({"sessionId": session_id, "key": "enter", "action": "press"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(ok, true);
+
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut found_key = false;
+    while Instant::now() < deadline {
+        let (_, snapshot) =
+            get_json(&client, &format!("{api}/snapshot?sessionId={session_id}")).await;
+        if snapshot["lines"].as_array().is_some_and(|lines| {
+            lines.iter().any(|line| {
+                line.as_str()
+                    .is_some_and(|text| text.contains("adlo-key-route"))
+            })
+        }) {
+            found_key = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(80)).await;
+    }
+    assert!(
+        found_key,
+        "key route bytes were not observed by the real PTY"
+    );
+
+    // Paste route writes sanitized text (newlines become CR) and wraps when
+    // bracketed mode or an explicit bracketed flag applies.
+    let (status, ok) = post_json(
+        &client,
+        &format!("{api}/paste"),
+        json!({
+            "sessionId": session_id,
+            "text": "echo adlo-paste-route\n",
+            "bracketed": false
+        }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(ok, true);
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut found_paste = false;
+    while Instant::now() < deadline {
+        let (_, snapshot) =
+            get_json(&client, &format!("{api}/snapshot?sessionId={session_id}")).await;
+        if snapshot["lines"].as_array().is_some_and(|lines| {
+            lines.iter().any(|line| {
+                line.as_str()
+                    .is_some_and(|text| text.contains("adlo-paste-route"))
+            })
+        }) {
+            found_paste = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(80)).await;
+    }
+    assert!(
+        found_paste,
+        "paste route bytes were not observed by the real PTY"
+    );
+
+    // Mouse route dispatches for a live session even when tracking is off
+    // (encoding is a no-op), and reports missing sessions as 404.
+    let (status, ok) = post_json(
+        &client,
+        &format!("{api}/mouse"),
+        json!({
+            "sessionId": session_id,
+            "action": "press",
+            "button": "left",
+            "col": 1,
+            "row": 1
+        }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(ok, true);
+    let (status, error) = post_json(
+        &client,
+        &format!("{api}/mouse"),
+        json!({"sessionId": "missing", "action": "press", "button": "left"}),
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert_eq!(error["code"], "not_found");
+
+    // Invalid key names map to invalid_request; unknown sessions map to 404.
+    let (status, error) = post_json(
+        &client,
+        &format!("{api}/key"),
+        json!({"sessionId": session_id, "key": "not-a-real-key"}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+    let (status, error) = post_json(
+        &client,
+        &format!("{api}/key"),
+        json!({"sessionId": "missing", "key": "a"}),
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert_eq!(error["code"], "not_found");
+    let (status, error) = post_json(
+        &client,
+        &format!("{api}/paste"),
+        json!({"sessionId": "missing", "text": "x"}),
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert_eq!(error["code"], "not_found");
+
+    let (status, killed) = post_json(
+        &client,
+        &format!("{api}/kill"),
+        json!({"sessionId": session_id}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(killed, true);
+}
+
+#[tokio::test]
 async fn terminal_wsl_detection_returns_structured_result() {
     let temp = tempfile::tempdir().unwrap();
     let client = Client::new();

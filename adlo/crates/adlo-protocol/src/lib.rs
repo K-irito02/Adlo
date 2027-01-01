@@ -655,6 +655,199 @@ pub struct TerminalSnapshotQuery {
     pub session_id: String,
 }
 
+/// Key press lifecycle matching the legacy terminal key model. `down`/`up`
+/// are accepted as wire aliases for older clients.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TerminalKeyAction {
+    #[default]
+    #[serde(alias = "down")]
+    Press,
+    #[serde(alias = "repeat")]
+    Repeat,
+    #[serde(alias = "up")]
+    Release,
+}
+
+/// Windows virtual-key metadata used when DEC mode 9001 (win32 input) is
+/// active. Values mirror the legacy `win32` key payload.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalWin32Key {
+    #[serde(default)]
+    pub virtual_key: u16,
+    #[serde(default)]
+    pub scan_code: u16,
+    #[serde(default)]
+    pub extended: bool,
+    #[serde(default)]
+    pub has_unicode_char: bool,
+    #[serde(default)]
+    pub unicode_char: u16,
+}
+
+/// Request for `POST /api/v1/pty/key`. The adapter encodes the key according
+/// to the session's terminal modes (DECCKM, win32 input, modifiers).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalKeyRequest {
+    pub session_id: String,
+    pub key: String,
+    #[serde(default)]
+    pub action: TerminalKeyAction,
+    /// Printable text for the event (e.g. shifted/IME-resolved character).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Active modifiers: `ctrl`, `shift`, `alt`, `super` (aliases accepted).
+    /// `mods` is accepted for compatibility with the legacy frame shape.
+    #[serde(default, alias = "mods")]
+    pub modifiers: Vec<String>,
+    #[serde(default)]
+    pub repeat: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unshifted_codepoint: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub win32: Option<TerminalWin32Key>,
+}
+
+/// Request for `POST /api/v1/pty/paste`. `bracketed = None` follows the
+/// session's mode 2004 state; `Some(true)` forces bracketed framing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalPasteRequest {
+    pub session_id: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bracketed: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TerminalMouseAction {
+    #[default]
+    Press,
+    Release,
+    #[serde(alias = "move")]
+    Motion,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TerminalMouseButton {
+    Left,
+    Middle,
+    Right,
+    Four,
+    Five,
+    Six,
+    Seven,
+    Eight,
+    Nine,
+    Ten,
+    Eleven,
+}
+
+/// Optional CSS-pixel geometry for translating raw pointer positions into
+/// terminal cells (mirrors the legacy mouse geometry payload).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalMouseGeometry {
+    #[serde(default)]
+    pub screen_width: f64,
+    #[serde(default)]
+    pub screen_height: f64,
+    #[serde(default)]
+    pub cell_width: f64,
+    #[serde(default)]
+    pub cell_height: f64,
+    #[serde(default)]
+    pub padding_left: f64,
+    #[serde(default)]
+    pub padding_top: f64,
+}
+
+/// Request for `POST /api/v1/pty/mouse`. Cell coordinates (`col`/`row`,
+/// 0-based) take precedence when supplied; otherwise the adapter derives
+/// cells from `x`/`y` plus geometry (defaults 8x16 px cells when omitted).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalMouseRequest {
+    pub session_id: String,
+    #[serde(default)]
+    pub action: TerminalMouseAction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub button: Option<TerminalMouseButton>,
+    #[serde(default, alias = "mods")]
+    pub modifiers: Vec<String>,
+    /// 0-based cell column/row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub col: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<u32>,
+    /// 0-based pointer position relative to the terminal content area.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<f32>,
+    /// 0-based pixel position used by mode 1016; defaults to `x`/`y`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixel_x: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixel_y: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geometry: Option<TerminalMouseGeometry>,
+}
+
+/// One transient terminal event from `GET /api/v1/pty/events`. `seq` is
+/// monotonic per session; callers pass the last seen `seq` as `since`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum TerminalEvent {
+    Bell,
+    Title {
+        title: String,
+    },
+    Cwd {
+        cwd: String,
+    },
+    /// OSC 52 clipboard sequence emitted as data only; the server never
+    /// writes the host clipboard from terminal output.
+    Clipboard {
+        selection: String,
+        text: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalEventRecord {
+    pub seq: u64,
+    #[serde(flatten)]
+    pub event: TerminalEvent,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalEventsQuery {
+    pub session_id: String,
+    #[serde(default)]
+    pub since: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalEventsResponse {
+    #[serde(default)]
+    pub events: Vec<TerminalEventRecord>,
+    /// Latest event sequence allocated by the session.
+    pub next_seq: u64,
+    /// Number of events that fell out of the retained window before the
+    /// requested `since` cursor (0 when nothing was missed).
+    #[serde(default)]
+    pub dropped: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WslDistroInfo {
@@ -725,6 +918,60 @@ pub struct TerminalSnapshot {
     /// Whether the focused cursor blinks at the legacy 600ms interval.
     #[serde(default)]
     pub cursor_blinking: bool,
+    // Stable terminal metadata and mode state live in the snapshot; transient
+    // events (bell/clipboard/title/cwd notifications) are polled from
+    // `GET /api/v1/pty/events?sessionId=&since=` and ordered by `eventSeq`.
+    /// OSC 0/2 terminal title. Older peers omit this field.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    /// OSC 7/9;9 reported working directory. Older peers omit this field.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cwd: String,
+    /// DEC mode 2004 bracketed paste state.
+    #[serde(default)]
+    pub bracketed_paste: bool,
+    /// DEC mode 1004 focus reporting state.
+    #[serde(default)]
+    pub focus_reporting: bool,
+    /// Whether any DEC mouse reporting mode (9/1000/1002/1003) is active.
+    #[serde(default)]
+    pub mouse_tracking: bool,
+    /// OSC 22 requested mouse shape (CSS cursor keyword); absent until set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mouse_shape: Option<String>,
+    /// DEC mode 1 (DECCKM): application cursor key sequences.
+    #[serde(default)]
+    pub application_cursor: bool,
+    /// Alternate screen buffer active (47/1047/1049).
+    #[serde(default)]
+    pub alternate_screen: bool,
+    /// DEC mode 2026 synchronized output state.
+    #[serde(default)]
+    pub synchronized_output: bool,
+    /// DEC mode 9001 win32 input mode state.
+    #[serde(default)]
+    pub win32_input: bool,
+    /// OSC 8 hyperlink runs parallel to `lines`; omitted when no links.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hyperlinks: Vec<TerminalHyperlinkLine>,
+    /// OSC 8 hyperlink runs parallel to `scrollback`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scrollback_hyperlinks: Vec<TerminalHyperlinkLine>,
+    /// OSC 10 foreground override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreground_color: Option<TerminalColor>,
+    /// OSC 11 background override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_color: Option<TerminalColor>,
+    /// OSC 12 cursor color override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor_color: Option<TerminalColor>,
+    /// OSC 4 palette overrides keyed by color index.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub palette: BTreeMap<u8, TerminalColor>,
+    /// Latest transient event sequence allocated by this session.
+    #[serde(default)]
+    pub event_seq: u64,
 }
 
 impl Default for TerminalSnapshot {
@@ -745,8 +992,45 @@ impl Default for TerminalSnapshot {
             cursor_visible: true,
             cursor_style: TerminalCursorStyle::Block,
             cursor_blinking: false,
+            title: String::new(),
+            cwd: String::new(),
+            bracketed_paste: false,
+            focus_reporting: false,
+            mouse_tracking: false,
+            mouse_shape: None,
+            application_cursor: false,
+            alternate_screen: false,
+            synchronized_output: false,
+            win32_input: false,
+            hyperlinks: Vec::new(),
+            scrollback_hyperlinks: Vec::new(),
+            foreground_color: None,
+            background_color: None,
+            cursor_color: None,
+            palette: BTreeMap::new(),
+            event_seq: 0,
         }
     }
+}
+
+/// One OSC 8 hyperlink span in a terminal row. `start` and `length` are
+/// character columns (not UTF-8 bytes), parallel to `TerminalStyleRun`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalHyperlinkRun {
+    pub start: u16,
+    pub length: u16,
+    pub uri: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+/// OSC 8 hyperlink runs for one terminal row; empty runs mean no links.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalHyperlinkLine {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<TerminalHyperlinkRun>,
 }
 
 /// A terminal color carried by SGR: an index into the 256-color Ghostty
@@ -1154,5 +1438,148 @@ mod tests {
         assert_eq!(SourceMode::parse("chocolate"), None);
         assert_eq!(Language::parse("en-US"), Some(Language::EnUs));
         assert_eq!(Language::parse("fr-FR"), None);
+    }
+
+    #[test]
+    fn old_terminal_snapshot_json_defaults_new_mode_and_event_fields() {
+        let legacy = serde_json::json!({
+            "sessionId": "s1",
+            "revision": 3,
+            "running": true,
+            "exitCode": null,
+            "cols": 80,
+            "rows": 24,
+            "lines": ["hello"],
+            "cursorRow": 0,
+            "cursorCol": 5
+        });
+        let snapshot: TerminalSnapshot = serde_json::from_value(legacy).unwrap();
+        assert_eq!(snapshot.session_id, "s1");
+        assert!(snapshot.cursor_visible);
+        assert_eq!(snapshot.cursor_style, TerminalCursorStyle::Block);
+        assert!(snapshot.title.is_empty());
+        assert!(snapshot.cwd.is_empty());
+        assert!(!snapshot.bracketed_paste);
+        assert!(!snapshot.focus_reporting);
+        assert!(!snapshot.mouse_tracking);
+        assert_eq!(snapshot.mouse_shape, None);
+        assert!(!snapshot.application_cursor);
+        assert!(!snapshot.alternate_screen);
+        assert!(!snapshot.synchronized_output);
+        assert!(!snapshot.win32_input);
+        assert!(snapshot.hyperlinks.is_empty());
+        assert!(snapshot.scrollback_hyperlinks.is_empty());
+        assert_eq!(snapshot.foreground_color, None);
+        assert_eq!(snapshot.event_seq, 0);
+    }
+
+    #[test]
+    fn terminal_key_paste_mouse_and_event_dtos_round_trip_camel_case() {
+        let key: TerminalKeyRequest = serde_json::from_value(serde_json::json!({
+            "sessionId": "s1",
+            "key": "a",
+            "mods": ["ctrl", "alt"],
+            "text": "a"
+        }))
+        .unwrap();
+        assert_eq!(key.session_id, "s1");
+        assert_eq!(key.action, TerminalKeyAction::Press);
+        assert_eq!(key.modifiers, vec!["ctrl", "alt"]);
+        let encoded = serde_json::to_value(&key).unwrap();
+        assert_eq!(encoded["sessionId"], "s1");
+        assert_eq!(encoded["modifiers"][0], "ctrl");
+
+        let paste: TerminalPasteRequest = serde_json::from_value(serde_json::json!({
+            "sessionId": "s1",
+            "text": "hello"
+        }))
+        .unwrap();
+        assert_eq!(paste.bracketed, None);
+
+        let mouse: TerminalMouseRequest = serde_json::from_value(serde_json::json!({
+            "sessionId": "s1",
+            "action": "motion",
+            "button": "left",
+            "mods": ["ctrl"],
+            "col": 4,
+            "row": 2,
+            "geometry": {"cellWidth": 8.0, "cellHeight": 16.0}
+        }))
+        .unwrap();
+        assert_eq!(mouse.action, TerminalMouseAction::Motion);
+        assert_eq!(mouse.button, Some(TerminalMouseButton::Left));
+        assert_eq!(mouse.geometry.unwrap().cell_width, 8.0);
+
+        let record = TerminalEventRecord {
+            seq: 7,
+            event: TerminalEvent::Clipboard {
+                selection: "c".into(),
+                text: "aGVsbG8=".into(),
+            },
+        };
+        let value = serde_json::to_value(&record).unwrap();
+        assert_eq!(value["seq"], 7);
+        assert_eq!(value["kind"], "clipboard");
+        assert_eq!(value["selection"], "c");
+        let back: TerminalEventRecord = serde_json::from_value(value).unwrap();
+        assert_eq!(back, record);
+
+        let bell = serde_json::to_value(TerminalEventRecord {
+            seq: 1,
+            event: TerminalEvent::Bell,
+        })
+        .unwrap();
+        assert_eq!(bell["kind"], "bell");
+        assert_eq!(bell["seq"], 1);
+    }
+
+    #[test]
+    fn terminal_snapshot_round_trips_new_fields_and_omits_empty_optional_data() {
+        let mut snapshot = TerminalSnapshot {
+            session_id: "s1".into(),
+            title: "bash".into(),
+            cwd: "/tmp".into(),
+            bracketed_paste: true,
+            focus_reporting: true,
+            mouse_tracking: true,
+            mouse_shape: Some("pointer".into()),
+            application_cursor: true,
+            alternate_screen: true,
+            synchronized_output: true,
+            win32_input: true,
+            hyperlinks: vec![TerminalHyperlinkLine {
+                runs: vec![TerminalHyperlinkRun {
+                    start: 0,
+                    length: 3,
+                    uri: "https://example.com".into(),
+                    id: Some("doc".into()),
+                }],
+            }],
+            scrollback_hyperlinks: vec![TerminalHyperlinkLine::default()],
+            foreground_color: Some(TerminalColor::Rgb { r: 1, g: 2, b: 3 }),
+            event_seq: 9,
+            ..Default::default()
+        };
+        snapshot
+            .palette
+            .insert(1, TerminalColor::Indexed { index: 1 });
+        let value = serde_json::to_value(&snapshot).unwrap();
+        assert_eq!(value["title"], "bash");
+        assert_eq!(value["bracketedPaste"], true);
+        assert_eq!(value["mouseTracking"], true);
+        assert_eq!(value["mouseShape"], "pointer");
+        assert_eq!(
+            value["hyperlinks"][0]["runs"][0]["uri"],
+            "https://example.com"
+        );
+        assert_eq!(value["eventSeq"], 9);
+        let back: TerminalSnapshot = serde_json::from_value(value).unwrap();
+        assert_eq!(back, snapshot);
+
+        let empty = serde_json::to_value(TerminalSnapshot::default()).unwrap();
+        assert!(empty.get("title").is_none());
+        assert!(empty.get("hyperlinks").is_none());
+        assert!(empty.get("mouseShape").is_none());
+        assert_eq!(empty["bracketedPaste"], false);
     }
 }

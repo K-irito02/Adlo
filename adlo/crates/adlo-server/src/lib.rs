@@ -45,16 +45,17 @@ use adlo_protocol::{
     EnvStatusChanged, EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot,
     HealthResponse, PROTOCOL_VERSION, Preferences, PreferencesPatch, RecheckRequest,
     SelectSourceRequest, ServerStatusPayload, SetCustomPathRequest, SourceMode, SystemSnapshot,
-    TaskAction, TaskStatus, TerminalCreateRequest, TerminalInputRequest, TerminalResizeRequest,
-    TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState,
-    WizardDoneAction, WizardDoneRequest, WizardState, WorkspaceChangePreview,
-    WorkspaceCreateFileRequest, WorkspaceEntryRequest, WorkspaceFileDocument,
-    WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest, WorkspaceGitCommitRequest,
-    WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest, WorkspaceGitRequest,
-    WorkspaceIdRequest, WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem,
-    WorkspacePathPairRequest, WorkspacePathRequest, WorkspaceRemovedResponse,
-    WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
-    WorkspaceUpdateFileRequest, WslDetectionResult,
+    TaskAction, TaskStatus, TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse,
+    TerminalInputRequest, TerminalKeyRequest, TerminalMouseRequest, TerminalPasteRequest,
+    TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot,
+    TerminalSnapshotQuery, UiState, WizardDoneAction, WizardDoneRequest, WizardState,
+    WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
+    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
+    WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
+    WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
+    WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
+    WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery,
+    WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
@@ -1244,6 +1245,61 @@ async fn pty_snapshot(
     Ok(Json(snapshot))
 }
 
+async fn pty_key(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: TerminalKeyRequest = parse_body(body)?;
+    let ok = state
+        .pty_manager
+        .lock()
+        .await
+        .key(&request)
+        .map_err(pty_error)?;
+    Ok(Json(ok))
+}
+
+async fn pty_paste(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: TerminalPasteRequest = parse_body(body)?;
+    let ok = state
+        .pty_manager
+        .lock()
+        .await
+        .paste(&request)
+        .map_err(pty_error)?;
+    Ok(Json(ok))
+}
+
+async fn pty_mouse(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: TerminalMouseRequest = parse_body(body)?;
+    let ok = state
+        .pty_manager
+        .lock()
+        .await
+        .mouse(&request)
+        .map_err(pty_error)?;
+    Ok(Json(ok))
+}
+
+async fn pty_events(
+    State(state): State<ServerState>,
+    Query(query): Query<TerminalEventsQuery>,
+) -> Result<Json<TerminalEventsResponse>, ServerError> {
+    let response = state
+        .pty_manager
+        .lock()
+        .await
+        .events(&query.session_id, query.since)
+        .map_err(pty_error)?;
+    Ok(Json(response))
+}
+
 async fn workspace_search_file_names(
     State(state): State<ServerState>,
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
@@ -1832,12 +1888,16 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/api/v1/workspace/git/commit", post(workspace_git_commit))
         .route("/api/v1/pty/create", post(pty_create))
         .route("/api/v1/pty/input", post(pty_input))
+        .route("/api/v1/pty/key", post(pty_key))
+        .route("/api/v1/pty/paste", post(pty_paste))
+        .route("/api/v1/pty/mouse", post(pty_mouse))
         .route("/api/v1/pty/resize", post(pty_resize))
         .route("/api/v1/pty/kill", post(pty_kill))
         .route("/api/v1/pty/list", get(pty_list))
         .route("/api/v1/pty/profiles", get(pty_profiles))
         .route("/api/v1/pty/wsl-detect", post(pty_wsl_detect))
         .route("/api/v1/pty/snapshot", get(pty_snapshot))
+        .route("/api/v1/pty/events", get(pty_events))
         .route(
             "/api/v1/workspace/search-file-names",
             post(workspace_search_file_names),

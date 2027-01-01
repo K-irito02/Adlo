@@ -6,24 +6,38 @@
 //! shells. Full VT compatibility, colors and cursor styling remain later
 //! terminal slices.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use adlo_protocol::{
-    TerminalColor, TerminalCreateRequest, TerminalCursorStyle, TerminalSessionInfo,
-    TerminalSnapshot, TerminalStyleRun, TerminalStyledLine,
+    TerminalColor, TerminalCreateRequest, TerminalCursorStyle, TerminalEvent, TerminalEventRecord,
+    TerminalEventsResponse, TerminalHyperlinkLine, TerminalHyperlinkRun, TerminalKeyRequest,
+    TerminalMouseRequest, TerminalPasteRequest, TerminalSessionInfo, TerminalSnapshot,
+    TerminalStyleRun, TerminalStyledLine,
 };
 use rust_pty::{NativePtySystem, PtyConfig, PtyMaster, PtySystem, WindowSize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
+#[path = "terminal_input.rs"]
+mod terminal_input;
+
+pub use terminal_input::{
+    MouseEncoding, MouseTrackingMode, TerminalModes, encode_terminal_key, encode_terminal_mouse,
+    encode_terminal_paste,
+};
+
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
 /// Matches the legacy terminal emulator's scrollback capacity.
 pub const SCROLLBACK_LINES: usize = 5000;
+/// Maximum number of transient events retained per session for polling.
+pub const TERMINAL_EVENT_LOG_LIMIT: usize = 256;
+/// Maximum OSC payload characters buffered before parsing/truncation.
+const OSC_BUFFER_LIMIT: usize = 16 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ParserState {
@@ -32,6 +46,10 @@ enum ParserState {
     EscapeIntermediate,
     Csi,
     Osc,
+    Dcs,
+    Apc,
+    Sos,
+    Pm,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,6 +67,7 @@ struct CellStyle {
 struct Cell {
     ch: char,
     style: CellStyle,
+    hyperlink: Option<u32>,
 }
 
 impl Default for Cell {
@@ -56,8 +75,15 @@ impl Default for Cell {
         Self {
             ch: ' ',
             style: CellStyle::default(),
+            hyperlink: None,
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HyperlinkDef {
+    uri: String,
+    id: Option<String>,
 }
 
 #[derive(Debug)]
@@ -69,10 +95,11 @@ struct SavedMainScreen {
     saved_style: CellStyle,
 }
 
-/// Compact screen grid: cursor movement, line wrapping, scroll, erase, basic
-/// SGR colors and text attributes, alternate screen, scroll regions, cursor
-/// visibility/style, plus a bounded scrollback of rows that leave the top of
-/// the primary screen.
+/// Compact screen grid: cursor movement, line wrapping, scroll, erase, SGR
+/// colors and text attributes, alternate screen, scroll regions, cursor
+/// visibility/style, DEC/ANSI input modes, OSC metadata/hyperlinks, query
+/// replies, plus a bounded scrollback of rows that leave the top of the
+/// primary screen.
 #[derive(Debug)]
 pub struct TerminalScreen {
     cols: usize,
@@ -86,7 +113,8 @@ pub struct TerminalScreen {
     style: CellStyle,
     state: ParserState,
     csi: String,
-    osc_escaped: bool,
+    osc: String,
+    string_escaped: bool,
     cursor_visible: bool,
     cursor_style: TerminalCursorStyle,
     cursor_blinking: bool,
@@ -94,6 +122,20 @@ pub struct TerminalScreen {
     scroll_bottom: usize,
     alternate: Option<SavedMainScreen>,
     last_char: Option<char>,
+    modes: TerminalModes,
+    kitty_stack: Vec<u32>,
+    title: String,
+    cwd: String,
+    mouse_shape: Option<String>,
+    foreground_color: Option<TerminalColor>,
+    background_color: Option<TerminalColor>,
+    cursor_color: Option<TerminalColor>,
+    palette: BTreeMap<u8, TerminalColor>,
+    hyperlink_table: Vec<HyperlinkDef>,
+    active_hyperlink: Option<u32>,
+    replies: Vec<u8>,
+    event_log: VecDeque<TerminalEventRecord>,
+    event_seq: u64,
 }
 
 impl TerminalScreen {
@@ -112,7 +154,8 @@ impl TerminalScreen {
             style: CellStyle::default(),
             state: ParserState::Ground,
             csi: String::new(),
-            osc_escaped: false,
+            osc: String::new(),
+            string_escaped: false,
             cursor_visible: true,
             cursor_style: TerminalCursorStyle::Block,
             cursor_blinking: true,
@@ -120,6 +163,20 @@ impl TerminalScreen {
             scroll_bottom: rows - 1,
             alternate: None,
             last_char: None,
+            modes: TerminalModes::default(),
+            kitty_stack: Vec::new(),
+            title: String::new(),
+            cwd: String::new(),
+            mouse_shape: None,
+            foreground_color: None,
+            background_color: None,
+            cursor_color: None,
+            palette: BTreeMap::new(),
+            hyperlink_table: Vec::new(),
+            active_hyperlink: None,
+            replies: Vec::new(),
+            event_log: VecDeque::new(),
+            event_seq: 0,
         }
     }
 
@@ -204,18 +261,33 @@ impl TerminalScreen {
 
     fn put_char(&mut self, ch: char) {
         if self.col >= self.cols {
-            self.col = 0;
-            self.next_line();
+            if self.modes.auto_wrap {
+                self.col = 0;
+                self.next_line();
+            } else {
+                self.col = self.cols - 1;
+            }
         }
-        self.cells[self.row][self.col] = Cell {
+        let col = self.col.min(self.cols - 1);
+        if self.modes.insert {
+            let row = &mut self.cells[self.row];
+            row.insert(col, Cell::default());
+            row.truncate(self.cols);
+        }
+        self.cells[self.row][col] = Cell {
             ch,
             style: self.style,
+            hyperlink: self.active_hyperlink,
         };
         self.last_char = Some(ch);
-        self.col += 1;
-        if self.col >= self.cols {
-            self.col = 0;
-            self.next_line();
+        if self.modes.auto_wrap {
+            self.col += 1;
+            if self.col >= self.cols {
+                self.col = 0;
+                self.next_line();
+            }
+        } else if self.col + 1 < self.cols {
+            self.col += 1;
         }
     }
 
@@ -282,11 +354,30 @@ impl TerminalScreen {
         self.scroll_top = 0;
         self.scroll_bottom = self.rows - 1;
         self.last_char = None;
+        self.modes = TerminalModes::default();
+        self.kitty_stack.clear();
+        self.title.clear();
+        self.cwd.clear();
+        self.mouse_shape = None;
+        self.foreground_color = None;
+        self.background_color = None;
+        self.cursor_color = None;
+        self.palette.clear();
+        self.active_hyperlink = None;
     }
 
     fn handle_private_mode(&mut self, set: bool, codes: &[i32]) {
         for &code in codes {
             match code {
+                1 => self.modes.application_cursor = set,
+                4 => self.modes.insert = set,
+                6 => {
+                    self.modes.origin = set;
+                    self.row = if set { self.scroll_top } else { 0 };
+                    self.col = 0;
+                }
+                7 => self.modes.auto_wrap = set,
+                9 => self.update_mouse_tracking(set, MouseTrackingMode::X10),
                 12 => self.cursor_blinking = set,
                 25 => self.cursor_visible = set,
                 47 | 1047 | 1049 => {
@@ -296,6 +387,14 @@ impl TerminalScreen {
                         self.leave_alternate_screen();
                     }
                 }
+                1000 => self.update_mouse_tracking(set, MouseTrackingMode::Normal),
+                1002 => self.update_mouse_tracking(set, MouseTrackingMode::Button),
+                1003 => self.update_mouse_tracking(set, MouseTrackingMode::Any),
+                1004 => self.modes.focus_reporting = set,
+                1005 => self.update_mouse_encoding(set, MouseEncoding::Utf8),
+                1006 => self.update_mouse_encoding(set, MouseEncoding::Sgr),
+                1015 => self.update_mouse_encoding(set, MouseEncoding::Urxvt),
+                1016 => self.update_mouse_encoding(set, MouseEncoding::SgrPixels),
                 1048 => {
                     if set {
                         self.save_cursor();
@@ -303,7 +402,34 @@ impl TerminalScreen {
                         self.restore_cursor();
                     }
                 }
+                2004 => self.modes.bracketed_paste = set,
+                2026 => self.modes.synchronized_output = set,
+                9001 => self.modes.win32_input = set,
                 _ => {}
+            }
+        }
+    }
+
+    fn update_mouse_tracking(&mut self, set: bool, mode: MouseTrackingMode) {
+        if set {
+            self.modes.mouse_tracking = mode;
+        } else if self.modes.mouse_tracking == mode {
+            self.modes.mouse_tracking = MouseTrackingMode::None;
+        }
+    }
+
+    fn update_mouse_encoding(&mut self, set: bool, encoding: MouseEncoding) {
+        if set {
+            self.modes.mouse_encoding = encoding;
+        } else if self.modes.mouse_encoding == encoding {
+            self.modes.mouse_encoding = MouseEncoding::Default;
+        }
+    }
+
+    fn handle_ansi_mode(&mut self, set: bool, codes: &[i32]) {
+        for &code in codes {
+            if code == 4 {
+                self.modes.insert = set;
             }
         }
     }
@@ -354,11 +480,119 @@ impl TerminalScreen {
         }
     }
 
+    fn row_min(&self) -> usize {
+        if self.modes.origin {
+            self.scroll_top.min(self.rows - 1)
+        } else {
+            0
+        }
+    }
+
+    fn row_max(&self) -> usize {
+        if self.modes.origin {
+            self.scroll_bottom.min(self.rows - 1)
+        } else {
+            self.rows - 1
+        }
+    }
+
+    fn set_row(&mut self, row: usize) {
+        let min = self.row_min();
+        let max = self.row_max().max(min);
+        self.row = row.clamp(min, max);
+    }
+
+    fn push_reply(&mut self, bytes: &[u8]) {
+        const REPLY_LIMIT: usize = 64 * 1024;
+        let remaining = REPLY_LIMIT.saturating_sub(self.replies.len());
+        if remaining > 0 {
+            let take = remaining.min(bytes.len());
+            self.replies.extend_from_slice(&bytes[..take]);
+        }
+    }
+
+    pub fn take_replies(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.replies)
+    }
+
+    fn push_event(&mut self, event: TerminalEvent) {
+        self.event_seq = self.event_seq.wrapping_add(1);
+        self.event_log.push_back(TerminalEventRecord {
+            seq: self.event_seq,
+            event,
+        });
+        while self.event_log.len() > TERMINAL_EVENT_LOG_LIMIT {
+            self.event_log.pop_front();
+        }
+    }
+
+    fn set_title(&mut self, title: String) {
+        if self.title != title {
+            self.title = title.clone();
+            self.push_event(TerminalEvent::Title { title });
+        }
+    }
+
+    fn set_cwd(&mut self, cwd: String) {
+        if self.cwd != cwd {
+            self.cwd = cwd.clone();
+            self.push_event(TerminalEvent::Cwd { cwd });
+        }
+    }
+
+    fn decrqm_status(&self, private: bool, mode: i32) -> u8 {
+        let enabled = if private {
+            match mode {
+                1 => self.modes.application_cursor,
+                4 => self.modes.insert,
+                6 => self.modes.origin,
+                7 => self.modes.auto_wrap,
+                9 => self.modes.mouse_tracking == MouseTrackingMode::X10,
+                12 => self.cursor_blinking,
+                25 => self.cursor_visible,
+                47 | 1047 | 1049 => self.alternate.is_some(),
+                1000 => self.modes.mouse_tracking == MouseTrackingMode::Normal,
+                1002 => self.modes.mouse_tracking == MouseTrackingMode::Button,
+                1003 => self.modes.mouse_tracking == MouseTrackingMode::Any,
+                1004 => self.modes.focus_reporting,
+                1005 => self.modes.mouse_encoding == MouseEncoding::Utf8,
+                1006 => self.modes.mouse_encoding == MouseEncoding::Sgr,
+                1015 => self.modes.mouse_encoding == MouseEncoding::Urxvt,
+                1016 => self.modes.mouse_encoding == MouseEncoding::SgrPixels,
+                2004 => self.modes.bracketed_paste,
+                2026 => self.modes.synchronized_output,
+                9001 => self.modes.win32_input,
+                _ => return 0,
+            }
+        } else {
+            match mode {
+                4 => self.modes.insert,
+                _ => return 0,
+            }
+        };
+        if enabled { 1 } else { 2 }
+    }
+
     fn handle_csi(&mut self, final_char: char) {
-        let raw = std::mem::take(&mut self.csi);
-        let private_mode = raw.starts_with('?');
-        let numeric: Vec<i32> = raw
-            .trim_start_matches(['?', '>', '!'])
+        let mut raw = std::mem::take(&mut self.csi);
+        let prefix = match raw.chars().next() {
+            Some(ch @ ('?' | '>' | '<' | '=')) => {
+                raw.remove(0);
+                Some(ch)
+            }
+            _ => None,
+        };
+        let mut split = raw.len();
+        for (index, ch) in raw.char_indices().rev() {
+            if ('\u{20}'..='\u{2f}').contains(&ch) {
+                split = index;
+            } else {
+                break;
+            }
+        }
+        let (params_part, intermediates) = raw.split_at(split);
+        let params_text = params_part.to_string();
+        let numeric: Vec<i32> = params_part
             .split(';')
             .map(|part| {
                 part.split(':')
@@ -369,28 +603,42 @@ impl TerminalScreen {
                     .unwrap_or(0)
             })
             .collect();
+        let private_mode = prefix == Some('?');
+
         match final_char {
-            'A' => self.row = self.row.saturating_sub(self.param(&numeric, 0, 1) as usize),
+            'A' => {
+                let amount = self.param(&numeric, 0, 1) as usize;
+                self.set_row(self.row.saturating_sub(amount));
+            }
             'B' => {
-                self.row = (self.row + self.param(&numeric, 0, 1) as usize).min(self.rows - 1);
+                let amount = self.param(&numeric, 0, 1) as usize;
+                self.set_row(self.row.saturating_add(amount));
             }
             'C' => {
                 self.col = (self.col + self.param(&numeric, 0, 1) as usize).min(self.cols - 1);
             }
             'D' => self.col = self.col.saturating_sub(self.param(&numeric, 0, 1) as usize),
             'E' => {
-                self.row = (self.row + self.param(&numeric, 0, 1) as usize).min(self.rows - 1);
+                let amount = self.param(&numeric, 0, 1) as usize;
+                self.set_row(self.row.saturating_add(amount));
                 self.col = 0;
             }
             'F' => {
-                self.row = self.row.saturating_sub(self.param(&numeric, 0, 1) as usize);
+                let amount = self.param(&numeric, 0, 1) as usize;
+                self.set_row(self.row.saturating_sub(amount));
                 self.col = 0;
             }
             'G' => {
                 self.col = (self.param(&numeric, 0, 1) as usize - 1).min(self.cols - 1);
             }
             'H' | 'f' => {
-                self.row = (self.param(&numeric, 0, 1) as usize - 1).min(self.rows - 1);
+                let base = if self.modes.origin {
+                    self.scroll_top.min(self.rows - 1)
+                } else {
+                    0
+                };
+                let row = base.saturating_add(self.param(&numeric, 0, 1) as usize - 1);
+                self.set_row(row);
                 self.col = (self.param(&numeric, 1, 1) as usize - 1).min(self.cols - 1);
             }
             'I' => {
@@ -479,10 +727,44 @@ impl TerminalScreen {
                 }
             }
             'd' => {
-                self.row = (self.param(&numeric, 0, 1) as usize - 1).min(self.rows - 1);
+                let base = if self.modes.origin {
+                    self.scroll_top.min(self.rows - 1)
+                } else {
+                    0
+                };
+                let row = base.saturating_add(self.param(&numeric, 0, 1) as usize - 1);
+                self.set_row(row);
             }
             's' => self.save_cursor(),
-            'u' => self.restore_cursor(),
+            'u' => match prefix {
+                Some('>') => {
+                    let flags = numeric.first().copied().unwrap_or(0).max(0) as u32;
+                    self.kitty_stack.push(self.modes.kitty_flags);
+                    self.modes.kitty_flags = flags;
+                }
+                Some('<') => {
+                    let count = self.param(&numeric, 0, 1) as usize;
+                    for _ in 0..count {
+                        if let Some(flags) = self.kitty_stack.pop() {
+                            self.modes.kitty_flags = flags;
+                        }
+                    }
+                }
+                Some('=') => {
+                    let flags = numeric.first().copied().unwrap_or(0).max(0) as u32;
+                    let mode = numeric.get(1).copied().unwrap_or(1);
+                    match mode {
+                        2 => self.modes.kitty_flags |= flags,
+                        3 => self.modes.kitty_flags &= !flags,
+                        _ => self.modes.kitty_flags = flags,
+                    }
+                }
+                Some('?') => {
+                    let reply = format!("\x1b[?{}u", self.modes.kitty_flags);
+                    self.push_reply(reply.as_bytes());
+                }
+                _ => self.restore_cursor(),
+            },
             'r' => {
                 let top = self.param(&numeric, 0, 1) as usize - 1;
                 let bottom = self.param(&numeric, 1, self.rows as i32) as usize - 1;
@@ -494,7 +776,11 @@ impl TerminalScreen {
                     self.scroll_top = 0;
                     self.scroll_bottom = self.rows - 1;
                 }
-                self.row = 0;
+                self.row = if self.modes.origin {
+                    self.scroll_top
+                } else {
+                    0
+                };
                 self.col = 0;
             }
             'q' => {
@@ -511,11 +797,52 @@ impl TerminalScreen {
                 self.cursor_style = style;
                 self.cursor_blinking = blinking;
             }
-            'h' | 'l' if private_mode => {
-                self.handle_private_mode(final_char == 'h', &numeric);
+            'm' => self.apply_sgr(&params_text),
+            'h' | 'l' => {
+                let set = final_char == 'h';
+                if private_mode {
+                    self.handle_private_mode(set, &numeric);
+                } else if prefix.is_none() {
+                    self.handle_ansi_mode(set, &numeric);
+                }
             }
-            'm' => self.apply_sgr(&raw),
-            'h' | 'l' | 'n' | 'c' | 't' => {}
+            'c' => {
+                if prefix == Some('>') {
+                    self.push_reply(b"\x1b[>0;10;1c");
+                } else if prefix.is_none() {
+                    self.push_reply(b"\x1b[?1;2c");
+                }
+            }
+            'n' => {
+                if private_mode {
+                    if numeric.first().copied() == Some(6) {
+                        let reply = format!("\x1b[?{};{}R", self.row + 1, self.col + 1);
+                        self.push_reply(reply.as_bytes());
+                    }
+                } else {
+                    match numeric.first().copied().unwrap_or(0) {
+                        5 => self.push_reply(b"\x1b[0n"),
+                        6 => {
+                            let reply = format!("\x1b[{};{}R", self.row + 1, self.col + 1);
+                            self.push_reply(reply.as_bytes());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            'p' => {
+                if intermediates.contains('$') {
+                    let mode = numeric.first().copied().unwrap_or(0);
+                    let status = self.decrqm_status(private_mode, mode);
+                    let reply = if private_mode {
+                        format!("\x1b[?{mode};{status}$y")
+                    } else {
+                        format!("\x1b[{mode};{status}$y")
+                    };
+                    self.push_reply(reply.as_bytes());
+                }
+            }
+            't' => {}
             _ => {}
         }
     }
@@ -620,20 +947,204 @@ impl TerminalScreen {
         }
     }
 
+    fn push_osc_char(&mut self, ch: char) {
+        if self.osc.len() < OSC_BUFFER_LIMIT {
+            self.osc.push(ch);
+        }
+    }
+
+    fn finish_osc(&mut self) {
+        let payload = std::mem::take(&mut self.osc);
+        self.apply_osc(&payload);
+    }
+
+    fn apply_osc(&mut self, payload: &str) {
+        let (code, rest) = match payload.split_once(';') {
+            Some((code, rest)) => (code, Some(rest)),
+            None => (payload, None),
+        };
+        match code {
+            "0" | "2" => {
+                if let Some(title) = rest {
+                    let title: String = title.chars().take(512).collect();
+                    self.set_title(title);
+                }
+            }
+            "7" => {
+                if let Some(cwd) = rest.and_then(parse_osc7_cwd) {
+                    self.set_cwd(cwd);
+                }
+            }
+            "9" => {
+                if let Some(rest) = rest
+                    && let Some((sub, value)) = rest.split_once(';')
+                    && sub == "9"
+                    && !value.is_empty()
+                {
+                    self.set_cwd(value.to_string());
+                }
+            }
+            "4" => {
+                if let Some(rest) = rest {
+                    self.apply_osc4(rest);
+                }
+            }
+            "10" | "11" | "12" => {
+                if let Some(rest) = rest {
+                    self.apply_osc_color_query(code, rest);
+                }
+            }
+            "8" => {
+                if let Some(rest) = rest {
+                    self.apply_osc8(rest);
+                }
+            }
+            "22" => {
+                let shape = rest.unwrap_or("").trim();
+                self.mouse_shape = if shape.is_empty() {
+                    None
+                } else if MOUSE_SHAPE_CURSORS.contains(&shape) {
+                    Some(shape.to_string())
+                } else {
+                    Some("default".to_string())
+                };
+            }
+            "52" => {
+                let rest = rest.unwrap_or("");
+                let mut parts = rest.splitn(2, ';');
+                let selection = parts.next().unwrap_or("c");
+                let selection = if selection.is_empty() { "c" } else { selection };
+                let text = parts.next().unwrap_or("");
+                self.push_event(TerminalEvent::Clipboard {
+                    selection: selection.to_string(),
+                    text: text.to_string(),
+                });
+            }
+            _ => {}
+        }
+    }
+
+    fn apply_osc4(&mut self, rest: &str) {
+        let mut pieces = rest.split(';');
+        while let Some(index_text) = pieces.next() {
+            let Some(spec) = pieces.next() else {
+                break;
+            };
+            let Ok(index) = index_text.trim().parse::<u8>() else {
+                continue;
+            };
+            let spec = spec.trim();
+            if spec == "?" {
+                let color = self
+                    .palette
+                    .get(&index)
+                    .copied()
+                    .unwrap_or_else(|| default_xterm_color(index));
+                let reply = format_osc_color_reply(&format!("4;{index}"), color);
+                self.push_reply(reply.as_bytes());
+            } else if let Some(color) = parse_color_spec(spec) {
+                self.palette.insert(index, color);
+            }
+        }
+    }
+
+    fn apply_osc_color_query(&mut self, code: &str, rest: &str) {
+        let Some(spec) = rest.split(';').next() else {
+            return;
+        };
+        let spec = spec.trim();
+        if spec == "?" {
+            let color = match code {
+                "10" => self.foreground_color.unwrap_or_else(default_foreground),
+                "11" => self.background_color.unwrap_or_else(default_background),
+                _ => self.cursor_color.unwrap_or_else(default_cursor),
+            };
+            let reply = format_osc_color_reply(code, color);
+            self.push_reply(reply.as_bytes());
+        } else if let Some(color) = parse_color_spec(spec) {
+            match code {
+                "10" => self.foreground_color = Some(color),
+                "11" => self.background_color = Some(color),
+                "12" => self.cursor_color = Some(color),
+                _ => {}
+            }
+        }
+    }
+
+    fn apply_osc8(&mut self, rest: &str) {
+        let Some((params, uri)) = rest.split_once(';') else {
+            return;
+        };
+        if uri.is_empty() {
+            self.active_hyperlink = None;
+            return;
+        }
+        let id = params
+            .split(':')
+            .find_map(|part| part.strip_prefix("id="))
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned);
+        if let Some(existing) = self
+            .hyperlink_table
+            .iter()
+            .position(|link| link.uri == uri && link.id == id)
+        {
+            self.active_hyperlink = Some(existing.min(u32::MAX as usize) as u32);
+        } else if self.hyperlink_table.len() >= 8192 {
+            // Bound the link table against hostile streams emitting unique URIs.
+            self.active_hyperlink = None;
+        } else {
+            let index = self.hyperlink_table.len().min(u32::MAX as usize) as u32;
+            self.hyperlink_table.push(HyperlinkDef {
+                uri: uri.to_string(),
+                id,
+            });
+            self.active_hyperlink = Some(index);
+        }
+    }
+
     fn feed_char(&mut self, ch: char) {
         match self.state {
             ParserState::Osc => {
-                if self.osc_escaped {
-                    self.osc_escaped = false;
+                if ch == '\u{009c}' {
+                    self.finish_osc();
+                    self.state = ParserState::Ground;
+                    return;
+                }
+                if self.string_escaped {
+                    self.string_escaped = false;
+                    if ch == '\\' {
+                        self.finish_osc();
+                        self.state = ParserState::Ground;
+                        return;
+                    }
+                    self.push_osc_char('\x1b');
+                }
+                if ch == '\x07' {
+                    self.finish_osc();
+                    self.state = ParserState::Ground;
+                } else if ch == '\x1b' {
+                    self.string_escaped = true;
+                } else {
+                    self.push_osc_char(ch);
+                }
+                return;
+            }
+            ParserState::Dcs | ParserState::Apc | ParserState::Sos | ParserState::Pm => {
+                if ch == '\u{009c}' {
+                    self.string_escaped = false;
+                    self.state = ParserState::Ground;
+                    return;
+                }
+                if self.string_escaped {
+                    self.string_escaped = false;
                     if ch == '\\' {
                         self.state = ParserState::Ground;
                         return;
                     }
                 }
-                if ch == '\x07' {
-                    self.state = ParserState::Ground;
-                } else if ch == '\x1b' {
-                    self.osc_escaped = true;
+                if ch == '\x1b' {
+                    self.string_escaped = true;
                 }
                 return;
             }
@@ -645,9 +1156,27 @@ impl TerminalScreen {
                     }
                     ']' => {
                         self.state = ParserState::Osc;
-                        self.osc_escaped = false;
+                        self.osc.clear();
+                        self.string_escaped = false;
                     }
-                    '(' | ')' | '*' | '+' | '-' | '.' | '/' => {
+                    'P' => {
+                        self.state = ParserState::Dcs;
+                        self.string_escaped = false;
+                    }
+                    '_' => {
+                        self.state = ParserState::Apc;
+                        self.string_escaped = false;
+                    }
+                    'X' => {
+                        self.state = ParserState::Sos;
+                        self.string_escaped = false;
+                    }
+                    '^' => {
+                        self.state = ParserState::Pm;
+                        self.string_escaped = false;
+                    }
+                    '\\' => self.state = ParserState::Ground,
+                    '(' | ')' | '*' | '+' | '-' | '.' | '/' | '#' | '%' => {
                         self.state = ParserState::EscapeIntermediate;
                     }
                     '7' => {
@@ -689,7 +1218,8 @@ impl TerminalScreen {
                     self.state = ParserState::Escape;
                     self.csi.clear();
                 } else if ch.is_ascii_digit()
-                    || matches!(ch, ';' | '?' | '>' | '!' | ' ' | ':' | '<' | '=')
+                    || matches!(ch, ';' | '?' | '>' | '<' | '=' | ':')
+                    || ('\u{20}'..='\u{2f}').contains(&ch)
                 {
                     if self.csi.len() < 64 {
                         self.csi.push(ch);
@@ -708,6 +1238,20 @@ impl TerminalScreen {
         }
         match ch {
             '\x1b' => self.state = ParserState::Escape,
+            '\u{009b}' => {
+                self.state = ParserState::Csi;
+                self.csi.clear();
+            }
+            '\u{009d}' => {
+                self.state = ParserState::Osc;
+                self.osc.clear();
+                self.string_escaped = false;
+            }
+            '\u{0090}' => self.state = ParserState::Dcs,
+            '\u{009f}' => self.state = ParserState::Apc,
+            '\u{0098}' => self.state = ParserState::Sos,
+            '\u{009e}' => self.state = ParserState::Pm,
+            '\u{009c}' => {}
             '\r' => self.col = 0,
             '\n' => self.next_line(),
             '\x08' => self.col = self.col.saturating_sub(1),
@@ -715,8 +1259,9 @@ impl TerminalScreen {
                 let next = ((self.col / 8) + 1) * 8;
                 self.col = next.min(self.cols - 1);
             }
-            '\x07' | '\x0c' | '\x0b' => {}
-            ch if ch >= ' ' => self.put_char(ch),
+            '\x07' => self.push_event(TerminalEvent::Bell),
+            '\x0c' | '\x0b' => {}
+            ch if ch >= ' ' && !('\u{7f}'..='\u{9f}').contains(&ch) => self.put_char(ch),
             _ => {}
         }
     }
@@ -759,6 +1304,305 @@ impl TerminalScreen {
             self.cursor_blinking,
         )
     }
+
+    pub fn hyperlinks(&self) -> Vec<TerminalHyperlinkLine> {
+        self.cells
+            .iter()
+            .map(|row| hyperlink_row(row, &self.hyperlink_table))
+            .collect()
+    }
+
+    pub fn scrollback_hyperlinks(&self) -> Vec<TerminalHyperlinkLine> {
+        self.history
+            .iter()
+            .map(|row| hyperlink_row(row, &self.hyperlink_table))
+            .collect()
+    }
+
+    pub fn input_modes(&self) -> TerminalModes {
+        self.modes
+    }
+
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn cwd(&self) -> &str {
+        &self.cwd
+    }
+
+    pub fn mouse_shape(&self) -> Option<&str> {
+        self.mouse_shape.as_deref()
+    }
+
+    pub fn alternate_screen_active(&self) -> bool {
+        self.alternate.is_some()
+    }
+
+    pub fn foreground_color(&self) -> Option<TerminalColor> {
+        self.foreground_color
+    }
+
+    pub fn background_color(&self) -> Option<TerminalColor> {
+        self.background_color
+    }
+
+    pub fn cursor_color(&self) -> Option<TerminalColor> {
+        self.cursor_color
+    }
+
+    pub fn palette(&self) -> &BTreeMap<u8, TerminalColor> {
+        &self.palette
+    }
+
+    pub fn event_seq(&self) -> u64 {
+        self.event_seq
+    }
+
+    pub fn events_since(&self, since: Option<u64>) -> TerminalEventsResponse {
+        let since = since.unwrap_or(0);
+        let mut dropped = 0;
+        if let Some(front) = self.event_log.front()
+            && since < front.seq.saturating_sub(1)
+        {
+            dropped = front.seq - 1 - since;
+        }
+        let events = self
+            .event_log
+            .iter()
+            .filter(|record| record.seq > since)
+            .cloned()
+            .collect();
+        TerminalEventsResponse {
+            events,
+            next_seq: self.event_seq,
+            dropped,
+        }
+    }
+}
+
+const MOUSE_SHAPE_CURSORS: &[&str] = &[
+    "default",
+    "context-menu",
+    "help",
+    "pointer",
+    "progress",
+    "wait",
+    "cell",
+    "crosshair",
+    "text",
+    "vertical-text",
+    "alias",
+    "copy",
+    "move",
+    "no-drop",
+    "not-allowed",
+    "grab",
+    "grabbing",
+    "all-scroll",
+    "col-resize",
+    "row-resize",
+    "n-resize",
+    "e-resize",
+    "s-resize",
+    "w-resize",
+    "ne-resize",
+    "nw-resize",
+    "se-resize",
+    "sw-resize",
+    "ew-resize",
+    "ns-resize",
+    "nesw-resize",
+    "nwse-resize",
+    "zoom-in",
+    "zoom-out",
+];
+
+fn default_foreground() -> TerminalColor {
+    TerminalColor::Rgb {
+        r: 0xd4,
+        g: 0xd4,
+        b: 0xd4,
+    }
+}
+
+fn default_background() -> TerminalColor {
+    TerminalColor::Rgb {
+        r: 0x0c,
+        g: 0x0c,
+        b: 0x0c,
+    }
+}
+
+fn default_cursor() -> TerminalColor {
+    default_foreground()
+}
+
+fn default_xterm_color(index: u8) -> TerminalColor {
+    const BASIC: [(u8, u8, u8); 16] = [
+        (0x00, 0x00, 0x00),
+        (0xcd, 0x00, 0x00),
+        (0x00, 0xcd, 0x00),
+        (0xcd, 0xcd, 0x00),
+        (0x00, 0x00, 0xee),
+        (0xcd, 0x00, 0xcd),
+        (0x00, 0xcd, 0xcd),
+        (0xe5, 0xe5, 0xe5),
+        (0x7f, 0x7f, 0x7f),
+        (0xff, 0x00, 0x00),
+        (0x00, 0xff, 0x00),
+        (0xff, 0xff, 0x00),
+        (0x5c, 0x5c, 0xff),
+        (0xff, 0x00, 0xff),
+        (0x00, 0xff, 0xff),
+        (0xff, 0xff, 0xff),
+    ];
+    let (r, g, b) = if index < 16 {
+        BASIC[index as usize]
+    } else if index < 232 {
+        let value = index - 16;
+        let component = |part: u8| if part == 0 { 0 } else { 55 + part * 40 };
+        (
+            component(value / 36),
+            component((value % 36) / 6),
+            component(value % 6),
+        )
+    } else {
+        let level = 8 + (index - 232) * 10;
+        (level, level, level)
+    };
+    TerminalColor::Rgb { r, g, b }
+}
+
+fn color_components(color: TerminalColor) -> (u8, u8, u8) {
+    match color {
+        TerminalColor::Rgb { r, g, b } => (r, g, b),
+        TerminalColor::Indexed { index } => match default_xterm_color(index) {
+            TerminalColor::Rgb { r, g, b } => (r, g, b),
+            TerminalColor::Indexed { .. } => (0, 0, 0),
+        },
+    }
+}
+
+fn format_osc_color_reply(code: &str, color: TerminalColor) -> String {
+    let (r, g, b) = color_components(color);
+    let scale = |value: u8| u16::from(value) * 257;
+    format!(
+        "\x1b]{code};rgb:{:04x}/{:04x}/{:04x}\x1b\\",
+        scale(r),
+        scale(g),
+        scale(b)
+    )
+}
+
+fn parse_hex_component(part: &str) -> Option<u8> {
+    if part.is_empty() || part.len() > 4 || !part.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return None;
+    }
+    let value = u32::from_str_radix(part, 16).ok()?;
+    let max = (1u32 << (4 * part.len() as u32)) - 1;
+    Some(((value * 255 + max / 2) / max) as u8)
+}
+
+fn parse_color_spec(spec: &str) -> Option<TerminalColor> {
+    let spec = spec.trim();
+    if let Some(hex) = spec.strip_prefix('#') {
+        return match hex.len() {
+            3 => {
+                let r = u8::from_str_radix(&hex[0..1], 16).ok()? * 17;
+                let g = u8::from_str_radix(&hex[1..2], 16).ok()? * 17;
+                let b = u8::from_str_radix(&hex[2..3], 16).ok()? * 17;
+                Some(TerminalColor::Rgb { r, g, b })
+            }
+            6 => {
+                let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+                let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+                let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+                Some(TerminalColor::Rgb { r, g, b })
+            }
+            12 => {
+                let r = parse_hex_component(&hex[0..4])?;
+                let g = parse_hex_component(&hex[4..8])?;
+                let b = parse_hex_component(&hex[8..12])?;
+                Some(TerminalColor::Rgb { r, g, b })
+            }
+            _ => None,
+        };
+    }
+    let rest = spec
+        .strip_prefix("rgb:")
+        .or_else(|| spec.strip_prefix("rgba:"))?;
+    let mut parts = rest.split('/');
+    let r = parse_hex_component(parts.next()?)?;
+    let g = parse_hex_component(parts.next()?)?;
+    let b = parse_hex_component(parts.next()?)?;
+    Some(TerminalColor::Rgb { r, g, b })
+}
+
+fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let high = (bytes[index + 1] as char).to_digit(16);
+            let low = (bytes[index + 2] as char).to_digit(16);
+            if let (Some(high), Some(low)) = (high, low) {
+                out.push(((high << 4) | low) as u8);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn parse_osc7_cwd(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.len() < 7 || !trimmed[..7].eq_ignore_ascii_case("file://") {
+        return None;
+    }
+    let rest = &trimmed[7..];
+    let path_start = rest.find('/')?;
+    let mut path = percent_decode(&rest[path_start..]);
+    if path.is_empty() {
+        return None;
+    }
+    let bytes = path.as_bytes();
+    if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
+        path.remove(0);
+    }
+    Some(path)
+}
+
+fn hyperlink_row(row: &[Cell], table: &[HyperlinkDef]) -> TerminalHyperlinkLine {
+    let content_len = row
+        .iter()
+        .rposition(|cell| cell.ch != ' ' || cell.hyperlink.is_some())
+        .map_or(0, |index| index + 1);
+    let mut runs = Vec::new();
+    let mut start = 0;
+    while start < content_len {
+        let link = row[start].hyperlink;
+        let mut end = start + 1;
+        while end < content_len && row[end].hyperlink == link {
+            end += 1;
+        }
+        if let Some(index) = link
+            && let Some(def) = table.get(index as usize)
+        {
+            runs.push(TerminalHyperlinkRun {
+                start: start.min(u16::MAX as usize) as u16,
+                length: (end - start).min(u16::MAX as usize) as u16,
+                uri: def.uri.clone(),
+                id: def.id.clone(),
+            });
+        }
+        start = end;
+    }
+    TerminalHyperlinkLine { runs }
 }
 
 fn row_text(row: &[Cell]) -> String {
@@ -809,6 +1653,12 @@ struct TerminalShared {
 }
 
 impl TerminalShared {
+    fn feed_and_take_replies(&mut self, bytes: &[u8]) -> Vec<u8> {
+        self.feed_bytes(bytes);
+        self.revision = self.revision.wrapping_add(1);
+        self.screen.take_replies()
+    }
+
     fn feed_bytes(&mut self, bytes: &[u8]) {
         self.pending_utf8.extend_from_slice(bytes);
         loop {
@@ -844,7 +1694,7 @@ impl TerminalShared {
 }
 
 enum SessionCommand {
-    Input(String),
+    Input(Vec<u8>),
     Resize { cols: u16, rows: u16 },
     Kill,
 }
@@ -1029,9 +1879,15 @@ impl TerminalManager {
                         match read {
                             Ok(0) | Err(_) => break,
                             Ok(count) => {
-                                if let Ok(mut shared) = task_shared.lock() {
-                                    shared.feed_bytes(&buffer[..count]);
-                                    shared.revision = shared.revision.wrapping_add(1);
+                                let replies = if let Ok(mut shared) = task_shared.lock() {
+                                    shared.feed_and_take_replies(&buffer[..count])
+                                } else {
+                                    Vec::new()
+                                };
+                                if !replies.is_empty()
+                                    && master.write_all(&replies).await.is_err()
+                                {
+                                    break;
                                 }
                             }
                         }
@@ -1039,7 +1895,9 @@ impl TerminalManager {
                     command = rx.recv() => {
                         match command {
                             Some(SessionCommand::Input(data)) => {
-                                if master.write_all(data.as_bytes()).await.is_err() {
+                                if !data.is_empty()
+                                    && master.write_all(&data).await.is_err()
+                                {
                                     break;
                                 }
                             }
@@ -1094,54 +1952,59 @@ impl TerminalManager {
     }
 
     fn session_snapshot(&self, session: &TerminalSession) -> TerminalSnapshot {
-        let (
-            running,
-            exit_code,
-            revision,
-            lines,
-            scrollback,
-            styled_lines,
-            styled_scrollback,
-            cursor_row,
-            cursor_col,
-            cursor_visible,
-            cursor_style,
-            cursor_blinking,
-        ) = {
-            let shared = session.shared.lock().expect("terminal state");
-            let (cursor_row, cursor_col, cursor_visible, cursor_style, cursor_blinking) =
-                shared.screen.cursor_state();
-            (
-                shared.running,
-                shared.exit_code,
-                shared.revision,
-                shared.screen.lines(),
-                shared.screen.scrollback(),
-                shared.screen.styled_lines(),
-                shared.screen.styled_scrollback(),
-                cursor_row,
-                cursor_col,
-                cursor_visible,
-                cursor_style,
-                cursor_blinking,
-            )
+        let shared = session.shared.lock().expect("terminal state");
+        let screen = &shared.screen;
+        let (cursor_row, cursor_col, cursor_visible, cursor_style, cursor_blinking) =
+            screen.cursor_state();
+        let modes = screen.input_modes();
+        let hyperlinks = screen.hyperlinks();
+        let hyperlinks = if hyperlinks.iter().all(|line| line.runs.is_empty()) {
+            Vec::new()
+        } else {
+            hyperlinks
+        };
+        let scrollback_hyperlinks = screen.scrollback_hyperlinks();
+        let scrollback_hyperlinks = if scrollback_hyperlinks
+            .iter()
+            .all(|line| line.runs.is_empty())
+        {
+            Vec::new()
+        } else {
+            scrollback_hyperlinks
         };
         TerminalSnapshot {
             session_id: session.info.session_id.clone(),
-            revision,
-            running,
-            exit_code,
+            revision: shared.revision,
+            running: shared.running,
+            exit_code: shared.exit_code,
             cols: session.info.cols,
             rows: session.info.rows,
-            lines,
-            scrollback,
-            styled_lines,
-            styled_scrollback,
+            lines: screen.lines(),
+            scrollback: screen.scrollback(),
+            styled_lines: screen.styled_lines(),
+            styled_scrollback: screen.styled_scrollback(),
             cursor_row,
             cursor_col,
             cursor_visible,
             cursor_style,
             cursor_blinking,
+            title: screen.title().to_string(),
+            cwd: screen.cwd().to_string(),
+            bracketed_paste: modes.bracketed_paste,
+            focus_reporting: modes.focus_reporting,
+            mouse_tracking: modes.mouse_tracking_enabled(),
+            mouse_shape: screen.mouse_shape().map(ToOwned::to_owned),
+            application_cursor: modes.application_cursor,
+            alternate_screen: screen.alternate_screen_active(),
+            synchronized_output: modes.synchronized_output,
+            win32_input: modes.win32_input,
+            hyperlinks,
+            scrollback_hyperlinks,
+            foreground_color: screen.foreground_color(),
+            background_color: screen.background_color(),
+            cursor_color: screen.cursor_color(),
+            palette: screen.palette().clone(),
+            event_seq: screen.event_seq(),
         }
     }
 
@@ -1175,19 +2038,72 @@ impl TerminalManager {
         list
     }
 
-    pub fn input(&self, session_id: &str, data: &str) -> Result<bool, String> {
+    fn send_input(&self, session_id: &str, bytes: Vec<u8>) -> Result<bool, String> {
         let session = self
             .sessions
             .get(session_id)
             .ok_or_else(|| format!("not found: terminal session {session_id}"))?;
-        if !session
-            .commands
-            .send(SessionCommand::Input(data.to_string()))
-            .is_ok()
-        {
+        if session.commands.send(SessionCommand::Input(bytes)).is_err() {
             return Err(format!("terminal session {session_id} has ended"));
         }
         Ok(true)
+    }
+
+    pub fn input(&self, session_id: &str, data: &str) -> Result<bool, String> {
+        self.send_input(session_id, data.as_bytes().to_vec())
+    }
+
+    pub fn key(&self, request: &TerminalKeyRequest) -> Result<bool, String> {
+        let session = self
+            .sessions
+            .get(&request.session_id)
+            .ok_or_else(|| format!("not found: terminal session {}", request.session_id))?;
+        let modes = {
+            let shared = session.shared.lock().expect("terminal state");
+            shared.screen.input_modes()
+        };
+        let bytes = encode_terminal_key(request, &modes)?;
+        self.send_input(&request.session_id, bytes)
+    }
+
+    pub fn paste(&self, request: &TerminalPasteRequest) -> Result<bool, String> {
+        let session = self
+            .sessions
+            .get(&request.session_id)
+            .ok_or_else(|| format!("not found: terminal session {}", request.session_id))?;
+        let bracketed = {
+            let shared = session.shared.lock().expect("terminal state");
+            shared.screen.input_modes().bracketed_paste
+        };
+        let bracketed = bracketed || request.bracketed.unwrap_or(false);
+        let bytes = encode_terminal_paste(&request.text, bracketed);
+        self.send_input(&request.session_id, bytes)
+    }
+
+    pub fn mouse(&self, request: &TerminalMouseRequest) -> Result<bool, String> {
+        let session = self
+            .sessions
+            .get(&request.session_id)
+            .ok_or_else(|| format!("not found: terminal session {}", request.session_id))?;
+        let modes = {
+            let shared = session.shared.lock().expect("terminal state");
+            shared.screen.input_modes()
+        };
+        let bytes = encode_terminal_mouse(request, &modes);
+        self.send_input(&request.session_id, bytes)
+    }
+
+    pub fn events(
+        &self,
+        session_id: &str,
+        since: Option<u64>,
+    ) -> Result<TerminalEventsResponse, String> {
+        let session = self
+            .sessions
+            .get(session_id)
+            .ok_or_else(|| format!("not found: terminal session {session_id}"))?;
+        let shared = session.shared.lock().expect("terminal state");
+        Ok(shared.screen.events_since(since))
     }
 
     pub fn resize(&mut self, session_id: &str, cols: u16, rows: u16) -> Result<bool, String> {
@@ -1328,6 +2244,229 @@ mod tests {
             Some(TerminalColor::Indexed { index: 10 })
         );
         assert_eq!((runs[0].start, runs[0].length), (0, 1));
+    }
+
+    #[test]
+    fn shared_feed_drains_query_replies_for_pty_writeback() {
+        let mut shared = TerminalShared {
+            screen: TerminalScreen::new(4, 20),
+            running: true,
+            exit_code: None,
+            revision: 0,
+            pending_utf8: Vec::new(),
+        };
+        let replies = shared.feed_and_take_replies(b"\x1b[c\x1b]11;?\x1b\\");
+        assert_eq!(
+            replies,
+            b"\x1b[?1;2c\x1b]11;rgb:0c0c/0c0c/0c0c\x1b\\".to_vec()
+        );
+        assert_eq!(shared.revision, 1);
+        assert!(shared.feed_and_take_replies(b"ok").is_empty());
+        assert_eq!(shared.revision, 2);
+    }
+
+    #[test]
+    fn parser_suppresses_dcs_apc_sos_pm_until_st_and_never_leaks_payloads() {
+        let mut screen = TerminalScreen::new(3, 30);
+        screen.feed_str(
+            "A\x1bP+q544e\x1b\\B\x1b_Ga=T,f=100;AAAA\x1b\\C\x1b^private\x1b\\D\x1bXsos\x1b\\E",
+        );
+        assert_eq!(screen.lines()[0], "ABCDE");
+
+        // Control sequences embedded in a DCS/APC payload must not execute or
+        // leak; both 7-bit ST (ESC \\) and 8-bit ST (U+009C) terminate.
+        screen.feed_str("\r\n\x1bP\x1b[31mLEAK\x1b\\X\x1b_ignored\u{009c}Y\x1bPz\u{009c}Z");
+        assert_eq!(screen.lines()[1], "XYZ");
+        assert!(screen.styled_lines()[1].runs.is_empty());
+
+        // A normal OSC title after the ignored strings still parses.
+        screen.feed_str("\x1b]2;after\x1b\\");
+        assert_eq!(screen.title(), "after");
+        assert!(screen.take_replies().is_empty());
+    }
+
+    #[test]
+    fn parses_terminal_modes_origin_autowrap_insert_and_reset() {
+        let mut screen = TerminalScreen::new(4, 10);
+        screen.feed_str(
+            "\x1b[?1h\x1b[?4h\x1b[?6h\x1b[?7l\x1b[?2004h\x1b[?1004h\x1b[?1002h\x1b[?1015h\x1b[?2026h\x1b[?9001h",
+        );
+        let modes = screen.input_modes();
+        assert!(modes.application_cursor);
+        assert!(modes.insert);
+        assert!(modes.origin);
+        assert!(!modes.auto_wrap);
+        assert!(modes.bracketed_paste);
+        assert!(modes.focus_reporting);
+        assert_eq!(modes.mouse_tracking, MouseTrackingMode::Button);
+        assert_eq!(modes.mouse_encoding, MouseEncoding::Urxvt);
+        assert!(modes.synchronized_output);
+        assert!(modes.win32_input);
+        assert!(modes.mouse_tracking_enabled());
+
+        screen.feed_str("\x1b[?1002l\x1b[?1015l");
+        let modes = screen.input_modes();
+        assert_eq!(modes.mouse_tracking, MouseTrackingMode::None);
+        assert_eq!(modes.mouse_encoding, MouseEncoding::Default);
+        assert!(!modes.mouse_tracking_enabled());
+
+        // Origin mode confines CUP and cursor movement to the scroll region.
+        let mut origin = TerminalScreen::new(4, 10);
+        origin.feed_str("\x1b[2;3r\x1b[?6h");
+        assert_eq!(origin.cursor(), (1, 0));
+        origin.feed_str("\x1b[1;1H");
+        assert_eq!(origin.cursor(), (1, 0));
+        origin.feed_str("\x1b[9;1H");
+        assert_eq!(origin.cursor(), (2, 0));
+        origin.feed_str("\x1b[?6l");
+        assert_eq!(origin.cursor(), (0, 0));
+
+        // DECAWM off overwrites the right margin instead of wrapping.
+        let mut nowrap = TerminalScreen::new(2, 4);
+        nowrap.feed_str("\x1b[?7lABCDE");
+        assert_eq!(nowrap.lines()[0], "ABCE");
+        assert_eq!(nowrap.cursor(), (0, 3));
+
+        // IRM shifts existing cells to the right.
+        let mut insert = TerminalScreen::new(1, 8);
+        insert.feed_str("abc\x1b[?4h\x1b[1;1HZ");
+        assert_eq!(insert.lines()[0], "Zabc");
+        insert.feed_str("Q");
+        assert_eq!(insert.lines()[0], "ZQabc");
+        insert.feed_str("\x1b[?4l\x1b[1;1H!");
+        assert_eq!(insert.lines()[0], "!Qabc");
+
+        // RIS resets input modes.
+        screen.feed_str("\x1bc");
+        let modes = screen.input_modes();
+        assert!(!modes.bracketed_paste);
+        assert!(modes.auto_wrap);
+        assert_eq!(modes.mouse_tracking, MouseTrackingMode::None);
+    }
+
+    #[test]
+    fn replies_to_device_attributes_status_reports_and_color_queries() {
+        let mut screen = TerminalScreen::new(4, 20);
+        screen.feed_str("\x1b[c");
+        assert_eq!(screen.take_replies(), b"\x1b[?1;2c".to_vec());
+        assert!(screen.take_replies().is_empty());
+
+        screen.feed_str("\x1b[>c");
+        assert_eq!(screen.take_replies(), b"\x1b[>0;10;1c".to_vec());
+
+        screen.feed_str("ab\x1b[5n\x1b[6n\x1b[?6n");
+        assert_eq!(
+            screen.take_replies(),
+            b"\x1b[0n\x1b[1;3R\x1b[?1;3R".to_vec()
+        );
+
+        screen.feed_str("\x1b[?2004h\x1b[?2004$p\x1b[?99$p\x1b[4h\x1b[4$p");
+        assert_eq!(
+            screen.take_replies(),
+            b"\x1b[?2004;1$y\x1b[?99;0$y\x1b[4;1$y".to_vec()
+        );
+        screen.feed_str("\x1b[?2004l\x1b[?2004$p");
+        assert_eq!(screen.take_replies(), b"\x1b[?2004;2$y".to_vec());
+
+        screen.feed_str("\x1b]11;?\x1b\\");
+        assert_eq!(
+            screen.take_replies(),
+            b"\x1b]11;rgb:0c0c/0c0c/0c0c\x1b\\".to_vec()
+        );
+        screen.feed_str("\x1b]11;#112233\x1b\\\x1b]11;?\x1b\\");
+        assert_eq!(
+            screen.take_replies(),
+            b"\x1b]11;rgb:1111/2222/3333\x1b\\".to_vec()
+        );
+        screen.feed_str("\x1b]4;1;?\x1b\\\x1b]4;2;#abcdef\x1b\\\x1b]4;2;?\x1b\\");
+        assert_eq!(
+            screen.take_replies(),
+            b"\x1b]4;1;rgb:cdcd/0000/0000\x1b\\\x1b]4;2;rgb:abab/cdcd/efef\x1b\\".to_vec()
+        );
+
+        screen.feed_str("\x1b[?u\x1b[>5u\x1b[?u");
+        assert_eq!(screen.take_replies(), b"\x1b[?0u\x1b[?5u".to_vec());
+    }
+
+    #[test]
+    fn parses_osc_metadata_events_hyperlinks_colors_and_clipboard() {
+        let mut screen = TerminalScreen::new(3, 40);
+        screen.feed_str("\x1b]2;Title\x1b\\");
+        screen.feed_str("\x1b]0;Title2\x07");
+        screen.feed_str("\x1b]7;file://host/home/a%20b\x1b\\");
+        screen.feed_str("\x1b]9;9;C:\\work\x07");
+        screen.feed_str("\x07");
+        screen.feed_str("\x1b]8;id=abc;https://example.com\x1b\\link\x1b]8;;\x1b\\tail");
+        screen.feed_str("\x1b]22;pointer\x1b\\");
+        screen.feed_str("\x1b]4;1;#010203\x1b\\");
+        screen.feed_str("\x1b]10;#111213\x1b\\");
+        screen.feed_str("\x1b]11;rgb:2020/3030/4040\x1b\\");
+        screen.feed_str("\x1b]52;c;aGVsbG8=\x1b\\");
+
+        assert_eq!(screen.title(), "Title2");
+        assert_eq!(screen.cwd(), "C:\\work");
+        assert_eq!(screen.mouse_shape(), Some("pointer"));
+        assert_eq!(screen.lines()[0], "linktail");
+
+        let links = screen.hyperlinks();
+        assert_eq!(links[0].runs.len(), 1);
+        assert_eq!((links[0].runs[0].start, links[0].runs[0].length), (0, 4));
+        assert_eq!(links[0].runs[0].uri, "https://example.com");
+        assert_eq!(links[0].runs[0].id.as_deref(), Some("abc"));
+
+        assert_eq!(
+            screen.palette().get(&1),
+            Some(&TerminalColor::Rgb { r: 1, g: 2, b: 3 })
+        );
+        assert_eq!(
+            screen.foreground_color(),
+            Some(TerminalColor::Rgb {
+                r: 0x11,
+                g: 0x12,
+                b: 0x13
+            })
+        );
+        assert_eq!(
+            screen.background_color(),
+            Some(TerminalColor::Rgb {
+                r: 0x20,
+                g: 0x30,
+                b: 0x40
+            })
+        );
+
+        let events = screen.events_since(Some(0));
+        let kinds: Vec<&str> = events
+            .events
+            .iter()
+            .map(|record| match &record.event {
+                TerminalEvent::Bell => "bell",
+                TerminalEvent::Title { .. } => "title",
+                TerminalEvent::Cwd { .. } => "cwd",
+                TerminalEvent::Clipboard { .. } => "clipboard",
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            vec!["title", "title", "cwd", "cwd", "bell", "clipboard"]
+        );
+        assert_eq!(events.next_seq, 6);
+        assert_eq!(screen.event_seq(), 6);
+        let last = events.events.last().unwrap();
+        assert_eq!(
+            last.event,
+            TerminalEvent::Clipboard {
+                selection: "c".into(),
+                text: "aGVsbG8=".into()
+            }
+        );
+
+        let later = screen.events_since(Some(4));
+        assert_eq!(later.events.len(), 2);
+        assert_eq!((later.events[0].seq, later.events[1].seq), (5, 6));
+        assert_eq!(later.next_seq, 6);
+        assert_eq!(later.dropped, 0);
+        assert!(screen.take_replies().is_empty());
     }
 
     #[test]
