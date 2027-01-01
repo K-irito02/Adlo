@@ -11,6 +11,8 @@ mod clipboard;
 mod effect;
 mod environment;
 mod files;
+mod harness;
+mod network;
 mod plugins;
 mod shared;
 mod shell;
@@ -52,7 +54,50 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::PersistShell
         | Action::SelectTool(..)
         | Action::SelectGroup(..)
+        | Action::SettingsGroupEnsureLoaded
         | Action::ClearToast(..) => shell::reduce(state, action),
+        Action::NetworkEnsureLoaded
+        | Action::NetworkRefresh
+        | Action::NetworkSelectSource(..)
+        | Action::NetworkSelectProxyMode(..)
+        | Action::NetworkSave
+        | Action::NetworkTestConnection
+        | Action::NetworkReset(..)
+        | Action::NetworkStatusLoaded { .. }
+        | Action::NetworkStatusFailed { .. }
+        | Action::NetworkConfigSaved(..)
+        | Action::NetworkSaveFailed(..)
+        | Action::NetworkTestLoaded(..)
+        | Action::NetworkTestFailed(..) => network::reduce(state, action),
+        Action::HarnessRefresh { .. }
+        | Action::HarnessSnapshotLoaded { .. }
+        | Action::HarnessSnapshotFailed { .. }
+        | Action::HarnessToggleChannelMenu { .. }
+        | Action::HarnessSelectChannelVersion { .. }
+        | Action::HarnessSourceModeRequested { .. }
+        | Action::HarnessSourceModeConfirm { .. }
+        | Action::HarnessSourceModeCancel { .. }
+        | Action::HarnessSourceModeSaved { .. }
+        | Action::HarnessSourceModeFailed { .. }
+        | Action::HarnessGroupReset { .. }
+        | Action::HarnessGroupResetDone { .. }
+        | Action::HarnessGroupResetFailed { .. }
+        | Action::HarnessInstallVersion { .. }
+        | Action::HarnessUpdate { .. }
+        | Action::HarnessSwitchVersion { .. }
+        | Action::HarnessUninstallVersion { .. }
+        | Action::HarnessReinstallVersion { .. }
+        | Action::HarnessCancelTask { .. }
+        | Action::HarnessTaskPoll { .. }
+        | Action::HarnessTaskLoaded { .. }
+        | Action::HarnessTaskFailed { .. }
+        | Action::HarnessMutationSucceeded { .. }
+        | Action::HarnessMutationFailed { .. }
+        | Action::HarnessCancelAcknowledged { .. }
+        | Action::HarnessCancelFailed { .. }
+        | Action::HarnessSetIsolatedSessionDb { .. }
+        | Action::HarnessIsolatedSaved { .. }
+        | Action::HarnessIsolatedFailed { .. } => harness::reduce(state, action),
         Action::BootstrapLoaded(..)
         | Action::BootstrapFailed(..)
         | Action::RetryBootstrap

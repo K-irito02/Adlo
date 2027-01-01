@@ -29,8 +29,10 @@ impl SystemMonitor {
         sys.refresh_cpu_usage();
         Self {
             sys,
-            disks: sysinfo::Disks::new_with_refreshed_list(),
-            networks: sysinfo::Networks::new_with_refreshed_list(),
+            // Disk and network enumeration is expensive on Windows (seconds);
+            // defer it to the first snapshot so server startup stays fast.
+            disks: sysinfo::Disks::new(),
+            networks: sysinfo::Networks::new(),
             last_net: HashMap::new(),
             last_ts_ms: 0,
         }

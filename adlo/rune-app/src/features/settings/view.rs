@@ -259,6 +259,17 @@ pub fn view(state: &AppState, tokens: AdloTokens) -> El {
             SettingsGroup::General => general(state, tokens),
             SettingsGroup::Environment => crate::features::environment::view::view(state, tokens),
             SettingsGroup::Terminal => crate::features::settings::wsl::view(state, tokens),
+            SettingsGroup::Network => crate::features::network::view::view(state, tokens),
+            SettingsGroup::Dsh => crate::features::harness::view::view(
+                state,
+                tokens,
+                crate::features::harness::HarnessKind::Dsh,
+            ),
+            SettingsGroup::Opencode => crate::features::harness::view::view(
+                state,
+                tokens,
+                crate::features::harness::HarnessKind::Opencode,
+            ),
             other => placeholder(state, tokens, other),
         }
     };

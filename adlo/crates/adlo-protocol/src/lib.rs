@@ -2197,9 +2197,374 @@ impl From<&HealthResponse> for ServerStatusPayload {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Download source / network DTOs (R6a)
+// ---------------------------------------------------------------------------
+
+/// Download source selection mode in the Network settings group.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DownloadSourceMode {
+    #[default]
+    Auto,
+    Manual,
+}
+
+/// Proxy mode shared by download-source probes and installs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProxyMode {
+    #[default]
+    Auto,
+    Manual,
+    None,
+}
+
+/// Harness version source preference (`auto` / `system` / `host`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HarnessSourceMode {
+    #[default]
+    Auto,
+    System,
+    Host,
+}
+
+impl HarnessSourceMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::System => "system",
+            Self::Host => "host",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "auto" => Some(Self::Auto),
+            "system" => Some(Self::System),
+            "host" => Some(Self::Host),
+            _ => None,
+        }
+    }
+}
+
+/// Effective source resolved from the preference and what is actually installed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HarnessEffectiveSource {
+    Running,
+    Host,
+    System,
+    #[default]
+    None,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProxyConfig {
+    pub mode: ProxyMode,
+    pub http_proxy: Option<String>,
+    pub https_proxy: Option<String>,
+    pub no_proxy: Option<String>,
+}
+
+impl Default for ProxyConfig {
+    fn default() -> Self {
+        Self {
+            mode: ProxyMode::Auto,
+            http_proxy: None,
+            https_proxy: None,
+            no_proxy: None,
+        }
+    }
+}
+
+fn default_npm_registry() -> String {
+    "https://registry.npmjs.org".to_string()
+}
+
+/// Download source configuration with proxy and harness source preferences.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DownloadSourceConfig {
+    pub version: u32,
+    pub npm_registry: String,
+    pub dsh_mirror: Option<String>,
+    pub proxy: ProxyConfig,
+    pub prefer_offline: bool,
+    pub source_mode: DownloadSourceMode,
+    pub version_source: HarnessSourceMode,
+    pub opencode_version_source: HarnessSourceMode,
+    pub opencode_isolated_session_db: bool,
+}
+
+impl Default for DownloadSourceConfig {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            npm_registry: default_npm_registry(),
+            dsh_mirror: None,
+            proxy: ProxyConfig::default(),
+            prefer_offline: true,
+            source_mode: DownloadSourceMode::Auto,
+            version_source: HarnessSourceMode::Auto,
+            opencode_version_source: HarnessSourceMode::Auto,
+            opencode_isolated_session_db: false,
+        }
+    }
+}
+
+/// Effective (redacted) proxy resolved by the server.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DownloadSourceProxyHealth {
+    pub endpoint: Option<String>,
+    pub auto_fallback: bool,
+}
+
+/// Response of `GET /api/v1/source/status`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DownloadSourceStatus {
+    pub config: DownloadSourceConfig,
+    pub proxy_effective: DownloadSourceProxyHealth,
+}
+
+/// Probe failure classification; UI maps this to localized copy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceProbeErrorKind {
+    ProxyUnreachable,
+    Network,
+    Http,
+    Unknown,
+}
+
+/// Result of `POST /api/v1/source/test`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SourceTestResult {
+    pub reachable: bool,
+    pub latency_ms: Option<u64>,
+    pub error: Option<String>,
+    pub error_kind: Option<SourceProbeErrorKind>,
+    pub proxy: Option<String>,
+    pub http_status: Option<u16>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceTestRequest {
+    pub url: String,
+}
+
+// ---------------------------------------------------------------------------
+// Harness version management DTOs (R6b)
+// ---------------------------------------------------------------------------
+
+/// Response of harness `version-status` routes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessVersionStatus {
+    pub current_selected: Option<String>,
+    pub installed: Vec<String>,
+    pub latest_available: Option<String>,
+    pub has_update: bool,
+    pub prerelease_available: Option<String>,
+    pub has_prerelease_update: bool,
+    pub prerelease_unknown: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessVersionInfo {
+    pub version: String,
+    pub published_at: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessVersionCatalog {
+    pub stable: Vec<HarnessVersionInfo>,
+    pub prerelease: Vec<HarnessVersionInfo>,
+    pub latest_stable: Option<String>,
+    pub latest_prerelease: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HarnessTaskPhase {
+    #[default]
+    Preparing,
+    Installing,
+    Removing,
+    Finalizing,
+}
+
+/// Snapshot of the active harness version task.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessVersionTask {
+    pub kind: String,
+    pub version: String,
+    pub phase: HarnessTaskPhase,
+    pub percent: Option<u8>,
+    pub done: u64,
+    pub total: u64,
+    pub cancellable: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessVersionTaskResponse {
+    pub task: Option<HarnessVersionTask>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessSystemInfo {
+    pub path: String,
+    pub version: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessRunningInfo {
+    pub url: String,
+    pub port: u16,
+    pub managed: bool,
+    pub version: Option<String>,
+    pub source: String,
+}
+
+/// Resolution of each mode ignoring runtime state.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessResolvedSources {
+    pub auto: HarnessEffectiveSource,
+    pub system: HarnessEffectiveSource,
+    pub host: HarnessEffectiveSource,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessVersionSourceInfo {
+    pub mode: HarnessSourceMode,
+    pub effective: HarnessEffectiveSource,
+    pub resolved_by_mode: HarnessResolvedSources,
+    pub host_version: Option<String>,
+}
+
+/// Shared source status returned for both DSH and OpenCode.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessSourceStatus {
+    pub system: Option<HarnessSystemInfo>,
+    pub running: Option<HarnessRunningInfo>,
+    pub starting: bool,
+    pub version_source: HarnessVersionSourceInfo,
+    pub config: DownloadSourceConfig,
+    pub proxy_effective: Option<DownloadSourceProxyHealth>,
+    pub isolated_session_db: Option<bool>,
+}
+
+/// Atomic settings snapshot (`source-status` + `version-status` + catalog legs).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessSettingsSnapshot {
+    pub source_status: Option<HarnessSourceStatus>,
+    pub version_status: Option<HarnessVersionStatus>,
+    pub catalog: Option<HarnessVersionCatalog>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessInstallVersionRequest {
+    pub version: String,
+    pub select: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessVersionRequest {
+    pub version: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HarnessVersionSourceRequest {
+    pub mode: HarnessSourceMode,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OpencodeIsolatedSessionDbRequest {
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OpencodeIsolatedSessionDbState {
+    pub enabled: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn download_source_dtos_use_camel_case_and_defaults() {
+        let config = DownloadSourceConfig::default();
+        assert_eq!(config.npm_registry, "https://registry.npmjs.org");
+        assert_eq!(config.source_mode, DownloadSourceMode::Auto);
+        assert_eq!(config.version_source, HarnessSourceMode::Auto);
+        assert!(!config.opencode_isolated_session_db);
+        let value = serde_json::to_value(&config).unwrap();
+        assert_eq!(value["npmRegistry"], "https://registry.npmjs.org");
+        assert_eq!(value["sourceMode"], "auto");
+        assert_eq!(value["proxy"]["mode"], "auto");
+        assert_eq!(value["opencodeIsolatedSessionDb"], false);
+        let parsed: DownloadSourceConfig =
+            serde_json::from_value(serde_json::json!({"npmRegistry": "http://127.0.0.1:1"}))
+                .unwrap();
+        assert_eq!(parsed.npm_registry, "http://127.0.0.1:1");
+        assert_eq!(parsed.proxy.mode, ProxyMode::Auto);
+    }
+
+    #[test]
+    fn source_test_result_uses_camel_case_fields() {
+        let result = SourceTestResult {
+            reachable: false,
+            latency_ms: None,
+            error: Some("boom".into()),
+            error_kind: Some(SourceProbeErrorKind::ProxyUnreachable),
+            proxy: Some("http://127.0.0.1:1".into()),
+            http_status: Some(503),
+        };
+        let value = serde_json::to_value(&result).unwrap();
+        assert_eq!(value["errorKind"], "proxy_unreachable");
+        assert_eq!(value["httpStatus"], 503);
+        assert!(value.get("latencyMs").is_some());
+    }
+
+    #[test]
+    fn harness_dtos_roundtrip_with_defaults() {
+        let status: HarnessVersionStatus =
+            serde_json::from_value(serde_json::json!({"hasUpdate": true})).unwrap();
+        assert!(status.has_update);
+        assert!(status.installed.is_empty());
+        let task: HarnessVersionTask =
+            serde_json::from_value(serde_json::json!({"kind": "dsh-install"})).unwrap();
+        assert_eq!(task.phase, HarnessTaskPhase::Preparing);
+        let snapshot = HarnessSettingsSnapshot::default();
+        assert!(snapshot.source_status.is_none());
+        assert_eq!(
+            serde_json::to_value(HarnessSourceMode::Host).unwrap(),
+            "host"
+        );
+    }
 
     #[test]
     fn event_envelope_has_protocol_version_and_type_name() {

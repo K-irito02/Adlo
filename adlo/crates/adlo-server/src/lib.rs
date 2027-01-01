@@ -1,6 +1,8 @@
 //! Adlo thin server: configuration, wiring, routes, WebSocket and task effects.
 
+mod harness;
 mod plugins;
+mod source;
 
 use std::collections::HashMap;
 use std::fs;
@@ -169,6 +171,11 @@ pub struct ServerState {
     pub events: broadcast::Sender<EventEnvelope>,
     pub log: Arc<LogSink>,
     pub task_seq: Arc<AtomicU64>,
+    pub source_lock: Arc<tokio::sync::Mutex<()>>,
+    pub dsh_op_lock: Arc<tokio::sync::Mutex<()>>,
+    pub opencode_op_lock: Arc<tokio::sync::Mutex<()>>,
+    pub dsh_task: Arc<harness::HarnessTaskSlot>,
+    pub opencode_task: Arc<harness::HarnessTaskSlot>,
 }
 
 impl ServerState {
@@ -2261,6 +2268,89 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/api/v1/env/cancel", post(cancel))
         .route("/api/v1/env/wizard", get(get_wizard))
         .route("/api/v1/env/wizard-done", post(wizard_done))
+        .route(
+            "/api/v1/source/config",
+            get(source::get_config).post(source::save_config),
+        )
+        .route("/api/v1/source/status", get(source::status))
+        .route("/api/v1/source/test", post(source::test_source))
+        .route(
+            "/api/v1/dsh/version-status",
+            get(harness::dsh_version_status),
+        )
+        .route(
+            "/api/v1/dsh/version-catalog",
+            get(harness::dsh_version_catalog),
+        )
+        .route(
+            "/api/v1/dsh/install-version",
+            post(harness::dsh_install_version),
+        )
+        .route("/api/v1/dsh/update", post(harness::dsh_update))
+        .route("/api/v1/dsh/revert", post(harness::dsh_revert))
+        .route("/api/v1/dsh/uninstall", post(harness::dsh_uninstall))
+        .route("/api/v1/dsh/reinstall", post(harness::dsh_reinstall))
+        .route("/api/v1/dsh/version-task", get(harness::dsh_version_task))
+        .route(
+            "/api/v1/dsh/cancel-version-task",
+            post(harness::dsh_cancel_version_task),
+        )
+        .route("/api/v1/dsh/source-status", get(harness::dsh_source_status))
+        .route(
+            "/api/v1/dsh/version-source",
+            post(harness::dsh_save_version_source),
+        )
+        .route(
+            "/api/v1/dsh/settings-snapshot",
+            get(harness::dsh_settings_snapshot),
+        )
+        .route(
+            "/api/v1/opencode/version-status",
+            get(harness::opencode_version_status),
+        )
+        .route(
+            "/api/v1/opencode/version-catalog",
+            get(harness::opencode_version_catalog),
+        )
+        .route(
+            "/api/v1/opencode/install-version",
+            post(harness::opencode_install_version),
+        )
+        .route("/api/v1/opencode/update", post(harness::opencode_update))
+        .route("/api/v1/opencode/revert", post(harness::opencode_revert))
+        .route(
+            "/api/v1/opencode/uninstall",
+            post(harness::opencode_uninstall),
+        )
+        .route(
+            "/api/v1/opencode/reinstall",
+            post(harness::opencode_reinstall),
+        )
+        .route(
+            "/api/v1/opencode/version-task",
+            get(harness::opencode_version_task),
+        )
+        .route(
+            "/api/v1/opencode/cancel-version-task",
+            post(harness::opencode_cancel_version_task),
+        )
+        .route(
+            "/api/v1/opencode/source-status",
+            get(harness::opencode_source_status),
+        )
+        .route(
+            "/api/v1/opencode/version-source",
+            post(harness::opencode_save_version_source),
+        )
+        .route(
+            "/api/v1/opencode/settings-snapshot",
+            get(harness::opencode_settings_snapshot),
+        )
+        .route(
+            "/api/v1/opencode/isolated-session-db",
+            get(harness::opencode_get_isolated_session_db)
+                .post(harness::opencode_set_isolated_session_db),
+        )
         .route("/api/v1/plugin/list", get(plugins::list))
         .route("/api/v1/plugin/import", post(plugins::import))
         .route("/api/v1/plugin/status", post(plugins::status))
@@ -2422,6 +2512,11 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
         events,
         log: Arc::clone(&log),
         task_seq: Arc::new(AtomicU64::new(0)),
+        source_lock: Arc::new(tokio::sync::Mutex::new(())),
+        dsh_op_lock: Arc::new(tokio::sync::Mutex::new(())),
+        opencode_op_lock: Arc::new(tokio::sync::Mutex::new(())),
+        dsh_task: Arc::new(harness::HarnessTaskSlot::new()),
+        opencode_task: Arc::new(harness::HarnessTaskSlot::new()),
     };
     sync_workspace_watcher(&state);
     let router = build_router(state.clone());

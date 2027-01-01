@@ -1,6 +1,12 @@
 //! Root action enum reduced by the update router.
 
 use super::shared::*;
+use crate::features::harness::{HarnessChannel, HarnessKind, HarnessMutationOutcome};
+use crate::features::network::{NetworkResetKind, NetworkSourceChoice};
+use adlo_protocol::{
+    DownloadSourceStatus, HarnessSettingsSnapshot, HarnessSourceMode, HarnessVersionTask,
+    ProxyMode, SourceTestResult,
+};
 
 /// Every user/system input is reduced through this enum.
 #[derive(Clone, Debug)]
@@ -813,4 +819,134 @@ pub enum Action {
     },
     ServerEvent(EventEnvelope),
     WsConnected(bool),
+    SettingsGroupEnsureLoaded,
+    NetworkEnsureLoaded,
+    NetworkRefresh,
+    NetworkSelectSource(NetworkSourceChoice),
+    NetworkSelectProxyMode(ProxyMode),
+    NetworkSave,
+    NetworkTestConnection,
+    NetworkReset(NetworkResetKind),
+    NetworkStatusLoaded {
+        status: DownloadSourceStatus,
+        generation: u64,
+    },
+    NetworkStatusFailed {
+        message: String,
+        generation: u64,
+    },
+    NetworkConfigSaved(DownloadSourceStatus),
+    NetworkSaveFailed(String),
+    NetworkTestLoaded(SourceTestResult),
+    NetworkTestFailed(String),
+    HarnessRefresh {
+        kind: HarnessKind,
+    },
+    HarnessSnapshotLoaded {
+        kind: HarnessKind,
+        generation: u64,
+        snapshot: HarnessSettingsSnapshot,
+    },
+    HarnessSnapshotFailed {
+        kind: HarnessKind,
+        generation: u64,
+        message: String,
+    },
+    HarnessToggleChannelMenu {
+        kind: HarnessKind,
+        channel: HarnessChannel,
+    },
+    HarnessSelectChannelVersion {
+        kind: HarnessKind,
+        channel: HarnessChannel,
+        version: String,
+    },
+    HarnessSourceModeRequested {
+        kind: HarnessKind,
+        mode: HarnessSourceMode,
+    },
+    HarnessSourceModeConfirm {
+        kind: HarnessKind,
+    },
+    HarnessSourceModeCancel {
+        kind: HarnessKind,
+    },
+    HarnessSourceModeSaved {
+        kind: HarnessKind,
+        mode: HarnessSourceMode,
+    },
+    HarnessSourceModeFailed {
+        kind: HarnessKind,
+        message: String,
+    },
+    HarnessGroupReset {
+        kind: HarnessKind,
+    },
+    HarnessGroupResetDone {
+        kind: HarnessKind,
+    },
+    HarnessGroupResetFailed {
+        kind: HarnessKind,
+        message: String,
+    },
+    HarnessInstallVersion {
+        kind: HarnessKind,
+        version: String,
+    },
+    HarnessUpdate {
+        kind: HarnessKind,
+    },
+    HarnessSwitchVersion {
+        kind: HarnessKind,
+        version: String,
+    },
+    HarnessUninstallVersion {
+        kind: HarnessKind,
+        version: String,
+    },
+    HarnessReinstallVersion {
+        kind: HarnessKind,
+        version: String,
+    },
+    HarnessCancelTask {
+        kind: HarnessKind,
+    },
+    HarnessTaskPoll {
+        kind: HarnessKind,
+    },
+    HarnessTaskLoaded {
+        kind: HarnessKind,
+        task: Option<HarnessVersionTask>,
+    },
+    HarnessTaskFailed {
+        kind: HarnessKind,
+        message: String,
+    },
+    HarnessMutationSucceeded {
+        kind: HarnessKind,
+        outcome: HarnessMutationOutcome,
+        version: Option<String>,
+    },
+    HarnessMutationFailed {
+        kind: HarnessKind,
+        outcome: HarnessMutationOutcome,
+        row: String,
+        message: String,
+    },
+    HarnessCancelAcknowledged {
+        kind: HarnessKind,
+    },
+    HarnessCancelFailed {
+        kind: HarnessKind,
+        message: String,
+    },
+    HarnessSetIsolatedSessionDb {
+        enabled: bool,
+    },
+    HarnessIsolatedSaved {
+        enabled: bool,
+    },
+    HarnessIsolatedFailed {
+        message: String,
+    },
 }

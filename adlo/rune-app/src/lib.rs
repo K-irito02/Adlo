@@ -203,6 +203,55 @@ pub fn poll_state(state: &mut AppState, _seconds: f64, tx: &mut rune::Tx) -> boo
             reschedule = true;
         }
     }
+    if state.screen != Screen::Gallery
+        && state.shell.active_tool == ToolId::Settings
+        && state.base_url.is_some()
+    {
+        let needs_load = match state.shell.settings_group {
+            crate::app::state::SettingsGroup::Network => {
+                !state.network.loaded && !state.network.loading
+            }
+            crate::app::state::SettingsGroup::Dsh => {
+                let page = &state.harness.dsh;
+                !page.version.loaded && !page.version.loading
+            }
+            crate::app::state::SettingsGroup::Opencode => {
+                let page = &state.harness.opencode;
+                !page.version.loaded && !page.version.loading
+            }
+            _ => false,
+        };
+        if needs_load {
+            dispatch(state, Action::SettingsGroupEnsureLoaded);
+            reschedule = true;
+        }
+    }
+    const HARNESS_WAKE: rune::WakeKey = rune::WakeKey::new(4);
+    let pending_kind = if state.harness.dsh.version.pending.is_some() {
+        Some(crate::features::harness::HarnessKind::Dsh)
+    } else if state.harness.opencode.version.pending.is_some() {
+        Some(crate::features::harness::HarnessKind::Opencode)
+    } else {
+        None
+    };
+    if state.screen != Screen::Gallery
+        && state.base_url.is_some()
+        && let Some(kind) = pending_kind
+    {
+        let clock = tx.clock();
+        let due = state.harness_task_next_poll.unwrap_or(clock);
+        if clock >= due {
+            state.harness_task_next_poll = Some(clock + 0.15);
+            tx.wake_at_key(HARNESS_WAKE, clock + 0.15);
+            dispatch(state, Action::HarnessTaskPoll { kind });
+            reschedule = true;
+        } else {
+            tx.wake_at_key(HARNESS_WAKE, due);
+        }
+    } else {
+        state.harness_task_next_poll = None;
+        tx.cancel_wake(HARNESS_WAKE);
+    }
     const GROUP_MENU_WAKE: rune::WakeKey = rune::WakeKey::new(3);
     let pending_hide = state
         .terminal

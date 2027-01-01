@@ -6,6 +6,8 @@ pub mod changes;
 pub mod clipboard;
 pub mod environment;
 pub mod files;
+pub mod harness;
+pub mod network;
 pub mod plugins;
 pub mod settings;
 pub mod sysmon;

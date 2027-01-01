@@ -161,6 +161,9 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                 state.ui_state_initialized = true;
             }
             effects.extend(super::plugins::fetch_if_needed(state));
+            if state.shell.active_tool == ToolId::Settings {
+                effects.extend(super::shell::ensure_settings_group_loaded(state));
+            }
             effects
         }
         Action::BootstrapFailed(message) => {
@@ -218,6 +221,9 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             if connected {
                 effects.extend(super::plugins::fetch_if_needed(state));
+                if state.shell.active_tool == ToolId::Settings {
+                    effects.extend(super::shell::ensure_settings_group_loaded(state));
+                }
             }
             effects
         }
