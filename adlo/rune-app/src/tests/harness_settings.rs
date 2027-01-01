@@ -411,9 +411,9 @@ fn dsh_page_renders_rows_menu_confirm_and_navigates_to_network() {
         "settings-dsh-stable-picker",
         "settings-dsh-prerelease-row",
         "settings-dsh-prerelease-picker",
-        "settings-dsh-runtime-card",
-        "settings-dsh-runtime-state",
-        "settings-dsh-restart",
+        "dsh-runtime-card",
+        "dsh-runtime-status",
+        "dsh-runtime-restart",
         "settings-dsh-source-summary-card",
         "settings-dsh-source-summary",
         "settings-dsh-source-summary-modify",
@@ -424,9 +424,13 @@ fn dsh_page_renders_rows_menu_confirm_and_navigates_to_network() {
     ] {
         assert!(rt.find(key).is_some(), "missing dsh key: {key}");
     }
-    // Restart is truthfully disabled while runtime control is not wired.
-    let tree = rt.accessibility_tree();
-    assert!(a11y_node(&tree, "settings-dsh-restart").is_disabled());
+    // Restart opens the shared confirmation dialog instead of restarting directly.
+    click(&mut rt, "dsh-runtime-restart");
+    assert!(rt.state.dsh.restart_confirm_open);
+    assert!(rt.find("dsh-restart-confirm-dialog").is_some());
+    click(&mut rt, "dsh-restart-cancel");
+    assert!(!rt.state.dsh.restart_confirm_open);
+    assert!(rt.find("dsh-restart-confirm-dialog").is_none());
     // Cancel pending source mode via the visible action.
     click(&mut rt, "settings-dsh-source-cancel");
     assert!(rt.state.harness.dsh.version.pending_source_mode.is_none());
@@ -1062,14 +1066,11 @@ fn harness_error_and_snapshot_unavailable_states_render_truthfully() {
     for key in [
         "settings-dsh-version-error",
         "settings-dsh-source-summary-unavailable",
-        "settings-dsh-runtime-unavailable",
     ] {
-        if key == "settings-dsh-runtime-unavailable" {
-            assert!(rt.find("settings-dsh-runtime-card").is_some());
-            continue;
-        }
         assert!(rt.find(key).is_some(), "missing unavailable key: {key}");
     }
+    assert!(rt.find("dsh-runtime-card").is_some());
+    assert!(rt.find("dsh-runtime-status").is_some());
     // Snapshot failure surfaces retry/error card.
     let mut state = AppState::new(Some("http://127.0.0.1:9".into()), None);
     state.shell.active_tool = ToolId::Settings;

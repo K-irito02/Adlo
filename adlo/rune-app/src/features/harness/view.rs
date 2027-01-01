@@ -782,32 +782,47 @@ fn channel_row(
     Some(block)
 }
 
-fn runtime_card(tokens: AdloTokens, language: Language) -> El {
+fn runtime_card(state: &AppState, tokens: AdloTokens, language: Language, page_busy: bool) -> El {
     let title = t(language, "harness.runtimeStatus");
-    card(tokens, "settings-dsh-runtime-card")
+    let active = state.dsh.starting || state.dsh.opening || state.dsh.restarting;
+    let running = state.dsh.running();
+    let (status_text, tone) = if active {
+        (t(language, "harness.runtimeStarting"), Tone::Warning)
+    } else if running {
+        (t(language, "harness.runtimeRunning"), Tone::Success)
+    } else {
+        (t(language, "harness.runtimeStopped"), Tone::Neutral)
+    };
+    let busy = page_busy || state.dsh.opening || state.dsh.restarting;
+    let mut block = card(tokens, "dsh-runtime-card")
         .child(section_title(tokens, title))
-        .child(
-            txt(
-                t(language, "harness.runtimeUnavailable"),
-                tokens.text_secondary,
-                12.0,
-                500.0,
-            )
-            .key("settings-dsh-runtime-state")
-            .wrap(),
+        .child(badge(tokens, "dsh-runtime-status", status_text, tone))
+        .child(hint(tokens, t(language, "harness.runtimeDesc")));
+    if let Some(error) = &state.dsh.error {
+        block = block.child(
+            txt(error.clone(), tokens.danger, 11.0, 400.0)
+                .key("dsh-runtime-error")
+                .wrap(),
+        );
+    }
+    block.child(
+        button_sm::<AppState>(
+            tokens,
+            "dsh-runtime-restart",
+            t(language, "dsh.restartButton"),
+            false,
+            !busy,
+            |s| {
+                dispatch(
+                    s,
+                    Action::DshRestartRequested {
+                        from_launcher: false,
+                    },
+                )
+            },
         )
-        .child(hint(tokens, t(language, "harness.runtimeUnavailableDesc")))
-        .child(
-            button_sm::<AppState>(
-                tokens,
-                "settings-dsh-restart",
-                t(language, "harness.restart"),
-                false,
-                false,
-                |_s| {},
-            )
-            .w_full(),
-        )
+        .w_full(),
+    )
 }
 
 fn source_summary_card(
@@ -1026,7 +1041,7 @@ pub fn view(state: &AppState, tokens: AdloTokens, kind: HarnessKind) -> El {
         );
     }
     if kind == HarnessKind::Dsh {
-        page_el = page_el.child(runtime_card(tokens, language));
+        page_el = page_el.child(runtime_card(state, tokens, language, busy));
     }
     page_el = page_el.child(source_summary_card(tokens, kind, page, language));
     page_el = page_el.child(official_links_card(tokens, kind, language));

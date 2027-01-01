@@ -57,7 +57,7 @@ fn apply_download_dir(state: &mut AppState) -> Vec<Effect> {
         }
     };
     state.browser_settings.download_dir_error = None;
-    optimistic_patch(
+    let mut effects = optimistic_patch(
         state,
         PreferencesPatch {
             download_default_dir: Some(dir.unwrap_or_default()),
@@ -65,7 +65,16 @@ fn apply_download_dir(state: &mut AppState) -> Vec<Effect> {
         },
         false,
         true,
-    )
+    );
+    if state.base_url.is_some()
+        && let Some(path) = state.preferences.download_default_dir.clone()
+    {
+        effects.extend(super::update(
+            state,
+            Action::BrowserDownloadSettingsDefaultDirPicked { path },
+        ));
+    }
+    effects
 }
 
 pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
@@ -322,15 +331,26 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                 true,
             )
         }
-        Action::BrowserSettingsDownloadMode(mode) => optimistic_patch(
-            state,
-            PreferencesPatch {
-                download_mode: Some(mode),
-                ..PreferencesPatch::default()
-            },
-            false,
-            true,
-        ),
+        Action::BrowserSettingsDownloadMode(mode) => {
+            let mut effects = optimistic_patch(
+                state,
+                PreferencesPatch {
+                    download_mode: Some(mode),
+                    ..PreferencesPatch::default()
+                },
+                false,
+                true,
+            );
+            // R5e owns the live download runtime settings; mirror the choice
+            // when the server is available. Offline keeps the local preference.
+            if state.base_url.is_some() {
+                effects.extend(super::update(
+                    state,
+                    Action::BrowserDownloadSettingsModeSelected(mode),
+                ));
+            }
+            effects
+        }
         Action::BrowserSettingsDownloadDirApply => apply_download_dir(state),
         Action::BrowserSettingsDownloadDirPicked(path) => {
             state.browser_settings.download_dir_draft = rune::TextEdit::new(path);
@@ -351,7 +371,7 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::BrowserSettingsMigrateToggle => {
             let next = !state.preferences.migrate_tracked_on_change;
-            optimistic_patch(
+            let mut effects = optimistic_patch(
                 state,
                 PreferencesPatch {
                     migrate_tracked_on_change: Some(next),
@@ -359,7 +379,14 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                 },
                 false,
                 true,
-            )
+            );
+            if state.base_url.is_some() {
+                effects.extend(super::update(
+                    state,
+                    Action::BrowserDownloadSettingsMigrateToggle,
+                ));
+            }
+            effects
         }
         _ => unreachable!("settings pages received an action outside their domain"),
     }

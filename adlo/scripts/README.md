@@ -10,6 +10,7 @@
 - `lib/process.mjs`：异步子进程封装与并发 promise 池（默认 4 路以内），供 golden/smoke 并行执行。
 - `lib/png.mjs`：零依赖的 8 位 PNG 编解码/像素差分，供视觉脚本与脚本测试共用。
 - `live.mjs` + `lib/evidence.mjs` + `live/*.json`：可复用真实服务 live 证据 runner（隔离 data/workspace、临时端口服务、真实 PowerShell/CEF 会话、截图/树/ui-state/sessions 归档、marks 与断言），支持旧 `r*-live-*.json` 脚本模式和声明式 spec；`--list`、`--spec NAME[,NAME]`、`--only`、`--jobs N`、`--out DIR`、`--keep`、`--timeout N`、`--no-build`。`live.test.mjs` 覆盖纯函数与 spec 校验。
+- `worktree-gc.mjs`：并行 worktree 磁盘回收。默认 dry-run 列出 `slot-1-*` 中分支已合并进 `slot-1` 且工作树干净的临时 worktree 及其 `adlo/target` 占用；`--apply` 删除 worktree（含 target）与已合并分支，`--keep=name1,name2` 保留，`--force` 丢弃未提交改动。策略：最多保留少量可复用 worker worktree（复用其 `adlo/target` 避免全量重编译），不再使用的切片 worktree 合并后立即清理。
 
 常用命令：
 

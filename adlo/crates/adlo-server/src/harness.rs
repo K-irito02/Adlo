@@ -9,12 +9,15 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use adlo_adapters::download_source::{self, VersionSourceMode};
+use adlo_adapters::dsh_runtime::{self as dsh, DshOpenOutcome, DshRunningInfo, DshRuntimeStatus};
 use adlo_adapters::harness_version::{
     self as hv, HarnessError, ProgressPhase, ProgressSnapshot, ProgressTask,
     VersionCatalog as HvVersionCatalog, VersionStatus as HvVersionStatus, spec, task_kind,
 };
 use adlo_protocol::{
-    ErrorCode, HarnessEffectiveSource, HarnessInstallVersionRequest, HarnessResolvedSources,
+    DshOpenRequest, DshOpenResponse, DshOpenStatus, DshPortOccupant, DshPortOccupiedInfo,
+    DshRestartRequest, DshRestartResponse, DshRunningResponse, ErrorCode, HarnessEffectiveSource,
+    HarnessInstallVersionRequest, HarnessResolvedSources, HarnessRunningInfo,
     HarnessSettingsSnapshot, HarnessSourceMode, HarnessSourceStatus, HarnessSystemInfo,
     HarnessTaskPhase, HarnessVersionCatalog, HarnessVersionInfo, HarnessVersionRequest,
     HarnessVersionSourceInfo, HarnessVersionSourceRequest, HarnessVersionStatus,
@@ -308,15 +311,29 @@ async fn source_status_for(
             (system, host, config.opencode_version_source)
         }
     };
+    let (running, starting) = match kind {
+        HarnessKind::Dsh => {
+            let status = state.dsh_runtime.status().await;
+            (status.running.map(dsh_running_to_dto), status.starting)
+        }
+        HarnessKind::Opencode => (None, false),
+    };
     let has_host = host_version.is_some();
     let has_system = system.is_some();
+    let running_effective = running.is_some();
     let resolve = |mode: VersionSourceMode| {
         effective_to_dto(hv::resolve_effective_source(
-            mode, false, has_host, has_system,
+            mode,
+            running_effective,
+            has_host,
+            has_system,
         ))
     };
     let effective = effective_to_dto(hv::resolve_effective_source(
-        mode, false, has_host, has_system,
+        mode,
+        running_effective,
+        has_host,
+        has_system,
     ));
     let resolved_by_mode = HarnessResolvedSources {
         auto: resolve(VersionSourceMode::Auto),
@@ -335,8 +352,8 @@ async fn source_status_for(
     };
     Ok(HarnessSourceStatus {
         system,
-        running: None,
-        starting: false,
+        running,
+        starting,
         version_source: HarnessVersionSourceInfo {
             mode: version_mode_to_dto(mode),
             effective,
@@ -489,6 +506,130 @@ async fn save_version_source_for(
     Ok(Json(true))
 }
 
+// --- DSH runtime handlers (R6c) ------------------------------------------
+
+fn dsh_running_to_dto(info: DshRunningInfo) -> HarnessRunningInfo {
+    HarnessRunningInfo {
+        url: info.url,
+        port: info.port,
+        managed: info.managed,
+        version: info.version,
+        source: info.source,
+    }
+}
+
+fn dsh_port_occupied_to_dto(info: dsh::PortOccupiedInfo) -> DshPortOccupiedInfo {
+    DshPortOccupiedInfo {
+        port: info.port,
+        processes: info
+            .processes
+            .into_iter()
+            .map(|process| DshPortOccupant {
+                pid: process.pid,
+                name: process.name,
+                cmdline: process.cmdline,
+                is_dsh: process.is_dsh,
+            })
+            .collect(),
+    }
+}
+
+fn parse_dsh_force(body: &[u8]) -> bool {
+    if body.is_empty() {
+        return false;
+    }
+    serde_json::from_slice::<DshOpenRequest>(body)
+        .map(|request| request.force)
+        .unwrap_or(false)
+}
+
+fn parse_dsh_restart_force(body: &[u8]) -> bool {
+    if body.is_empty() {
+        return false;
+    }
+    serde_json::from_slice::<DshRestartRequest>(body)
+        .map(|request| request.force)
+        .unwrap_or(false)
+}
+
+async fn open_dsh_runtime(
+    state: &ServerState,
+    force: bool,
+) -> Result<Json<DshOpenResponse>, ServerError> {
+    let outcome = state.dsh_runtime.open(force).await.map_err(harness_error)?;
+    Ok(Json(match outcome {
+        DshOpenOutcome::Opened { url } => DshOpenResponse {
+            status: DshOpenStatus::Opened,
+            url: Some(url),
+            occupant: None,
+        },
+        DshOpenOutcome::PortOccupied(info) => DshOpenResponse {
+            status: DshOpenStatus::PortOccupied,
+            url: None,
+            occupant: Some(dsh_port_occupied_to_dto(info)),
+        },
+    }))
+}
+
+/// `GET /api/v1/dsh/open?force=true|false`.
+pub(super) async fn dsh_open_get(
+    State(state): State<ServerState>,
+    Query(query): Query<ForceQuery>,
+) -> Result<Json<DshOpenResponse>, ServerError> {
+    open_dsh_runtime(&state, query.force).await
+}
+
+/// `POST /api/v1/dsh/open` with an optional `{ "force": bool }` body.
+pub(super) async fn dsh_open(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> Result<Json<DshOpenResponse>, ServerError> {
+    open_dsh_runtime(&state, parse_dsh_force(&body)).await
+}
+
+async fn restart_dsh_runtime(
+    state: &ServerState,
+    force: bool,
+) -> Result<Json<DshRestartResponse>, ServerError> {
+    let outcome = state
+        .dsh_runtime
+        .restart(force)
+        .await
+        .map_err(harness_error)?;
+    Ok(Json(DshRestartResponse {
+        restarted: outcome.restarted,
+        url: outcome.url,
+    }))
+}
+
+/// `GET /api/v1/dsh/restart?force=true|false`.
+pub(super) async fn dsh_restart_get(
+    State(state): State<ServerState>,
+    Query(query): Query<ForceQuery>,
+) -> Result<Json<DshRestartResponse>, ServerError> {
+    restart_dsh_runtime(&state, query.force).await
+}
+
+/// `POST /api/v1/dsh/restart` with an optional `{ "force": bool }` body.
+pub(super) async fn dsh_restart(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> Result<Json<DshRestartResponse>, ServerError> {
+    restart_dsh_runtime(&state, parse_dsh_restart_force(&body)).await
+}
+
+/// `GET /api/v1/dsh/running` — lightweight runtime snapshot.
+pub(super) async fn dsh_running(State(state): State<ServerState>) -> Json<DshRunningResponse> {
+    let status: DshRuntimeStatus = state.dsh_runtime.status().await;
+    let running = status.running.map(dsh_running_to_dto);
+    let url = running.as_ref().map(|info| info.url.clone());
+    Json(DshRunningResponse {
+        running,
+        starting: status.starting,
+        url,
+    })
+}
+
 // --- DSH handlers ---------------------------------------------------------
 
 /// `GET /api/v1/dsh/version-status`.
@@ -523,6 +664,7 @@ pub(super) async fn dsh_install_version(
     };
     let generation = HarnessKind::Dsh.slot(&state).begin(kind, &version)?;
     let _guard = HarnessKind::Dsh.op_lock(&state).lock().await;
+    state.dsh_runtime.stop().await;
     let slot = HarnessKind::Dsh.slot(&state);
     let result =
         hv::install_version_with_task(&root, &state.data_dir, &version, slot.progress(), select)
@@ -540,6 +682,7 @@ pub(super) async fn dsh_update(
         .slot(&state)
         .begin(task_kind::UPDATE, "latest")?;
     let _guard = HarnessKind::Dsh.op_lock(&state).lock().await;
+    state.dsh_runtime.stop().await;
     let slot = HarnessKind::Dsh.slot(&state);
     let result = hv::update_with_task(&root, &state.data_dir, slot.progress()).await;
     slot.finish(generation);
@@ -571,6 +714,7 @@ pub(super) async fn dsh_uninstall(
         .slot(&state)
         .begin(task_kind::UNINSTALL, &version)?;
     let _guard = HarnessKind::Dsh.op_lock(&state).lock().await;
+    state.dsh_runtime.stop().await;
     let slot = HarnessKind::Dsh.slot(&state);
     let result = hv::uninstall_with_task(&root, &version, slot.progress()).await;
     slot.finish(generation);
@@ -590,6 +734,7 @@ pub(super) async fn dsh_reinstall(
         .slot(&state)
         .begin(task_kind::REINSTALL, &selected)?;
     let _guard = HarnessKind::Dsh.op_lock(&state).lock().await;
+    state.dsh_runtime.stop().await;
     let slot = HarnessKind::Dsh.slot(&state);
     let result = hv::reinstall_with_task(&root, &state.data_dir, slot.progress()).await;
     slot.finish(generation);

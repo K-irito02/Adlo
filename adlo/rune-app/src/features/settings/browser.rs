@@ -5,7 +5,7 @@ use adlo_protocol::{
     DefaultBrowserStatus, Language, MAX_BROWSER_SUSPEND_MS, MIN_BROWSER_SUSPEND_MS, Preferences,
     normalize_origin,
 };
-use rune::{El, TextStyle, col, row, text_input};
+use rune::{El, FileDialogOptions, TextStyle, col, row, text_input};
 
 use crate::app::state::{AppState, SettingsGroup};
 use crate::app::update::{Action, dispatch};
@@ -831,15 +831,56 @@ fn browser_download_block(state: &AppState, tokens: AdloTokens, language: Langua
                     .grow(1.0),
                 )
                 .child(
-                    button_sm::<AppState>(
-                        tokens,
-                        "settings-browser-download-dir-pick",
-                        t(language, "browserDownloadPick"),
-                        false,
-                        false,
-                        |_| {},
-                    )
-                    .grow(1.0),
+                    row()
+                        .key("settings-browser-download-dir-pick")
+                        .role("button")
+                        .label(t(language, "browserDownloadPick").to_string())
+                        .focusable(true)
+                        .h(30.0)
+                        .min_h(30.0)
+                        .padding(8.0)
+                        .grow(1.0)
+                        .items_center()
+                        .justify_center()
+                        .radius(3.0)
+                        .fill(tokens.surface)
+                        .border(1.0, tokens.border)
+                        .hover_fill(tokens.hover)
+                        .press_fill(tokens.pressed)
+                        .child(
+                            txt(t(language, "browserDownloadPick"), tokens.text, 12.0, 500.0)
+                                .truncate(),
+                        )
+                        .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+                            let language = s.language;
+                            let title = t(language, "browserDownloadSettingsPath").to_string();
+                            tx.open_folder(
+                                FileDialogOptions {
+                                    title,
+                                    ..Default::default()
+                                },
+                                move |state: &mut AppState,
+                                      result: rune::FileDialogResult,
+                                      _tx: &mut rune::Tx| {
+                                    match result {
+                                        Ok(Some(path)) => dispatch(
+                                            state,
+                                            Action::BrowserSettingsDownloadDirPicked(
+                                                path.to_string_lossy().into_owned(),
+                                            ),
+                                        ),
+                                        Ok(None) => {}
+                                        Err(error) => {
+                                            state.browser_settings.download_dir_error =
+                                                Some(format!(
+                                                    "{}: {error}",
+                                                    t(language, "browserDownloadSettingsPath")
+                                                ));
+                                        }
+                                    }
+                                },
+                            );
+                        }),
                 )
                 .child(
                     button_sm::<AppState>(

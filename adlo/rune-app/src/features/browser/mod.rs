@@ -3,6 +3,8 @@
 //! explicit loading/unavailable states and viewport tracking. No page pixels or
 //! metadata are ever fabricated here.
 
+pub mod downloads;
+pub mod downloads_view;
 pub mod landing;
 pub mod landing_view;
 pub mod view;
@@ -10,9 +12,13 @@ pub mod view;
 use std::collections::BTreeMap;
 
 use adlo_protocol::{
-    BrowserBackgroundMode, BrowserFocusInput, BrowserImeInput, BrowserKeyInput,
-    BrowserLandingSettings, BrowserLocalPort, BrowserPointerInput, BrowserPortDetails,
-    BrowserPortScanResponse, BrowserShortcut, BrowserState, BrowserTab, BrowserWheelInput,
+    BROWSER_HISTORY_MAX_ENTRIES, BROWSER_HISTORY_RETENTION_DAYS, BrowserBackgroundMode,
+    BrowserBookmarkEntry, BrowserBookmarkFolder, BrowserBookmarkIndexEntry,
+    BrowserBookmarksSnapshot, BrowserFocusInput, BrowserHistoryEntry, BrowserHistoryResponse,
+    BrowserImeInput, BrowserKeyInput, BrowserLandingSettings, BrowserLocalPort,
+    BrowserPointerInput, BrowserPortDetails, BrowserPortScanResponse, BrowserSearchEngine,
+    BrowserSearchEnginesSnapshot, BrowserShortcut, BrowserState, BrowserTab, BrowserWheelInput,
+    bookmark_url_key, builtin_search_engines, default_search_engine,
 };
 use rune::TextEdit;
 
@@ -108,6 +114,151 @@ pub fn is_new_tab_url(url: &str) -> bool {
         || trimmed.eq_ignore_ascii_case("adlo://newtab")
 }
 
+/// Right-panel browser navigator modes (legacy tree/list collapsed into a
+/// folder tree, plus dedicated history and cross-source search modes).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BrowserNavMode {
+    #[default]
+    Tabs,
+    Bookmarks,
+    History,
+    Search,
+}
+
+impl BrowserNavMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Tabs => "tabs",
+            Self::Bookmarks => "bookmarks",
+            Self::History => "history",
+            Self::Search => "search",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "tabs" | "open" => Some(Self::Tabs),
+            "bookmarks" | "tree" | "list" => Some(Self::Bookmarks),
+            "history" => Some(Self::History),
+            "search" => Some(Self::Search),
+            _ => None,
+        }
+    }
+}
+
+/// Search mode source filter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BrowserSearchScope {
+    #[default]
+    All,
+    Bookmarks,
+    History,
+}
+
+impl BrowserSearchScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Bookmarks => "bookmarks",
+            Self::History => "history",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "all" => Some(Self::All),
+            "bookmarks" => Some(Self::Bookmarks),
+            "history" => Some(Self::History),
+            _ => None,
+        }
+    }
+}
+
+/// Where a navigator search result originated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrowserSearchSource {
+    OpenTab,
+    Bookmark,
+    History,
+}
+
+impl BrowserSearchSource {
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::OpenTab => "browser.source.open",
+            Self::Bookmark => "browser.source.bookmark",
+            Self::History => "browser.source.history",
+        }
+    }
+}
+
+/// One merged navigator search result row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrowserSearchResult {
+    pub title: String,
+    pub url: String,
+    pub source: BrowserSearchSource,
+    pub tab_id: Option<String>,
+    pub history_id: Option<String>,
+}
+
+/// Bookmark-to-folder dialog draft.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BrowserBookmarkDialogState {
+    pub url: String,
+    pub title: String,
+    pub title_input: TextEdit,
+    pub selected_folder_id: Option<String>,
+    pub creating_folder: bool,
+    pub new_folder_name: TextEdit,
+}
+
+/// Inline new-folder draft in the navigator.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BrowserFolderCreateState {
+    pub parent_id: Option<String>,
+    pub name: TextEdit,
+}
+
+/// Inline folder rename draft.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BrowserFolderRenameState {
+    pub id: String,
+    pub name: TextEdit,
+}
+
+/// Custom search engine add/edit form draft.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BrowserSearchEngineFormState {
+    pub editing_id: Option<String>,
+    pub name: TextEdit,
+    pub url_template: TextEdit,
+    pub error: Option<String>,
+}
+
+/// Where opening a URL from the navigator/dialog should navigate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BrowserOpenMode {
+    /// Focused tab (current center/panel tab) or create one when absent.
+    #[default]
+    Current,
+    /// Always create a fresh browser tab (panel unless a center tab owns it).
+    NewTab,
+    /// Ensure/use an active center browser tab.
+    Center,
+}
+
+/// A bookmarked URL identity check using strict bookmark URL equality.
+pub fn is_url_bookmarked(bookmarks: &[BrowserBookmarkIndexEntry], url: &str) -> bool {
+    if url.trim().is_empty() {
+        return false;
+    }
+    let key = bookmark_url_key(url);
+    bookmarks
+        .iter()
+        .any(|entry| !entry.url.is_empty() && bookmark_url_key(&entry.url) == key)
+}
+
 /// Test-observable copy of page input forwarded through the reducer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BrowserTestTrace {
@@ -144,6 +295,33 @@ pub struct BrowserUiState {
     /// Last resize target per tab; cleared when the matching tab metadata
     /// arrives or the request fails.
     pub resize_pending: BTreeMap<String, BrowserViewport>,
+
+    // R5d library state (bookmarks, history, search engines).
+    pub library_loaded: bool,
+    pub library_loading: bool,
+    pub library_error: Option<String>,
+    pub library_generation: u64,
+    pub bookmarks: Vec<BrowserBookmarkIndexEntry>,
+    pub folders: Vec<BrowserBookmarkFolder>,
+    pub workspace_bookmarks: BTreeMap<String, Vec<BrowserBookmarkEntry>>,
+    pub history: Vec<BrowserHistoryEntry>,
+    pub history_retention_days: i64,
+    pub history_max_entries: usize,
+    pub search_engines: Vec<BrowserSearchEngine>,
+    pub default_search_engine_id: String,
+    pub search_engine_menu_open: bool,
+    pub search_engine_form: Option<BrowserSearchEngineFormState>,
+    pub search_engine_error: Option<String>,
+
+    // Navigator interactive state.
+    pub nav_query: TextEdit,
+    pub nav_scope: BrowserSearchScope,
+    pub nav_expanded: BTreeMap<String, bool>,
+    pub folder_create: Option<BrowserFolderCreateState>,
+    pub folder_rename: Option<BrowserFolderRenameState>,
+    pub bookmark_dialog: Option<BrowserBookmarkDialogState>,
+    pub bookmark_open_after: Option<String>,
+    pub delete_all_confirm: bool,
     /// Tab whose page frame currently owns Rune keyboard/IME focus.
     pub page_focus_tab: Option<String>,
     /// Active IME preedit for the focused page frame (if composing).
@@ -177,6 +355,8 @@ pub struct BrowserUiState {
     pub background_generation: u64,
     pub background_dialog_open: bool,
     pub copy_notice: Option<String>,
+    /// R5e download ledger, settings, popover and progress samples.
+    pub downloads: downloads::BrowserDownloadsState,
 }
 
 impl Default for BrowserUiState {
@@ -199,6 +379,29 @@ impl Default for BrowserUiState {
             frame_error: None,
             layouts: BTreeMap::new(),
             resize_pending: BTreeMap::new(),
+            library_loaded: false,
+            library_loading: false,
+            library_error: None,
+            library_generation: 0,
+            bookmarks: Vec::new(),
+            folders: Vec::new(),
+            workspace_bookmarks: BTreeMap::new(),
+            history: Vec::new(),
+            history_retention_days: BROWSER_HISTORY_RETENTION_DAYS,
+            history_max_entries: BROWSER_HISTORY_MAX_ENTRIES,
+            search_engines: Vec::new(),
+            default_search_engine_id: String::new(),
+            search_engine_menu_open: false,
+            search_engine_form: None,
+            search_engine_error: None,
+            nav_query: TextEdit::new(""),
+            nav_scope: BrowserSearchScope::All,
+            nav_expanded: BTreeMap::new(),
+            folder_create: None,
+            folder_rename: None,
+            bookmark_dialog: None,
+            bookmark_open_after: None,
+            delete_all_confirm: false,
             page_focus_tab: None,
             ime_preedit: None,
             ime_tab_id: None,
@@ -226,6 +429,7 @@ impl Default for BrowserUiState {
             background_generation: 0,
             background_dialog_open: false,
             copy_notice: None,
+            downloads: downloads::BrowserDownloadsState::default(),
         }
     }
 }
@@ -432,6 +636,205 @@ impl BrowserUiState {
             .or_else(|| self.layouts.values().find_map(BrowserHostLayout::viewport))
     }
 
+    pub fn next_library_generation(&mut self) -> u64 {
+        self.library_generation = self.library_generation.wrapping_add(1).max(1);
+        self.library_generation
+    }
+
+    pub fn apply_bookmarks(&mut self, snapshot: BrowserBookmarksSnapshot) {
+        self.bookmarks = snapshot.bookmarks;
+        self.folders = snapshot.folders;
+        self.workspace_bookmarks = snapshot.workspace_bookmarks;
+        self.library_error = None;
+    }
+
+    pub fn apply_history(&mut self, response: BrowserHistoryResponse) {
+        self.history = response.entries;
+        self.history_retention_days = response.retention_days;
+        self.history_max_entries = response.max_entries;
+        self.library_error = None;
+    }
+
+    pub fn apply_search_engines(&mut self, snapshot: BrowserSearchEnginesSnapshot) {
+        if !snapshot.engines.is_empty() {
+            self.search_engines = snapshot.engines;
+        }
+        if !snapshot.default_engine_id.is_empty() {
+            self.default_search_engine_id = snapshot.default_engine_id;
+        }
+        self.library_error = None;
+    }
+
+    /// Selected engine, falling back to built-in Google before the first
+    /// library response arrives (offline/empty state never fakes a server
+    /// selection, but address resolution still needs a real engine).
+    pub fn current_engine(&self) -> BrowserSearchEngine {
+        if let Some(engine) = self
+            .search_engines
+            .iter()
+            .find(|engine| engine.id == self.default_search_engine_id)
+        {
+            return engine.clone();
+        }
+        if let Some(engine) = default_search_engine(&self.search_engines) {
+            return engine.clone();
+        }
+        builtin_search_engines()
+            .into_iter()
+            .next()
+            .unwrap_or(BrowserSearchEngine {
+                id: "google".into(),
+                name: "Google".into(),
+                url_template: "https://www.google.com/search?q=%s".into(),
+                is_built_in: true,
+                is_default: true,
+                favicon_url: None,
+            })
+    }
+
+    pub fn is_current_url_bookmarked(&self, url: &str) -> bool {
+        is_url_bookmarked(&self.bookmarks, url)
+    }
+
+    /// Merged navigator search results: open tabs > bookmarks > history,
+    /// deduplicated by strict bookmark URL identity; empty query returns none.
+    pub fn search_results(&self) -> Vec<BrowserSearchResult> {
+        let query = self.nav_query.text.trim().to_lowercase();
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let matches = |title: &str, url: &str| {
+            title.to_lowercase().contains(&query) || url.to_lowercase().contains(&query)
+        };
+        if self.nav_scope == BrowserSearchScope::Bookmarks {
+            return self
+                .bookmarks
+                .iter()
+                .filter(|entry| matches(&entry.title, &entry.url))
+                .map(|entry| BrowserSearchResult {
+                    title: if entry.title.trim().is_empty() {
+                        entry.url.clone()
+                    } else {
+                        entry.title.clone()
+                    },
+                    url: entry.url.clone(),
+                    source: BrowserSearchSource::Bookmark,
+                    tab_id: None,
+                    history_id: None,
+                })
+                .collect();
+        }
+        if self.nav_scope == BrowserSearchScope::History {
+            return self
+                .history
+                .iter()
+                .filter(|entry| matches(&entry.title, &entry.url))
+                .map(|entry| BrowserSearchResult {
+                    title: if entry.title.trim().is_empty() {
+                        entry.url.clone()
+                    } else {
+                        entry.title.clone()
+                    },
+                    url: entry.url.clone(),
+                    source: BrowserSearchSource::History,
+                    tab_id: None,
+                    history_id: Some(entry.id.clone()),
+                })
+                .collect();
+        }
+        let mut out = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for tab in &self.tabs {
+            if is_new_tab_url(&tab.url) || !matches(&tab.title, &tab.url) {
+                continue;
+            }
+            let key = bookmark_url_key(&tab.url);
+            if seen.insert(key) {
+                out.push(BrowserSearchResult {
+                    title: if tab.title.trim().is_empty() {
+                        tab.url.clone()
+                    } else {
+                        tab.title.clone()
+                    },
+                    url: tab.url.clone(),
+                    source: BrowserSearchSource::OpenTab,
+                    tab_id: Some(tab.id.clone()),
+                    history_id: None,
+                });
+            }
+        }
+        for entry in &self.bookmarks {
+            if !matches(&entry.title, &entry.url) {
+                continue;
+            }
+            let key = bookmark_url_key(&entry.url);
+            if seen.insert(key) {
+                out.push(BrowserSearchResult {
+                    title: if entry.title.trim().is_empty() {
+                        entry.url.clone()
+                    } else {
+                        entry.title.clone()
+                    },
+                    url: entry.url.clone(),
+                    source: BrowserSearchSource::Bookmark,
+                    tab_id: None,
+                    history_id: None,
+                });
+            }
+        }
+        for entry in &self.history {
+            if !matches(&entry.title, &entry.url) {
+                continue;
+            }
+            let key = bookmark_url_key(&entry.url);
+            if seen.insert(key) {
+                out.push(BrowserSearchResult {
+                    title: if entry.title.trim().is_empty() {
+                        entry.url.clone()
+                    } else {
+                        entry.title.clone()
+                    },
+                    url: entry.url.clone(),
+                    source: BrowserSearchSource::History,
+                    tab_id: None,
+                    history_id: Some(entry.id.clone()),
+                });
+            }
+        }
+        out
+    }
+
+    pub fn folder(&self, id: &str) -> Option<&BrowserBookmarkFolder> {
+        self.folders.iter().find(|folder| folder.id == id)
+    }
+
+    /// Descendant folder ids including `id` itself (used for expand-all and
+    /// cascade deletion previews).
+    pub fn folder_tree_ids(&self, id: &str) -> Vec<String> {
+        let mut ids = vec![id.to_string()];
+        let mut index = 0;
+        while index < ids.len() {
+            let parent = ids[index].clone();
+            for folder in &self.folders {
+                if folder.parent_id.as_deref() == Some(parent.as_str()) && !ids.contains(&folder.id)
+                {
+                    ids.push(folder.id.clone());
+                }
+            }
+            index += 1;
+        }
+        ids
+    }
+
+    /// Display title helper: real titles win, placeholders fall back to URL/host.
+    pub fn display_title(title: &str, url: &str) -> String {
+        if !title.trim().is_empty() {
+            title.trim().to_string()
+        } else {
+            let key = adlo_protocol::hostname_from_url(url);
+            if key.is_empty() { url.to_string() } else { key }
+        }
+    }
     /// Apply persisted/new-tab settings, filtering invalid entries.
     pub fn apply_landing_settings(&mut self, settings: BrowserLandingSettings) {
         let sanitized = settings.sanitized();
@@ -576,4 +979,9 @@ impl BrowserUiState {
                 .as_deref()
                 .is_some_and(|path| self.background_loaded_path.as_deref() != Some(path))
     }
+}
+
+/// Free helper used by the reducer and tests: display title for rows.
+pub fn display_title(title: &str, url: &str) -> String {
+    BrowserUiState::display_title(title, url)
 }

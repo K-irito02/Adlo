@@ -175,23 +175,57 @@ fn entry_button(
     button
 }
 
-fn entry_restart(tokens: AdloTokens, key: &str, label: &str) -> El {
-    row()
+fn entry_restart(
+    tokens: AdloTokens,
+    key: &str,
+    label: &str,
+    enabled: bool,
+    handler: impl Fn(&mut AppState) + 'static,
+) -> El {
+    let mut button = row()
         .key(key)
         .role("button")
         .label(label.to_string())
-        .disabled(true)
-        .focusable(false)
+        .disabled(!enabled)
+        .focusable(enabled)
         .size(32.0, 32.0)
         .items_center()
         .justify_center()
         .radius(2.0)
-        .layer_opacity(0.5)
-        .child(icon(&icons::POWER, 16.0).color(tokens.text_secondary))
+        .layer_opacity(if enabled { 1.0 } else { 0.5 })
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .child(icon(&icons::POWER, 16.0).color(tokens.text_secondary));
+    if enabled {
+        button = button.on_press(handler);
+    }
+    button
 }
 
 fn entry_page(state: &AppState, tokens: AdloTokens) -> El {
     let language = state.language;
+    let busy = state.harness.dsh.version.busy() || state.dsh.opening || state.dsh.restarting;
+    let offline = state.base_url.is_none();
+    let unavailable = state
+        .harness
+        .dsh
+        .source_status
+        .as_ref()
+        .is_some_and(|status| {
+            status.version_source.effective == adlo_protocol::HarnessEffectiveSource::None
+        });
+    let enabled = !busy && !offline;
+    let status_text = if state.dsh.opening || state.dsh.restarting || state.dsh.starting {
+        t(language, "harness.runtimeStarting").to_string()
+    } else if offline {
+        t(language, "harness.offline").to_string()
+    } else if unavailable {
+        t(language, "dsh.openNoVersion").to_string()
+    } else if state.dsh.running() {
+        t(language, "harness.runtimeRunning").to_string()
+    } else {
+        t(language, "harness.runtimeStopped").to_string()
+    };
     let entries = col()
         .key("launcher-entries")
         .w(244.0)
@@ -210,13 +244,22 @@ fn entry_page(state: &AppState, tokens: AdloTokens) -> El {
                     &icons::DEEPSEEK,
                     t(language, "center.openDsh"),
                     true,
-                    false,
-                    |_s: &mut AppState| {},
+                    enabled,
+                    |s: &mut AppState| dispatch(s, Action::DshOpenRequested),
                 ))
                 .child(entry_restart(
                     tokens,
-                    "entry-restart-dsh",
+                    "entry-dsh-restart",
                     t(language, "center.restartDsh"),
+                    enabled,
+                    |s: &mut AppState| {
+                        dispatch(
+                            s,
+                            Action::DshRestartRequested {
+                                from_launcher: true,
+                            },
+                        );
+                    },
                 )),
         )
         .child(entry_button(
@@ -238,17 +281,10 @@ fn entry_page(state: &AppState, tokens: AdloTokens) -> El {
             |s: &mut AppState| dispatch(s, Action::CenterOpenTerminal),
         ))
         .child(
-            row()
-                .key("center-entry-unavailable")
-                .absolute(0.0, 127.0)
-                .w(244.0)
-                .justify_center()
-                .child(txt(
-                    t(language, "center.partialUnavailable"),
-                    tokens.text_muted,
-                    11.0,
-                    400.0,
-                )),
+            txt(status_text, tokens.text_muted, 11.0, 400.0)
+                .key("center-entry-dsh-status")
+                .w_full()
+                .wrap(),
         );
     col()
         .key("center-entry-page")
