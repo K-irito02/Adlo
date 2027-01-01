@@ -3479,8 +3479,8 @@ const ENTRIES: &[(&str, &str, &str)] = &[
     ("environmentBlockRefresh", "重新检测此块", "Recheck block"),
     (
         "environmentBlockSystemCefNote",
-        "新架构使用 CEF（而非 WebView2）与本地 adlo-server，旧 WebView2/adlserver 行有意不显示。",
-        "The new architecture uses CEF (not WebView2) and a local adlo-server; legacy WebView2/adlserver rows are intentionally not shown.",
+        "新架构使用 CEF 与本地 adlo-server；旧版内嵌浏览器组件（已由 CEF 替代）不在本页显示。",
+        "The new architecture uses CEF and a local adlo-server; legacy embedded browser components (replaced by CEF) are intentionally not shown.",
     ),
     ("environmentCopyForAgent", "复制给智能体", "Copy for agent"),
     (
