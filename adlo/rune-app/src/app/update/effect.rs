@@ -29,6 +29,7 @@ pub enum Effect {
     FetchSysmon,
     FetchWorkspace,
     WorkspaceOpen(String),
+    WorkspaceAdd(String),
     WorkspaceRemove(String),
     WorkspaceTree {
         relative_path: Option<String>,
@@ -192,6 +193,11 @@ pub enum Effect {
     },
     BrowserDownloadClearHistory,
     BrowserDownloadOpenFolder,
+    BrowserPointerInput(BrowserPointerInput),
+    BrowserWheelInput(BrowserWheelInput),
+    BrowserKeyInput(BrowserKeyInput),
+    BrowserImeInput(BrowserImeInput),
+    BrowserFocusInput(BrowserFocusInput),
     WorkspaceSaveFile {
         relative_path: String,
         content: String,
@@ -286,4 +292,5 @@ pub enum Effect {
     SetHarnessIsolatedSessionDb {
         enabled: bool,
     },
+    FetchAppInfo,
 }

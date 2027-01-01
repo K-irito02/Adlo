@@ -118,7 +118,7 @@ pub fn ensure_dirs(data_dir: &Path, log_dir: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use adlo_protocol::{Language, SourceMode, ThemeMode};
+    use adlo_protocol::{LanguagePreference, SourceMode, ThemeMode};
 
     #[test]
     fn preferences_round_trip_inside_temp_data_root() {
@@ -129,7 +129,7 @@ mod tests {
         );
         let mut prefs = Preferences {
             theme_mode: ThemeMode::Dark,
-            language: Language::EnUs,
+            language: LanguagePreference::EnUs,
             ..Preferences::default()
         };
         prefs.env_sources.insert("cef".into(), SourceMode::System);
@@ -184,6 +184,10 @@ mod tests {
             shell: Some(serde_json::json!({
                 "leftCollapsed": true,
                 "centerTabs": [{"id": "center-1", "kind": "launcher"}]
+            })),
+            plugins: Some(serde_json::json!({
+                "navigatorMode": "list",
+                "categories": [{"id": "cat-1", "name": "Work", "parent": null}]
             })),
             ..UiState::default()
         };

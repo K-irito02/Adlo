@@ -89,6 +89,183 @@ impl Language {
     }
 }
 
+/// Preferred UI language with a system-following default.
+///
+/// The preference stores what the user picked; `resolve` turns `system` into
+/// the concrete UI language using the OS locale (zh* -> ZhCn, everything else
+/// -> EnUs, matching the legacy `resolveLanguage`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LanguagePreference {
+    #[default]
+    #[serde(rename = "system")]
+    System,
+    #[serde(rename = "zh-CN")]
+    ZhCn,
+    #[serde(rename = "en-US")]
+    EnUs,
+}
+
+impl LanguagePreference {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::ZhCn => "zh-CN",
+            Self::EnUs => "en-US",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "system" => Some(Self::System),
+            "zh-cn" | "zh_cn" | "zh" => Some(Self::ZhCn),
+            "en-us" | "en_us" | "en" => Some(Self::EnUs),
+            _ => None,
+        }
+    }
+
+    pub fn resolve(self, system: Language) -> Language {
+        match self {
+            Self::System => system,
+            Self::ZhCn => Language::ZhCn,
+            Self::EnUs => Language::EnUs,
+        }
+    }
+}
+
+impl From<Language> for LanguagePreference {
+    fn from(value: Language) -> Self {
+        match value {
+            Language::ZhCn => Self::ZhCn,
+            Language::EnUs => Self::EnUs,
+        }
+    }
+}
+
+/// Application log verbosity preference.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    Error,
+    Warn,
+    #[default]
+    Info,
+    Debug,
+    Trace,
+}
+
+impl LogLevel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warn => "warn",
+            Self::Info => "info",
+            Self::Debug => "debug",
+            Self::Trace => "trace",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "error" => Some(Self::Error),
+            "warn" | "warning" => Some(Self::Warn),
+            "info" => Some(Self::Info),
+            "debug" => Some(Self::Debug),
+            "trace" => Some(Self::Trace),
+            _ => None,
+        }
+    }
+}
+
+/// Log file write mode preference (persisted; unsupported runtime modes are
+/// recorded truthfully by the shell rather than faked).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogMode {
+    #[default]
+    Overwrite,
+    Append,
+    Multi,
+}
+
+impl LogMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Overwrite => "overwrite",
+            Self::Append => "append",
+            Self::Multi => "multi",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "overwrite" => Some(Self::Overwrite),
+            "append" => Some(Self::Append),
+            "multi" => Some(Self::Multi),
+            _ => None,
+        }
+    }
+}
+
+/// How internal links open when followed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkOpenMethod {
+    #[default]
+    Middle,
+    Panel,
+}
+
+impl LinkOpenMethod {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Middle => "middle",
+            Self::Panel => "panel",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "middle" => Some(Self::Middle),
+            "panel" => Some(Self::Panel),
+            _ => None,
+        }
+    }
+}
+
+/// Persisted font family placeholders. Empty means "use the built-in default".
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FontPreferences {
+    #[serde(default)]
+    pub ui_font: String,
+    #[serde(default)]
+    pub code_font: String,
+    #[serde(default)]
+    pub terminal_font: String,
+}
+
+pub const DEFAULT_MAX_CONCURRENT_WORKSPACES: u32 = 6;
+pub const MIN_CONCURRENT_WORKSPACES: u32 = 1;
+pub const MAX_CONCURRENT_WORKSPACES: u32 = 20;
+pub const DEFAULT_BROWSER_INACTIVE_TAB_SUSPEND_MS: u64 = 900_000;
+
+fn default_env_sources() -> BTreeMap<String, SourceMode> {
+    ENV_DEP_KEYS
+        .iter()
+        .map(|key| ((*key).to_string(), SourceMode::Auto))
+        .collect()
+}
+
+fn default_max_concurrent_workspaces() -> u32 {
+    DEFAULT_MAX_CONCURRENT_WORKSPACES
+}
+
+fn default_browser_inactive_tab_suspend_ms() -> u64 {
+    DEFAULT_BROWSER_INACTIVE_TAB_SUSPEND_MS
+}
+
 /// Environment source selection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -129,39 +306,129 @@ impl SourceMode {
 }
 
 /// Persisted user preferences returned by `/api/v1/preferences`.
+///
+/// Every field carries a serde default so preference files written by older
+/// builds load without migration. New settings fields follow the legacy
+/// camelCase wire names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preferences {
+    #[serde(default)]
     pub theme_mode: ThemeMode,
-    pub language: Language,
+    #[serde(default)]
+    pub language: LanguagePreference,
     /// One selection per environment dependency; defaults to `auto` for all six.
+    #[serde(default = "default_env_sources")]
     pub env_sources: BTreeMap<String, SourceMode>,
+    #[serde(default)]
+    pub log_level: LogLevel,
+    #[serde(default)]
+    pub terminal_log_mode: LogMode,
+    #[serde(default)]
+    pub debug_log_mode: LogMode,
+    /// User keybind overrides keyed by command id; missing commands use their
+    /// catalog default.
+    #[serde(default)]
+    pub keybinds: BTreeMap<String, String>,
+    #[serde(default)]
+    pub fonts: FontPreferences,
+    #[serde(default = "default_max_concurrent_workspaces")]
+    pub max_concurrent_workspaces: u32,
+    #[serde(default)]
+    pub workspace_priority_ids: Vec<String>,
+    #[serde(default)]
+    pub workspace_deferred_ids: Vec<String>,
+    #[serde(default)]
+    pub workspace_natural_order: Vec<String>,
+    #[serde(default)]
+    pub link_open_method: LinkOpenMethod,
+    #[serde(default)]
+    pub agent_link_intercept: bool,
+    #[serde(default = "default_browser_inactive_tab_suspend_ms")]
+    pub browser_inactive_tab_suspend_ms: u64,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
         Self {
             theme_mode: ThemeMode::System,
-            language: Language::ZhCn,
-            env_sources: ENV_DEP_KEYS
-                .iter()
-                .map(|key| ((*key).to_string(), SourceMode::Auto))
-                .collect(),
+            language: LanguagePreference::System,
+            env_sources: default_env_sources(),
+            log_level: LogLevel::Info,
+            terminal_log_mode: LogMode::Overwrite,
+            debug_log_mode: LogMode::Overwrite,
+            keybinds: BTreeMap::new(),
+            fonts: FontPreferences::default(),
+            max_concurrent_workspaces: DEFAULT_MAX_CONCURRENT_WORKSPACES,
+            workspace_priority_ids: Vec::new(),
+            workspace_deferred_ids: Vec::new(),
+            workspace_natural_order: Vec::new(),
+            link_open_method: LinkOpenMethod::Middle,
+            agent_link_intercept: false,
+            browser_inactive_tab_suspend_ms: DEFAULT_BROWSER_INACTIVE_TAB_SUSPEND_MS,
         }
     }
 }
 
-/// Partial preference update. `reset = true` restores all defaults and ignores
-/// the other fields; an empty body is an invalid request at the route.
+/// Partial preference update. `reset = true` restores all factory defaults and
+/// ignores the other fields; an empty body is an invalid request at the route.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreferencesPatch {
     #[serde(default)]
     pub theme_mode: Option<ThemeMode>,
     #[serde(default)]
-    pub language: Option<Language>,
+    pub language: Option<LanguagePreference>,
+    #[serde(default)]
+    pub env_sources: Option<BTreeMap<String, SourceMode>>,
+    #[serde(default)]
+    pub log_level: Option<LogLevel>,
+    #[serde(default)]
+    pub terminal_log_mode: Option<LogMode>,
+    #[serde(default)]
+    pub debug_log_mode: Option<LogMode>,
+    #[serde(default)]
+    pub keybinds: Option<BTreeMap<String, String>>,
+    #[serde(default)]
+    pub fonts: Option<FontPreferences>,
+    #[serde(default)]
+    pub max_concurrent_workspaces: Option<u32>,
+    #[serde(default)]
+    pub workspace_priority_ids: Option<Vec<String>>,
+    #[serde(default)]
+    pub workspace_deferred_ids: Option<Vec<String>>,
+    #[serde(default)]
+    pub workspace_natural_order: Option<Vec<String>>,
+    #[serde(default)]
+    pub link_open_method: Option<LinkOpenMethod>,
+    #[serde(default)]
+    pub agent_link_intercept: Option<bool>,
+    #[serde(default)]
+    pub browser_inactive_tab_suspend_ms: Option<u64>,
     #[serde(default)]
     pub reset: Option<bool>,
+}
+
+impl PreferencesPatch {
+    /// True when the patch carries no update field and is not a reset.
+    pub fn is_empty(&self) -> bool {
+        self.reset != Some(true)
+            && self.theme_mode.is_none()
+            && self.language.is_none()
+            && self.env_sources.is_none()
+            && self.log_level.is_none()
+            && self.terminal_log_mode.is_none()
+            && self.debug_log_mode.is_none()
+            && self.keybinds.is_none()
+            && self.fonts.is_none()
+            && self.max_concurrent_workspaces.is_none()
+            && self.workspace_priority_ids.is_none()
+            && self.workspace_deferred_ids.is_none()
+            && self.workspace_natural_order.is_none()
+            && self.link_open_method.is_none()
+            && self.agent_link_intercept.is_none()
+            && self.browser_inactive_tab_suspend_ms.is_none()
+    }
 }
 
 /// Server-owned shell UI state. `shell` is an opaque JSON snapshot produced by
@@ -178,6 +445,9 @@ pub struct UiState {
     /// ports, background and scan candidate ports).
     #[serde(default)]
     pub browser: BrowserLandingSettings,
+    /// R7b plugin navigator preferences (opaque JSON snapshot `PluginUiPreferences`).
+    #[serde(default)]
+    pub plugins: Option<serde_json::Value>,
 }
 
 /// Clipboard payload type. The wire values match the legacy history schema.
@@ -348,6 +618,31 @@ pub struct WorkspaceMeta {
     pub created_at: i64,
     pub updated_at: i64,
     pub last_opened_at: i64,
+}
+
+/// Runtime facts reported by `GET /api/v1/app/info`. Only fields this
+/// native-wasm build can answer truthfully are present; there are no Tauri or
+/// WebView version placeholders.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppRuntimeInfo {
+    pub shell: String,
+    pub os: String,
+    pub arch: String,
+    pub log_dir: String,
+}
+
+/// Application identity and runtime paths returned by `GET /api/v1/app/info`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub app_name: String,
+    pub version: String,
+    pub runtime: AppRuntimeInfo,
+    pub data_dir: String,
+    pub current_workspace: Option<WorkspaceMeta>,
+    #[serde(default)]
+    pub preferences: Preferences,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1362,6 +1657,176 @@ pub struct BrowserFrameMeta {
     pub frame_id: u64,
     pub width: u32,
     pub height: u32,
+}
+
+fn default_browser_click_count() -> u32 {
+    1
+}
+
+fn default_browser_focus_true() -> bool {
+    true
+}
+
+/// Keyboard modifiers forwarded to a browser page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserModifiers {
+    #[serde(default)]
+    pub ctrl: bool,
+    #[serde(default)]
+    pub shift: bool,
+    #[serde(default)]
+    pub alt: bool,
+    #[serde(default, rename = "super")]
+    pub super_key: bool,
+}
+
+impl BrowserModifiers {
+    pub fn is_empty(&self) -> bool {
+        !(self.ctrl || self.shift || self.alt || self.super_key)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserPointerAction {
+    #[default]
+    Move,
+    Down,
+    Up,
+    Leave,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserPointerButton {
+    #[default]
+    Left,
+    Middle,
+    Right,
+}
+
+/// `POST /api/v1/browser/pointer`. Coordinates are relative to the page
+/// viewport in CSS points; `clickCount` is the 1-based multi-click run count.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserPointerInput {
+    pub tab_id: String,
+    #[serde(default)]
+    pub action: BrowserPointerAction,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default)]
+    pub button: BrowserPointerButton,
+    #[serde(default)]
+    pub modifiers: BrowserModifiers,
+    #[serde(default = "default_browser_click_count")]
+    pub click_count: u32,
+}
+
+impl Default for BrowserPointerInput {
+    fn default() -> Self {
+        Self {
+            tab_id: String::new(),
+            action: BrowserPointerAction::Move,
+            x: 0.0,
+            y: 0.0,
+            button: BrowserPointerButton::Left,
+            modifiers: BrowserModifiers::default(),
+            click_count: default_browser_click_count(),
+        }
+    }
+}
+
+/// `POST /api/v1/browser/wheel`. Deltas are in points, positive moving the
+/// page content right and down (the same convention as Rune's wheel event).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserWheelInput {
+    pub tab_id: String,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default)]
+    pub delta_x: f32,
+    #[serde(default)]
+    pub delta_y: f32,
+    #[serde(default)]
+    pub modifiers: BrowserModifiers,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserKeyAction {
+    #[default]
+    Press,
+    Release,
+    /// Text-only insertion (no named key code); `char` is accepted as an alias.
+    #[serde(alias = "char")]
+    Text,
+}
+
+/// `POST /api/v1/browser/key`. `key` is either a named engine key
+/// (`enter`, `tab`, `space`, `escape`, `arrowleft`, ...) or a printable
+/// character; `text` carries printable text when different from `key`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserKeyInput {
+    pub tab_id: String,
+    #[serde(default)]
+    pub action: BrowserKeyAction,
+    #[serde(default)]
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub modifiers: BrowserModifiers,
+    #[serde(default)]
+    pub repeat: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserImeAction {
+    #[default]
+    Start,
+    Update,
+    Commit,
+    Cancel,
+}
+
+/// `POST /api/v1/browser/ime`. `start`/`update` send marked preedit text,
+/// `commit` commits composed text, and `cancel` ends the composition.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserImeInput {
+    pub tab_id: String,
+    #[serde(default)]
+    pub action: BrowserImeAction,
+    #[serde(default)]
+    pub text: String,
+}
+
+/// `POST /api/v1/browser/focus`. `focused` defaults to `true` so older
+/// tab-activation requests keep focusing the page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserFocusInput {
+    pub tab_id: String,
+    #[serde(default = "default_browser_focus_true")]
+    pub focused: bool,
+}
+
+impl Default for BrowserFocusInput {
+    fn default() -> Self {
+        Self {
+            tab_id: String::new(),
+            focused: true,
+        }
+    }
 }
 
 /// Payload of `browser.state.changed`.
@@ -2774,33 +3239,138 @@ mod tests {
     }
 
     #[test]
+    fn ui_state_plugins_section_is_defaults_compatible_and_round_trips() {
+        let legacy: UiState = serde_json::from_value(serde_json::json!({
+            "revision": 3,
+            "shell": {"leftCollapsed": true}
+        }))
+        .unwrap();
+        assert_eq!(legacy.revision, 3);
+        assert!(legacy.plugins.is_none());
+        assert_eq!(UiState::default(), UiState::default());
+
+        let state = UiState {
+            revision: 4,
+            shell: None,
+            plugins: Some(serde_json::json!({
+                "navigatorMode": "search",
+                "categories": [{"id": "cat-1", "name": "Work", "parent": null}]
+            })),
+            browser: Default::default(),
+        };
+        let value = serde_json::to_value(&state).unwrap();
+        assert_eq!(value["plugins"]["navigatorMode"], "search");
+        let back: UiState = serde_json::from_value(value).unwrap();
+        assert_eq!(back, state);
+    }
+
+    #[test]
     fn preferences_defaults_cover_exactly_the_six_dependencies() {
         let prefs = Preferences::default();
         assert_eq!(prefs.theme_mode, ThemeMode::System);
-        assert_eq!(prefs.language, Language::ZhCn);
+        assert_eq!(prefs.language, LanguagePreference::System);
         assert_eq!(prefs.env_sources.len(), 6);
         for key in ENV_DEP_KEYS {
             assert_eq!(prefs.env_sources[key], SourceMode::Auto);
         }
         let removed = ["web", "view2"].concat();
         assert!(!prefs.env_sources.contains_key(&removed));
+        assert_eq!(prefs.log_level, LogLevel::Info);
+        assert_eq!(prefs.terminal_log_mode, LogMode::Overwrite);
+        assert_eq!(prefs.debug_log_mode, LogMode::Overwrite);
+        assert_eq!(prefs.max_concurrent_workspaces, 6);
+        assert_eq!(prefs.link_open_method, LinkOpenMethod::Middle);
+        assert!(!prefs.agent_link_intercept);
+        assert_eq!(prefs.browser_inactive_tab_suspend_ms, 900_000);
+        assert!(prefs.keybinds.is_empty());
+        assert_eq!(prefs.fonts, FontPreferences::default());
+        assert_eq!(
+            LanguagePreference::System.resolve(Language::EnUs),
+            Language::EnUs
+        );
+        assert_eq!(
+            LanguagePreference::ZhCn.resolve(Language::EnUs),
+            Language::ZhCn
+        );
     }
 
     #[test]
     fn language_and_source_mode_round_trip_on_the_wire() {
         let prefs = Preferences {
             theme_mode: ThemeMode::Dark,
-            language: Language::EnUs,
+            language: LanguagePreference::EnUs,
             ..Preferences::default()
         };
         let value = serde_json::to_value(&prefs).unwrap();
         assert_eq!(value["language"], "en-US");
         assert_eq!(value["themeMode"], "dark");
         assert_eq!(value["envSources"]["cef"], "auto");
+        assert_eq!(value["logLevel"], "info");
+        assert_eq!(value["terminalLogMode"], "overwrite");
+        assert_eq!(value["maxConcurrentWorkspaces"], 6);
+        assert_eq!(value["linkOpenMethod"], "middle");
+        assert_eq!(value["fonts"]["uiFont"], "");
         assert_eq!(SourceMode::parse("custom"), Some(SourceMode::Custom));
         assert_eq!(SourceMode::parse("chocolate"), None);
         assert_eq!(Language::parse("en-US"), Some(Language::EnUs));
         assert_eq!(Language::parse("fr-FR"), None);
+        assert_eq!(
+            LanguagePreference::parse("system"),
+            Some(LanguagePreference::System)
+        );
+        assert_eq!(
+            LanguagePreference::parse("zh-CN"),
+            Some(LanguagePreference::ZhCn)
+        );
+    }
+
+    #[test]
+    fn legacy_preferences_without_new_fields_load_with_defaults() {
+        let legacy = serde_json::json!({
+            "themeMode": "light",
+            "language": "zh-CN",
+            "envSources": {"node": "system"}
+        });
+        let prefs: Preferences = serde_json::from_value(legacy).unwrap();
+        assert_eq!(prefs.theme_mode, ThemeMode::Light);
+        assert_eq!(prefs.language, LanguagePreference::ZhCn);
+        assert_eq!(prefs.env_sources["node"], SourceMode::System);
+        assert_eq!(prefs.log_level, LogLevel::Info);
+        assert_eq!(prefs.keybinds.len(), 0);
+        assert_eq!(prefs.max_concurrent_workspaces, 6);
+        assert_eq!(prefs.workspace_priority_ids.len(), 0);
+        assert!(PreferencesPatch::default().is_empty());
+        assert!(
+            !PreferencesPatch {
+                max_concurrent_workspaces: Some(8),
+                ..PreferencesPatch::default()
+            }
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn app_info_wire_shape_has_no_fake_shell_fields() {
+        let info = AppInfo {
+            app_name: "Adlo".into(),
+            version: "0.1.0".into(),
+            runtime: AppRuntimeInfo {
+                shell: "native-wasm".into(),
+                os: "windows".into(),
+                arch: "x86_64".into(),
+                log_dir: "logs".into(),
+            },
+            data_dir: "data".into(),
+            current_workspace: None,
+            preferences: Preferences::default(),
+        };
+        let value = serde_json::to_value(&info).unwrap();
+        assert_eq!(value["appName"], "Adlo");
+        assert_eq!(value["runtime"]["shell"], "native-wasm");
+        assert!(value["runtime"].get("tauriVersion").is_none());
+        assert!(value["runtime"].get("webviewVersion").is_none());
+        assert_eq!(value["dataDir"], "data");
+        assert!(value["preferences"]["logLevel"].is_string());
     }
 
     #[test]
@@ -2984,6 +3554,125 @@ mod tests {
         })
         .unwrap();
         assert_eq!(closed["tabId"], "browser-1");
+
+        let pointer: BrowserPointerInput = serde_json::from_value(serde_json::json!({
+            "tabId": "browser-1",
+            "action": "down",
+            "x": 12.5,
+            "y": 20.0,
+            "button": "right",
+            "modifiers": { "ctrl": true, "shift": false, "alt": true, "super": true },
+            "clickCount": 2
+        }))
+        .unwrap();
+        assert_eq!(pointer.action, BrowserPointerAction::Down);
+        assert_eq!(pointer.button, BrowserPointerButton::Right);
+        assert_eq!(pointer.click_count, 2);
+        assert!(pointer.modifiers.ctrl && pointer.modifiers.alt && pointer.modifiers.super_key);
+        assert!(!pointer.modifiers.shift);
+        let pointer_default: BrowserPointerInput =
+            serde_json::from_value(serde_json::json!({ "tabId": "browser-1" })).unwrap();
+        assert_eq!(pointer_default.action, BrowserPointerAction::Move);
+        assert_eq!(pointer_default.button, BrowserPointerButton::Left);
+        assert_eq!(pointer_default.click_count, 1);
+        let pointer_value = serde_json::to_value(BrowserPointerInput {
+            tab_id: "browser-1".into(),
+            action: BrowserPointerAction::Up,
+            x: 1.0,
+            y: 2.0,
+            button: BrowserPointerButton::Middle,
+            modifiers: BrowserModifiers {
+                super_key: true,
+                ..BrowserModifiers::default()
+            },
+            click_count: 3,
+        })
+        .unwrap();
+        assert_eq!(pointer_value["tabId"], "browser-1");
+        assert_eq!(pointer_value["action"], "up");
+        assert_eq!(pointer_value["button"], "middle");
+        assert_eq!(pointer_value["modifiers"]["super"], true);
+        assert_eq!(pointer_value["clickCount"], 3);
+
+        let wheel: BrowserWheelInput = serde_json::from_value(serde_json::json!({
+            "tabId": "browser-1",
+            "x": 10.0,
+            "y": 12.0,
+            "deltaX": -4.0,
+            "deltaY": 24.0,
+            "modifiers": { "alt": true }
+        }))
+        .unwrap();
+        assert_eq!(wheel.delta_x, -4.0);
+        assert_eq!(wheel.delta_y, 24.0);
+        assert!(wheel.modifiers.alt);
+
+        let key: BrowserKeyInput = serde_json::from_value(serde_json::json!({
+            "tabId": "browser-1",
+            "action": "press",
+            "key": "a",
+            "text": "A",
+            "modifiers": { "shift": true },
+            "repeat": true
+        }))
+        .unwrap();
+        assert_eq!(key.action, BrowserKeyAction::Press);
+        assert_eq!(key.text.as_deref(), Some("A"));
+        assert!(key.repeat);
+        let char_key: BrowserKeyInput = serde_json::from_value(serde_json::json!({
+            "tabId": "browser-1",
+            "action": "char",
+            "text": "x"
+        }))
+        .unwrap();
+        assert_eq!(char_key.action, BrowserKeyAction::Text);
+        let key_value = serde_json::to_value(BrowserKeyInput {
+            tab_id: "browser-1".into(),
+            action: BrowserKeyAction::Release,
+            key: "enter".into(),
+            text: None,
+            modifiers: BrowserModifiers::default(),
+            repeat: false,
+        })
+        .unwrap();
+        assert_eq!(key_value["action"], "release");
+        assert!(key_value.get("text").is_none());
+
+        let ime: BrowserImeInput = serde_json::from_value(serde_json::json!({
+            "tabId": "browser-1",
+            "action": "update",
+            "text": "ni"
+        }))
+        .unwrap();
+        assert_eq!(ime.action, BrowserImeAction::Update);
+        assert_eq!(ime.text, "ni");
+        assert_eq!(
+            serde_json::to_value(BrowserImeInput {
+                tab_id: "browser-1".into(),
+                action: BrowserImeAction::Cancel,
+                text: String::new(),
+            })
+            .unwrap()["action"],
+            "cancel"
+        );
+
+        let focus: BrowserFocusInput =
+            serde_json::from_value(serde_json::json!({ "tabId": "browser-1" })).unwrap();
+        assert!(focus.focused, "older focus requests default to focused");
+        let blur: BrowserFocusInput = serde_json::from_value(serde_json::json!({
+            "tabId": "browser-1",
+            "focused": false
+        }))
+        .unwrap();
+        assert!(!blur.focused);
+        assert_eq!(
+            serde_json::to_value(BrowserFocusInput {
+                tab_id: "browser-1".into(),
+                focused: false,
+            })
+            .unwrap()["focused"],
+            false
+        );
     }
 
     #[test]

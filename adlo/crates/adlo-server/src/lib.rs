@@ -51,16 +51,18 @@ use adlo_domain::environment::{DEPS, is_known_dep};
 use adlo_domain::settings::{apply_patch, default_preferences};
 use adlo_domain::task::{start_task, task_cancel, task_fail, task_progress, task_succeed};
 use adlo_protocol::{
-    APP_VERSION, ApiError, BrowserCreateTabRequest, BrowserDownloadRecord,
+    APP_VERSION, ApiError, AppInfo, AppRuntimeInfo, BrowserCreateTabRequest, BrowserDownloadRecord,
     BrowserDownloadRedownloadRequest, BrowserDownloadRequest, BrowserDownloadSettings,
-    BrowserDownloadSettingsRequest, BrowserFrameQuery, BrowserNavigateRequest, BrowserPortDetails,
+    BrowserDownloadSettingsRequest, BrowserFocusInput, BrowserFrameQuery, BrowserImeInput,
+    BrowserKeyInput, BrowserNavigateRequest, BrowserPointerInput, BrowserPortDetails,
     BrowserPortProcess, BrowserPortScanEntry, BrowserPortScanQuery, BrowserPortScanResponse,
     BrowserResizeRequest, BrowserState, BrowserTab, BrowserTabClosed, BrowserTabRequest,
-    ClipboardChangeOperation, ClipboardChanged, ClipboardIdRequest, ClipboardListQuery,
-    ClipboardListResponse, ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS, EnvStatusChanged,
-    EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot, HealthResponse,
-    PROTOCOL_VERSION, Preferences, PreferencesPatch, RecheckRequest, SelectSourceRequest,
-    ServerStatusPayload, SetCustomPathRequest, SourceMode, SystemSnapshot, TaskAction, TaskStatus,
+    BrowserWheelInput, ClipboardChangeOperation, ClipboardChanged, ClipboardIdRequest,
+    ClipboardListQuery, ClipboardListResponse, ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS,
+    EnvStatusChanged, EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot,
+    HealthResponse, LogLevel as PreferenceLogLevel, PROTOCOL_VERSION, Preferences,
+    PreferencesPatch, RecheckRequest, SelectSourceRequest, ServerStatusPayload,
+    SetCustomPathRequest, SourceMode, SystemSnapshot, TaskAction, TaskStatus,
     TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse, TerminalFocusRequest,
     TerminalGraphicsResponse, TerminalInputRequest, TerminalKeyRequest, TerminalMouseRequest,
     TerminalPasteRequest, TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest,
@@ -155,6 +157,7 @@ where
 #[derive(Clone)]
 pub struct ServerState {
     pub data_dir: PathBuf,
+    pub log_dir: PathBuf,
     pub port: u16,
     pub preferences: Arc<std::sync::Mutex<Preferences>>,
     pub env_config: Arc<std::sync::Mutex<EnvConfigFile>>,
@@ -326,12 +329,21 @@ async fn get_preferences(
     Ok(Json(preferences))
 }
 
+fn runtime_log_level(level: PreferenceLogLevel) -> LogLevel {
+    match level {
+        PreferenceLogLevel::Error => LogLevel::Error,
+        PreferenceLogLevel::Warn => LogLevel::Warn,
+        PreferenceLogLevel::Info => LogLevel::Info,
+        PreferenceLogLevel::Debug | PreferenceLogLevel::Trace => LogLevel::Debug,
+    }
+}
+
 async fn patch_preferences(
     State(state): State<ServerState>,
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<Preferences>, ServerError> {
     let patch: PreferencesPatch = parse_body(body)?;
-    if patch.theme_mode.is_none() && patch.language.is_none() && patch.reset != Some(true) {
+    if patch.is_empty() {
         return Err(ServerError::new(
             ErrorCode::InvalidRequest,
             "preference patch must change at least one field or set reset",
@@ -364,8 +376,45 @@ async fn patch_preferences(
         return Err(internal(error));
     }
     drop(prefs);
+    if let Some(level) = patch.log_level {
+        state.log.set_level(runtime_log_level(level));
+    }
+    if patch.terminal_log_mode.is_some() || patch.debug_log_mode.is_some() {
+        state.log.log(
+            LogLevel::Info,
+            "settings",
+            "terminal/debug log mode preference persisted; runtime write mode is append in this build",
+        );
+    }
     state.broadcast_preferences(&next);
     Ok(Json(next))
+}
+
+async fn get_app_info(State(state): State<ServerState>) -> Result<Json<AppInfo>, ServerError> {
+    let preferences = state
+        .preferences
+        .lock()
+        .map_err(|_| internal("preferences lock poisoned"))?
+        .clone();
+    let current_workspace = state
+        .workspace_registry
+        .lock()
+        .map_err(|_| internal("workspace registry lock poisoned"))?
+        .current
+        .clone();
+    Ok(Json(AppInfo {
+        app_name: "Adlo".to_string(),
+        version: APP_VERSION.to_string(),
+        runtime: AppRuntimeInfo {
+            shell: "native-wasm".to_string(),
+            os: std::env::consts::OS.to_string(),
+            arch: std::env::consts::ARCH.to_string(),
+            log_dir: state.log_dir.to_string_lossy().into_owned(),
+        },
+        data_dir: state.data_dir.to_string_lossy().into_owned(),
+        current_workspace,
+        preferences,
+    }))
 }
 
 async fn get_env_status(State(state): State<ServerState>) -> Json<EnvStatusResponse> {
@@ -1512,14 +1561,49 @@ async fn browser_focus(
     State(state): State<ServerState>,
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<BrowserTab>, ServerError> {
-    let request: BrowserTabRequest = parse_body(body)?;
+    let request: BrowserFocusInput = parse_body(body)?;
     ensure_browser(&state);
     Ok(Json(
-        state
-            .browser
-            .focus(&request.tab_id)
-            .map_err(browser_error)?,
+        state.browser.focus_input(&request).map_err(browser_error)?,
     ))
+}
+
+async fn browser_pointer(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserPointerInput = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(
+        state.browser.pointer(&request).map_err(browser_error)?,
+    ))
+}
+
+async fn browser_wheel(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserWheelInput = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(state.browser.wheel(&request).map_err(browser_error)?))
+}
+
+async fn browser_key(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserKeyInput = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(state.browser.key(&request).map_err(browser_error)?))
+}
+
+async fn browser_ime(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: BrowserImeInput = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(state.browser.ime(&request).map_err(browser_error)?))
 }
 
 async fn browser_close(
@@ -2308,6 +2392,7 @@ impl IntoResponse for ServerError {
 pub fn build_router(state: ServerState) -> Router {
     Router::new()
         .route("/api/v1/health", get(health))
+        .route("/api/v1/app/info", get(get_app_info))
         .route("/api/v1/events", get(ws_handler))
         .route(
             "/api/v1/preferences",
@@ -2382,6 +2467,10 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/api/v1/browser/reload", post(browser_reload))
         .route("/api/v1/browser/stop", post(browser_stop))
         .route("/api/v1/browser/focus", post(browser_focus))
+        .route("/api/v1/browser/pointer", post(browser_pointer))
+        .route("/api/v1/browser/wheel", post(browser_wheel))
+        .route("/api/v1/browser/key", post(browser_key))
+        .route("/api/v1/browser/ime", post(browser_ime))
         .route("/api/v1/browser/close", post(browser_close))
         .route("/api/v1/browser/resize", post(browser_resize))
         .route("/api/v1/browser/frame", get(browser_frame))
@@ -2707,6 +2796,7 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
     let plugins = plugins::init(&config.data_dir, &log);
     let state = ServerState {
         data_dir: config.data_dir.clone(),
+        log_dir: config.log_dir.clone(),
         port,
         preferences: Arc::new(std::sync::Mutex::new(preferences)),
         env_config: Arc::new(std::sync::Mutex::new(env_config)),

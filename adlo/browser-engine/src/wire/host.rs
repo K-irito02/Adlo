@@ -14,6 +14,10 @@ fn default_frame_accepted() -> bool {
     true
 }
 
+fn default_focus_true() -> bool {
+    true
+}
+
 #[derive(Deserialize)]
 struct TypeTag<'a> {
     #[serde(rename = "type", borrow)]
@@ -175,7 +179,12 @@ define_type_tagged_enum! {
             file_roots: Vec<String>,
         },
         "close_tab" => CloseTab { tab_id: u64 },
-        "focus_tab" => FocusTab { tab_id: u64 },
+        "focus_tab" => FocusTab {
+            tab_id: u64,
+            /// `false` blurs the page (`CefBrowserHost::SetFocus(0)`) without switching tabs.
+            @serde(default = "default_focus_true")
+            focused: bool,
+        },
         /// Exact set of currently visible pane tabs (`vec![]` when panel closed, on Home/Settings, or hidden).
         "set_visible_tabs" => SetVisibleTabs { tab_ids: Vec<u64> },
         /// Explicit agent RPC unthrottle hold, decoupled from security-sticky `agent_driven`.

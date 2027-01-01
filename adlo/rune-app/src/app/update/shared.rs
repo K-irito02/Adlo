@@ -5,17 +5,19 @@ use super::Effect;
 pub(super) use adlo_protocol::{
     BrowserBackgroundFit, BrowserCreateTabRequest, BrowserDownloadMode, BrowserDownloadRecord,
     BrowserDownloadSettings, BrowserDownloadSettingsRequest, BrowserDownloadState,
-    BrowserDownloadsChanged, BrowserFrameMeta, BrowserPortDetails, BrowserPortScanResponse,
-    BrowserState, BrowserTab, ClipboardKind, ClipboardListResponse, EnvStatusChanged,
-    EnvStatusKind, EnvStatusResponse, EnvTask, EventEnvelope, GitSnapshot, Language, PluginBuiltin,
-    PluginStatus, PluginSummary, Preferences, PreferencesPatch, ServerStatusPayload, SourceMode,
-    SystemSnapshot, TaskStatus, TerminalEventRecord, TerminalFocusRequest, TerminalGraphic,
-    TerminalKeyAction, TerminalKeyRequest, TerminalMouseAction, TerminalMouseButton,
-    TerminalMouseGeometry, TerminalMouseRequest, TerminalPasteRequest, TerminalSessionInfo,
-    TerminalSnapshot, TerminalWin32Key, ThemeMode, UiState, WizardDoneAction, WizardState,
-    WorkspaceChangePreview, WorkspaceFileDocument, WorkspaceFileNameSearchResponse,
-    WorkspaceFileSearchRequest, WorkspaceMeta, WorkspaceOutlineItem, WorkspaceSearchResponse,
-    WorkspaceTreeResponse, WslDetectionResult,
+    BrowserDownloadsChanged, BrowserFocusInput, BrowserFrameMeta, BrowserImeAction,
+    BrowserImeInput, BrowserKeyInput, BrowserModifiers, BrowserPointerAction, BrowserPointerButton,
+    BrowserPointerInput, BrowserPortDetails, BrowserPortScanResponse, BrowserState, BrowserTab,
+    BrowserWheelInput, ClipboardKind, ClipboardListResponse, EnvStatusChanged, EnvStatusKind,
+    EnvStatusResponse, EnvTask, EventEnvelope, GitSnapshot, Language, PluginBuiltin, PluginStatus,
+    PluginSummary, Preferences, PreferencesPatch, ServerStatusPayload, SourceMode, SystemSnapshot,
+    TaskStatus, TerminalEventRecord, TerminalFocusRequest, TerminalGraphic, TerminalKeyAction,
+    TerminalKeyRequest, TerminalMouseAction, TerminalMouseButton, TerminalMouseGeometry,
+    TerminalMouseRequest, TerminalPasteRequest, TerminalSessionInfo, TerminalSnapshot,
+    TerminalWin32Key, ThemeMode, UiState, WizardDoneAction, WizardState, WorkspaceChangePreview,
+    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
+    WorkspaceMeta, WorkspaceOutlineItem, WorkspaceSearchResponse, WorkspaceTreeResponse,
+    WslDetectionResult,
 };
 pub(super) use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,6 +28,10 @@ pub(super) use crate::app::state::{
 pub(super) use crate::features::changes::{ChangeState, ChangesMode, DiffLayout, GitAction};
 pub(super) use crate::features::files::{
     FileEditor, FileOpKind, FilesNavigatorMode, FilesSearchMode, WorkspaceMutation,
+};
+pub(super) use crate::features::plugins::{
+    CategoryDialogState, PluginCategoryMove, PluginDragPayload, PluginNavigatorMode,
+    PluginStatusFilter, PluginToolbarSurface,
 };
 pub(super) use crate::features::terminal::{
     PaneLayoutMode, PaneNode, PaneRect, SavedTerminalLocation, SavedTerminalTab,
@@ -59,6 +65,7 @@ pub(super) fn persist_ui(state: &mut AppState) -> Vec<Effect> {
     state.ui_state_revision = state.ui_state_revision.wrapping_add(1);
     let mut snapshot = state.shell.snapshot();
     snapshot.clipboard_scroll_y = state.clipboard.scroll_y;
+    snapshot.settings_search_history = state.settings_ui.history.clone();
     let mut terminal_preferences = state.terminal.preferences();
     terminal_preferences.active_center_root = state
         .shell
@@ -72,6 +79,7 @@ pub(super) fn persist_ui(state: &mut AppState) -> Vec<Effect> {
         revision: state.ui_state_revision,
         shell: serde_json::to_value(snapshot).ok(),
         browser: state.browser.landing.clone().sanitized(),
+        plugins: serde_json::to_value(state.plugins.preferences()).ok(),
     })]
 }
 

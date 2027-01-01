@@ -12,8 +12,9 @@ pub mod view;
 use std::collections::BTreeMap;
 
 use adlo_protocol::{
-    BrowserBackgroundMode, BrowserLandingSettings, BrowserLocalPort, BrowserPortDetails,
-    BrowserPortScanResponse, BrowserShortcut, BrowserState, BrowserTab,
+    BrowserBackgroundMode, BrowserFocusInput, BrowserImeInput, BrowserKeyInput,
+    BrowserLandingSettings, BrowserLocalPort, BrowserPointerInput, BrowserPortDetails,
+    BrowserPortScanResponse, BrowserShortcut, BrowserState, BrowserTab, BrowserWheelInput,
 };
 use rune::TextEdit;
 
@@ -109,6 +110,16 @@ pub fn is_new_tab_url(url: &str) -> bool {
         || trimmed.eq_ignore_ascii_case("adlo://newtab")
 }
 
+/// Test-observable copy of page input forwarded through the reducer.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BrowserTestTrace {
+    Pointer(BrowserPointerInput),
+    Wheel(BrowserWheelInput),
+    Key(BrowserKeyInput),
+    Ime(BrowserImeInput),
+    Focus(BrowserFocusInput),
+}
+
 pub struct BrowserUiState {
     /// A `GET /browser/state` answer (or an explicit offline state) has been
     /// observed.
@@ -135,6 +146,15 @@ pub struct BrowserUiState {
     /// Last resize target per tab; cleared when the matching tab metadata
     /// arrives or the request fails.
     pub resize_pending: BTreeMap<String, BrowserViewport>,
+    /// Tab whose page frame currently owns Rune keyboard/IME focus.
+    pub page_focus_tab: Option<String>,
+    /// Active IME preedit for the focused page frame (if composing).
+    pub ime_preedit: Option<String>,
+    pub ime_tab_id: Option<String>,
+    /// Last forwarded viewport pointer position per tab (used for leave events).
+    pub pointer_positions: BTreeMap<String, (f32, f32)>,
+    /// Test-only trace of forwarded page input.
+    pub test_trace: Vec<BrowserTestTrace>,
     /// Server-backed new-tab landing settings (shortcuts, local ports,
     /// background config and scan candidate ports).
     pub landing: BrowserLandingSettings,
@@ -183,6 +203,11 @@ impl Default for BrowserUiState {
             frame_error: None,
             layouts: BTreeMap::new(),
             resize_pending: BTreeMap::new(),
+            page_focus_tab: None,
+            ime_preedit: None,
+            ime_tab_id: None,
+            pointer_positions: BTreeMap::new(),
+            test_trace: Vec::new(),
             landing: BrowserLandingSettings::default(),
             shortcut_dialog: ShortcutDialogState::default(),
             manual_port_dialog: ManualPortDialogState::default(),
@@ -285,6 +310,8 @@ impl BrowserUiState {
             self.frame_pending = None;
         }
         self.resize_pending.remove(tab_id);
+        self.pointer_positions.remove(tab_id);
+        self.clear_page_focus(tab_id);
         Some(removed)
     }
 
@@ -323,6 +350,21 @@ impl BrowserUiState {
             self.frame_pending = None;
         }
         self.resize_pending.retain(|tab_id, _| keep_tab(tab_id));
+        self.pointer_positions.retain(|tab_id, _| keep_tab(tab_id));
+        if self
+            .page_focus_tab
+            .as_deref()
+            .is_some_and(|tab_id| !keep_tab(tab_id))
+        {
+            self.page_focus_tab = None;
+        }
+        if self
+            .ime_tab_id
+            .as_deref()
+            .is_some_and(|tab_id| !keep_tab(tab_id))
+        {
+            self.clear_ime();
+        }
         if !self.connected {
             // Unavailable sessions never show stale page pixels or metadata.
             self.frame = None;
@@ -347,6 +389,38 @@ impl BrowserUiState {
     pub fn next_frame_generation(&mut self) -> u64 {
         self.frame_generation = self.frame_generation.wrapping_add(1).max(1);
         self.frame_generation
+    }
+
+    pub fn trace(&mut self, event: BrowserTestTrace) {
+        self.test_trace.push(event);
+    }
+
+    /// Whether `tab_id` currently owns page keyboard/IME focus.
+    pub fn page_focused(&self, tab_id: &str) -> bool {
+        self.page_focus_tab.as_deref() == Some(tab_id)
+    }
+
+    /// Whether an IME composition is active for `tab_id`.
+    pub fn ime_composing(&self, tab_id: &str) -> bool {
+        self.ime_preedit.is_some() && self.ime_tab_id.as_deref() == Some(tab_id)
+    }
+
+    /// Drop page focus and any active composition for `tab_id`.
+    pub fn clear_page_focus(&mut self, tab_id: &str) -> bool {
+        let was_focused = self.page_focus_tab.as_deref() == Some(tab_id);
+        if was_focused {
+            self.page_focus_tab = None;
+        }
+        if self.ime_tab_id.as_deref() == Some(tab_id) {
+            self.ime_preedit = None;
+            self.ime_tab_id = None;
+        }
+        was_focused
+    }
+
+    pub fn clear_ime(&mut self) {
+        self.ime_preedit = None;
+        self.ime_tab_id = None;
     }
 
     pub fn layout(&self, host: &str) -> Option<BrowserHostLayout> {

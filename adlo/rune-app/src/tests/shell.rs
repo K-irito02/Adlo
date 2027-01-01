@@ -205,9 +205,22 @@ fn general_theme_language_and_reset_change_immediately() {
         a11y_node(&tree, "settings-nav-environment").label(),
         Some("Environment")
     );
+    // Reset-all covers reset groups; language and theme are the user's
+    // personal baseline and are preserved. Change a reset-group row to enable it.
+    click(&mut rt, "settings-log-level-debug");
+    assert_eq!(
+        rt.state.preferences.log_level,
+        adlo_protocol::LogLevel::Debug
+    );
     click(&mut rt, "settings-reset");
-    assert_eq!(rt.state.theme_mode, ThemeMode::System);
-    assert_eq!(rt.state.language, Language::ZhCn);
+    assert!(rt.find("settings-reset-all-dialog").is_some());
+    click(&mut rt, "settings-reset-all-confirm");
+    assert_eq!(
+        rt.state.preferences.log_level,
+        adlo_protocol::LogLevel::Info
+    );
+    assert_eq!(rt.state.theme_mode, ThemeMode::Dark);
+    assert_eq!(rt.state.language, Language::EnUs);
     assert!(!rt.state.toasts.is_empty());
     assert!(rt.find("settings-reset").is_some());
 }

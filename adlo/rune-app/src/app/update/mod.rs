@@ -14,6 +14,7 @@ mod files;
 mod harness;
 mod network;
 mod plugins;
+mod settings;
 mod shared;
 mod shell;
 mod sysmon;
@@ -29,10 +30,49 @@ use crate::app::state::{AppState, EnvironmentUiState, ShellState};
 /// Pure root update: mutate state and return effects; never perform I/O.
 pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
-        Action::ThemeSelected(..)
-        | Action::LanguageSelected(..)
-        | Action::ResetPreferences
-        | Action::ToggleLeft
+        Action::ThemeSelected(..) | Action::LanguageSelected(..) | Action::ResetPreferences => {
+            shell::reduce(state, action)
+        }
+        Action::LanguagePreferenceSelected(..)
+        | Action::OpenSettingsGroup(..)
+        | Action::SettingsSearchHistoryPick(..)
+        | Action::SettingsSearchHistoryRemove(..)
+        | Action::SettingsSearchHistoryClear
+        | Action::SettingsSearchActivate { .. }
+        | Action::SettingsSearchIndexStep(..)
+        | Action::SettingsSearchActivateSelected
+        | Action::SettingsJumpConsumed
+        | Action::SettingsResetGroupRequested(..)
+        | Action::SettingsResetGroupCancelled
+        | Action::SettingsResetGroupConfirmed
+        | Action::SettingsResetAllOpen
+        | Action::SettingsResetAllClose
+        | Action::SettingsResetAllConfirm
+        | Action::SettingsResetRow(..)
+        | Action::SettingsLogLevelSelected(..)
+        | Action::SettingsLogModeSelected { .. }
+        | Action::SettingsFontCommit(..)
+        | Action::SettingsFontReset(..)
+        | Action::SettingsOpenMethodSelected(..)
+        | Action::SettingsAgentLinkInterceptToggle
+        | Action::SettingsWorkspaceMaxChanged(..)
+        | Action::SettingsWorkspaceMaxStep(..)
+        | Action::SettingsWorkspaceMove { .. }
+        | Action::SettingsWorkspaceRemove { .. }
+        | Action::SettingsWorkspaceAssign { .. }
+        | Action::SettingsWorkspaceFlush
+        | Action::SettingsShortcutCaptureStart(..)
+        | Action::SettingsShortcutCaptureCancel
+        | Action::SettingsShortcutCaptureKey(..)
+        | Action::SettingsShortcutCapturePreview(..)
+        | Action::SettingsShortcutResetOne(..)
+        | Action::SettingsShortcutResetGroup(..)
+        | Action::AppInfoLoaded(..)
+        | Action::AppInfoFailed(..)
+        | Action::FetchAppInfoRequested
+        | Action::SettingsAboutDialogOpen(..)
+        | Action::SettingsAboutDialogClose => settings::reduce(state, action),
+        Action::ToggleLeft
         | Action::ToggleRight
         | Action::ToggleBoth
         | Action::TitleMenuToggle(..)
@@ -163,6 +203,12 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::BrowserFrameLoaded { .. }
         | Action::BrowserFrameFailed { .. }
         | Action::BrowserLayoutMeasured { .. }
+        | Action::BrowserPointerInput(..)
+        | Action::BrowserPointerLeave { .. }
+        | Action::BrowserWheelInput(..)
+        | Action::BrowserKeyInput(..)
+        | Action::BrowserImeInput(..)
+        | Action::BrowserPageFocus { .. }
         | Action::BrowserShortcutDialogOpenAdd
         | Action::BrowserShortcutDialogOpenEdit(..)
         | Action::BrowserShortcutDialogClose
@@ -241,6 +287,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::WorkspaceListLoaded(..)
         | Action::WorkspaceFailed(..)
         | Action::WorkspaceOpen(..)
+        | Action::WorkspaceAdd(..)
         | Action::WorkspaceRemoveRequested { .. }
         | Action::WorkspaceRemoveCancelled
         | Action::WorkspaceRemoveConfirmed
@@ -355,10 +402,37 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::PluginUninstallConfirmed
         | Action::PluginUninstalled(..)
         | Action::PluginRestore(..)
+        | Action::PluginRestoreRequested(..)
+        | Action::PluginRestoreCancelled
+        | Action::PluginRestoreConfirmed
         | Action::PluginRestored(..)
         | Action::PluginActionFailed { .. }
         | Action::PluginIconLoaded { .. }
-        | Action::PluginIconFailed { .. } => plugins::reduce(state, action),
+        | Action::PluginIconFailed { .. }
+        | Action::PluginNavigatorModeSelected(..)
+        | Action::PluginSetNavigatorWidth(..)
+        | Action::PluginStatusFilterToggle(..)
+        | Action::PluginSearchQueryChanged
+        | Action::PluginCategorySelect(..)
+        | Action::PluginCategoryToggleExpanded(..)
+        | Action::PluginToggleExpandAll
+        | Action::PluginOpenCategoryMenu(..)
+        | Action::PluginCloseCategoryMenu
+        | Action::PluginOpenPluginMenu(..)
+        | Action::PluginClosePluginMenu
+        | Action::PluginCategoryDialogOpen(..)
+        | Action::PluginCategoryDialogCancel
+        | Action::PluginCategoryDialogSubmit
+        | Action::PluginCategoryDeleteRequested(..)
+        | Action::PluginCategoryDeleteCancelled
+        | Action::PluginCategoryDeleteConfirmed
+        | Action::PluginCategoryMove(..)
+        | Action::PluginDragStart { .. }
+        | Action::PluginDragMove { .. }
+        | Action::PluginDragEnd { .. }
+        | Action::PluginRowMeasured { .. }
+        | Action::PluginTreeMeasured { .. }
+        | Action::PluginToolbarVisibilityToggle { .. } => plugins::reduce(state, action),
         Action::ToggleSourceMenu(..)
         | Action::SelectSource { .. }
         | Action::SaveCustomPath { .. }

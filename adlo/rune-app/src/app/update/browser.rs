@@ -8,8 +8,56 @@ use super::*;
 use crate::features::browser::landing::{self, PortDetailsPending, PortRenameState};
 use crate::features::browser::{
     BROWSER_HOST_CENTER, BROWSER_HOST_PANEL, BROWSER_RESIZE_EPSILON, BrowserFrame,
-    BrowserFramePending, BrowserHostLayout,
+    BrowserFramePending, BrowserHostLayout, BrowserTestTrace,
 };
+
+fn page_input_allowed(state: &AppState, tab_id: &str) -> bool {
+    state.base_url.is_some() && state.browser.connected && state.browser.tab(tab_id).is_some()
+}
+
+fn push_focus_effect(state: &mut AppState, tab_id: &str, focused: bool, effects: &mut Vec<Effect>) {
+    let input = BrowserFocusInput {
+        tab_id: tab_id.to_string(),
+        focused,
+    };
+    state.browser.trace(BrowserTestTrace::Focus(input.clone()));
+    if page_input_allowed(state, tab_id) {
+        effects.push(Effect::BrowserFocusInput(input));
+    }
+}
+
+fn cancel_browser_ime(state: &mut AppState, tab_id: &str, effects: &mut Vec<Effect>) {
+    if state.browser.ime_tab_id.as_deref() != Some(tab_id) || state.browser.ime_preedit.is_none() {
+        return;
+    }
+    state.browser.clear_ime();
+    let input = BrowserImeInput {
+        tab_id: tab_id.to_string(),
+        action: BrowserImeAction::Cancel,
+        text: String::new(),
+    };
+    state.browser.trace(BrowserTestTrace::Ime(input.clone()));
+    if page_input_allowed(state, tab_id) {
+        effects.push(Effect::BrowserImeInput(input));
+    }
+}
+
+/// Clear page focus and emit blur (plus an IME cancel when composing).
+fn blur_page_focus(state: &mut AppState, effects: &mut Vec<Effect>) {
+    let Some(tab_id) = state.browser.page_focus_tab.take() else {
+        return;
+    };
+    cancel_browser_ime(state, &tab_id, effects);
+    let input = BrowserFocusInput {
+        tab_id: tab_id.clone(),
+        focused: false,
+    };
+    state.browser.clear_page_focus(&tab_id);
+    state.browser.trace(BrowserTestTrace::Focus(input.clone()));
+    if page_input_allowed(state, &tab_id) {
+        effects.push(Effect::BrowserFocusInput(input));
+    }
+}
 
 fn set_offline(state: &mut AppState) -> Vec<Effect> {
     state.browser.loaded = true;
@@ -361,8 +409,11 @@ fn remove_browser_tab_local(state: &mut AppState, tab_id: &str) -> bool {
 /// persist.
 pub(super) fn close_browser_tab(state: &mut AppState, tab_id: &str) -> (Vec<Effect>, bool) {
     let existed = state.browser.tab(tab_id).is_some();
-    let center_changed = remove_browser_tab_local(state, tab_id);
     let mut effects = Vec::new();
+    if state.browser.page_focus_tab.as_deref() == Some(tab_id) {
+        blur_page_focus(state, &mut effects);
+    }
+    let center_changed = remove_browser_tab_local(state, tab_id);
     if existed && state.base_url.is_some() {
         effects.push(Effect::BrowserClose {
             tab_id: tab_id.to_string(),
@@ -784,9 +835,17 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             if state.browser.tab(&tab_id).is_none() {
                 return Vec::new();
             }
+            let mut effects = Vec::new();
+            if state
+                .browser
+                .page_focus_tab
+                .as_deref()
+                .is_some_and(|focused| focused != tab_id.as_str())
+            {
+                blur_page_focus(state, &mut effects);
+            }
             state.browser.active_tab_id = Some(tab_id.clone());
             sync_browser_address(state);
-            let mut effects = Vec::new();
             if state.base_url.is_some() && state.browser.connected {
                 effects.push(Effect::BrowserFocus { tab_id });
                 effects.extend(maybe_resize_for_host(state, BROWSER_HOST_PANEL));
@@ -975,6 +1034,123 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                 .layouts
                 .insert(host.clone(), BrowserHostLayout { rect, scale });
             maybe_resize_for_host(state, &host)
+        }
+        Action::BrowserPointerInput(input) => {
+            if state.browser.tab(&input.tab_id).is_none() {
+                return Vec::new();
+            }
+            if input.action != BrowserPointerAction::Leave {
+                state
+                    .browser
+                    .pointer_positions
+                    .insert(input.tab_id.clone(), (input.x, input.y));
+            }
+            state
+                .browser
+                .trace(BrowserTestTrace::Pointer(input.clone()));
+            if !page_input_allowed(state, &input.tab_id) {
+                return Vec::new();
+            }
+            vec![Effect::BrowserPointerInput(input)]
+        }
+        Action::BrowserPointerLeave { tab_id } => {
+            if state.browser.tab(&tab_id).is_none() {
+                return Vec::new();
+            }
+            let (x, y) = state
+                .browser
+                .pointer_positions
+                .get(&tab_id)
+                .copied()
+                .unwrap_or((0.0, 0.0));
+            let input = BrowserPointerInput {
+                tab_id,
+                action: BrowserPointerAction::Leave,
+                x,
+                y,
+                button: BrowserPointerButton::Left,
+                modifiers: BrowserModifiers::default(),
+                click_count: 1,
+            };
+            state
+                .browser
+                .trace(BrowserTestTrace::Pointer(input.clone()));
+            if !page_input_allowed(state, &input.tab_id) {
+                return Vec::new();
+            }
+            vec![Effect::BrowserPointerInput(input)]
+        }
+        Action::BrowserWheelInput(input) => {
+            if state.browser.tab(&input.tab_id).is_none() {
+                return Vec::new();
+            }
+            state.browser.trace(BrowserTestTrace::Wheel(input.clone()));
+            if !page_input_allowed(state, &input.tab_id) {
+                return Vec::new();
+            }
+            vec![Effect::BrowserWheelInput(input)]
+        }
+        Action::BrowserKeyInput(input) => {
+            if state.browser.tab(&input.tab_id).is_none() {
+                return Vec::new();
+            }
+            state.browser.trace(BrowserTestTrace::Key(input.clone()));
+            if !page_input_allowed(state, &input.tab_id) {
+                return Vec::new();
+            }
+            vec![Effect::BrowserKeyInput(input)]
+        }
+        Action::BrowserImeInput(input) => {
+            if state.browser.tab(&input.tab_id).is_none() {
+                return Vec::new();
+            }
+            match input.action {
+                BrowserImeAction::Start | BrowserImeAction::Update => {
+                    if input.text.is_empty() {
+                        state.browser.clear_ime();
+                    } else {
+                        state.browser.ime_preedit = Some(input.text.clone());
+                        state.browser.ime_tab_id = Some(input.tab_id.clone());
+                    }
+                }
+                BrowserImeAction::Commit | BrowserImeAction::Cancel => {
+                    if state.browser.ime_tab_id.as_deref() == Some(input.tab_id.as_str()) {
+                        state.browser.clear_ime();
+                    }
+                }
+            }
+            state.browser.trace(BrowserTestTrace::Ime(input.clone()));
+            if !page_input_allowed(state, &input.tab_id) {
+                return Vec::new();
+            }
+            vec![Effect::BrowserImeInput(input)]
+        }
+        Action::BrowserPageFocus { tab_id, focused } => {
+            if focused {
+                if state.browser.tab(&tab_id).is_none() {
+                    return Vec::new();
+                }
+                if state.browser.page_focus_tab.as_deref() == Some(tab_id.as_str()) {
+                    return Vec::new();
+                }
+                let mut effects = Vec::new();
+                if state.browser.page_focus_tab.is_some() {
+                    blur_page_focus(state, &mut effects);
+                }
+                state.browser.page_focus_tab = Some(tab_id.clone());
+                push_focus_effect(state, &tab_id, true, &mut effects);
+                effects
+            } else {
+                if state.browser.page_focus_tab.as_deref() != Some(tab_id.as_str()) {
+                    return Vec::new();
+                }
+                let mut effects = Vec::new();
+                state.browser.page_focus_tab = None;
+                cancel_browser_ime(state, &tab_id, &mut effects);
+                state.browser.clear_page_focus(&tab_id);
+                push_focus_effect(state, &tab_id, false, &mut effects);
+                effects
+            }
         }
         Action::BrowserShortcutDialogOpenAdd => {
             state.browser.shortcut_dialog.open_add();

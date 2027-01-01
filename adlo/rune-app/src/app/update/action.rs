@@ -1,8 +1,14 @@
 //! Root action enum reduced by the update router.
 
+use adlo_protocol::{AppInfo, LanguagePreference, LinkOpenMethod, LogLevel, LogMode};
+
 use super::shared::*;
 use crate::features::harness::{HarnessChannel, HarnessKind, HarnessMutationOutcome};
 use crate::features::network::{NetworkResetKind, NetworkSourceChoice};
+use crate::features::settings::model::{
+    AboutDialogKind, LogModeKind, SettingsRow, WorkspaceListKind,
+};
+use crate::features::settings::shortcuts::CommandGroup;
 use adlo_protocol::{
     DownloadSourceStatus, HarnessSettingsSnapshot, HarnessSourceMode, HarnessVersionTask,
     ProxyMode, SourceTestResult,
@@ -13,7 +19,64 @@ use adlo_protocol::{
 pub enum Action {
     ThemeSelected(ThemeMode),
     LanguageSelected(Language),
+    LanguagePreferenceSelected(LanguagePreference),
     ResetPreferences,
+    OpenSettingsGroup(SettingsGroup),
+    SettingsSearchHistoryPick(String),
+    SettingsSearchHistoryRemove(String),
+    SettingsSearchHistoryClear,
+    SettingsSearchActivate {
+        group: SettingsGroup,
+        anchor: String,
+        is_group: bool,
+    },
+    SettingsSearchIndexStep(i32),
+    SettingsSearchActivateSelected,
+    SettingsJumpConsumed,
+    SettingsResetGroupRequested(SettingsGroup),
+    SettingsResetGroupCancelled,
+    SettingsResetGroupConfirmed,
+    SettingsResetAllOpen,
+    SettingsResetAllClose,
+    SettingsResetAllConfirm,
+    SettingsResetRow(SettingsRow),
+    SettingsLogLevelSelected(LogLevel),
+    SettingsLogModeSelected {
+        kind: LogModeKind,
+        mode: LogMode,
+    },
+    SettingsFontCommit(usize),
+    SettingsFontReset(usize),
+    SettingsOpenMethodSelected(LinkOpenMethod),
+    SettingsAgentLinkInterceptToggle,
+    SettingsWorkspaceMaxChanged(u32),
+    SettingsWorkspaceMaxStep(i32),
+    SettingsWorkspaceMove {
+        list: WorkspaceListKind,
+        id: String,
+        up: bool,
+    },
+    SettingsWorkspaceRemove {
+        list: WorkspaceListKind,
+        id: String,
+    },
+    SettingsWorkspaceAssign {
+        list: WorkspaceListKind,
+        id: String,
+    },
+    SettingsWorkspaceFlush,
+    SettingsShortcutCaptureStart(String),
+    SettingsShortcutCaptureCancel,
+    SettingsShortcutCaptureKey(String),
+    SettingsShortcutCapturePreview(String),
+    SettingsShortcutResetOne(String),
+    SettingsShortcutResetGroup(CommandGroup),
+    AppInfoLoaded(AppInfo),
+    AppInfoFailed(String),
+    FetchAppInfoRequested,
+    SettingsAboutDialogOpen(AboutDialogKind),
+    SettingsAboutDialogClose,
+    WorkspaceAdd(String),
     ToggleLeft,
     ToggleRight,
     ToggleBoth,
@@ -662,6 +725,17 @@ pub enum Action {
         rect: [f32; 4],
         scale: f32,
     },
+    BrowserPointerInput(BrowserPointerInput),
+    BrowserPointerLeave {
+        tab_id: String,
+    },
+    BrowserWheelInput(BrowserWheelInput),
+    BrowserKeyInput(BrowserKeyInput),
+    BrowserImeInput(BrowserImeInput),
+    BrowserPageFocus {
+        tab_id: String,
+        focused: bool,
+    },
     BrowserShortcutDialogOpenAdd,
     BrowserShortcutDialogOpenEdit(String),
     BrowserShortcutDialogClose,
@@ -871,6 +945,9 @@ pub enum Action {
     PluginUninstallConfirmed,
     PluginUninstalled(String),
     PluginRestore(String),
+    PluginRestoreRequested(String),
+    PluginRestoreCancelled,
+    PluginRestoreConfirmed,
     PluginRestored(PluginSummary),
     PluginActionFailed {
         id: Option<String>,
@@ -883,6 +960,49 @@ pub enum Action {
     },
     PluginIconFailed {
         id: String,
+    },
+    PluginNavigatorModeSelected(PluginNavigatorMode),
+    PluginSetNavigatorWidth(f32),
+    PluginStatusFilterToggle(PluginStatusFilter),
+    PluginSearchQueryChanged,
+    PluginCategorySelect(Option<String>),
+    PluginCategoryToggleExpanded(String),
+    PluginToggleExpandAll,
+    PluginOpenCategoryMenu(String),
+    PluginCloseCategoryMenu,
+    PluginOpenPluginMenu(String),
+    PluginClosePluginMenu,
+    PluginCategoryDialogOpen(CategoryDialogState),
+    PluginCategoryDialogCancel,
+    PluginCategoryDialogSubmit,
+    PluginCategoryDeleteRequested(String),
+    PluginCategoryDeleteCancelled,
+    PluginCategoryDeleteConfirmed,
+    PluginCategoryMove(PluginCategoryMove),
+    PluginDragStart {
+        payload: PluginDragPayload,
+        x: f32,
+        y: f32,
+    },
+    PluginDragMove {
+        x: f32,
+        y: f32,
+    },
+    PluginDragEnd {
+        x: f32,
+        y: f32,
+        cancelled: bool,
+    },
+    PluginRowMeasured {
+        node_key: String,
+        rect: [f32; 4],
+    },
+    PluginTreeMeasured {
+        rect: [f32; 4],
+    },
+    PluginToolbarVisibilityToggle {
+        plugin_id: String,
+        surface: PluginToolbarSurface,
     },
     ServerEvent(EventEnvelope),
     WsConnected(bool),
