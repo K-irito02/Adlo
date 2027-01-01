@@ -3140,6 +3140,7 @@ mod tests {
                 "navigatorMode": "search",
                 "categories": [{"id": "cat-1", "name": "Work", "parent": null}]
             })),
+            browser: Default::default(),
         };
         let value = serde_json::to_value(&state).unwrap();
         assert_eq!(value["plugins"]["navigatorMode"], "search");
