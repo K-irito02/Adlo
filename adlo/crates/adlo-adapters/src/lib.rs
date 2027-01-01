@@ -10,6 +10,7 @@ pub mod harness_version;
 pub mod logging;
 pub mod port_scan;
 pub mod pty;
+pub mod storage;
 pub mod sysmon;
 pub mod update;
 pub mod workspace;

@@ -160,8 +160,18 @@ fn tools_and_settings_navigation_switch_placeholder_and_real_pages() {
     assert_eq!(rt.state.shell.settings_group, SettingsGroup::Environment);
     assert!(rt.find("settings-environment").is_some());
     click(&mut rt, "settings-nav-storage");
-    assert!(rt.find("settings-page-storage").is_some());
-    assert!(rt.find("settings-placeholder-badge").is_some());
+    assert_eq!(rt.state.shell.settings_group, SettingsGroup::Storage);
+    assert!(rt.find("settings-storage").is_some());
+    click(&mut rt, "settings-nav-browser");
+    assert_eq!(rt.state.shell.settings_group, SettingsGroup::Browser);
+    assert!(rt.find("settings-browser").is_some());
+    click(&mut rt, "settings-nav-openMethod");
+    assert_eq!(rt.state.shell.settings_group, SettingsGroup::OpenMethod);
+    assert!(rt.find("settings-open-method").is_some());
+    click(&mut rt, "settings-nav-dsh");
+    assert_eq!(rt.state.shell.settings_group, SettingsGroup::Dsh);
+    // All twelve groups are now implemented pages; no placeholder remains.
+    assert!(rt.find("settings-placeholder-badge").is_none());
 }
 
 #[test]

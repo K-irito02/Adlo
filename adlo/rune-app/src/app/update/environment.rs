@@ -254,6 +254,25 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             vec![Effect::Recheck { dep }]
         }
+        Action::RecheckDeps(deps) => {
+            if deps.is_empty() {
+                return Vec::new();
+            }
+            if state.base_url.is_none() {
+                let message = i18n::t(state.language, "env.offline").to_string();
+                for dep in &deps {
+                    state
+                        .environment
+                        .row_errors
+                        .insert(dep.clone(), message.clone());
+                }
+                return Vec::new();
+            }
+            for dep in &deps {
+                state.environment.row_errors.remove(dep);
+            }
+            vec![Effect::RecheckDeps { deps }]
+        }
         Action::Install(dep) => {
             if state.base_url.is_none() {
                 let message = i18n::t(state.language, "env.offline").to_string();
@@ -308,7 +327,11 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::RetryDep(dep) => update(state, Action::Install(dep)),
         Action::OpenWizard => {
             state.environment.wizard_visible = true;
-            state.environment.wizard_run = WizardRunState::default();
+            if state.environment.wizard_run.failed.is_empty()
+                && state.environment.wizard_run.attempted.is_empty()
+            {
+                state.environment.wizard_run = WizardRunState::default();
+            }
             state.environment.wizard = WizardState {
                 required: true,
                 completed: false,
@@ -322,7 +345,9 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::CloseWizard => {
             state.environment.wizard_visible = false;
-            state.environment.wizard_run = WizardRunState::default();
+            state.environment.wizard_run.running = false;
+            state.environment.wizard_run.awaiting_dep = None;
+            state.environment.wizard_run.awaiting_task_id = None;
             state.environment.wizard = WizardState {
                 required: false,
                 completed: false,
@@ -348,7 +373,30 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                 Vec::new()
             }
         }
-        Action::WizardStart => start_wizard_run(state),
+        Action::WizardStart => {
+            state.environment.wizard_run = WizardRunState::default();
+            start_wizard_run(state)
+        }
+        Action::WizardRetryFailed => {
+            if state.environment.wizard_run.running {
+                return Vec::new();
+            }
+            let failed = state.environment.wizard_run.failed.clone();
+            if failed.is_empty() {
+                return Vec::new();
+            }
+            state
+                .environment
+                .wizard_run
+                .attempted
+                .retain(|dep| !failed.contains(dep));
+            state.environment.wizard_run.failed.clear();
+            state.environment.wizard_run.awaiting_dep = None;
+            state.environment.wizard_run.awaiting_task_id = None;
+            state.environment.wizard_run.error = None;
+            state.environment.wizard_run.running = true;
+            advance_wizard(state)
+        }
         Action::EnvLoaded(env) => {
             apply_env(state, env, false);
             state.environment.row_errors.clear();

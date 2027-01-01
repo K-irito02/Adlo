@@ -234,6 +234,157 @@ impl LinkOpenMethod {
     }
 }
 
+/// Persisted location where external links open when Adlo is the default browser.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserDefaultOpenLocation {
+    #[default]
+    Center,
+    Panel,
+}
+
+impl BrowserDefaultOpenLocation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Center => "center",
+            Self::Panel => "panel",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "center" => Some(Self::Center),
+            "panel" => Some(Self::Panel),
+            _ => None,
+        }
+    }
+}
+
+/// Browser download handling mode persisted in preferences.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserDownloadMode {
+    #[default]
+    Auto,
+    Ask,
+}
+
+impl BrowserDownloadMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Ask => "ask",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "ask" => Some(Self::Ask),
+            _ => None,
+        }
+    }
+}
+
+/// Normalize an allowlist entry to an `http`/`https` origin (`scheme://host[:port]`).
+/// Invalid or non-http(s) inputs return `None`.
+pub fn normalize_origin(input: &str) -> Option<String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 2048
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let (scheme, rest) = if let Some(rest) = lower.strip_prefix("https://") {
+        ("https", rest)
+    } else {
+        let rest = lower.strip_prefix("http://")?;
+        ("http", rest)
+    };
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    let (host, port) = if authority.starts_with('[') {
+        let end = authority.find(']')?;
+        if end <= 1 {
+            return None;
+        }
+        let host = &authority[..=end];
+        let after = &authority[end + 1..];
+        if after.is_empty() {
+            (host, None)
+        } else {
+            (host, Some(after.strip_prefix(':')?))
+        }
+    } else if let Some((host, port)) = authority.rsplit_once(':') {
+        if host.contains(':') {
+            return None;
+        }
+        (host, Some(port))
+    } else {
+        (authority, None)
+    };
+    if host.is_empty() {
+        return None;
+    }
+    if host
+        .chars()
+        .any(|c| matches!(c, '<' | '>' | '"' | '\'' | '\\' | '^' | '`' | '{' | '}'))
+    {
+        return None;
+    }
+    if let Some(port) = port {
+        if port.is_empty() || port.len() > 5 || !port.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let number: u32 = port.parse().ok()?;
+        if number == 0 || number > 65_535 {
+            return None;
+        }
+        if (scheme == "http" && number == 80) || (scheme == "https" && number == 443) {
+            return Some(format!("{scheme}://{host}"));
+        }
+        return Some(format!("{scheme}://{host}:{number}"));
+    }
+    Some(format!("{scheme}://{host}"))
+}
+
+/// Validate and normalize an allowlist of origins, preserving order and
+/// removing duplicates. Invalid entries are dropped.
+pub fn normalize_origin_list(entries: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in entries {
+        if let Some(origin) = normalize_origin(raw)
+            && !out.contains(&origin)
+        {
+            out.push(origin);
+        }
+    }
+    out
+}
+
+/// Maximum stored download directory length.
+pub const MAX_DOWNLOAD_DIR_LEN: usize = 4096;
+
+/// Validate and normalize an optional download directory preference. Empty
+/// values clear the override (`None`); relative paths are rejected.
+pub fn normalize_download_dir(raw: &str) -> Result<Option<String>, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.len() > MAX_DOWNLOAD_DIR_LEN || trimmed.chars().any(char::is_control) {
+        return Err("invalid download directory");
+    }
+    if !std::path::Path::new(trimmed).is_absolute() {
+        return Err("download directory must be an absolute path");
+    }
+    Ok(Some(trimmed.to_string()))
+}
+
 /// Persisted font family placeholders. Empty means "use the built-in default".
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -250,6 +401,19 @@ pub const DEFAULT_MAX_CONCURRENT_WORKSPACES: u32 = 6;
 pub const MIN_CONCURRENT_WORKSPACES: u32 = 1;
 pub const MAX_CONCURRENT_WORKSPACES: u32 = 20;
 pub const DEFAULT_BROWSER_INACTIVE_TAB_SUSPEND_MS: u64 = 900_000;
+pub const MIN_BROWSER_SUSPEND_MS: u64 = 1_000;
+pub const MAX_BROWSER_SUSPEND_MS: u64 = 30 * 86_400_000;
+pub const DEFAULT_BROWSER_SHARE_PROFILE: bool = true;
+pub const DEFAULT_BROWSER_SUSPEND_WHITELIST_ENABLED: bool = false;
+pub const MAX_BROWSER_SUSPEND_WHITELIST: usize = 100;
+
+fn default_browser_share_profile() -> bool {
+    DEFAULT_BROWSER_SHARE_PROFILE
+}
+
+fn default_browser_suspend_whitelist_enabled() -> bool {
+    DEFAULT_BROWSER_SUSPEND_WHITELIST_ENABLED
+}
 
 fn default_env_sources() -> BTreeMap<String, SourceMode> {
     ENV_DEP_KEYS
@@ -346,6 +510,22 @@ pub struct Preferences {
     pub agent_link_intercept: bool,
     #[serde(default = "default_browser_inactive_tab_suspend_ms")]
     pub browser_inactive_tab_suspend_ms: u64,
+    #[serde(default = "default_browser_share_profile")]
+    pub browser_share_profile: bool,
+    #[serde(default)]
+    pub browser_default_open_location: BrowserDefaultOpenLocation,
+    #[serde(default = "default_browser_suspend_whitelist_enabled")]
+    pub browser_suspend_whitelist_enabled: bool,
+    /// Normalized `http`/`https` origins exempt from inactive-tab suspension.
+    #[serde(default)]
+    pub browser_suspend_whitelist: Vec<String>,
+    #[serde(default)]
+    pub download_mode: BrowserDownloadMode,
+    /// Optional absolute default download directory; `None` uses the system default.
+    #[serde(default)]
+    pub download_default_dir: Option<String>,
+    #[serde(default)]
+    pub migrate_tracked_on_change: bool,
 }
 
 impl Default for Preferences {
@@ -366,6 +546,13 @@ impl Default for Preferences {
             link_open_method: LinkOpenMethod::Middle,
             agent_link_intercept: false,
             browser_inactive_tab_suspend_ms: DEFAULT_BROWSER_INACTIVE_TAB_SUSPEND_MS,
+            browser_share_profile: DEFAULT_BROWSER_SHARE_PROFILE,
+            browser_default_open_location: BrowserDefaultOpenLocation::Center,
+            browser_suspend_whitelist_enabled: DEFAULT_BROWSER_SUSPEND_WHITELIST_ENABLED,
+            browser_suspend_whitelist: Vec::new(),
+            download_mode: BrowserDownloadMode::Auto,
+            download_default_dir: None,
+            migrate_tracked_on_change: false,
         }
     }
 }
@@ -406,6 +593,20 @@ pub struct PreferencesPatch {
     #[serde(default)]
     pub browser_inactive_tab_suspend_ms: Option<u64>,
     #[serde(default)]
+    pub browser_share_profile: Option<bool>,
+    #[serde(default)]
+    pub browser_default_open_location: Option<BrowserDefaultOpenLocation>,
+    #[serde(default)]
+    pub browser_suspend_whitelist_enabled: Option<bool>,
+    #[serde(default)]
+    pub browser_suspend_whitelist: Option<Vec<String>>,
+    #[serde(default)]
+    pub download_mode: Option<BrowserDownloadMode>,
+    #[serde(default)]
+    pub download_default_dir: Option<String>,
+    #[serde(default)]
+    pub migrate_tracked_on_change: Option<bool>,
+    #[serde(default)]
     pub reset: Option<bool>,
 }
 
@@ -428,6 +629,13 @@ impl PreferencesPatch {
             && self.link_open_method.is_none()
             && self.agent_link_intercept.is_none()
             && self.browser_inactive_tab_suspend_ms.is_none()
+            && self.browser_share_profile.is_none()
+            && self.browser_default_open_location.is_none()
+            && self.browser_suspend_whitelist_enabled.is_none()
+            && self.browser_suspend_whitelist.is_none()
+            && self.download_mode.is_none()
+            && self.download_default_dir.is_none()
+            && self.migrate_tracked_on_change.is_none()
     }
 }
 
@@ -2975,6 +3183,120 @@ pub struct OpencodeIsolatedSessionDbState {
     pub enabled: bool,
 }
 
+// ---------------------------------------------------------------------------
+// Storage status and default-browser DTOs (R8b)
+// ---------------------------------------------------------------------------
+
+/// Storage layout mode reported by `/api/v1/storage/status`. The new data
+/// layout is always one unified root in this build; per-category relocation is
+/// reported only as an unsupported/omitted capability.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StorageMode {
+    #[default]
+    Unified,
+    PerCategory,
+}
+
+impl StorageMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unified => "unified",
+            Self::PerCategory => "per_category",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "unified" => Some(Self::Unified),
+            "per_category" => Some(Self::PerCategory),
+            _ => None,
+        }
+    }
+}
+
+/// One real data category scanned under the data/log roots.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageCategoryStatus {
+    pub key: String,
+    pub path: String,
+    pub exists: bool,
+    pub bytes: u64,
+    pub file_count: u64,
+    #[serde(default)]
+    pub foreign_files: Vec<String>,
+    #[serde(default)]
+    pub immutable: bool,
+}
+
+/// Legacy storage category that does not exist in the new data layout.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageOmittedCategory {
+    pub key: String,
+    pub reason: String,
+}
+
+/// Read-only resolved path for one external tool/harness dependency.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageToolPath {
+    pub key: String,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub detected: bool,
+}
+
+/// Response of `GET /api/v1/storage/status`. Purely read-only in this slice;
+/// no migration or path mutation endpoints exist yet.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageStatus {
+    pub mode: StorageMode,
+    pub root: String,
+    pub default_root: String,
+    pub data_dir: String,
+    pub log_dir: String,
+    pub read_only: bool,
+    #[serde(default)]
+    pub categories: Vec<StorageCategoryStatus>,
+    #[serde(default)]
+    pub omitted_categories: Vec<StorageOmittedCategory>,
+    #[serde(default)]
+    pub tool_paths: Vec<StorageToolPath>,
+}
+
+/// Windows default-browser association snapshot. Non-Windows platforms
+/// report `supported: false` instead of faking association state.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefaultBrowserStatus {
+    pub supported: bool,
+    pub is_default: bool,
+    pub http_default: bool,
+    pub https_default: bool,
+    pub html_default: bool,
+}
+
+impl DefaultBrowserStatus {
+    /// Explicit unsupported status for platforms without default-browser takeover.
+    pub fn unsupported() -> Self {
+        Self {
+            supported: false,
+            is_default: false,
+            http_default: false,
+            https_default: false,
+            html_default: false,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3230,6 +3552,125 @@ mod tests {
                 ..PreferencesPatch::default()
             }
             .is_empty()
+        );
+    }
+
+    #[test]
+    fn r8b_preferences_storage_and_default_browser_dtos_round_trip() {
+        let mut prefs = Preferences::default();
+        assert!(prefs.browser_share_profile);
+        assert_eq!(
+            prefs.browser_default_open_location,
+            BrowserDefaultOpenLocation::Center
+        );
+        assert!(!prefs.browser_suspend_whitelist_enabled);
+        assert!(prefs.browser_suspend_whitelist.is_empty());
+        assert_eq!(prefs.download_mode, BrowserDownloadMode::Auto);
+        assert_eq!(prefs.download_default_dir, None);
+        assert!(!prefs.migrate_tracked_on_change);
+        prefs
+            .browser_suspend_whitelist
+            .push("https://example.com".into());
+        prefs.download_default_dir = Some("C:/downloads".into());
+        prefs.migrate_tracked_on_change = true;
+        let value = serde_json::to_value(&prefs).unwrap();
+        assert_eq!(value["browserShareProfile"], true);
+        assert_eq!(value["browserDefaultOpenLocation"], "center");
+        assert_eq!(value["browserSuspendWhitelist"][0], "https://example.com");
+        assert_eq!(value["downloadMode"], "auto");
+        assert_eq!(value["downloadDefaultDir"], "C:/downloads");
+        assert_eq!(value["migrateTrackedOnChange"], true);
+        let back: Preferences = serde_json::from_value(value).unwrap();
+        assert_eq!(back, prefs);
+        let legacy: Preferences =
+            serde_json::from_value(serde_json::json!({"themeMode": "dark"})).unwrap();
+        assert!(legacy.browser_share_profile);
+        assert_eq!(legacy.browser_inactive_tab_suspend_ms, 900_000);
+
+        assert_eq!(
+            normalize_origin("https://Docs.Example.com:443/a?b=1"),
+            Some("https://docs.example.com".into())
+        );
+        assert_eq!(
+            normalize_origin("http://127.0.0.1:3080"),
+            Some("http://127.0.0.1:3080".into())
+        );
+        assert_eq!(normalize_origin("ftp://example.com"), None);
+        assert_eq!(normalize_origin("https://"), None);
+        assert_eq!(normalize_origin("https://user@example.com"), None);
+        assert_eq!(
+            normalize_origin_list(&[
+                "https://a.example.com/x".into(),
+                "https://a.example.com".into(),
+                "bad".into()
+            ]),
+            vec!["https://a.example.com"]
+        );
+        let dir = std::env::temp_dir().join("adlo-protocol-downloads");
+        assert_eq!(
+            normalize_download_dir(&dir.to_string_lossy()).unwrap(),
+            Some(dir.to_string_lossy().into_owned())
+        );
+        assert_eq!(normalize_download_dir("   ").unwrap(), None);
+        assert!(normalize_download_dir("relative/dir").is_err());
+
+        let status = StorageStatus {
+            mode: StorageMode::Unified,
+            root: "E:/adlo".into(),
+            default_root: "E:/adlo".into(),
+            data_dir: "E:/adlo".into(),
+            log_dir: "E:/adlo/logs".into(),
+            read_only: true,
+            categories: vec![StorageCategoryStatus {
+                key: "clipboard".into(),
+                path: "E:/adlo/clipboard".into(),
+                exists: true,
+                bytes: 12,
+                file_count: 1,
+                foreign_files: vec!["note.txt".into()],
+                immutable: false,
+            }],
+            omitted_categories: vec![StorageOmittedCategory {
+                key: "database".into(),
+                reason: "not present".into(),
+            }],
+            tool_paths: vec![StorageToolPath {
+                key: "node".into(),
+                path: Some("C:/node/node.exe".into()),
+                version: Some("24.22.1".into()),
+                source: Some("host".into()),
+                detected: true,
+            }],
+        };
+        let wire = serde_json::to_value(&status).unwrap();
+        assert_eq!(wire["mode"], "unified");
+        assert_eq!(wire["readOnly"], true);
+        assert_eq!(wire["categories"][0]["fileCount"], 1);
+        assert_eq!(wire["categories"][0]["foreignFiles"][0], "note.txt");
+        assert_eq!(wire["omittedCategories"][0]["key"], "database");
+        assert_eq!(wire["toolPaths"][0]["detected"], true);
+        let back: StorageStatus = serde_json::from_value(wire).unwrap();
+        assert_eq!(back, status);
+
+        let browser = DefaultBrowserStatus {
+            supported: true,
+            is_default: false,
+            http_default: true,
+            https_default: false,
+            html_default: false,
+        };
+        let wire = serde_json::to_value(&browser).unwrap();
+        assert_eq!(wire["httpDefault"], true);
+        assert_eq!(wire["isDefault"], false);
+        assert_eq!(
+            DefaultBrowserStatus::unsupported(),
+            DefaultBrowserStatus {
+                supported: false,
+                is_default: false,
+                http_default: false,
+                https_default: false,
+                html_default: false,
+            }
         );
     }
 

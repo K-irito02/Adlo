@@ -6,9 +6,10 @@
 //! implementation only exists on Windows; other platforms report an explicit
 //! unsupported status/error instead of faking success.
 
-use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use url::Url;
+
+pub use adlo_protocol::DefaultBrowserStatus;
 
 /// Fixed identity and registry locations used by default-browser takeover.
 pub const ADLO_APP_NAME: &str = "Adlo";
@@ -33,29 +34,6 @@ pub const CANDIDATE_BROWSER_RELATIVE_PATHS: [&str; 4] = [
     r"Mozilla Firefox\firefox.exe",
     r"BraveSoftware\Brave-Browser\Application\brave.exe",
 ];
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DefaultBrowserStatus {
-    pub supported: bool,
-    pub is_default: bool,
-    pub http_default: bool,
-    pub https_default: bool,
-    pub html_default: bool,
-}
-
-impl DefaultBrowserStatus {
-    /// Explicit unsupported status for platforms without default-browser takeover.
-    pub fn unsupported() -> Self {
-        Self {
-            supported: false,
-            is_default: false,
-            http_default: false,
-            https_default: false,
-            html_default: false,
-        }
-    }
-}
 
 /// Low-level platform operations used by the registry/shell flows.
 /// Implementations must be injectable so tests never touch the real registry.
@@ -529,6 +507,11 @@ mod platform {
         register_and_open_settings_with(&mut ops, exe)
     }
 
+    pub(super) fn open_default_apps_settings() -> Result<(), String> {
+        let mut ops = Win32Platform;
+        open_default_apps_settings_with(&mut ops)
+    }
+
     pub(super) fn open_external_smart(url: &str) -> Result<(), String> {
         let mut ops = Win32Platform;
         open_external_smart_with(&mut ops, url)
@@ -565,6 +548,19 @@ pub fn register_and_open_settings_for(exe: &Path) -> Result<DefaultBrowserStatus
     #[cfg(not(windows))]
     {
         let _ = exe;
+        Err("default browser takeover is Windows desktop only".to_string())
+    }
+}
+
+/// Open Windows default-apps settings focused on Adlo without changing
+/// registry associations.
+pub fn open_default_apps_settings() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        platform::open_default_apps_settings()
+    }
+    #[cfg(not(windows))]
+    {
         Err("default browser takeover is Windows desktop only".to_string())
     }
 }

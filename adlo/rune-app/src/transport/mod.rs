@@ -17,7 +17,9 @@ use crate::features::harness::HarnessMutationOutcome;
 fn failure_action(effect: &Effect, message: String) -> Action {
     match effect {
         Effect::Bootstrap => Action::BootstrapFailed(message),
-        Effect::FetchEnv | Effect::Recheck { dep: None } => Action::EnvFailed(message),
+        Effect::FetchEnv | Effect::Recheck { dep: None } | Effect::RecheckDeps { .. } => {
+            Action::EnvFailed(message)
+        }
         Effect::PatchPreferences { .. } => Action::PreferencesFailed(message),
         Effect::PersistUiState(_) => Action::UiStateFailed(message),
         Effect::FetchClipboard { .. } => Action::ClipboardFailed(message),
@@ -28,6 +30,15 @@ fn failure_action(effect: &Effect, message: String) -> Action {
             Action::WorkspaceFailed(message)
         }
         Effect::FetchAppInfo => Action::AppInfoFailed(message),
+        Effect::FetchStorageStatus { generation } => Action::StorageStatusFailed {
+            message,
+            generation: *generation,
+        },
+        Effect::FetchDefaultBrowserStatus { generation } => Action::BrowserDefaultStatusFailed {
+            message,
+            generation: *generation,
+        },
+        Effect::RegisterDefaultBrowser => Action::BrowserDefaultRegisterFailed(message),
         Effect::WorkspaceRemove(_) => Action::WorkspaceRemoveFailed(message),
         Effect::WorkspaceTree { relative_path } => Action::WorkspaceTreeFailed {
             relative_path: relative_path.clone(),
@@ -301,14 +312,14 @@ mod native {
         ApiError, BrowserFrameQuery, BrowserNavigateRequest, BrowserPortDetails,
         BrowserPortDetailsQuery, BrowserPortScanQuery, BrowserPortScanResponse,
         BrowserResizeRequest, BrowserState, BrowserTab, BrowserTabRequest, ClipboardIdRequest,
-        ClipboardItem, ClipboardListResponse, ClipboardUpdateRequest, DepRequest,
-        DownloadSourceConfig, DownloadSourceStatus, EnvStatusResponse, EnvTask, GitSnapshot,
-        HarnessInstallVersionRequest, HarnessSettingsSnapshot, HarnessSourceMode,
+        ClipboardItem, ClipboardListResponse, ClipboardUpdateRequest, DefaultBrowserStatus,
+        DepRequest, DownloadSourceConfig, DownloadSourceStatus, EnvStatusResponse, EnvTask,
+        GitSnapshot, HarnessInstallVersionRequest, HarnessSettingsSnapshot, HarnessSourceMode,
         HarnessVersionRequest, HarnessVersionSourceRequest, HarnessVersionTaskResponse,
         HealthResponse, OpencodeIsolatedSessionDbRequest, OpencodeIsolatedSessionDbState,
         PluginAssetQuery, PluginBuiltin, PluginGrantsRequest, PluginIdRequest, PluginImportRequest,
         PluginStatusRequest, PluginSummary, Preferences, RecheckRequest, SelectSourceRequest,
-        SetCustomPathRequest, SourceTestRequest, SourceTestResult, SystemSnapshot,
+        SetCustomPathRequest, SourceTestRequest, SourceTestResult, StorageStatus, SystemSnapshot,
         TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse,
         TerminalGraphicsResponse, TerminalInputRequest, TerminalResizeRequest, TerminalSessionInfo,
         TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction,
@@ -1361,6 +1372,16 @@ mod native {
                 let env: EnvStatusResponse = send(base, Method::POST, "/env/recheck", &body)?;
                 Ok(vec![Action::EnvLoaded(env)])
             }
+            Effect::RecheckDeps { deps } => {
+                let mut last: Option<EnvStatusResponse> = None;
+                for dep in deps {
+                    let body = RecheckRequest {
+                        dep: Some(dep.clone()),
+                    };
+                    last = Some(send(base, Method::POST, "/env/recheck", &body)?);
+                }
+                Ok(last.map(Action::EnvLoaded).into_iter().collect())
+            }
             Effect::Install(dep) => {
                 let task: EnvTask = send(
                     base,
@@ -1668,6 +1689,29 @@ mod native {
             Effect::FetchAppInfo => {
                 let info: adlo_protocol::AppInfo = get(base, "/app/info")?;
                 Ok(vec![Action::AppInfoLoaded(info)])
+            }
+            Effect::FetchStorageStatus { generation } => {
+                let status: StorageStatus = get(base, "/storage/status")?;
+                Ok(vec![Action::StorageStatusLoaded {
+                    status,
+                    generation: *generation,
+                }])
+            }
+            Effect::FetchDefaultBrowserStatus { generation } => {
+                let status: DefaultBrowserStatus = get(base, "/browser/default-status")?;
+                Ok(vec![Action::BrowserDefaultStatusLoaded {
+                    status,
+                    generation: *generation,
+                }])
+            }
+            Effect::RegisterDefaultBrowser => {
+                let status: DefaultBrowserStatus = send(
+                    base,
+                    Method::POST,
+                    "/browser/default-register",
+                    &serde_json::json!({}),
+                )?;
+                Ok(vec![Action::BrowserDefaultRegisterSucceeded { status }])
             }
         }
     }

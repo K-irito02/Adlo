@@ -51,6 +51,9 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             state
                 .settings_ui
                 .sync_inputs_from_preferences(&state.preferences);
+            state
+                .browser_settings
+                .sync_from_preferences(&state.preferences);
             state.settings_ui.workspace_pending = None;
             state.settings_ui.workspace_inflight = None;
             toast(
@@ -308,6 +311,8 @@ pub(super) fn ensure_settings_group_loaded(state: &mut AppState) -> Vec<Effect> 
         SettingsGroup::Dsh | SettingsGroup::Opencode => {
             super::harness::fetch_for_group(state, group)
         }
+        SettingsGroup::Storage => super::settings_pages::ensure_storage_loaded(state),
+        SettingsGroup::Browser => super::settings_pages::ensure_default_browser_loaded(state),
         _ => Vec::new(),
     }
 }

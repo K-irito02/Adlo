@@ -10,5 +10,6 @@ mod leftbar;
 mod plugin_tree;
 mod plugins;
 mod settings_ext;
+mod settings_r8b;
 mod shell;
 mod terminal;

@@ -168,6 +168,7 @@ fn fixture_environment(state: &mut AppState, with_task: bool) {
         wizard_initialized: true,
         suppress_wizard_autoshow: true,
         wizard_run: WizardRunState::default(),
+        last_copied: None,
     };
     state.environment.sync_drafts();
 }
@@ -1087,6 +1088,7 @@ pub fn scene_wizard(state: &mut AppState) {
             failed: vec!["git".into(), "cef".into()],
             error: None,
         },
+        last_copied: None,
     };
     state.environment.sync_drafts();
 }

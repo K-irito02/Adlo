@@ -3,8 +3,12 @@
 use std::collections::BTreeMap;
 
 use adlo_protocol::{
-    ENV_DEP_KEYS, FontPreferences, Language, LinkOpenMethod, LogLevel, LogMode,
-    MAX_CONCURRENT_WORKSPACES, MIN_CONCURRENT_WORKSPACES, Preferences, PreferencesPatch,
+    BrowserDefaultOpenLocation, BrowserDownloadMode, DEFAULT_BROWSER_INACTIVE_TAB_SUSPEND_MS,
+    DEFAULT_BROWSER_SHARE_PROFILE, DEFAULT_BROWSER_SUSPEND_WHITELIST_ENABLED, ENV_DEP_KEYS,
+    FontPreferences, Language, LinkOpenMethod, LogLevel, LogMode, MAX_BROWSER_SUSPEND_MS,
+    MAX_BROWSER_SUSPEND_WHITELIST, MAX_CONCURRENT_WORKSPACES, MIN_BROWSER_SUSPEND_MS,
+    MIN_CONCURRENT_WORKSPACES, Preferences, PreferencesPatch, normalize_download_dir,
+    normalize_origin,
 };
 use thiserror::Error;
 
@@ -25,6 +29,10 @@ pub enum SettingsError {
     InvalidWorkspaceList(String),
     #[error("browserInactiveTabSuspendMs is out of range")]
     InvalidSuspendMs,
+    #[error("invalid browser origin: {0}")]
+    InvalidBrowserOrigin(String),
+    #[error("invalid download directory")]
+    InvalidDownloadDir,
 }
 
 /// Fresh-install defaults: System theme, system-following language and every
@@ -185,10 +193,46 @@ pub fn apply_patch(
         next.agent_link_intercept = intercept;
     }
     if let Some(suspend) = patch.browser_inactive_tab_suspend_ms {
-        if suspend > 86_400_000 {
+        if suspend != 0 && !(MIN_BROWSER_SUSPEND_MS..=MAX_BROWSER_SUSPEND_MS).contains(&suspend) {
             return Err(SettingsError::InvalidSuspendMs);
         }
         next.browser_inactive_tab_suspend_ms = suspend;
+    }
+    if let Some(share) = patch.browser_share_profile {
+        next.browser_share_profile = share;
+    }
+    if let Some(location) = patch.browser_default_open_location {
+        next.browser_default_open_location = location;
+    }
+    if let Some(enabled) = patch.browser_suspend_whitelist_enabled {
+        next.browser_suspend_whitelist_enabled = enabled;
+    }
+    if let Some(entries) = &patch.browser_suspend_whitelist {
+        if entries.len() > MAX_BROWSER_SUSPEND_WHITELIST {
+            return Err(SettingsError::InvalidBrowserOrigin(format!(
+                "too many origins (max {MAX_BROWSER_SUSPEND_WHITELIST})"
+            )));
+        }
+        let mut clean = Vec::new();
+        for raw in entries {
+            let Some(origin) = normalize_origin(raw) else {
+                return Err(SettingsError::InvalidBrowserOrigin(raw.clone()));
+            };
+            if !clean.contains(&origin) {
+                clean.push(origin);
+            }
+        }
+        next.browser_suspend_whitelist = clean;
+    }
+    if let Some(mode) = patch.download_mode {
+        next.download_mode = mode;
+    }
+    if let Some(raw) = &patch.download_default_dir {
+        next.download_default_dir =
+            normalize_download_dir(raw).map_err(|_| SettingsError::InvalidDownloadDir)?;
+    }
+    if let Some(migrate) = patch.migrate_tracked_on_change {
+        next.migrate_tracked_on_change = migrate;
     }
     Ok(next)
 }
@@ -229,6 +273,32 @@ pub fn open_method_reset_patch() -> PreferencesPatch {
     PreferencesPatch {
         link_open_method: Some(LinkOpenMethod::Middle),
         agent_link_intercept: Some(false),
+        ..PreferencesPatch::default()
+    }
+}
+
+/// Browser group reset patch: profile sharing, default link target, suspend
+/// timeout + whitelist, download mode, download directory and migration toggle.
+pub fn browser_reset_patch() -> PreferencesPatch {
+    PreferencesPatch {
+        browser_inactive_tab_suspend_ms: Some(DEFAULT_BROWSER_INACTIVE_TAB_SUSPEND_MS),
+        browser_share_profile: Some(DEFAULT_BROWSER_SHARE_PROFILE),
+        browser_default_open_location: Some(BrowserDefaultOpenLocation::Center),
+        browser_suspend_whitelist_enabled: Some(DEFAULT_BROWSER_SUSPEND_WHITELIST_ENABLED),
+        browser_suspend_whitelist: Some(Vec::new()),
+        download_mode: Some(BrowserDownloadMode::Auto),
+        download_default_dir: Some(String::new()),
+        migrate_tracked_on_change: Some(false),
+        ..PreferencesPatch::default()
+    }
+}
+
+/// Storage group reset patch: only the persisted download target/migration
+/// toggle exist in this build; core paths are fixed to the data root.
+pub fn storage_reset_patch() -> PreferencesPatch {
+    PreferencesPatch {
+        download_default_dir: Some(String::new()),
+        migrate_tracked_on_change: Some(false),
         ..PreferencesPatch::default()
     }
 }
@@ -282,6 +352,118 @@ pub fn detect_language(
 mod tests {
     use super::*;
     use adlo_protocol::{LanguagePreference, SourceMode, ThemeMode};
+
+    #[test]
+    fn browser_preferences_validate_normalize_and_reset() {
+        let current = default_preferences();
+        assert!(current.browser_share_profile);
+        assert_eq!(
+            current.browser_default_open_location,
+            BrowserDefaultOpenLocation::Center
+        );
+        assert!(!current.browser_suspend_whitelist_enabled);
+        assert!(current.browser_suspend_whitelist.is_empty());
+        assert_eq!(current.download_mode, BrowserDownloadMode::Auto);
+        assert_eq!(current.download_default_dir, None);
+        assert!(!current.migrate_tracked_on_change);
+        let dir = std::env::temp_dir().join("adlo-downloads");
+        let dir_text = dir.to_string_lossy().into_owned();
+        let next = apply_patch(
+            &current,
+            &PreferencesPatch {
+                browser_share_profile: Some(false),
+                browser_default_open_location: Some(BrowserDefaultOpenLocation::Panel),
+                browser_suspend_whitelist_enabled: Some(true),
+                browser_suspend_whitelist: Some(vec![
+                    "https://Docs.Example.com:443/path".into(),
+                    "https://docs.example.com".into(),
+                    "http://127.0.0.1:3080/".into(),
+                ]),
+                download_mode: Some(BrowserDownloadMode::Ask),
+                download_default_dir: Some(dir_text.clone()),
+                migrate_tracked_on_change: Some(true),
+                ..PreferencesPatch::default()
+            },
+        )
+        .unwrap();
+        assert!(!next.browser_share_profile);
+        assert_eq!(
+            next.browser_default_open_location,
+            BrowserDefaultOpenLocation::Panel
+        );
+        assert!(next.browser_suspend_whitelist_enabled);
+        assert_eq!(
+            next.browser_suspend_whitelist,
+            vec!["https://docs.example.com", "http://127.0.0.1:3080"]
+        );
+        assert_eq!(next.download_mode, BrowserDownloadMode::Ask);
+        assert_eq!(
+            next.download_default_dir.as_deref(),
+            Some(dir_text.as_str())
+        );
+        assert!(next.migrate_tracked_on_change);
+
+        for bad in [
+            PreferencesPatch {
+                browser_suspend_whitelist: Some(vec!["ftp://example.com".into()]),
+                ..PreferencesPatch::default()
+            },
+            PreferencesPatch {
+                browser_suspend_whitelist: Some(vec!["not a url".into()]),
+                ..PreferencesPatch::default()
+            },
+            PreferencesPatch {
+                download_default_dir: Some("relative/path".into()),
+                ..PreferencesPatch::default()
+            },
+            PreferencesPatch {
+                browser_inactive_tab_suspend_ms: Some(500),
+                ..PreferencesPatch::default()
+            },
+            PreferencesPatch {
+                browser_inactive_tab_suspend_ms: Some(MAX_BROWSER_SUSPEND_MS + 1),
+                ..PreferencesPatch::default()
+            },
+        ] {
+            assert!(apply_patch(&current, &bad).is_err());
+        }
+        // Off (0) and 30 days are both valid bounds.
+        let off = apply_patch(
+            &current,
+            &PreferencesPatch {
+                browser_inactive_tab_suspend_ms: Some(0),
+                ..PreferencesPatch::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(off.browser_inactive_tab_suspend_ms, 0);
+        let max = apply_patch(
+            &current,
+            &PreferencesPatch {
+                browser_inactive_tab_suspend_ms: Some(MAX_BROWSER_SUSPEND_MS),
+                ..PreferencesPatch::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(max.browser_inactive_tab_suspend_ms, MAX_BROWSER_SUSPEND_MS);
+
+        let reset = apply_patch(&next, &browser_reset_patch()).unwrap();
+        assert_eq!(reset, Preferences::default());
+        let cleared = apply_patch(
+            &next,
+            &PreferencesPatch {
+                download_default_dir: Some(String::new()),
+                ..PreferencesPatch::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(cleared.download_default_dir, None);
+        let storage_reset = apply_patch(&next, &storage_reset_patch()).unwrap();
+        assert_eq!(storage_reset.download_default_dir, None);
+        assert!(!storage_reset.migrate_tracked_on_change);
+        // Other browser fields remain untouched by storage reset.
+        assert_eq!(storage_reset.download_mode, BrowserDownloadMode::Ask);
+    }
 
     #[test]
     fn defaults_match_the_product_baseline() {

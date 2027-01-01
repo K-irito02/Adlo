@@ -15,6 +15,7 @@ mod harness;
 mod network;
 mod plugins;
 mod settings;
+mod settings_pages;
 mod shared;
 mod shell;
 mod sysmon;
@@ -72,6 +73,29 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::FetchAppInfoRequested
         | Action::SettingsAboutDialogOpen(..)
         | Action::SettingsAboutDialogClose => settings::reduce(state, action),
+        Action::StorageRefresh
+        | Action::StorageStatusLoaded { .. }
+        | Action::StorageStatusFailed { .. }
+        | Action::BrowserDefaultStatusRefresh
+        | Action::BrowserDefaultRegister
+        | Action::BrowserDefaultStatusLoaded { .. }
+        | Action::BrowserDefaultStatusFailed { .. }
+        | Action::BrowserDefaultRegisterSucceeded { .. }
+        | Action::BrowserDefaultRegisterFailed(..)
+        | Action::BrowserSettingsDefaultOpenLocation(..)
+        | Action::BrowserSettingsShareProfileToggle
+        | Action::BrowserSettingsSuspendPreset(..)
+        | Action::BrowserSettingsSuspendCustomMode
+        | Action::BrowserSettingsSuspendUnit(..)
+        | Action::BrowserSettingsSuspendApply
+        | Action::BrowserSettingsWhitelistToggle
+        | Action::BrowserSettingsWhitelistAdd
+        | Action::BrowserSettingsWhitelistRemove(..)
+        | Action::BrowserSettingsDownloadMode(..)
+        | Action::BrowserSettingsDownloadDirApply
+        | Action::BrowserSettingsDownloadDirPicked(..)
+        | Action::BrowserSettingsDownloadDirClear
+        | Action::BrowserSettingsMigrateToggle => settings_pages::reduce(state, action),
         Action::ToggleLeft
         | Action::ToggleRight
         | Action::ToggleBoth
@@ -406,6 +430,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::SaveCustomPath { .. }
         | Action::ResetSource(..)
         | Action::Recheck(..)
+        | Action::RecheckDeps(..)
         | Action::Install(..)
         | Action::Uninstall(..)
         | Action::Cancel(..)
@@ -414,6 +439,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::CloseWizard
         | Action::CompleteWizard
         | Action::WizardStart
+        | Action::WizardRetryFailed
         | Action::EnvLoaded(..)
         | Action::EnvFailed(..)
         | Action::EnvStatusChanged { .. }

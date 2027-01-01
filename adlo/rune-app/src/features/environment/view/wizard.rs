@@ -32,6 +32,41 @@ pub fn overlay(state: &AppState, tokens: AdloTokens, width: f32, height: f32) ->
         .child(section_title(tokens, t(language, "wizard.title")))
         .child(hint(tokens, t(language, "wizard.intro")));
 
+    dialog = dialog.child(
+        row().w_full().gap(6.0).items_center().child(
+            row()
+                .key("wizard-copy-diagnostic")
+                .role("button")
+                .label(t(language, "wizardCopyDiagnostic").to_string())
+                .focusable(!env.deps.is_empty())
+                .disabled(env.deps.is_empty())
+                .h(22.0)
+                .px(8.0)
+                .items_center()
+                .justify_center()
+                .radius(2.0)
+                .fill(tokens.surface)
+                .border(1.0, tokens.border)
+                .hover_fill(tokens.hover)
+                .layer_opacity(if env.deps.is_empty() { 0.5 } else { 1.0 })
+                .child(txt(
+                    t(language, "wizardCopyDiagnostic"),
+                    tokens.text,
+                    11.0,
+                    500.0,
+                ))
+                .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+                    let text = crate::features::environment::diagnostic::build_diagnostic(s, None);
+                    tx.copy(text.clone());
+                    s.environment.last_copied = Some(text);
+                    s.push_toast(
+                        crate::app::state::ToastKind::Success,
+                        t(s.language, "environmentCopySuccess"),
+                    );
+                }),
+        ),
+    );
+
     if let Some(error) = &env.wizard_run.error {
         dialog = dialog.child(
             txt(error.clone(), tokens.danger, 12.0, 500.0)
@@ -140,9 +175,66 @@ pub fn overlay(state: &AppState, tokens: AdloTokens, width: f32, height: f32) ->
         dialog = dialog.child(step);
     }
 
+    if !env.wizard_run.failed.is_empty() && !env.wizard_run.running {
+        let count = env.wizard_run.failed.len().to_string();
+        dialog = dialog.child(
+            row()
+                .key("wizard-resume-banner")
+                .w_full()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    txt(
+                        crate::i18n::format_t(language, "wizardResumeBanner", &[("count", &count)]),
+                        tokens.warning,
+                        11.0,
+                        500.0,
+                    )
+                    .key("wizard-resume-text")
+                    .grow(1.0),
+                )
+                .child(button_sm::<AppState>(
+                    tokens,
+                    "wizard-resume",
+                    t(language, "wizardResume"),
+                    true,
+                    true,
+                    |s| dispatch(s, Action::WizardStart),
+                ))
+                .child(button_sm::<AppState>(
+                    tokens,
+                    "wizard-retry-failed",
+                    crate::i18n::format_t(language, "wizardRetryFailed", &[("count", &count)]),
+                    false,
+                    true,
+                    |s| dispatch(s, Action::WizardRetryFailed),
+                )),
+        );
+    }
     if !env.wizard_run.failed.is_empty() {
         let mut summary = card(tokens, "wizard-summary")
-            .child(section_title(tokens, t(language, "wizard.summary")));
+            .child(section_title(tokens, t(language, "wizard.summary")))
+            .child(
+                txt(
+                    format!(
+                        "{} · {}",
+                        crate::i18n::format_t(
+                            language,
+                            "wizardReportFailedCount",
+                            &[("count", &env.wizard_run.failed.len().to_string())],
+                        ),
+                        crate::i18n::format_t(
+                            language,
+                            "wizardReportAttempted",
+                            &[("count", &env.wizard_run.attempted.len().to_string())],
+                        ),
+                    ),
+                    tokens.danger,
+                    11.0,
+                    500.0,
+                )
+                .key("wizard-report-counts"),
+            );
         let mut badges = row().w_full().gap(4.0);
         for key in &env.wizard_run.failed {
             badges = badges.child(badge(

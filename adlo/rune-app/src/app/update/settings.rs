@@ -25,16 +25,19 @@ fn visible_workspace_ids(state: &AppState) -> Vec<String> {
     ids
 }
 
-fn sync_resolution(state: &mut AppState) {
+pub(super) fn sync_resolution(state: &mut AppState) {
     state.theme_mode = state.preferences.theme_mode;
     state.language = state
         .preferences
         .language
         .resolve(i18n::detect_system_language());
     state.environment.set_sources(&state.preferences);
+    state
+        .browser_settings
+        .sync_from_preferences(&state.preferences);
 }
 
-fn optimistic_patch(
+pub(super) fn optimistic_patch(
     state: &mut AppState,
     patch: PreferencesPatch,
     refresh_env: bool,

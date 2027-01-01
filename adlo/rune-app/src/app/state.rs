@@ -19,7 +19,9 @@ use crate::features::files::FilesUiState;
 use crate::features::harness::HarnessUiState;
 use crate::features::network::NetworkUiState;
 use crate::features::plugins::PluginsUiState;
+use crate::features::settings::browser::BrowserSettingsUiState;
 use crate::features::settings::model::SettingsUiState;
+use crate::features::settings::storage::StorageUiState;
 use crate::features::sysmon::SysmonUiState;
 use crate::features::terminal::{TerminalPreferences, TerminalUiState};
 use crate::i18n;
@@ -246,6 +248,7 @@ pub struct ShellSnapshot {
     pub clipboard_scroll_y: f32,
     #[serde(default)]
     pub terminal: TerminalPreferences,
+    /// Settings search history from the persisted shell snapshot.
     #[serde(default)]
     pub settings_search_history: Vec<String>,
 }
@@ -479,6 +482,8 @@ pub struct EnvironmentUiState {
     /// desktop startup and the wizard scene leave this false.
     pub suppress_wizard_autoshow: bool,
     pub wizard_run: WizardRunState,
+    /// Last diagnostic report copied for an agent; test-observable.
+    pub last_copied: Option<String>,
 }
 
 impl Default for EnvironmentUiState {
@@ -500,6 +505,7 @@ impl Default for EnvironmentUiState {
             wizard_initialized: false,
             suppress_wizard_autoshow: false,
             wizard_run: WizardRunState::default(),
+            last_copied: None,
         }
     }
 }
@@ -608,6 +614,10 @@ pub struct AppState {
     /// Settings page interaction state (history, jump target, dialogs, drafts,
     /// key capture, reset plan and debounced workspace edits).
     pub settings_ui: SettingsUiState,
+    /// Storage settings read-only status and copy feedback.
+    pub storage: StorageUiState,
+    /// Browser/Open-method settings drafts and default-browser status.
+    pub browser_settings: BrowserSettingsUiState,
     pub app_info: Option<AppInfo>,
     pub app_info_error: Option<String>,
     pub app_info_loading: bool,
@@ -672,6 +682,8 @@ impl AppState {
             settings_search: TextEdit::new(""),
             settings_search_open: false,
             settings_ui: SettingsUiState::default(),
+            storage: StorageUiState::default(),
+            browser_settings: BrowserSettingsUiState::default(),
             app_info: None,
             app_info_error: None,
             app_info_loading: false,

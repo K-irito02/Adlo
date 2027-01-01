@@ -5,13 +5,15 @@ use adlo_protocol::{AppInfo, LanguagePreference, LinkOpenMethod, LogLevel, LogMo
 use super::shared::*;
 use crate::features::harness::{HarnessChannel, HarnessKind, HarnessMutationOutcome};
 use crate::features::network::{NetworkResetKind, NetworkSourceChoice};
+use crate::features::settings::browser::SuspendUnit;
 use crate::features::settings::model::{
     AboutDialogKind, LogModeKind, SettingsRow, WorkspaceListKind,
 };
 use crate::features::settings::shortcuts::CommandGroup;
 use adlo_protocol::{
-    DownloadSourceStatus, HarnessSettingsSnapshot, HarnessSourceMode, HarnessVersionTask,
-    ProxyMode, SourceTestResult,
+    BrowserDefaultOpenLocation, BrowserDownloadMode, DefaultBrowserStatus, DownloadSourceStatus,
+    HarnessSettingsSnapshot, HarnessSourceMode, HarnessVersionTask, ProxyMode, SourceTestResult,
+    StorageStatus,
 };
 
 /// Every user/system input is reduced through this enum.
@@ -1069,4 +1071,47 @@ pub enum Action {
     HarnessIsolatedFailed {
         message: String,
     },
+    // Storage status (read-only)
+    StorageRefresh,
+    StorageStatusLoaded {
+        status: StorageStatus,
+        generation: u64,
+    },
+    StorageStatusFailed {
+        message: String,
+        generation: u64,
+    },
+    // Default browser status / register
+    BrowserDefaultStatusRefresh,
+    BrowserDefaultRegister,
+    BrowserDefaultStatusLoaded {
+        status: DefaultBrowserStatus,
+        generation: u64,
+    },
+    BrowserDefaultStatusFailed {
+        message: String,
+        generation: u64,
+    },
+    BrowserDefaultRegisterSucceeded {
+        status: DefaultBrowserStatus,
+    },
+    BrowserDefaultRegisterFailed(String),
+    // Browser settings preference actions
+    BrowserSettingsDefaultOpenLocation(BrowserDefaultOpenLocation),
+    BrowserSettingsShareProfileToggle,
+    BrowserSettingsSuspendPreset(u64),
+    BrowserSettingsSuspendCustomMode,
+    BrowserSettingsSuspendUnit(SuspendUnit),
+    BrowserSettingsSuspendApply,
+    BrowserSettingsWhitelistToggle,
+    BrowserSettingsWhitelistAdd,
+    BrowserSettingsWhitelistRemove(String),
+    BrowserSettingsDownloadMode(BrowserDownloadMode),
+    BrowserSettingsDownloadDirApply,
+    BrowserSettingsDownloadDirPicked(String),
+    BrowserSettingsDownloadDirClear,
+    BrowserSettingsMigrateToggle,
+    // Environment parity
+    RecheckDeps(Vec<String>),
+    WizardRetryFailed,
 }

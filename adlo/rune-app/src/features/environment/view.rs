@@ -8,16 +8,109 @@ use rune::{El, TextStyle, col, el, row, text_input};
 use crate::app::state::{AppState, dep_label};
 use crate::app::update::{Action, dispatch};
 use crate::design::theme::AdloTokens;
+use crate::features::environment::diagnostic::build_diagnostic;
 use crate::features::environment::model::{
     mode_label_key, source_modes, status_label_key, status_tone, task_status_label_key,
 };
 use crate::i18n::t;
 use crate::kit::widgets::{Tone, badge, button_sm, card, hint, section_title, txt};
 
+fn copy_diagnostic_button(
+    tokens: AdloTokens,
+    key: String,
+    label: String,
+    dep: Option<String>,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(true)
+        .w_full()
+        .h(24.0)
+        .min_h(24.0)
+        .padding(4.0)
+        .items_center()
+        .justify_center()
+        .radius(2.0)
+        .fill(tokens.surface)
+        .border(1.0, tokens.border)
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .child(txt(label, tokens.text, 12.0, 500.0).truncate())
+        .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+            let text = build_diagnostic(s, dep.as_deref());
+            tx.copy(text.clone());
+            s.environment.last_copied = Some(text);
+            s.push_toast(
+                crate::app::state::ToastKind::Success,
+                t(s.language, "environmentCopySuccess"),
+            );
+        })
+}
+
+fn env_block(
+    state: &AppState,
+    tokens: AdloTokens,
+    language: Language,
+    suffix: &str,
+    title_key: &'static str,
+    deps: &[&str],
+    note_key: Option<&'static str>,
+) -> El {
+    let env = &state.environment;
+    let refresh_deps: Vec<String> = deps.iter().map(|dep| (*dep).to_string()).collect();
+    let mut block = col()
+        .key(format!("env-block-{suffix}"))
+        .role("group")
+        .label(t(language, title_key).to_string())
+        .w_full()
+        .gap(6.0)
+        .child(
+            row()
+                .w_full()
+                .gap(6.0)
+                .items_center()
+                .child(
+                    section_title(tokens, t(language, title_key))
+                        .key(format!("env-block-title-{suffix}"))
+                        .grow(1.0),
+                )
+                .child(button_sm::<AppState>(
+                    tokens,
+                    &format!("env-block-refresh-{suffix}"),
+                    t(language, "environmentBlockRefresh"),
+                    false,
+                    true,
+                    move |s| dispatch(s, Action::RecheckDeps(refresh_deps.clone())),
+                )),
+        );
+    if let Some(note_key) = note_key {
+        block = block
+            .child(hint(tokens, t(language, note_key)).key(format!("env-block-note-{suffix}")));
+    }
+    for key in deps {
+        if let Some(dep) = env.dep(key) {
+            block = block.child(dep_row(state, tokens, dep, language));
+        }
+    }
+    // Unknown keys not covered by the three blocks are still rendered
+    // truthfully instead of being dropped.
+    for dep in &env.deps {
+        if !deps.contains(&dep.key.as_str())
+            && !["node", "git", "bash", "cef", "dsh", "opencode"].contains(&dep.key.as_str())
+        {
+            block = block.child(dep_row(state, tokens, dep, language));
+        }
+    }
+    block
+}
+
 /// Environment settings page.
 pub fn view(state: &AppState, tokens: AdloTokens) -> El {
     let language = state.language;
     let env = &state.environment;
+    let at_default = crate::features::settings::model::environment_at_default(&state.preferences);
     let mut page = col()
         .key("settings-environment")
         .role("region")
@@ -27,7 +120,32 @@ pub fn view(state: &AppState, tokens: AdloTokens) -> El {
         .padding(12.0);
 
     page = page
-        .child(section_title(tokens, t(language, "env.title")))
+        .child(
+            row().w_full().gap(6.0).items_center().child(
+                txt(t(language, "env.title"), tokens.text, 13.0, 600.0)
+                    .key("env-title")
+                    .grow(1.0)
+                    .min_w(0.0),
+            ),
+        )
+        .child(
+            button_sm::<AppState>(
+                tokens,
+                "env-reset-group",
+                t(language, "environmentResetGroup"),
+                false,
+                !at_default,
+                |s| {
+                    dispatch(
+                        s,
+                        Action::SettingsResetGroupRequested(
+                            crate::app::state::SettingsGroup::Environment,
+                        ),
+                    )
+                },
+            )
+            .w_full(),
+        )
         .child(
             button_sm::<AppState>(
                 tokens,
@@ -39,6 +157,16 @@ pub fn view(state: &AppState, tokens: AdloTokens) -> El {
             )
             .w_full(),
         )
+        .child(
+            copy_diagnostic_button(
+                tokens,
+                "env-copy-all".to_string(),
+                t(language, "environmentCopyAllForAgent").to_string(),
+                None,
+            )
+            .layer_opacity(if env.deps.is_empty() { 0.5 } else { 1.0 }),
+        )
+        .child(hint(tokens, t(language, "environmentCopyAllNote")).key("env-copy-all-note"))
         .child(
             button_sm::<AppState>(
                 tokens,
@@ -85,9 +213,34 @@ pub fn view(state: &AppState, tokens: AdloTokens) -> El {
                 .child(hint(tokens, t(language, "env.empty"))),
         );
     }
-    for dep in &env.deps {
-        page = page.child(dep_row(state, tokens, dep, language));
-    }
+    page = page
+        .child(env_block(
+            state,
+            tokens,
+            language,
+            "runtime",
+            "environmentBlockRuntime",
+            &["node", "git", "bash"],
+            None,
+        ))
+        .child(env_block(
+            state,
+            tokens,
+            language,
+            "system",
+            "environmentBlockSystem",
+            &["cef"],
+            Some("environmentBlockSystemCefNote"),
+        ))
+        .child(env_block(
+            state,
+            tokens,
+            language,
+            "harness",
+            "environmentBlockHarness",
+            &["dsh", "opencode"],
+            None,
+        ));
     page
 }
 
@@ -296,6 +449,12 @@ fn dep_row(state: &AppState, tokens: AdloTokens, dep: &EnvDepStatus, language: L
         .w_full()
         .gap(4.0)
         .key(format!("env-actions-{}", dep.key));
+    actions = actions.child(copy_diagnostic_button(
+        tokens,
+        format!("env-copy-{}", dep.key),
+        t(language, "environmentCopyForAgent").to_string(),
+        Some(dep.key.clone()),
+    ));
     actions = actions.child(
         button_sm::<AppState>(
             tokens,

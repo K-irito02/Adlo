@@ -19,7 +19,7 @@ use adlo_protocol::{
     HarnessTaskPhase, HarnessVersionCatalog, HarnessVersionInfo, HarnessVersionRequest,
     HarnessVersionSourceInfo, HarnessVersionSourceRequest, HarnessVersionStatus,
     HarnessVersionTask, HarnessVersionTaskResponse, OpencodeIsolatedSessionDbRequest,
-    OpencodeIsolatedSessionDbState,
+    OpencodeIsolatedSessionDbState, StorageToolPath,
 };
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
@@ -379,6 +379,68 @@ async fn catalog_for(
     }
     .map_err(harness_error)?;
     Ok(catalog_to_dto(catalog))
+}
+
+/// Resolve read-only tool paths for DSH and OpenCode from the real version
+/// source state without probing proxies or running installs. Used by
+/// `GET /api/v1/storage/status`.
+pub(super) async fn storage_tool_paths(state: &ServerState) -> Vec<StorageToolPath> {
+    let config = download_source::load(&state.data_dir).unwrap_or_default();
+    let mut out = Vec::new();
+    for kind in [HarnessKind::Dsh, HarnessKind::Opencode] {
+        let root = kind.root(state);
+        let mode = match kind {
+            HarnessKind::Dsh => config.version_source,
+            HarnessKind::Opencode => config.opencode_version_source,
+        };
+        let (system_path, system_version) = match kind {
+            HarnessKind::Dsh => hv::detect_system_dsh()
+                .await
+                .map(|info| (Some(info.path.to_string_lossy().into_owned()), info.version))
+                .unwrap_or((None, None)),
+            HarnessKind::Opencode => {
+                tokio::task::spawn_blocking(|| hv::detect_system_bin(&spec::OPENCODE))
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|info| (Some(info.path.to_string_lossy().into_owned()), info.version))
+                    .unwrap_or((None, None))
+            }
+        };
+        let host_version = host_selected_for_mode(kind, &root)
+            .ok()
+            .flatten()
+            .filter(|version| is_installed_for_mode(kind, &root, version));
+        let effective = hv::resolve_effective_source(
+            mode,
+            false,
+            host_version.is_some(),
+            system_path.is_some(),
+        );
+        let (path, version, source) = match effective {
+            hv::EffectiveSource::System => (system_path, system_version, "system"),
+            hv::EffectiveSource::Host => match host_version {
+                Some(version) => {
+                    let dir = root.join("installed").join(&version);
+                    (
+                        Some(dir.to_string_lossy().into_owned()),
+                        Some(version),
+                        "host",
+                    )
+                }
+                None => (None, None, "none"),
+            },
+            hv::EffectiveSource::Running | hv::EffectiveSource::None => (None, None, "none"),
+        };
+        out.push(StorageToolPath {
+            key: kind.key().to_string(),
+            detected: effective != hv::EffectiveSource::None,
+            path,
+            version,
+            source: Some(source.to_string()),
+        });
+    }
+    out
 }
 
 async fn snapshot_for(state: &ServerState, kind: HarnessKind) -> HarnessSettingsSnapshot {

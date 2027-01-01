@@ -162,7 +162,9 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
             let focused = tx.focused().map(str::to_owned);
             let text_focused = tx.text_focused();
             let browser_page_focused = s.browser.page_focus_tab.is_some()
-                && focused.as_deref().is_some_and(|key| key.ends_with("-frame"));
+                && focused
+                    .as_deref()
+                    .is_some_and(|key| key.ends_with("-frame"));
             if !browser_page_focused
                 && let Some(command) =
                     setting_shortcuts::command_for_event(s, event, focused.as_deref(), text_focused)

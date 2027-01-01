@@ -16,7 +16,7 @@ use crate::features::settings::search::{self, SearchEntry};
 use crate::features::settings::shortcuts::{self, CommandDef, CommandGroup};
 use crate::i18n::{format_t, t};
 use crate::icons;
-use crate::kit::widgets::{Tone, badge, button_sm, card, hint, section_title, txt};
+use crate::kit::widgets::{Tone, badge, button_sm, card, hint, txt};
 
 fn reset_icon_button(
     tokens: AdloTokens,
@@ -473,6 +473,11 @@ pub fn view(state: &AppState, tokens: AdloTokens) -> El {
                 .key("settings-anchor-terminal-wsl")
                 .w_full()
                 .child(crate::features::settings::wsl::view(state, tokens)),
+            SettingsGroup::Storage => crate::features::settings::storage::view(state, tokens),
+            SettingsGroup::Browser => crate::features::settings::browser::view(state, tokens),
+            SettingsGroup::OpenMethod => {
+                crate::features::settings::browser::open_method_view(state, tokens)
+            }
             SettingsGroup::Network => crate::features::network::view::view(state, tokens),
             SettingsGroup::Dsh => crate::features::harness::view::view(
                 state,
@@ -484,7 +489,6 @@ pub fn view(state: &AppState, tokens: AdloTokens) -> El {
                 tokens,
                 crate::features::harness::HarnessKind::Opencode,
             ),
-            other => placeholder(state, tokens, other),
         }
     };
     content_col = content_col.child(page);
@@ -709,24 +713,6 @@ fn search_result_row(
             },
         )
     })
-}
-
-fn placeholder(state: &AppState, tokens: AdloTokens, group: SettingsGroup) -> El {
-    col()
-        .key(format!("settings-page-{}", group.key()))
-        .role("region")
-        .label(group.label_key().to_string())
-        .w_full()
-        .gap(8.0)
-        .padding(12.0)
-        .child(section_title(tokens, t(state.language, group.label_key())))
-        .child(hint(tokens, t(state.language, "settings.placeholder")))
-        .child(badge(
-            tokens,
-            "settings-placeholder-badge",
-            t(state.language, "shell.placeholder"),
-            Tone::Neutral,
-        ))
 }
 
 fn reset_dialog(state: &AppState, tokens: AdloTokens) -> Option<El> {

@@ -134,6 +134,9 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             state
                 .settings_ui
                 .sync_inputs_from_preferences(&state.preferences);
+            state
+                .browser_settings
+                .sync_from_preferences(&state.preferences);
             apply_env(state, env, true);
             let mut effects = Vec::new();
             if !state.ui_state_initialized {

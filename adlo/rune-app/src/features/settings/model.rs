@@ -3,9 +3,12 @@
 use std::collections::BTreeMap;
 
 use adlo_protocol::{
-    ENV_DEP_KEYS, FontPreferences, LanguagePreference, LinkOpenMethod, LogLevel, LogMode,
-    MAX_CONCURRENT_WORKSPACES, MIN_CONCURRENT_WORKSPACES, Preferences, PreferencesPatch,
-    SourceMode, ThemeMode,
+    BrowserDefaultOpenLocation, BrowserDownloadMode, DEFAULT_BROWSER_INACTIVE_TAB_SUSPEND_MS,
+    DEFAULT_BROWSER_SHARE_PROFILE, DEFAULT_BROWSER_SUSPEND_WHITELIST_ENABLED, ENV_DEP_KEYS,
+    FontPreferences, LanguagePreference, LinkOpenMethod, LogLevel, LogMode, MAX_BROWSER_SUSPEND_MS,
+    MAX_BROWSER_SUSPEND_WHITELIST, MAX_CONCURRENT_WORKSPACES, MIN_BROWSER_SUSPEND_MS,
+    MIN_CONCURRENT_WORKSPACES, Preferences, PreferencesPatch, SourceMode, ThemeMode,
+    normalize_download_dir, normalize_origin,
 };
 use rune::TextEdit;
 
@@ -34,10 +37,16 @@ pub fn is_placeholder(group: SettingsGroup) -> bool {
         group,
         SettingsGroup::General
             | SettingsGroup::Workspace
+            | SettingsGroup::Storage
             | SettingsGroup::Shortcuts
             | SettingsGroup::About
             | SettingsGroup::Terminal
+            | SettingsGroup::Browser
+            | SettingsGroup::OpenMethod
             | SettingsGroup::Environment
+            | SettingsGroup::Dsh
+            | SettingsGroup::Opencode
+            | SettingsGroup::Network
     )
 }
 
@@ -56,6 +65,14 @@ pub enum SettingsRow {
     PriorityList,
     DeferredList,
     NaturalOrder,
+    LinkOpenMethod,
+    AgentLinkIntercept,
+    BrowserDefaultOpenLocation,
+    BrowserShareProfile,
+    BrowserSuspend,
+    BrowserDownloadMode,
+    BrowserDownloadDir,
+    StorageDownloadDir,
 }
 
 impl SettingsRow {
@@ -73,6 +90,14 @@ impl SettingsRow {
             Self::PriorityList => "priorityList",
             Self::DeferredList => "deferredList",
             Self::NaturalOrder => "naturalList",
+            Self::LinkOpenMethod => "linkOpenMethod",
+            Self::AgentLinkIntercept => "agentLinkIntercept",
+            Self::BrowserDefaultOpenLocation => "browserDefaultOpenLocation",
+            Self::BrowserShareProfile => "profile",
+            Self::BrowserSuspend => "performance",
+            Self::BrowserDownloadMode => "downloadMode",
+            Self::BrowserDownloadDir => "downloadPath",
+            Self::StorageDownloadDir => "downloadPath",
         }
     }
 }
@@ -398,10 +423,44 @@ pub fn apply_preferences_patch(
         next.agent_link_intercept = intercept;
     }
     if let Some(suspend) = patch.browser_inactive_tab_suspend_ms {
-        if suspend > 86_400_000 {
-            return Err("browserInactiveTabSuspendsMs is out of range".into());
+        if suspend != 0 && !(MIN_BROWSER_SUSPEND_MS..=MAX_BROWSER_SUSPEND_MS).contains(&suspend) {
+            return Err("browserInactiveTabSuspendMs is out of range".into());
         }
         next.browser_inactive_tab_suspend_ms = suspend;
+    }
+    if let Some(share) = patch.browser_share_profile {
+        next.browser_share_profile = share;
+    }
+    if let Some(location) = patch.browser_default_open_location {
+        next.browser_default_open_location = location;
+    }
+    if let Some(enabled) = patch.browser_suspend_whitelist_enabled {
+        next.browser_suspend_whitelist_enabled = enabled;
+    }
+    if let Some(entries) = &patch.browser_suspend_whitelist {
+        if entries.len() > MAX_BROWSER_SUSPEND_WHITELIST {
+            return Err("browserSuspendWhitelist has too many origins".into());
+        }
+        let mut clean = Vec::new();
+        for raw in entries {
+            let Some(origin) = normalize_origin(raw) else {
+                return Err(format!("invalid browser origin: {raw}"));
+            };
+            if !clean.contains(&origin) {
+                clean.push(origin);
+            }
+        }
+        next.browser_suspend_whitelist = clean;
+    }
+    if let Some(mode) = patch.download_mode {
+        next.download_mode = mode;
+    }
+    if let Some(raw) = &patch.download_default_dir {
+        next.download_default_dir =
+            normalize_download_dir(raw).map_err(|error| error.to_string())?;
+    }
+    if let Some(migrate) = patch.migrate_tracked_on_change {
+        next.migrate_tracked_on_change = migrate;
     }
     Ok(next)
 }
@@ -436,6 +495,28 @@ pub fn open_method_reset_patch() -> PreferencesPatch {
     PreferencesPatch {
         link_open_method: Some(LinkOpenMethod::Middle),
         agent_link_intercept: Some(false),
+        ..PreferencesPatch::default()
+    }
+}
+
+pub fn browser_reset_patch() -> PreferencesPatch {
+    PreferencesPatch {
+        browser_inactive_tab_suspend_ms: Some(DEFAULT_BROWSER_INACTIVE_TAB_SUSPEND_MS),
+        browser_share_profile: Some(DEFAULT_BROWSER_SHARE_PROFILE),
+        browser_default_open_location: Some(BrowserDefaultOpenLocation::Center),
+        browser_suspend_whitelist_enabled: Some(DEFAULT_BROWSER_SUSPEND_WHITELIST_ENABLED),
+        browser_suspend_whitelist: Some(Vec::new()),
+        download_mode: Some(BrowserDownloadMode::Auto),
+        download_default_dir: Some(String::new()),
+        migrate_tracked_on_change: Some(false),
+        ..PreferencesPatch::default()
+    }
+}
+
+pub fn storage_reset_patch() -> PreferencesPatch {
+    PreferencesPatch {
+        download_default_dir: Some(String::new()),
+        migrate_tracked_on_change: Some(false),
         ..PreferencesPatch::default()
     }
 }
@@ -478,6 +559,8 @@ pub fn group_reset_patch(group: SettingsGroup) -> Option<PreferencesPatch> {
         SettingsGroup::Shortcuts => Some(shortcuts_reset_patch()),
         SettingsGroup::OpenMethod => Some(open_method_reset_patch()),
         SettingsGroup::Environment => Some(environment_reset_patch()),
+        SettingsGroup::Browser => Some(browser_reset_patch()),
+        SettingsGroup::Storage => Some(storage_reset_patch()),
         _ => None,
     }
 }
@@ -491,6 +574,8 @@ pub fn group_reset_available(group: SettingsGroup) -> bool {
             | SettingsGroup::OpenMethod
             | SettingsGroup::Environment
             | SettingsGroup::Terminal
+            | SettingsGroup::Browser
+            | SettingsGroup::Storage
     )
 }
 
@@ -553,6 +638,37 @@ pub fn row_reset_patch(row: SettingsRow) -> PreferencesPatch {
             workspace_natural_order: Some(Vec::new()),
             ..PreferencesPatch::default()
         },
+        SettingsRow::LinkOpenMethod => PreferencesPatch {
+            link_open_method: Some(LinkOpenMethod::Middle),
+            ..PreferencesPatch::default()
+        },
+        SettingsRow::AgentLinkIntercept => PreferencesPatch {
+            agent_link_intercept: Some(false),
+            ..PreferencesPatch::default()
+        },
+        SettingsRow::BrowserDefaultOpenLocation => PreferencesPatch {
+            browser_default_open_location: Some(BrowserDefaultOpenLocation::Center),
+            ..PreferencesPatch::default()
+        },
+        SettingsRow::BrowserShareProfile => PreferencesPatch {
+            browser_share_profile: Some(DEFAULT_BROWSER_SHARE_PROFILE),
+            ..PreferencesPatch::default()
+        },
+        SettingsRow::BrowserSuspend => PreferencesPatch {
+            browser_inactive_tab_suspend_ms: Some(DEFAULT_BROWSER_INACTIVE_TAB_SUSPEND_MS),
+            browser_suspend_whitelist_enabled: Some(DEFAULT_BROWSER_SUSPEND_WHITELIST_ENABLED),
+            browser_suspend_whitelist: Some(Vec::new()),
+            ..PreferencesPatch::default()
+        },
+        SettingsRow::BrowserDownloadMode => PreferencesPatch {
+            download_mode: Some(BrowserDownloadMode::Auto),
+            ..PreferencesPatch::default()
+        },
+        SettingsRow::BrowserDownloadDir | SettingsRow::StorageDownloadDir => PreferencesPatch {
+            download_default_dir: Some(String::new()),
+            migrate_tracked_on_change: Some(false),
+            ..PreferencesPatch::default()
+        },
     }
 }
 
@@ -579,6 +695,21 @@ pub fn environment_at_default(prefs: &Preferences) -> bool {
         .all(|key| prefs.env_sources.get(*key) == Some(&SourceMode::Auto))
 }
 
+pub fn browser_at_default(prefs: &Preferences) -> bool {
+    prefs.browser_inactive_tab_suspend_ms == DEFAULT_BROWSER_INACTIVE_TAB_SUSPEND_MS
+        && prefs.browser_share_profile == DEFAULT_BROWSER_SHARE_PROFILE
+        && prefs.browser_default_open_location == BrowserDefaultOpenLocation::Center
+        && prefs.browser_suspend_whitelist_enabled == DEFAULT_BROWSER_SUSPEND_WHITELIST_ENABLED
+        && prefs.browser_suspend_whitelist.is_empty()
+        && prefs.download_mode == BrowserDownloadMode::Auto
+        && prefs.download_default_dir.is_none()
+        && !prefs.migrate_tracked_on_change
+}
+
+pub fn storage_at_default(prefs: &Preferences) -> bool {
+    prefs.download_default_dir.is_none() && !prefs.migrate_tracked_on_change
+}
+
 pub fn settings_group_at_default(
     prefs: &Preferences,
     group: SettingsGroup,
@@ -593,9 +724,9 @@ pub fn settings_group_at_default(
         SettingsGroup::OpenMethod => open_method_at_default(prefs),
         SettingsGroup::Environment => environment_at_default(prefs),
         SettingsGroup::Terminal => terminal_at_default,
-        SettingsGroup::Storage
-        | SettingsGroup::Browser
-        | SettingsGroup::Dsh
+        SettingsGroup::Browser => browser_at_default(prefs),
+        SettingsGroup::Storage => storage_at_default(prefs),
+        SettingsGroup::Dsh
         | SettingsGroup::Opencode
         | SettingsGroup::Network
         | SettingsGroup::About => true,

@@ -54,25 +54,26 @@ use adlo_protocol::{
     APP_VERSION, ApiError, AppInfo, AppRuntimeInfo, BrowserCreateTabRequest, BrowserFocusInput,
     BrowserFrameQuery, BrowserImeInput, BrowserKeyInput, BrowserNavigateRequest,
     BrowserPointerInput, BrowserPortDetails, BrowserPortProcess, BrowserPortScanEntry,
-    BrowserPortScanQuery, BrowserPortScanResponse, BrowserResizeRequest, BrowserState,
-    BrowserTab, BrowserTabClosed, BrowserTabRequest, BrowserWheelInput,
-    ClipboardChangeOperation, ClipboardChanged, ClipboardIdRequest, ClipboardListQuery,
-    ClipboardListResponse, ClipboardUpdateRequest, DepRequest, ENV_DEP_KEYS, EnvStatusChanged,
+    BrowserPortScanQuery, BrowserPortScanResponse, BrowserResizeRequest, BrowserState, BrowserTab,
+    BrowserTabClosed, BrowserTabRequest, BrowserWheelInput, ClipboardChangeOperation,
+    ClipboardChanged, ClipboardIdRequest, ClipboardListQuery, ClipboardListResponse,
+    ClipboardUpdateRequest, DefaultBrowserStatus, DepRequest, ENV_DEP_KEYS, EnvStatusChanged,
     EnvStatusResponse, EnvTask, ErrorCode, EventEnvelope, GitSnapshot, HealthResponse,
     LogLevel as PreferenceLogLevel, PROTOCOL_VERSION, Preferences, PreferencesPatch,
     RecheckRequest, SelectSourceRequest, ServerStatusPayload, SetCustomPathRequest, SourceMode,
-    SystemSnapshot, TaskAction, TaskStatus, TerminalCreateRequest, TerminalEventsQuery,
-    TerminalEventsResponse, TerminalFocusRequest, TerminalGraphicsResponse, TerminalInputRequest,
-    TerminalKeyRequest, TerminalMouseRequest, TerminalPasteRequest, TerminalResizeRequest,
-    TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState,
-    WizardDoneAction, WizardDoneRequest, WizardState, WorkspaceChangePreview,
-    WorkspaceCreateFileRequest, WorkspaceEntryRequest, WorkspaceFileDocument,
-    WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest, WorkspaceGitCommitRequest,
-    WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest, WorkspaceGitRequest,
-    WorkspaceIdRequest, WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem,
-    WorkspacePathPairRequest, WorkspacePathRequest, WorkspaceRemovedResponse,
-    WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
-    WorkspaceUpdateFileRequest, WslDetectionResult, default_browser_configured_ports,
+    StorageStatus, StorageToolPath, SystemSnapshot, TaskAction, TaskStatus, TerminalCreateRequest,
+    TerminalEventsQuery, TerminalEventsResponse, TerminalFocusRequest, TerminalGraphicsResponse,
+    TerminalInputRequest, TerminalKeyRequest, TerminalMouseRequest, TerminalPasteRequest,
+    TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot,
+    TerminalSnapshotQuery, UiState, WizardDoneAction, WizardDoneRequest, WizardState,
+    WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
+    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
+    WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
+    WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
+    WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
+    WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse, WorkspaceTreeQuery,
+    WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
+    default_browser_configured_ports,
 };
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
@@ -413,6 +414,75 @@ async fn get_app_info(State(state): State<ServerState>) -> Result<Json<AppInfo>,
         current_workspace,
         preferences,
     }))
+}
+
+/// `GET /api/v1/storage/status` — read-only scan of the fresh data layout.
+async fn get_storage_status(
+    State(state): State<ServerState>,
+) -> Result<Json<StorageStatus>, ServerError> {
+    let data_dir = state.data_dir.clone();
+    let log_dir = state.log_dir.clone();
+    let mut status =
+        tokio::task::spawn_blocking(move || adlo_adapters::storage::status(&data_dir, &log_dir))
+            .await
+            .map_err(|error| internal(format!("storage status task failed: {error}")))?
+            .map_err(internal)?;
+    let snapshot = state.snapshot();
+    let mut tool_paths = Vec::new();
+    for key in ["node", "git", "bash", "cef"] {
+        if let Some(dep) = snapshot.deps.iter().find(|dep| dep.key == key) {
+            tool_paths.push(StorageToolPath {
+                key: dep.key.clone(),
+                path: dep.path.clone(),
+                version: dep.version.clone(),
+                source: Some(
+                    dep.effective
+                        .map(SourceMode::as_str)
+                        .unwrap_or("none")
+                        .to_string(),
+                ),
+                detected: dep.effective.is_some() || dep.path.is_some(),
+            });
+        }
+    }
+    tool_paths.extend(harness::storage_tool_paths(&state).await);
+    status.tool_paths = tool_paths;
+    Ok(Json(status))
+}
+
+/// `GET /api/v1/browser/default-status` — read-only Windows association
+/// status; non-Windows platforms return `supported: false`.
+async fn get_default_browser_status() -> Result<Json<DefaultBrowserStatus>, ServerError> {
+    let status = tokio::task::spawn_blocking(adlo_adapters::default_browser::status)
+        .await
+        .map_err(|error| internal(format!("default browser status task failed: {error}")))?;
+    Ok(Json(status))
+}
+
+/// `POST /api/v1/browser/default-register` — explicit user action that writes
+/// the Windows per-user registration and opens default-apps settings.
+async fn register_default_browser() -> Result<Json<DefaultBrowserStatus>, ServerError> {
+    let result =
+        tokio::task::spawn_blocking(adlo_adapters::default_browser::register_and_open_settings)
+            .await
+            .map_err(|error| internal(format!("default browser register task failed: {error}")))?;
+    result
+        .map(Json)
+        .map_err(|error| ServerError::new(ErrorCode::Unavailable, error))
+}
+
+/// `POST /api/v1/browser/default-open-settings` — open default-apps settings
+/// without writing registry values.
+async fn open_default_browser_settings() -> Result<Json<DefaultBrowserStatus>, ServerError> {
+    let result = tokio::task::spawn_blocking(|| {
+        adlo_adapters::default_browser::open_default_apps_settings()?;
+        Ok::<_, String>(adlo_adapters::default_browser::status())
+    })
+    .await
+    .map_err(|error| internal(format!("default browser settings task failed: {error}")))?;
+    result
+        .map(Json)
+        .map_err(|error| ServerError::new(ErrorCode::Unavailable, error))
 }
 
 async fn get_env_status(State(state): State<ServerState>) -> Json<EnvStatusResponse> {
@@ -2242,6 +2312,19 @@ pub fn build_router(state: ServerState) -> Router {
     Router::new()
         .route("/api/v1/health", get(health))
         .route("/api/v1/app/info", get(get_app_info))
+        .route("/api/v1/storage/status", get(get_storage_status))
+        .route(
+            "/api/v1/browser/default-status",
+            get(get_default_browser_status),
+        )
+        .route(
+            "/api/v1/browser/default-register",
+            post(register_default_browser),
+        )
+        .route(
+            "/api/v1/browser/default-open-settings",
+            post(open_default_browser_settings),
+        )
         .route("/api/v1/events", get(ws_handler))
         .route(
             "/api/v1/preferences",

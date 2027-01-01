@@ -3122,3 +3122,295 @@ async fn extended_preferences_validate_persist_across_restart_and_reset() {
         assert_eq!(reset["linkOpenMethod"], "middle");
     }
 }
+
+#[tokio::test]
+async fn storage_status_reports_real_data_layout_and_is_read_only() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let client = Client::new();
+    let server = spawn_server(&data, vec![]);
+    let base = server.base.clone();
+
+    // Real files in the fresh data layout, including foreign files that must
+    // be preserved and reported.
+    write_fixture(&data.join("preferences.json"), "1234567890");
+    write_fixture(&data.join("env-config.json"), "12345");
+    write_fixture(
+        &data.join("config").join("download-sources.json"),
+        "1234567",
+    );
+    write_fixture(&data.join("clipboard").join("history.json"), "123");
+    write_fixture(
+        &data.join("clipboard").join("images").join("a.png"),
+        "12345",
+    );
+    write_fixture(&data.join("clipboard").join("user.txt"), "12");
+    write_fixture(
+        &data.join("browser").join("profile").join("Preferences"),
+        "1234",
+    );
+    write_fixture(&data.join("browser").join("stray.bin"), "1");
+    write_fixture(
+        &data
+            .join("harnesses")
+            .join("dsh")
+            .join("versions")
+            .join("selected.txt"),
+        "1",
+    );
+    write_fixture(&data.join("harnesses").join("other.txt"), "12");
+    write_fixture(
+        &data.join("env-hosted").join("node").join("VERSION"),
+        "123456",
+    );
+    write_fixture(&data.join("env-hosted").join("intruder.txt"), "1");
+    write_fixture(&data.join("logs").join("fixture.log"), "1234");
+    write_fixture(&data.join("logs").join("notes.txt"), "12");
+
+    let url = format!("{base}/api/v1/storage/status");
+    let (status, body) = get_json(&client, &url).await;
+    assert_eq!(status, 200, "storage status failed: {body}");
+    assert_eq!(body["mode"], "unified");
+    assert_eq!(body["readOnly"], true);
+    assert_eq!(body["root"], data.to_string_lossy().as_ref());
+    assert_eq!(body["defaultRoot"], data.to_string_lossy().as_ref());
+    assert_eq!(body["dataDir"], data.to_string_lossy().as_ref());
+    assert!(body["logDir"].as_str().unwrap().ends_with("logs"));
+    assert!(!body["categories"].as_array().unwrap().is_empty());
+
+    let category = |key: &str| {
+        body["categories"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|category| category["key"] == key)
+            .unwrap_or_else(|| panic!("missing category {key}: {body}"))
+    };
+    assert_eq!(category("preferences")["exists"], true);
+    assert_eq!(category("preferences")["bytes"], 10);
+    assert_eq!(category("preferences")["fileCount"], 1);
+    assert_eq!(category("preferences")["immutable"], false);
+    assert_eq!(category("config")["bytes"], 7);
+    assert_eq!(category("clipboard")["bytes"], 10);
+    assert_eq!(category("clipboard")["fileCount"], 3);
+    assert_eq!(category("clipboard")["foreignFiles"], json!(["user.txt"]));
+    assert_eq!(category("browser")["bytes"], 5);
+    assert_eq!(category("browser")["foreignFiles"], json!(["stray.bin"]));
+    assert_eq!(category("harnesses")["bytes"], 3);
+    assert_eq!(category("harnesses")["foreignFiles"], json!(["other.txt"]));
+    assert_eq!(category("env_hosted")["bytes"], 7);
+    assert_eq!(
+        category("env_hosted")["foreignFiles"],
+        json!(["intruder.txt"])
+    );
+    assert_eq!(category("logs")["foreignFiles"], json!(["notes.txt"]));
+    assert!(category("logs")["bytes"].as_u64().unwrap() >= 6);
+    assert!(category("plugins")["exists"].as_bool().unwrap());
+
+    let omitted: Vec<&str> = body["omittedCategories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|entry| entry["key"].as_str())
+        .collect();
+    for key in [
+        "database",
+        "downloads_db",
+        "site_meta_db",
+        "tree_cache",
+        "snapshot",
+        "credentials_fallback",
+        "downloads_default",
+    ] {
+        assert!(omitted.contains(&key), "missing omitted category {key}");
+    }
+    let tools: Vec<&str> = body["toolPaths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|entry| entry["key"].as_str())
+        .collect();
+    assert_eq!(tools, ["node", "git", "bash", "cef", "dsh", "opencode"]);
+    for tool in body["toolPaths"].as_array().unwrap() {
+        assert!(tool["source"].is_string());
+        assert!(tool["detected"].is_boolean());
+        assert!(tool["path"].is_string() || tool["path"].is_null());
+    }
+
+    // Read-only: the route must not create/delete fixture files.
+    assert_eq!(
+        fs::read_to_string(data.join("clipboard").join("user.txt")).unwrap(),
+        "12"
+    );
+    // Removing a category directory yields exists=false without an error.
+    fs::remove_dir_all(data.join("browser")).unwrap();
+    let (status, body) = get_json(&client, &url).await;
+    assert_eq!(status, 200);
+    let browser = body["categories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|category| category["key"] == "browser")
+        .unwrap();
+    assert_eq!(browser["exists"], false);
+    assert_eq!(browser["bytes"], 0);
+}
+
+#[tokio::test]
+async fn browser_default_status_is_read_only_and_never_registers() {
+    // Only the read-only status route is exercised here. The register route
+    // writes the Windows per-user registry and is never called by tests.
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let client = Client::new();
+    let server = spawn_server(&data, vec![]);
+    let (status, body) = get_json(
+        &client,
+        &format!("{}/api/v1/browser/default-status", server.base),
+    )
+    .await;
+    assert_eq!(status, 200, "default status failed: {body}");
+    assert!(body["supported"].is_boolean());
+    assert!(body["isDefault"].is_boolean());
+    assert!(body["httpDefault"].is_boolean());
+    assert!(body["httpsDefault"].is_boolean());
+    assert!(body["htmlDefault"].is_boolean());
+    #[cfg(not(windows))]
+    {
+        assert_eq!(body["supported"], false);
+        assert_eq!(body["isDefault"], false);
+    }
+    #[cfg(windows)]
+    {
+        if body["supported"] == true {
+            assert_eq!(
+                body["isDefault"],
+                body["httpDefault"].as_bool().unwrap()
+                    && body["httpsDefault"].as_bool().unwrap()
+                    && body["htmlDefault"].as_bool().unwrap()
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn browser_preferences_validate_persist_across_restart_and_reset() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let client = Client::new();
+    let download_dir = std::env::temp_dir()
+        .join("adlo-contract-downloads")
+        .to_string_lossy()
+        .into_owned();
+    let prefs_url;
+    {
+        let server = spawn_server(&data, vec![]);
+        let base = server.base.clone();
+        prefs_url = format!("{base}/api/v1/preferences");
+        let (status, prefs) = get_json(&client, &prefs_url).await;
+        assert_eq!(status, 200);
+        assert_eq!(prefs["browserShareProfile"], true);
+        assert_eq!(prefs["browserDefaultOpenLocation"], "center");
+        assert_eq!(prefs["browserSuspendWhitelistEnabled"], false);
+        assert_eq!(prefs["browserSuspendWhitelist"], json!([]));
+        assert_eq!(prefs["browserInactiveTabSuspendMs"], 900_000);
+        assert_eq!(prefs["downloadMode"], "auto");
+        assert!(prefs["downloadDefaultDir"].is_null());
+        assert_eq!(prefs["migrateTrackedOnChange"], false);
+
+        let (status, updated) = patch_json(
+            &client,
+            &prefs_url,
+            json!({
+                "browserShareProfile": false,
+                "browserDefaultOpenLocation": "panel",
+                "browserSuspendWhitelistEnabled": true,
+                "browserSuspendWhitelist": [
+                    "https://Docs.Example.com:443/path",
+                    "https://docs.example.com",
+                    "http://127.0.0.1:3080/"
+                ],
+                "browserInactiveTabSuspendMs": 0,
+                "downloadMode": "ask",
+                "downloadDefaultDir": download_dir,
+                "migrateTrackedOnChange": true
+            }),
+        )
+        .await;
+        assert_eq!(status, 200, "browser prefs patch failed: {updated}");
+        assert_eq!(updated["browserShareProfile"], false);
+        assert_eq!(updated["browserDefaultOpenLocation"], "panel");
+        assert_eq!(updated["browserSuspendWhitelistEnabled"], true);
+        assert_eq!(
+            updated["browserSuspendWhitelist"],
+            json!(["https://docs.example.com", "http://127.0.0.1:3080"])
+        );
+        assert_eq!(updated["browserInactiveTabSuspendMs"], 0);
+        assert_eq!(updated["downloadMode"], "ask");
+        assert_eq!(updated["downloadDefaultDir"], download_dir);
+        assert_eq!(updated["migrateTrackedOnChange"], true);
+
+        for bad in [
+            json!({"browserSuspendWhitelist": ["ftp://example.com"]}),
+            json!({"browserSuspendWhitelist": ["not a url"]}),
+            json!({"browserDefaultOpenLocation": "elsewhere"}),
+            json!({"downloadMode": "always"}),
+            json!({"downloadDefaultDir": "relative/path"}),
+            json!({"browserInactiveTabSuspendMs": 500}),
+            json!({"browserInactiveTabSuspendMs": 2_592_000_001u64}),
+        ] {
+            let (status, error) = patch_json(&client, &prefs_url, bad.clone()).await;
+            assert_eq!(status, 400, "expected 400 for {bad}, got {error}");
+            assert_eq!(error["code"], "invalid_request");
+        }
+        // Maximum custom timeout (30 days) is accepted.
+        let (status, updated) = patch_json(
+            &client,
+            &prefs_url,
+            json!({"browserInactiveTabSuspendMs": 2_592_000_000u64}),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(updated["browserInactiveTabSuspendMs"], 2_592_000_000u64);
+        // Clearing the download directory via empty string persists null.
+        let (status, cleared) =
+            patch_json(&client, &prefs_url, json!({"downloadDefaultDir": ""})).await;
+        assert_eq!(status, 200);
+        assert!(cleared["downloadDefaultDir"].is_null());
+        drop(client);
+        drop(server);
+    }
+    {
+        let server = spawn_server(&data, vec![]);
+        let base = server.base.clone();
+        let client = Client::new();
+        let (status, prefs) = get_json(&client, &format!("{base}/api/v1/preferences")).await;
+        assert_eq!(status, 200);
+        assert_eq!(prefs["browserShareProfile"], false);
+        assert_eq!(prefs["browserDefaultOpenLocation"], "panel");
+        assert_eq!(prefs["browserSuspendWhitelistEnabled"], true);
+        assert_eq!(
+            prefs["browserSuspendWhitelist"],
+            json!(["https://docs.example.com", "http://127.0.0.1:3080"])
+        );
+        assert_eq!(prefs["browserInactiveTabSuspendMs"], 2_592_000_000u64);
+        assert_eq!(prefs["downloadMode"], "ask");
+        assert!(prefs["downloadDefaultDir"].is_null());
+        assert_eq!(prefs["migrateTrackedOnChange"], true);
+        let (status, reset) = patch_json(
+            &client,
+            &format!("{base}/api/v1/preferences"),
+            json!({"reset": true}),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(reset["browserShareProfile"], true);
+        assert_eq!(reset["browserDefaultOpenLocation"], "center");
+        assert_eq!(reset["browserSuspendWhitelistEnabled"], false);
+        assert_eq!(reset["browserSuspendWhitelist"], json!([]));
+        assert_eq!(reset["browserInactiveTabSuspendMs"], 900_000);
+        assert_eq!(reset["downloadMode"], "auto");
+        assert!(reset["downloadDefaultDir"].is_null());
+        assert_eq!(reset["migrateTrackedOnChange"], false);
+    }
+}

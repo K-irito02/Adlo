@@ -256,4 +256,14 @@ pub enum Effect {
         enabled: bool,
     },
     FetchAppInfo,
+    FetchStorageStatus {
+        generation: u64,
+    },
+    FetchDefaultBrowserStatus {
+        generation: u64,
+    },
+    RegisterDefaultBrowser,
+    RecheckDeps {
+        deps: Vec<String>,
+    },
 }
