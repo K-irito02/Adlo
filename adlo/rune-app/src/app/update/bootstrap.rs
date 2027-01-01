@@ -151,6 +151,12 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                     state.terminal.restore_preferences(terminal_preferences);
                     effects.extend(begin_saved_terminal_restore(state));
                 }
+                state
+                    .browser
+                    .apply_landing_settings(ui_state.browser.clone());
+                effects.extend(super::browser::request_background_load_if_needed(
+                    state, false,
+                ));
                 state.ui_state_revision = ui_state.revision;
                 state.ui_state_initialized = true;
             }

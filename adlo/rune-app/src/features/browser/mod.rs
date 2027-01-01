@@ -3,12 +3,22 @@
 //! explicit loading/unavailable states and viewport tracking. No page pixels or
 //! metadata are ever fabricated here.
 
+pub mod landing;
+pub mod landing_view;
 pub mod view;
 
 use std::collections::BTreeMap;
 
-use adlo_protocol::{BrowserState, BrowserTab};
+use adlo_protocol::{
+    BrowserBackgroundMode, BrowserLandingSettings, BrowserLocalPort, BrowserPortDetails,
+    BrowserPortScanResponse, BrowserShortcut, BrowserState, BrowserTab,
+};
 use rune::TextEdit;
+
+use landing::{
+    ManualPortDialogState, PortConfigState, PortDetailsPending, PortRenameState,
+    ShortcutDialogState, details_from_scan_entry, unique_id,
+};
 
 /// Right-panel browser host prefix/key namespace.
 pub const BROWSER_HOST_PANEL: &str = "browser";
@@ -123,6 +133,30 @@ pub struct BrowserUiState {
     /// Last resize target per tab; cleared when the matching tab metadata
     /// arrives or the request fails.
     pub resize_pending: BTreeMap<String, BrowserViewport>,
+    /// Server-backed new-tab landing settings (shortcuts, local ports,
+    /// background config and scan candidate ports).
+    pub landing: BrowserLandingSettings,
+    pub shortcut_dialog: ShortcutDialogState,
+    pub manual_port_dialog: ManualPortDialogState,
+    pub port_config_dialog: PortConfigState,
+    pub port_rename: Option<PortRenameState>,
+    pub port_scanning: bool,
+    pub port_scan_loaded: bool,
+    pub port_scan_error: Option<String>,
+    pub port_scan_generation: u64,
+    pub port_scan_pending: Option<u64>,
+    pub port_details: BTreeMap<u16, BrowserPortDetails>,
+    pub port_details_errors: BTreeMap<u16, String>,
+    pub port_details_pending: Option<PortDetailsPending>,
+    pub port_details_generation: u64,
+    pub port_details_open: Option<u16>,
+    pub background_pixels: Option<rune::Pixels>,
+    pub background_loaded_path: Option<String>,
+    pub background_loading: bool,
+    pub background_error: Option<String>,
+    pub background_generation: u64,
+    pub background_dialog_open: bool,
+    pub copy_notice: Option<String>,
 }
 
 impl Default for BrowserUiState {
@@ -145,6 +179,28 @@ impl Default for BrowserUiState {
             frame_error: None,
             layouts: BTreeMap::new(),
             resize_pending: BTreeMap::new(),
+            landing: BrowserLandingSettings::default(),
+            shortcut_dialog: ShortcutDialogState::default(),
+            manual_port_dialog: ManualPortDialogState::default(),
+            port_config_dialog: PortConfigState::default(),
+            port_rename: None,
+            port_scanning: false,
+            port_scan_loaded: false,
+            port_scan_error: None,
+            port_scan_generation: 0,
+            port_scan_pending: None,
+            port_details: BTreeMap::new(),
+            port_details_errors: BTreeMap::new(),
+            port_details_pending: None,
+            port_details_generation: 0,
+            port_details_open: None,
+            background_pixels: None,
+            background_loaded_path: None,
+            background_loading: false,
+            background_error: None,
+            background_generation: 0,
+            background_dialog_open: false,
+            copy_notice: None,
         }
     }
 }
@@ -300,5 +356,150 @@ impl BrowserUiState {
             .get(host)
             .and_then(BrowserHostLayout::viewport)
             .or_else(|| self.layouts.values().find_map(BrowserHostLayout::viewport))
+    }
+
+    /// Apply persisted/new-tab settings, filtering invalid entries.
+    pub fn apply_landing_settings(&mut self, settings: BrowserLandingSettings) {
+        let sanitized = settings.sanitized();
+        let previous_path = self.landing.background.asset_path.clone();
+        let previous_mode = self.landing.background.mode;
+        self.landing = sanitized;
+        if self.landing.background.asset_path != previous_path
+            || self.landing.background.mode != previous_mode
+        {
+            self.background_pixels = None;
+            self.background_loaded_path = None;
+            self.background_error = None;
+            self.background_loading = false;
+        }
+    }
+
+    pub fn sorted_shortcuts(&self) -> Vec<BrowserShortcut> {
+        landing::sorted_shortcuts(&self.landing)
+    }
+
+    pub fn sorted_local_ports(&self) -> Vec<BrowserLocalPort> {
+        landing::sorted_local_ports(&self.landing)
+    }
+
+    pub fn shortcut(&self, id: &str) -> Option<&BrowserShortcut> {
+        self.landing
+            .shortcuts
+            .iter()
+            .find(|shortcut| shortcut.id == id)
+    }
+
+    pub fn local_port_by_id(&self, id: &str) -> Option<&BrowserLocalPort> {
+        self.landing.local_ports.iter().find(|entry| entry.id == id)
+    }
+
+    pub fn local_port_by_port(&self, port: u16) -> Option<&BrowserLocalPort> {
+        self.landing
+            .local_ports
+            .iter()
+            .find(|entry| entry.port == port)
+    }
+
+    pub fn next_port_scan_generation(&mut self) -> u64 {
+        self.port_scan_generation = self.port_scan_generation.wrapping_add(1).max(1);
+        self.port_scan_generation
+    }
+
+    pub fn next_port_details_generation(&mut self) -> u64 {
+        self.port_details_generation = self.port_details_generation.wrapping_add(1).max(1);
+        self.port_details_generation
+    }
+
+    pub fn next_background_generation(&mut self) -> u64 {
+        self.background_generation = self.background_generation.wrapping_add(1).max(1);
+        self.background_generation
+    }
+
+    pub fn clear_background_runtime(&mut self) {
+        self.background_pixels = None;
+        self.background_loaded_path = None;
+        self.background_loading = false;
+        self.background_error = None;
+        self.background_generation = self.background_generation.wrapping_add(1);
+    }
+
+    /// Apply a real scan result: cache endpoint/process details, update health
+    /// of existing manual/auto ports and add newly discovered open ports.
+    /// Returns whether persisted local-port settings changed.
+    pub fn apply_port_scan_response(&mut self, response: &BrowserPortScanResponse) -> bool {
+        for entry in &response.ports {
+            self.port_details
+                .insert(entry.port, details_from_scan_entry(entry));
+            self.port_details_errors.remove(&entry.port);
+        }
+        let mut changed = false;
+        for existing in &mut self.landing.local_ports {
+            if let Some(entry) = response.ports.iter().find(|entry| {
+                entry.port == existing.port && entry.host.eq_ignore_ascii_case(&existing.host)
+            }) && existing.healthy != entry.is_open
+            {
+                existing.healthy = entry.is_open;
+                changed = true;
+            }
+        }
+        let mut existing_ids: Vec<String> = self
+            .landing
+            .local_ports
+            .iter()
+            .map(|entry| entry.id.clone())
+            .collect();
+        let mut max_sort = self
+            .landing
+            .local_ports
+            .iter()
+            .map(|entry| entry.sort_order)
+            .max()
+            .unwrap_or(0);
+        for entry in &response.ports {
+            if !entry.is_open {
+                continue;
+            }
+            let host = if entry.host.trim().is_empty() {
+                "localhost"
+            } else {
+                entry.host.as_str()
+            };
+            let exists = self
+                .landing
+                .local_ports
+                .iter()
+                .any(|port| port.port == entry.port && port.host.eq_ignore_ascii_case(host));
+            if exists {
+                continue;
+            }
+            max_sort = max_sort.saturating_add(1);
+            let id = unique_id("localport", existing_ids.iter().cloned());
+            existing_ids.push(id.clone());
+            self.landing.local_ports.push(BrowserLocalPort {
+                id,
+                host: host.to_string(),
+                port: entry.port,
+                label: None,
+                is_auto_discovered: true,
+                healthy: true,
+                last_alive_at: 0,
+                sort_order: max_sort,
+            });
+            changed = true;
+        }
+        if changed {
+            self.landing = self.landing.clone().sanitized();
+        }
+        changed
+    }
+
+    pub fn background_needs_load(&self) -> bool {
+        self.landing.background.mode == BrowserBackgroundMode::Image
+            && self
+                .landing
+                .background
+                .asset_path
+                .as_deref()
+                .is_some_and(|path| self.background_loaded_path.as_deref() != Some(path))
     }
 }

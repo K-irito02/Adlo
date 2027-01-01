@@ -174,6 +174,10 @@ pub struct UiState {
     pub revision: u64,
     #[serde(default)]
     pub shell: Option<serde_json::Value>,
+    /// Server-backed browser new-tab landing settings (shortcuts, local
+    /// ports, background and scan candidate ports).
+    #[serde(default)]
+    pub browser: BrowserLandingSettings,
 }
 
 /// Clipboard payload type. The wire values match the legacy history schema.
@@ -1376,6 +1380,374 @@ pub struct BrowserTabClosed {
 /// Payload of `browser.frame.updated`.
 pub type BrowserFrameUpdated = BrowserFrameMeta;
 
+/// Default local development ports scanned by the browser landing page
+/// (mirrors the legacy `DEFAULT_CONFIGURED_PORTS` list).
+pub const BROWSER_DEFAULT_PORTS: [u16; 21] = [
+    3000, 3001, 3080, 4173, 5000, 8080, 8000, 4200, 9000, 9229, 2718, 5173, 5174, 5175, 5176, 5177,
+    5178, 5179, 5180, 5181, 5182,
+];
+
+/// Fresh default scan candidate list.
+pub fn default_browser_configured_ports() -> Vec<u16> {
+    BROWSER_DEFAULT_PORTS.to_vec()
+}
+
+/// Validate and normalize a shortcut URL: scheme-less input gets `https://`;
+/// only `http` and `https` URLs with a non-empty host are accepted.
+pub fn normalize_browser_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("URL is required".to_string());
+    }
+    if trimmed.chars().any(char::is_whitespace) {
+        return Err("URL must not contain whitespace".to_string());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let candidate = if lower.starts_with("http://") || lower.starts_with("https://") {
+        trimmed.to_string()
+    } else if trimmed.contains("://") {
+        return Err("only http and https URLs are supported".to_string());
+    } else {
+        format!("https://{trimmed}")
+    };
+    let scheme_end = candidate
+        .find("://")
+        .ok_or_else(|| "invalid URL".to_string())?
+        + 3;
+    let authority = &candidate[scheme_end..];
+    if authority.is_empty() || authority.starts_with('/') {
+        return Err("URL host is required".to_string());
+    }
+    Ok(candidate)
+}
+
+fn is_valid_browser_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let rest = if let Some(rest) = lower.strip_prefix("https://") {
+        rest
+    } else if let Some(rest) = lower.strip_prefix("http://") {
+        rest
+    } else {
+        return false;
+    };
+    !rest.is_empty() && !rest.starts_with('/')
+}
+
+/// One persisted browser new-tab shortcut.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserShortcut {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub sort_order: i64,
+    #[serde(default)]
+    pub created_at: i64,
+}
+
+/// One persisted local port entry on the new-tab landing page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserLocalPort {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub host: String,
+    #[serde(default)]
+    pub port: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub is_auto_discovered: bool,
+    #[serde(default)]
+    pub healthy: bool,
+    #[serde(default)]
+    pub last_alive_at: i64,
+    #[serde(default)]
+    pub sort_order: i64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserBackgroundMode {
+    #[default]
+    Default,
+    Image,
+    Video,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserBackgroundFit {
+    #[default]
+    Cover,
+    Contain,
+    Repeat,
+}
+
+fn default_background_scale() -> f32 {
+    1.0
+}
+
+/// Free adjustment of the landing background: `scale` 1.0 is preset size,
+/// `offset_x`/`offset_y` are container percentages.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserBackgroundAdjust {
+    #[serde(default = "default_background_scale")]
+    pub scale: f32,
+    #[serde(default)]
+    pub offset_x: f32,
+    #[serde(default)]
+    pub offset_y: f32,
+}
+
+impl Default for BrowserBackgroundAdjust {
+    fn default() -> Self {
+        Self {
+            scale: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+        }
+    }
+}
+
+/// Persisted custom background configuration. Video playback is not
+/// implemented in Rune in this slice; the mode stays in the schema so legacy
+/// settings round-trip and are reported as an explicit residual.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserBackgroundConfig {
+    #[serde(default)]
+    pub mode: BrowserBackgroundMode,
+    #[serde(default)]
+    pub fit: BrowserBackgroundFit,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adjust: Option<BrowserBackgroundAdjust>,
+}
+
+impl Default for BrowserBackgroundConfig {
+    fn default() -> Self {
+        Self {
+            mode: BrowserBackgroundMode::Default,
+            fit: BrowserBackgroundFit::Cover,
+            asset_path: None,
+            asset_id: None,
+            file_name: None,
+            volume: None,
+            muted: None,
+            adjust: None,
+        }
+    }
+}
+
+/// Persisted browser new-tab landing settings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserLandingSettings {
+    #[serde(default)]
+    pub shortcuts: Vec<BrowserShortcut>,
+    #[serde(default)]
+    pub local_ports: Vec<BrowserLocalPort>,
+    #[serde(default)]
+    pub background: BrowserBackgroundConfig,
+    #[serde(default = "default_browser_configured_ports")]
+    pub configured_ports: Vec<u16>,
+}
+
+impl Default for BrowserLandingSettings {
+    fn default() -> Self {
+        Self {
+            shortcuts: Vec::new(),
+            local_ports: Vec::new(),
+            background: BrowserBackgroundConfig::default(),
+            configured_ports: default_browser_configured_ports(),
+        }
+    }
+}
+
+fn trim_optional(value: Option<String>) -> Option<String> {
+    value
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+}
+
+impl BrowserLandingSettings {
+    /// Drop malformed entries, normalize URLs/background bounds and keep
+    /// persisted state deterministic. Used by both server persistence and the
+    /// Rune bootstrap path.
+    pub fn sanitized(mut self) -> Self {
+        let mut seen_ids = std::collections::BTreeSet::new();
+        self.shortcuts.retain_mut(|shortcut| {
+            shortcut.id = shortcut.id.trim().to_string();
+            shortcut.name = shortcut.name.trim().to_string();
+            shortcut.url = shortcut.url.trim().to_string();
+            if shortcut.id.is_empty()
+                || shortcut.name.is_empty()
+                || !is_valid_browser_url(&shortcut.url)
+                || !seen_ids.insert(shortcut.id.clone())
+            {
+                return false;
+            }
+            shortcut.icon = trim_optional(shortcut.icon.take());
+            true
+        });
+        self.shortcuts
+            .sort_by_key(|shortcut| (shortcut.sort_order, shortcut.created_at));
+
+        let mut seen_ids = std::collections::BTreeSet::new();
+        let mut seen_endpoints = std::collections::BTreeSet::new();
+        self.local_ports.retain_mut(|port| {
+            port.id = port.id.trim().to_string();
+            port.host = port.host.trim().to_string();
+            port.label = trim_optional(port.label.take());
+            let endpoint = (port.host.to_ascii_lowercase(), port.port);
+            if port.id.is_empty()
+                || port.host.is_empty()
+                || port.port == 0
+                || !seen_ids.insert(port.id.clone())
+                || !seen_endpoints.insert(endpoint)
+            {
+                return false;
+            }
+            true
+        });
+        self.local_ports
+            .sort_by_key(|port| (port.sort_order, port.last_alive_at));
+
+        let mut ports: Vec<u16> = self
+            .configured_ports
+            .into_iter()
+            .filter(|port| *port != 0)
+            .collect();
+        ports.sort_unstable();
+        ports.dedup();
+        ports.truncate(100);
+        self.configured_ports = ports;
+
+        let background = &mut self.background;
+        background.asset_path = trim_optional(background.asset_path.take());
+        background.asset_id = trim_optional(background.asset_id.take());
+        background.file_name = trim_optional(background.file_name.take());
+        if background.mode == BrowserBackgroundMode::Video
+            && background.fit == BrowserBackgroundFit::Repeat
+        {
+            background.fit = BrowserBackgroundFit::Cover;
+        }
+        background.volume = background
+            .volume
+            .filter(|volume| volume.is_finite())
+            .map(|volume| volume.clamp(0.0, 1.0));
+        if let Some(adjust) = background.adjust.as_ref() {
+            let valid = adjust.scale.is_finite()
+                && adjust.offset_x.is_finite()
+                && adjust.offset_y.is_finite();
+            if valid {
+                background.adjust = Some(BrowserBackgroundAdjust {
+                    scale: adjust.scale.clamp(0.25, 5.0),
+                    offset_x: adjust.offset_x.clamp(-50.0, 50.0),
+                    offset_y: adjust.offset_y.clamp(-50.0, 50.0),
+                });
+            } else {
+                background.adjust = None;
+            }
+        }
+        self
+    }
+}
+
+/// `GET /api/v1/browser/ports/scan` query. Missing `ports` scans the default
+/// configured candidate list; a comma-separated list scans exactly those ports.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserPortScanQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ports: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserPortProcess {
+    pub pid: u32,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub command: String,
+}
+
+/// `GET /api/v1/browser/ports/details?port=`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserPortDetails {
+    pub port: u16,
+    #[serde(default)]
+    pub is_open: bool,
+    #[serde(default)]
+    pub protocol: String,
+    #[serde(default)]
+    pub local_address: String,
+    #[serde(default)]
+    pub processes: Vec<BrowserPortProcess>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_error: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserPortDetailsQuery {
+    pub port: u16,
+}
+
+/// One scanned port entry with health, endpoint and listener process details.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserPortScanEntry {
+    pub port: u16,
+    #[serde(default)]
+    pub is_open: bool,
+    #[serde(default)]
+    pub healthy: bool,
+    #[serde(default)]
+    pub response_time_ms: u64,
+    #[serde(default)]
+    pub host: String,
+    #[serde(default)]
+    pub protocol: String,
+    #[serde(default)]
+    pub local_address: String,
+    #[serde(default)]
+    pub processes: Vec<BrowserPortProcess>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_error: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserPortScanResponse {
+    #[serde(default)]
+    pub ports: Vec<BrowserPortScanEntry>,
+}
+
 /// Persisted plugin lifecycle status. Runtime states are deliberately absent:
 /// the server stores only the user's enabled/stopped/disabled choice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -2131,6 +2503,243 @@ mod tests {
         })
         .unwrap();
         assert_eq!(closed["tabId"], "browser-1");
+    }
+
+    #[test]
+    fn browser_landing_dtos_round_trip_and_sanitize_invalid_entries() {
+        let shortcut = BrowserShortcut {
+            id: "shortcut-1".into(),
+            name: "Docs".into(),
+            url: "https://example.test/docs".into(),
+            icon: None,
+            sort_order: 1,
+            created_at: 10,
+        };
+        let value = serde_json::to_value(&shortcut).unwrap();
+        assert_eq!(value["sortOrder"], 1);
+        assert_eq!(value["createdAt"], 10);
+        assert!(value.get("icon").is_none());
+        assert_eq!(
+            serde_json::from_value::<BrowserShortcut>(value).unwrap(),
+            shortcut
+        );
+
+        let background = BrowserBackgroundConfig {
+            mode: BrowserBackgroundMode::Image,
+            fit: BrowserBackgroundFit::Repeat,
+            asset_path: Some("C:/bg.png".into()),
+            file_name: Some("bg.png".into()),
+            adjust: Some(BrowserBackgroundAdjust::default()),
+            ..BrowserBackgroundConfig::default()
+        };
+        let value = serde_json::to_value(&background).unwrap();
+        assert_eq!(value["mode"], "image");
+        assert_eq!(value["fit"], "repeat");
+        assert_eq!(value["assetPath"], "C:/bg.png");
+        assert_eq!(value["adjust"]["scale"], 1.0);
+        assert!(value.get("volume").is_none());
+        assert_eq!(
+            serde_json::from_value::<BrowserBackgroundConfig>(value).unwrap(),
+            background
+        );
+
+        let defaults = BrowserLandingSettings::default();
+        assert_eq!(defaults.configured_ports, BROWSER_DEFAULT_PORTS);
+        assert_eq!(
+            serde_json::from_value::<BrowserLandingSettings>(serde_json::json!({})).unwrap(),
+            defaults
+        );
+        let ui: UiState = serde_json::from_value(serde_json::json!({
+            "revision": 2,
+            "shell": null
+        }))
+        .unwrap();
+        assert_eq!(ui.browser, BrowserLandingSettings::default());
+
+        let dirty = BrowserLandingSettings {
+            shortcuts: vec![
+                BrowserShortcut {
+                    id: " ok ".into(),
+                    name: " Docs ".into(),
+                    url: " https://example.test ".into(),
+                    icon: Some("  ".into()),
+                    sort_order: 2,
+                    created_at: 1,
+                },
+                BrowserShortcut {
+                    id: "ok".into(),
+                    name: "Duplicate".into(),
+                    url: "https://dup.test".into(),
+                    icon: None,
+                    sort_order: 3,
+                    created_at: 2,
+                },
+                BrowserShortcut {
+                    id: "bad-url".into(),
+                    name: "Bad".into(),
+                    url: "javascript:alert(1)".into(),
+                    icon: None,
+                    sort_order: 1,
+                    created_at: 3,
+                },
+                BrowserShortcut {
+                    id: "empty-name".into(),
+                    name: "   ".into(),
+                    url: "https://empty.test".into(),
+                    icon: None,
+                    sort_order: 0,
+                    created_at: 4,
+                },
+            ],
+            local_ports: vec![
+                BrowserLocalPort {
+                    id: "p1".into(),
+                    host: " localhost ".into(),
+                    port: 3000,
+                    label: Some(" API ".into()),
+                    is_auto_discovered: false,
+                    healthy: true,
+                    last_alive_at: 5,
+                    sort_order: 1,
+                },
+                BrowserLocalPort {
+                    id: "p2".into(),
+                    host: "".into(),
+                    port: 3001,
+                    label: None,
+                    is_auto_discovered: false,
+                    healthy: true,
+                    last_alive_at: 1,
+                    sort_order: 2,
+                },
+                BrowserLocalPort {
+                    id: "p3".into(),
+                    host: "localhost".into(),
+                    port: 0,
+                    label: None,
+                    is_auto_discovered: true,
+                    healthy: true,
+                    last_alive_at: 2,
+                    sort_order: 3,
+                },
+                BrowserLocalPort {
+                    id: "p1".into(),
+                    host: "127.0.0.1".into(),
+                    port: 4000,
+                    label: None,
+                    is_auto_discovered: false,
+                    healthy: false,
+                    last_alive_at: 3,
+                    sort_order: 4,
+                },
+                BrowserLocalPort {
+                    id: "p4".into(),
+                    host: "localhost".into(),
+                    port: 3000,
+                    label: None,
+                    is_auto_discovered: true,
+                    healthy: true,
+                    last_alive_at: 4,
+                    sort_order: 0,
+                },
+            ],
+            background: BrowserBackgroundConfig {
+                mode: BrowserBackgroundMode::Video,
+                fit: BrowserBackgroundFit::Repeat,
+                asset_path: Some("  ".into()),
+                asset_id: Some(" id ".into()),
+                file_name: Some(" clip.mp4 ".into()),
+                volume: Some(4.0),
+                muted: Some(true),
+                adjust: Some(BrowserBackgroundAdjust {
+                    scale: 99.0,
+                    offset_x: -100.0,
+                    offset_y: 100.0,
+                }),
+            },
+            configured_ports: vec![8080, 0, 3000, 8080, 3001],
+        }
+        .sanitized();
+        assert_eq!(dirty.shortcuts.len(), 1);
+        assert_eq!(dirty.shortcuts[0].id, "ok");
+        assert_eq!(dirty.shortcuts[0].name, "Docs");
+        assert_eq!(dirty.shortcuts[0].url, "https://example.test");
+        assert_eq!(dirty.shortcuts[0].icon, None);
+        assert_eq!(dirty.local_ports.len(), 1);
+        assert_eq!(dirty.local_ports[0].host, "localhost");
+        assert_eq!(dirty.local_ports[0].label.as_deref(), Some("API"));
+        assert_eq!(dirty.configured_ports, vec![3000, 3001, 8080]);
+        assert_eq!(dirty.background.mode, BrowserBackgroundMode::Video);
+        assert_eq!(dirty.background.fit, BrowserBackgroundFit::Cover);
+        assert_eq!(dirty.background.asset_path, None);
+        assert_eq!(dirty.background.asset_id.as_deref(), Some("id"));
+        assert_eq!(dirty.background.file_name.as_deref(), Some("clip.mp4"));
+        assert_eq!(dirty.background.volume, Some(1.0));
+        let adjust = dirty.background.adjust.unwrap();
+        assert_eq!(adjust.scale, 5.0);
+        assert_eq!(adjust.offset_x, -50.0);
+        assert_eq!(adjust.offset_y, 50.0);
+    }
+
+    #[test]
+    fn browser_url_normalization_and_port_dtos_round_trip() {
+        assert_eq!(
+            normalize_browser_url(" example.com ").unwrap(),
+            "https://example.com"
+        );
+        assert_eq!(
+            normalize_browser_url("http://localhost:3000/app").unwrap(),
+            "http://localhost:3000/app"
+        );
+        assert!(normalize_browser_url("").is_err());
+        assert!(normalize_browser_url("has space.test").is_err());
+        assert!(normalize_browser_url("ftp://example.com").is_err());
+        assert!(normalize_browser_url("https://").is_err());
+        assert!(normalize_browser_url("https:///path").is_err());
+
+        let details = BrowserPortDetails {
+            port: 3000,
+            is_open: true,
+            protocol: "TCP".into(),
+            local_address: "127.0.0.1:3000".into(),
+            processes: vec![BrowserPortProcess {
+                pid: 42,
+                name: "node.exe".into(),
+                command: String::new(),
+            }],
+            process_error: None,
+        };
+        let value = serde_json::to_value(&details).unwrap();
+        assert_eq!(value["isOpen"], true);
+        assert_eq!(value["localAddress"], "127.0.0.1:3000");
+        assert_eq!(value["processes"][0]["pid"], 42);
+        assert!(value.get("processError").is_none());
+        assert_eq!(
+            serde_json::from_value::<BrowserPortDetails>(value.clone()).unwrap(),
+            details
+        );
+
+        let scan = BrowserPortScanResponse {
+            ports: vec![BrowserPortScanEntry {
+                port: 3000,
+                is_open: true,
+                healthy: true,
+                response_time_ms: 3,
+                host: "localhost".into(),
+                protocol: "TCP".into(),
+                local_address: "127.0.0.1:3000".into(),
+                processes: details.processes.clone(),
+                process_error: None,
+            }],
+        };
+        let value = serde_json::to_value(&scan).unwrap();
+        assert_eq!(value["ports"][0]["responseTimeMs"], 3);
+        assert_eq!(value["ports"][0]["healthy"], true);
+        assert_eq!(value["ports"][0]["isOpen"], true);
+        assert_eq!(
+            serde_json::from_value::<BrowserPortScanResponse>(value).unwrap(),
+            scan
+        );
     }
 
     #[test]

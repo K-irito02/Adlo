@@ -110,6 +110,11 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
     {
         root = root.child(dialog);
     }
+    if let Some(dialog) =
+        crate::features::browser::landing_view::overlay(state, tokens, width, height)
+    {
+        root = root.child(dialog);
+    }
     root = root.on_key_preview(
         |s: &mut AppState, event: &rune::KeyEvent, tx: &mut rune::Tx| {
             let search_shortcut = event.mods.cmd
@@ -172,6 +177,24 @@ pub fn view(state: &AppState, tokens: AdloTokens, width: f32, height: f32, maxim
                 true
             } else if event.key == rune::Key::Escape && s.changes.commit_open {
                 dispatch(s, Action::ChangesCommitDialogClose);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.shortcut_dialog.open {
+                dispatch(s, Action::BrowserShortcutDialogClose);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.manual_port_dialog.open {
+                dispatch(s, Action::BrowserManualPortDialogClose);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.port_config_dialog.open {
+                dispatch(s, Action::BrowserPortConfigClose);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.port_rename.is_some() {
+                dispatch(s, Action::BrowserPortRenameClose);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.port_details_open.is_some() {
+                dispatch(s, Action::BrowserPortDetailsClose);
+                true
+            } else if event.key == rune::Key::Escape && s.browser.background_dialog_open {
+                dispatch(s, Action::BrowserBackgroundDialogClose);
                 true
             } else {
                 false

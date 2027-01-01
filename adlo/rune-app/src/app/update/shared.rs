@@ -3,17 +3,17 @@
 use super::Effect;
 
 pub(super) use adlo_protocol::{
-    BrowserCreateTabRequest, BrowserFrameMeta, BrowserState, BrowserTab, ClipboardKind,
-    ClipboardListResponse, EnvStatusChanged, EnvStatusKind, EnvStatusResponse, EnvTask,
-    EventEnvelope, GitSnapshot, Language, PluginBuiltin, PluginStatus, PluginSummary, Preferences,
-    PreferencesPatch, ServerStatusPayload, SourceMode, SystemSnapshot, TaskStatus,
-    TerminalEventRecord, TerminalFocusRequest, TerminalGraphic, TerminalKeyAction,
-    TerminalKeyRequest, TerminalMouseAction, TerminalMouseButton, TerminalMouseGeometry,
-    TerminalMouseRequest, TerminalPasteRequest, TerminalSessionInfo, TerminalSnapshot,
-    TerminalWin32Key, ThemeMode, UiState, WizardDoneAction, WizardState, WorkspaceChangePreview,
-    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
-    WorkspaceMeta, WorkspaceOutlineItem, WorkspaceSearchResponse, WorkspaceTreeResponse,
-    WslDetectionResult,
+    BrowserBackgroundFit, BrowserCreateTabRequest, BrowserFrameMeta, BrowserPortDetails,
+    BrowserPortScanResponse, BrowserState, BrowserTab, ClipboardKind, ClipboardListResponse,
+    EnvStatusChanged, EnvStatusKind, EnvStatusResponse, EnvTask, EventEnvelope, GitSnapshot,
+    Language, PluginBuiltin, PluginStatus, PluginSummary, Preferences, PreferencesPatch,
+    ServerStatusPayload, SourceMode, SystemSnapshot, TaskStatus, TerminalEventRecord,
+    TerminalFocusRequest, TerminalGraphic, TerminalKeyAction, TerminalKeyRequest,
+    TerminalMouseAction, TerminalMouseButton, TerminalMouseGeometry, TerminalMouseRequest,
+    TerminalPasteRequest, TerminalSessionInfo, TerminalSnapshot, TerminalWin32Key, ThemeMode,
+    UiState, WizardDoneAction, WizardState, WorkspaceChangePreview, WorkspaceFileDocument,
+    WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest, WorkspaceMeta,
+    WorkspaceOutlineItem, WorkspaceSearchResponse, WorkspaceTreeResponse, WslDetectionResult,
 };
 pub(super) use std::collections::{BTreeMap, BTreeSet};
 
@@ -69,6 +69,7 @@ pub(super) fn persist_ui(state: &mut AppState) -> Vec<Effect> {
     vec![Effect::PersistUiState(UiState {
         revision: state.ui_state_revision,
         shell: serde_json::to_value(snapshot).ok(),
+        browser: state.browser.landing.clone().sanitized(),
     })]
 }
 

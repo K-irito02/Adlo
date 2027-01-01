@@ -2425,3 +2425,269 @@ async fn browser_missing_engine_reports_unavailable_state_and_errors() {
     drop(client);
     drop(server);
 }
+
+#[tokio::test]
+async fn browser_port_scan_routes_probe_real_local_sockets_and_report_details() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let server = spawn_server(&data, vec![]);
+    let base = server.base.clone();
+    let client = Client::new();
+
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let open_port = listener.local_addr().unwrap().port();
+    let closed_socket = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let closed_port = closed_socket.local_addr().unwrap().port();
+    drop(closed_socket);
+
+    let (status, scan) = get_json(
+        &client,
+        &format!("{base}/api/v1/browser/ports/scan?ports={open_port},{closed_port}"),
+    )
+    .await;
+    assert_eq!(status, 200, "scan: {scan}");
+    let entries = scan["ports"].as_array().expect("ports array");
+    assert_eq!(entries.len(), 2, "scan: {scan}");
+    let open_entry = entries
+        .iter()
+        .find(|entry| entry["port"] == open_port as u64)
+        .expect("open port entry");
+    assert_eq!(open_entry["isOpen"], true, "open: {open_entry}");
+    assert_eq!(open_entry["healthy"], true, "open: {open_entry}");
+    assert_eq!(open_entry["host"], "localhost");
+    assert_eq!(open_entry["protocol"], "TCP");
+    assert_eq!(open_entry["localAddress"], format!("127.0.0.1:{open_port}"));
+    assert!(open_entry["responseTimeMs"].is_u64());
+    assert!(open_entry["processes"].is_array(), "open: {open_entry}");
+    if let Some(processes) = open_entry["processes"].as_array() {
+        for process in processes {
+            assert!(process["pid"].is_u64(), "process: {process}");
+            assert!(process["name"].is_string(), "process: {process}");
+        }
+    }
+    assert!(
+        open_entry.get("processError").is_none_or(Value::is_string),
+        "open: {open_entry}"
+    );
+
+    let closed_entry = entries
+        .iter()
+        .find(|entry| entry["port"] == closed_port as u64)
+        .expect("closed port entry");
+    assert_eq!(closed_entry["isOpen"], false, "closed: {closed_entry}");
+    assert_eq!(closed_entry["healthy"], false, "closed: {closed_entry}");
+    assert_eq!(closed_entry["host"], "localhost");
+    assert_eq!(closed_entry["protocol"], "TCP");
+    assert_eq!(
+        closed_entry["localAddress"],
+        format!("127.0.0.1:{closed_port}")
+    );
+    assert_eq!(closed_entry["processes"], json!([]));
+    assert!(closed_entry.get("processError").is_none());
+
+    let (status, defaults) = get_json(&client, &format!("{base}/api/v1/browser/ports/scan")).await;
+    assert_eq!(status, 200, "default scan: {defaults}");
+    let default_entries = defaults["ports"].as_array().expect("default ports");
+    assert_eq!(default_entries.len(), 21);
+    let default_ports: Vec<u64> = default_entries
+        .iter()
+        .filter_map(|entry| entry["port"].as_u64())
+        .collect();
+    let mut sorted = default_ports.clone();
+    sorted.sort_unstable();
+    assert_eq!(default_ports, sorted);
+    assert!(default_ports.contains(&3000));
+    assert!(default_ports.contains(&5173));
+    assert!(default_ports.contains(&5182));
+
+    for query in [
+        "?ports=",
+        "?ports=0",
+        "?ports=abc",
+        "?ports=70000",
+        "?ports=3000,not-a-port",
+    ] {
+        let (status, error) =
+            get_json(&client, &format!("{base}/api/v1/browser/ports/scan{query}")).await;
+        assert_eq!(status, 400, "query {query}: {error}");
+        assert_eq!(error["code"], "invalid_request", "query {query}: {error}");
+    }
+    let too_many: Vec<String> = (1..=101).map(|port| port.to_string()).collect();
+    let (status, error) = get_json(
+        &client,
+        &format!(
+            "{base}/api/v1/browser/ports/scan?ports={}",
+            too_many.join(",")
+        ),
+    )
+    .await;
+    assert_eq!(status, 400, "too many: {error}");
+    assert_eq!(error["code"], "invalid_request");
+
+    let (status, details) = get_json(
+        &client,
+        &format!("{base}/api/v1/browser/ports/details?port={open_port}"),
+    )
+    .await;
+    assert_eq!(status, 200, "details: {details}");
+    assert_eq!(details["port"], open_port as u64);
+    assert_eq!(details["isOpen"], true);
+    assert_eq!(details["protocol"], "TCP");
+    assert_eq!(details["localAddress"], format!("127.0.0.1:{open_port}"));
+    assert!(details["processes"].is_array());
+    assert!(details.get("processError").is_none_or(Value::is_string));
+
+    let (status, closed_details) = get_json(
+        &client,
+        &format!("{base}/api/v1/browser/ports/details?port={closed_port}"),
+    )
+    .await;
+    assert_eq!(status, 200, "closed details: {closed_details}");
+    assert_eq!(closed_details["port"], closed_port as u64);
+    assert_eq!(closed_details["isOpen"], false);
+    assert_eq!(closed_details["processes"], json!([]));
+    assert!(closed_details.get("processError").is_none());
+
+    for query in ["?port=0", "?port=70000", "?port=abc", "?port=", ""] {
+        let (status, error) = get_json(
+            &client,
+            &format!("{base}/api/v1/browser/ports/details{query}"),
+        )
+        .await;
+        assert_eq!(status, 400, "details query {query}: {error}");
+        assert_eq!(error["code"], "invalid_request", "query {query}: {error}");
+    }
+
+    drop(listener);
+    drop(client);
+    drop(server);
+}
+
+#[tokio::test]
+async fn browser_landing_settings_persist_in_ui_state_and_filter_invalid_entries() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let client = Client::new();
+    let payload = json!({
+        "revision": 2,
+        "shell": {"leftCollapsed": true},
+        "browser": {
+            "shortcuts": [
+                {"id": " ok ", "name": " Docs ", "url": "https://example.test ", "icon": "data:image/png;base64,AA==", "sortOrder": 1, "createdAt": 1},
+                {"id": "bad-url", "name": "Bad", "url": "javascript:alert(1)", "sortOrder": 2, "createdAt": 2},
+                {"id": "empty", "name": "   ", "url": "https://empty.test", "sortOrder": 3, "createdAt": 3},
+                {"id": "ok", "name": "Duplicate", "url": "https://dup.test", "sortOrder": 4, "createdAt": 4}
+            ],
+            "localPorts": [
+                {"id": "p1", "host": "localhost", "port": 3000, "label": " API ", "isAutoDiscovered": false, "healthy": true, "lastAliveAt": 1, "sortOrder": 1},
+                {"id": "p2", "host": "", "port": 3001, "sortOrder": 2, "lastAliveAt": 2},
+                {"id": "p3", "host": "localhost", "port": 0, "sortOrder": 3, "lastAliveAt": 3},
+                {"id": "p4", "host": "localhost", "port": 3000, "sortOrder": 4, "lastAliveAt": 4}
+            ],
+            "background": {
+                "mode": "image",
+                "fit": "repeat",
+                "assetPath": " C:/wall.png ",
+                "fileName": " wall.png ",
+                "volume": 2.0,
+                "adjust": {"scale": 99.0, "offsetX": -100.0, "offsetY": 100.0}
+            },
+            "configuredPorts": [8080, 0, 3000, 8080]
+        }
+    });
+    {
+        let server = spawn_server(&data, vec![]);
+        let url = format!("{}/api/v1/ui-state", server.base);
+        let (status, initial) = get_json(&client, &url).await;
+        assert_eq!(status, 200);
+        assert_eq!(initial["browser"]["shortcuts"], json!([]));
+        assert_eq!(initial["browser"]["localPorts"], json!([]));
+        assert_eq!(initial["browser"]["background"]["mode"], "default");
+        assert_eq!(initial["browser"]["background"]["fit"], "cover");
+        assert_eq!(
+            initial["browser"]["configuredPorts"]
+                .as_array()
+                .map(Vec::len),
+            Some(21)
+        );
+
+        let (status, saved) = put_json(&client, &url, payload.clone()).await;
+        assert_eq!(status, 200, "saved: {saved}");
+        assert_eq!(saved["revision"], 2);
+        let browser = &saved["browser"];
+        let shortcuts = browser["shortcuts"].as_array().unwrap();
+        assert_eq!(shortcuts.len(), 1, "shortcuts: {shortcuts:?}");
+        assert_eq!(shortcuts[0]["id"], "ok");
+        assert_eq!(shortcuts[0]["name"], "Docs");
+        assert_eq!(shortcuts[0]["url"], "https://example.test");
+        assert_eq!(shortcuts[0]["icon"], "data:image/png;base64,AA==");
+        let ports = browser["localPorts"].as_array().unwrap();
+        assert_eq!(ports.len(), 1, "ports: {ports:?}");
+        assert_eq!(ports[0]["id"], "p1");
+        assert_eq!(ports[0]["label"], "API");
+        assert_eq!(browser["configuredPorts"], json!([3000, 8080]));
+        assert_eq!(browser["background"]["assetPath"], "C:/wall.png");
+        assert_eq!(browser["background"]["fileName"], "wall.png");
+        assert_eq!(browser["background"]["volume"], 1.0);
+        assert_eq!(browser["background"]["adjust"]["scale"], 5.0);
+        assert_eq!(browser["background"]["adjust"]["offsetX"], -50.0);
+        assert_eq!(browser["background"]["adjust"]["offsetY"], 50.0);
+        assert_eq!(saved["shell"]["leftCollapsed"], true);
+
+        let (status, fetched) = get_json(&client, &url).await;
+        assert_eq!(status, 200);
+        assert_eq!(fetched, saved);
+
+        let (status, stale) = put_json(
+            &client,
+            &url,
+            json!({
+                "revision": 1,
+                "shell": null,
+                "browser": {"shortcuts": [], "localPorts": [], "configuredPorts": [1234]}
+            }),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(stale["revision"], 2);
+        assert_eq!(
+            stale["browser"]["shortcuts"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(stale["browser"]["configuredPorts"], json!([3000, 8080]));
+
+        let (status, error) = put_json(
+            &client,
+            &url,
+            json!({
+                "revision": 3,
+                "shell": null,
+                "browser": {"configuredPorts": [70000]}
+            }),
+        )
+        .await;
+        assert_eq!(status, 400, "invalid typed port: {error}");
+        assert_eq!(error["code"], "invalid_request");
+    }
+    {
+        let server = spawn_server(&data, vec![]);
+        let url = format!("{}/api/v1/ui-state", server.base);
+        let (status, restored) = get_json(&client, &url).await;
+        assert_eq!(status, 200);
+        assert_eq!(restored["revision"], 2);
+        assert_eq!(
+            restored["browser"]["shortcuts"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(restored["browser"]["shortcuts"][0]["name"], "Docs");
+        assert_eq!(
+            restored["browser"]["localPorts"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(restored["browser"]["configuredPorts"], json!([3000, 8080]));
+        assert_eq!(restored["browser"]["background"]["fit"], "repeat");
+    }
+    drop(client);
+}

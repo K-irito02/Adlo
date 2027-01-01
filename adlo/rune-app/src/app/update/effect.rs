@@ -138,6 +138,21 @@ pub enum Effect {
         width: u32,
         height: u32,
     },
+    BrowserPortScan {
+        ports: Vec<u16>,
+        generation: u64,
+    },
+    BrowserPortDetails {
+        port: u16,
+        generation: u64,
+    },
+    BrowserBackgroundLoad {
+        path: String,
+        generation: u64,
+    },
+    BrowserCopyText {
+        text: String,
+    },
     WorkspaceSaveFile {
         relative_path: String,
         content: String,

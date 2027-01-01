@@ -161,43 +161,6 @@ fn connecting_view(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
     track_layout(viewport, prefix)
 }
 
-fn new_tab_landing(state: &AppState, tokens: AdloTokens, prefix: &str, creating: bool) -> El {
-    let language = state.language;
-    let mut landing = col()
-        .key(format!("{prefix}-newtab"))
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .items_center()
-        .justify_center()
-        .gap(8.0)
-        .padding(16.0)
-        .child(txt(t(language, "browser.newTab"), tokens.text, 18.0, 600.0))
-        .child(hint(tokens, t(language, "browser.newTabHint")));
-    if creating {
-        landing = landing.child(
-            txt(
-                t(language, "browser.creating"),
-                tokens.text_secondary,
-                12.0,
-                400.0,
-            )
-            .key(format!("{prefix}-creating")),
-        );
-    } else {
-        let can_create = state.base_url.is_some() && !state.browser.creating;
-        landing = landing.child(button_sm::<AppState>(
-            tokens,
-            &format!("{prefix}-new-tab-landing"),
-            t(language, "browser.newTabAction"),
-            true,
-            can_create,
-            |s: &mut AppState| dispatch(s, Action::BrowserNewTab),
-        ));
-    }
-    landing
-}
-
 fn address_input(state: &AppState, tokens: AdloTokens, prefix: &str, tab_id: Option<String>) -> El {
     let language = state.language;
     let submit_tab = tab_id;
@@ -535,6 +498,11 @@ fn host_view(
     let pending_for_tab = tab_id
         .as_deref()
         .is_some_and(|id| state.browser.frame_pending_for(id));
+    let landing_host = if center {
+        BROWSER_HOST_CENTER
+    } else {
+        BROWSER_HOST_PANEL
+    };
 
     if let (Some(tab), Some(frame)) = (tab.as_ref(), frame_pixels)
         && !new_tab
@@ -575,19 +543,21 @@ fn host_view(
                     .child(hint(tokens, t(language, "browser.creating"))),
             );
         } else {
-            viewport = viewport.child(new_tab_landing(
+            viewport = viewport.child(super::landing_view::landing(
                 state,
                 tokens,
                 prefix,
-                state.browser.creating,
+                landing_host,
+                None,
             ));
         }
     } else if new_tab {
-        viewport = viewport.child(new_tab_landing(
+        viewport = viewport.child(super::landing_view::landing(
             state,
             tokens,
             prefix,
-            state.browser.creating,
+            landing_host,
+            tab_id.clone(),
         ));
     } else if tab_loading || pending_for_tab {
         viewport = viewport.child(
