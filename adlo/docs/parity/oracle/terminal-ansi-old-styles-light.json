@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "url": "http://127.0.0.1:5175/",
+  "theme": "light",
+  "viewport": "1280x800",
+  "crop": { "x": 180, "y": 0, "width": 720, "height": 800 },
+  "screenshot": "terminal-ansi-old-light.png",
+  "sample": "RED BOLD ITALIC UNDER INVERSE RGB BG",
+  "source": [
+    "slot-2/adlo/frontend/src/app/components/terminal/TerminalView.tsx:955-974 syncThemeToTransport sends only foreground/background/cursor",
+    "slot-2/adlo/crates/server/src/terminal_engine.rs:550-564 SetTheme leaves the 256-color palette at the engine default",
+    "slot-2/adlo/frontend/src/app/components/terminal/TerminalView.tsx:976-990 data-theme mutation triggers theme sync and redraw"
+  ],
+  "probe": "DOM data-theme and html class forced to light after the ANSI command was rendered; canvas background changed to the light terminal theme while the engine palette stayed the same default",
+  "palette": [
+    "#1d1f21", "#cc6666", "#b5bd68", "#f0c674", "#81a2be", "#b294bb", "#8abeb7", "#c5c8c6",
+    "#666666", "#d54e53", "#b9ca4a", "#e7c547", "#7aa6da", "#c397d8", "#70c0b1", "#eaeaea"
+  ],
+  "paletteMapping": {
+    "16-231": "6x6x6 cube with levels 0, 95, 135, 175, 215, 255",
+    "232-255": "8 + 10 * (index - 232)"
+  }
+}

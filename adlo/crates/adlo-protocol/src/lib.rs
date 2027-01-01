@@ -674,7 +674,7 @@ pub struct WslDetectionResult {
     pub distros: Vec<WslDistroInfo>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalSnapshot {
     pub session_id: String,
@@ -688,8 +688,57 @@ pub struct TerminalSnapshot {
     /// Older peers omit this field; it defaults to an empty history.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scrollback: Vec<String>,
+    /// Optional SGR styles for the visible rows, parallel to `lines`. Older
+    /// peers omit this field, in which case rows render with the default
+    /// terminal foreground/background.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub styled_lines: Vec<TerminalStyledLine>,
+    /// Optional SGR styles for rows that scrolled off the top, parallel to
+    /// `scrollback`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub styled_scrollback: Vec<TerminalStyledLine>,
     pub cursor_row: u16,
     pub cursor_col: u16,
+}
+
+/// A terminal color carried by SGR: an index into the 256-color Ghostty
+/// palette, an explicit sRGB triple, or omitted for the default color.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum TerminalColor {
+    Indexed { index: u8 },
+    Rgb { r: u8, g: u8, b: u8 },
+}
+
+/// One styled run in a terminal row. `start` and `length` are character
+/// columns (not UTF-8 bytes); the UI maps them onto the row text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalStyleRun {
+    pub start: u16,
+    pub length: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreground: Option<TerminalColor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<TerminalColor>,
+    #[serde(default)]
+    pub bold: bool,
+    #[serde(default)]
+    pub dim: bool,
+    #[serde(default)]
+    pub italic: bool,
+    #[serde(default)]
+    pub underline: bool,
+    #[serde(default)]
+    pub inverse: bool,
+}
+
+/// SGR runs for one terminal row; an empty run list is a default-styled row.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalStyledLine {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<TerminalStyleRun>,
 }
 
 /// Response of `GET /api/v1/health`.

@@ -1,0 +1,14 @@
+{
+  "events": [
+    { "t": 0.1, "type": "tap", "key": "wizard-close" },
+    { "t": 0.4, "type": "tap", "key": "entry-open-terminal" },
+    { "t": 0.6, "type": "wait", "key": "center-terminal-chooser-card", "wait_s": 5.0 },
+    { "t": 0.9, "type": "tap", "key": "center-terminal-create" },
+    { "t": 1.2, "type": "wait", "key": "center-terminal-input", "wait_s": 20.0 },
+    { "t": 1.8, "type": "tap", "key": "center-terminal-input" },
+    { "t": 2.0, "type": "type", "text": "$e=[char]27; [Console]::Write(\"$e[31mRED$e[0m $e[1;32mBOLD$e[0m $e[3;34mITALIC$e[0m $e[4;33mUNDER$e[0m $e[7mINVERSE$e[0m $e[38;2;255;0;0mRGB$e[0m $e[48;5;236mBG$e[0m`n\")", "every": 0.003 },
+    { "t": 3.2, "type": "tap", "key": "center-terminal-send" },
+    { "t": 6.0, "type": "move", "x": 300, "y": 200 },
+    { "t": 6.5, "type": "mark", "name": "ansi" }
+  ]
+}

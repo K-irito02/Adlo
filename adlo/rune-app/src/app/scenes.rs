@@ -481,6 +481,7 @@ pub fn scene_terminal(state: &mut AppState) {
             scrollback: Vec::new(),
             cursor_row: 6,
             cursor_col: 29,
+            ..Default::default()
         },
     );
     let mut second_lines = vec![
@@ -505,6 +506,7 @@ pub fn scene_terminal(state: &mut AppState) {
             scrollback: Vec::new(),
             cursor_row: 3,
             cursor_col: 25,
+            ..Default::default()
         },
     );
     state.terminal.auto_started = true;
@@ -673,6 +675,7 @@ pub fn scene_center_terminal(state: &mut AppState) {
             scrollback: Vec::new(),
             cursor_row: 3,
             cursor_col: 25,
+            ..Default::default()
         },
     );
     state
@@ -739,6 +742,7 @@ pub fn scene_terminal_split(state: &mut AppState) {
             scrollback: Vec::new(),
             cursor_row: 3,
             cursor_col: 25,
+            ..Default::default()
         },
     );
     state

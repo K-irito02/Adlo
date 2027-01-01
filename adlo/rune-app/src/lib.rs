@@ -3143,6 +3143,7 @@ mod tests {
             scrollback: Vec::new(),
             cursor_row: 0,
             cursor_col: 5,
+            ..Default::default()
         };
         update(&mut state, Action::TerminalSnapshotLoaded(snapshot.clone()));
         assert_eq!(state.terminal.snapshots.get("term-test"), Some(&snapshot));
@@ -3324,6 +3325,7 @@ mod tests {
             lines: vec!["hello hello".into(), "nothing".into()],
             cursor_row: 1,
             cursor_col: 0,
+            ..Default::default()
         };
         let matches = search_snapshot(&snapshot, "hello");
         assert_eq!(
@@ -4066,6 +4068,7 @@ mod tests {
             scrollback: Vec::new(),
             cursor_row: 0,
             cursor_col: 16,
+            ..Default::default()
         };
         update(&mut state, Action::TerminalSnapshotLoaded(snapshot));
         state.shell.active_tool = ToolId::Terminal;
@@ -4134,6 +4137,7 @@ mod tests {
                 scrollback: Vec::new(),
                 cursor_row: 0,
                 cursor_col: 13,
+                ..Default::default()
             }),
         );
 
@@ -4184,6 +4188,7 @@ mod tests {
                 scrollback: Vec::new(),
                 cursor_row: 0,
                 cursor_col: 14,
+                ..Default::default()
             }),
         );
         let effects = update(&mut state, Action::TerminalPoll);
@@ -6482,6 +6487,7 @@ mod tests {
                 scrollback: Vec::new(),
                 cursor_row: 1,
                 cursor_col: 0,
+                ..Default::default()
             }),
         );
     }
@@ -8965,6 +8971,7 @@ mod tests {
                 scrollback: Vec::new(),
                 cursor_row: 1,
                 cursor_col: 0,
+                ..Default::default()
             },
         );
         let mut rt = runtime(state, 1280.0, 800.0);
@@ -9060,5 +9067,57 @@ mod tests {
             rune::Color::srgb(0x2563eb).alpha(0.18),
             "light terminal selection is rgba(37, 99, 235, 0.18)"
         );
+    }
+
+    #[test]
+    fn r4b_terminal_ansi_spans_use_ghostty_palette_byte_ranges_and_attributes() {
+        use crate::features::terminal::view::{terminal_ansi_color, terminal_style_spans};
+        use adlo_protocol::{TerminalColor, TerminalStyleRun, TerminalStyledLine};
+
+        let tokens = crate::design::tokens(true);
+        assert_eq!(
+            terminal_ansi_color(TerminalColor::Indexed { index: 1 }, tokens),
+            rune::Color::srgb(0xcc6666)
+        );
+        assert_eq!(
+            terminal_ansi_color(TerminalColor::Indexed { index: 15 }, tokens),
+            rune::Color::srgb(0xeaeaea)
+        );
+        assert_eq!(
+            terminal_ansi_color(TerminalColor::Indexed { index: 196 }, tokens),
+            rune::Color::srgb(0xff0000)
+        );
+        assert_eq!(
+            terminal_ansi_color(TerminalColor::Indexed { index: 232 }, tokens),
+            rune::Color::srgb(0x080808)
+        );
+        assert_eq!(
+            terminal_ansi_color(TerminalColor::Rgb { r: 1, g: 2, b: 3 }, tokens),
+            rune::Color::srgb(0x010203)
+        );
+
+        let styled = TerminalStyledLine {
+            runs: vec![TerminalStyleRun {
+                start: 1,
+                length: 2,
+                foreground: Some(TerminalColor::Indexed { index: 1 }),
+                background: Some(TerminalColor::Indexed { index: 4 }),
+                bold: true,
+                dim: false,
+                italic: true,
+                underline: true,
+                inverse: false,
+            }],
+        };
+        let spans = terminal_style_spans("héllo", Some(&styled), tokens);
+        assert_eq!(spans.len(), 1);
+        let span = &spans[0];
+        assert_eq!((span.start, span.end), (1, 4));
+        assert_eq!(span.color, Some(rune::Color::srgb(0xcc6666)));
+        assert_eq!(span.bg, Some(rune::Color::srgb(0x81a2be)));
+        assert_eq!(span.weight, Some(700.0));
+        assert!(span.italic);
+        assert_eq!(span.underline, Some(rune::Color::srgb(0xcc6666)));
+        assert!(terminal_style_spans("abc", None, tokens).is_empty());
     }
 }

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use adlo_protocol::{TerminalSessionInfo, TerminalSnapshot};
+use adlo_protocol::{TerminalColor, TerminalSessionInfo, TerminalSnapshot, TerminalStyledLine};
 use rune::{El, ScrollSpec, TextStyle, col, el, icon, row, text, text_input};
 
 use crate::app::state::{AppState, CenterTabKind, Screen, ToolId};
@@ -211,6 +211,111 @@ fn screen_line_height(font_size: u16) -> f32 {
 /// light. The text nodes paint this over the terminal background.
 pub(crate) fn terminal_selection_color(tokens: AdloTokens) -> rune::Color {
     tokens.accent.alpha(if tokens.dark { 0.22 } else { 0.18 })
+}
+
+/// Ghostty's default 256-color palette (base16, xterm 6x6x6 cube and gray
+/// ramp). The legacy terminal renders SGR indices through this palette
+/// independent of the app light/dark theme.
+pub(crate) fn terminal_ansi_color(color: TerminalColor, _tokens: AdloTokens) -> rune::Color {
+    const BASE16: [u32; 16] = [
+        0x1d1f21, 0xcc6666, 0xb5bd68, 0xf0c674, 0x81a2be, 0xb294bb, 0x8abeb7, 0xc5c8c6, 0x666666,
+        0xd54e53, 0xb9ca4a, 0xe7c547, 0x7aa6da, 0xc397d8, 0x70c0b1, 0xeaeaea,
+    ];
+    let rgb = match color {
+        TerminalColor::Rgb { r, g, b } => (r, g, b),
+        TerminalColor::Indexed { index } => match index {
+            0..=15 => {
+                let value = BASE16[index as usize];
+                (
+                    ((value >> 16) & 0xff) as u8,
+                    ((value >> 8) & 0xff) as u8,
+                    (value & 0xff) as u8,
+                )
+            }
+            16..=231 => {
+                const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+                let value = (index - 16) as usize;
+                (
+                    LEVELS[value / 36],
+                    LEVELS[(value / 6) % 6],
+                    LEVELS[value % 6],
+                )
+            }
+            232..=255 => {
+                let value = 8 + 10 * (index - 232);
+                (value, value, value)
+            }
+        },
+    };
+    rune::Color::srgb(((rgb.0 as u32) << 16) | ((rgb.1 as u32) << 8) | rgb.2 as u32)
+}
+
+/// Map protocol column runs onto Rune's byte-offset styled spans. The row stays
+/// one text element, so selection, copy and search highlights keep working.
+pub(crate) fn terminal_style_spans(
+    line: &str,
+    styled: Option<&TerminalStyledLine>,
+    tokens: AdloTokens,
+) -> Vec<rune::Span> {
+    let Some(styled) = styled else {
+        return Vec::new();
+    };
+    let mut byte_at: Vec<usize> = line.char_indices().map(|(byte, _)| byte).collect();
+    let chars = byte_at.len();
+    byte_at.push(line.len());
+    let mut spans = Vec::new();
+    for run in &styled.runs {
+        let start = run.start as usize;
+        let end = start.saturating_add(run.length as usize).min(chars);
+        if start >= end {
+            continue;
+        }
+        let foreground = run
+            .foreground
+            .map(|color| terminal_ansi_color(color, tokens));
+        let background = run
+            .background
+            .map(|color| terminal_ansi_color(color, tokens));
+        let (foreground, background) = if run.inverse {
+            (
+                background.or(Some(tokens.bg)),
+                foreground.or(Some(tokens.text)),
+            )
+        } else {
+            (foreground, background)
+        };
+        let foreground = if run.dim {
+            foreground.unwrap_or(tokens.text).alpha(0.5)
+        } else {
+            foreground.unwrap_or(tokens.text)
+        };
+        let mut span = rune::Span::new(byte_at[start], byte_at[end])
+            .mono()
+            .color(foreground);
+        if let Some(background) = background {
+            span = span.bg(background, 0.0);
+        }
+        if run.bold {
+            span = span.weight(700.0);
+        }
+        if run.italic {
+            span = span.italic();
+        }
+        if run.underline {
+            span = span.underline(foreground);
+        }
+        spans.push(span);
+    }
+    spans
+}
+
+fn terminal_styled_row(snapshot: &TerminalSnapshot, index: usize) -> Option<&TerminalStyledLine> {
+    let scrolled = snapshot.scrollback.len();
+    if index < scrolled {
+        snapshot.styled_scrollback.get(index)
+    } else {
+        snapshot.styled_lines.get(index - scrolled)
+    }
 }
 
 fn terminal_button(
@@ -3335,6 +3440,10 @@ fn split_pane_view(
                 .color(tokens.text)
                 .w_full()
                 .min_h(screen_line_height(font_size));
+            let spans = terminal_style_spans(line, terminal_styled_row(snapshot, index), tokens);
+            if !spans.is_empty() {
+                line_el = line_el.spans(spans);
+            }
             if !highlights.is_empty() {
                 line_el = line_el.text_highlights(highlights);
             }
@@ -3950,6 +4059,10 @@ fn body(state: &AppState, tokens: AdloTokens, prefix: &str) -> El {
                 .color(tokens.text)
                 .w_full()
                 .min_h(screen_line_height(font_size));
+            let spans = terminal_style_spans(line, terminal_styled_row(snapshot, index), tokens);
+            if !spans.is_empty() {
+                line_el = line_el.spans(spans);
+            }
             if !highlights.is_empty() {
                 line_el = line_el.text_highlights(highlights);
             }

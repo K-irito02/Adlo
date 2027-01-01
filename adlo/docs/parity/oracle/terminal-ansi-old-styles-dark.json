@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "url": "http://127.0.0.1:5175/",
+  "theme": "dark",
+  "viewport": "1280x800",
+  "crop": { "x": 180, "y": 0, "width": 720, "height": 800 },
+  "screenshot": "terminal-ansi-old-dark.png",
+  "sample": "RED BOLD ITALIC UNDER INVERSE RGB BG",
+  "source": [
+    "slot-2/adlo/frontend/src/app/components/terminal/TerminalView.tsx:955-974 syncThemeToTransport sends only foreground/background/cursor",
+    "slot-2/adlo/crates/server/src/terminal_engine.rs:550-564 SetTheme leaves the 256-color palette at the engine default",
+    "slot-2/adlo/crates/ghostty-vt/src/bindings.rs:621-624 built-in default palette is Ghostty base16 + xterm 6x6x6 cube + gray ramp"
+  ],
+  "probe": "window.digitalLife.pty.list() -> first center pane pty_8474b877-8a4e-4358-882f-4bb84f3f1e8d; pty.input(sessionId, command + CR); command uses [Console]::Write with ESC[31m, ESC[1;32m, ESC[3;34m, ESC[4;33m, ESC[7m, ESC[38;2;255;0;0m, ESC[48;5;236m and ESC[0m",
+  "palette": [
+    "#1d1f21", "#cc6666", "#b5bd68", "#f0c674", "#81a2be", "#b294bb", "#8abeb7", "#c5c8c6",
+    "#666666", "#d54e53", "#b9ca4a", "#e7c547", "#7aa6da", "#c397d8", "#70c0b1", "#eaeaea"
+  ],
+  "paletteMapping": {
+    "16-231": "6x6x6 cube with levels 0, 95, 135, 175, 215, 255",
+    "232-255": "8 + 10 * (index - 232)"
+  }
+}

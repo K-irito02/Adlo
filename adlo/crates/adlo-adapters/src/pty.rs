@@ -12,7 +12,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use adlo_protocol::{TerminalCreateRequest, TerminalSessionInfo, TerminalSnapshot};
+use adlo_protocol::{
+    TerminalColor, TerminalCreateRequest, TerminalSessionInfo, TerminalSnapshot, TerminalStyleRun,
+    TerminalStyledLine,
+};
 use rust_pty::{NativePtySystem, PtyConfig, PtyMaster, PtySystem, WindowSize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
@@ -31,17 +34,46 @@ enum ParserState {
     Osc,
 }
 
-/// Minimal screen grid: cursor movement, line wrapping, scroll, erase and SGR
-/// ignore, plus a bounded scrollback of rows that leave the top of the screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct CellStyle {
+    foreground: Option<TerminalColor>,
+    background: Option<TerminalColor>,
+    bold: bool,
+    dim: bool,
+    italic: bool,
+    underline: bool,
+    inverse: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Cell {
+    ch: char,
+    style: CellStyle,
+}
+
+impl Default for Cell {
+    fn default() -> Self {
+        Self {
+            ch: ' ',
+            style: CellStyle::default(),
+        }
+    }
+}
+
+/// Compact screen grid: cursor movement, line wrapping, scroll, erase, basic
+/// SGR colors and text attributes, plus a bounded scrollback of rows that
+/// leave the top of the screen.
 #[derive(Debug)]
 pub struct TerminalScreen {
     cols: usize,
     rows: usize,
-    cells: Vec<Vec<char>>,
-    history: VecDeque<String>,
+    cells: Vec<Vec<Cell>>,
+    history: VecDeque<Vec<Cell>>,
     row: usize,
     col: usize,
     saved: (usize, usize),
+    saved_style: CellStyle,
+    style: CellStyle,
     state: ParserState,
     csi: String,
     osc_escaped: bool,
@@ -54,19 +86,21 @@ impl TerminalScreen {
         Self {
             cols,
             rows,
-            cells: vec![vec![' '; cols]; rows],
+            cells: vec![vec![Cell::default(); cols]; rows],
             history: VecDeque::new(),
             row: 0,
             col: 0,
             saved: (0, 0),
+            saved_style: CellStyle::default(),
+            style: CellStyle::default(),
             state: ParserState::Ground,
             csi: String::new(),
             osc_escaped: false,
         }
     }
 
-    fn blank_row(&self) -> Vec<char> {
-        vec![' '; self.cols]
+    fn blank_row(&self) -> Vec<Cell> {
+        vec![Cell::default(); self.cols]
     }
 
     fn clear(&mut self) {
@@ -78,7 +112,7 @@ impl TerminalScreen {
     pub fn resize(&mut self, rows: usize, cols: usize) {
         let rows = rows.max(1);
         let cols = cols.max(1);
-        let mut next = vec![vec![' '; cols]; rows];
+        let mut next = vec![vec![Cell::default(); cols]; rows];
         for (r, row) in next.iter_mut().enumerate().take(self.rows) {
             for (c, cell) in row.iter_mut().enumerate().take(self.cols) {
                 *cell = self.cells[r][c];
@@ -93,15 +127,10 @@ impl TerminalScreen {
 
     fn scroll_up(&mut self) {
         if self.rows > 1 {
-            let line = self.cells[0]
-                .iter()
-                .collect::<String>()
-                .trim_end_matches(' ')
-                .to_string();
             if self.history.len() == SCROLLBACK_LINES {
                 self.history.pop_front();
             }
-            self.history.push_back(line);
+            self.history.push_back(self.cells[0].clone());
             self.cells.remove(0);
             self.cells.push(self.blank_row());
         }
@@ -120,7 +149,10 @@ impl TerminalScreen {
             self.col = 0;
             self.next_line();
         }
-        self.cells[self.row][self.col] = ch;
+        self.cells[self.row][self.col] = Cell {
+            ch,
+            style: self.style,
+        };
         self.col += 1;
         if self.col >= self.cols {
             self.col = 0;
@@ -140,7 +172,7 @@ impl TerminalScreen {
         match mode {
             0 => {
                 for col in self.col..self.cols {
-                    self.cells[self.row][col] = ' ';
+                    self.cells[self.row][col] = Cell::default();
                 }
                 for row in (self.row + 1)..self.rows {
                     self.cells[row] = self.blank_row();
@@ -151,7 +183,7 @@ impl TerminalScreen {
                     self.cells[row] = self.blank_row();
                 }
                 for col in 0..=self.col.min(self.cols - 1) {
-                    self.cells[self.row][col] = ' ';
+                    self.cells[self.row][col] = Cell::default();
                 }
             }
             _ => self.clear(),
@@ -162,12 +194,12 @@ impl TerminalScreen {
         match mode {
             0 => {
                 for col in self.col..self.cols {
-                    self.cells[self.row][col] = ' ';
+                    self.cells[self.row][col] = Cell::default();
                 }
             }
             1 => {
                 for col in 0..=self.col.min(self.cols - 1) {
-                    self.cells[self.row][col] = ' ';
+                    self.cells[self.row][col] = Cell::default();
                 }
             }
             _ => self.cells[self.row] = self.blank_row(),
@@ -236,38 +268,143 @@ impl TerminalScreen {
                 let end = row.len().min(self.col + count);
                 row.drain(self.col..end);
                 while row.len() < self.cols {
-                    row.push(' ');
+                    row.push(Cell::default());
                 }
             }
             '@' => {
                 let count = self.param(&numeric, 0, 1) as usize;
                 let row = &mut self.cells[self.row];
                 for _ in 0..count {
-                    row.insert(self.col.min(row.len()), ' ');
+                    row.insert(self.col.min(row.len()), Cell::default());
                 }
                 row.truncate(self.cols);
             }
             'X' => {
                 let count = self.param(&numeric, 0, 1) as usize;
                 for col in self.col..(self.col + count).min(self.cols) {
-                    self.cells[self.row][col] = ' ';
+                    self.cells[self.row][col] = Cell::default();
                 }
             }
             'd' => {
                 self.row = (self.param(&numeric, 0, 1) as usize - 1).min(self.rows - 1);
             }
-            's' => self.saved = (self.row, self.col),
+            's' => {
+                self.saved = (self.row, self.col);
+                self.saved_style = self.style;
+            }
             'u' => {
                 self.row = self.saved.0.min(self.rows - 1);
                 self.col = self.saved.1.min(self.cols - 1);
+                self.style = self.saved_style;
             }
             'h' | 'l' if private && numeric.contains(&1049) => {
                 if final_char == 'h' {
                     self.clear();
                 }
             }
-            'm' | 'h' | 'l' | 'r' | 'n' | 'c' | 't' => {}
+            'm' => self.apply_sgr(&raw),
+            'h' | 'l' | 'r' | 'n' | 'c' | 't' => {}
             _ => {}
+        }
+    }
+
+    fn apply_sgr(&mut self, raw: &str) {
+        let params: Vec<i32> = if raw.is_empty() {
+            vec![0]
+        } else {
+            raw.split(';')
+                .map(|part| {
+                    part.split(':')
+                        .next()
+                        .unwrap_or("")
+                        .parse::<i32>()
+                        .unwrap_or(0)
+                })
+                .collect()
+        };
+        let mut index = 0;
+        while index < params.len() {
+            match params[index] {
+                0 => self.style = CellStyle::default(),
+                1 => self.style.bold = true,
+                2 => self.style.dim = true,
+                3 => self.style.italic = true,
+                4 => self.style.underline = true,
+                7 => self.style.inverse = true,
+                22 => {
+                    self.style.bold = false;
+                    self.style.dim = false;
+                }
+                23 => self.style.italic = false,
+                24 => self.style.underline = false,
+                27 => self.style.inverse = false,
+                39 => self.style.foreground = None,
+                49 => self.style.background = None,
+                code @ 30..=37 => {
+                    self.style.foreground = Some(TerminalColor::Indexed {
+                        index: (code - 30) as u8,
+                    });
+                }
+                code @ 40..=47 => {
+                    self.style.background = Some(TerminalColor::Indexed {
+                        index: (code - 40) as u8,
+                    });
+                }
+                code @ 90..=97 => {
+                    self.style.foreground = Some(TerminalColor::Indexed {
+                        index: (code - 90 + 8) as u8,
+                    });
+                }
+                code @ 100..=107 => {
+                    self.style.background = Some(TerminalColor::Indexed {
+                        index: (code - 100 + 8) as u8,
+                    });
+                }
+                code @ (38 | 48) => {
+                    let foreground = code == 38;
+                    let mut consumed = 1;
+                    if let Some(mode) = params.get(index + 1) {
+                        let color = match mode {
+                            5 => params.get(index + 2).map(|value| {
+                                consumed = 3;
+                                TerminalColor::Indexed {
+                                    index: (*value).clamp(0, 255) as u8,
+                                }
+                            }),
+                            2 => {
+                                let (r, g, b) = (
+                                    params.get(index + 2),
+                                    params.get(index + 3),
+                                    params.get(index + 4),
+                                );
+                                match (r, g, b) {
+                                    (Some(r), Some(g), Some(b)) => {
+                                        consumed = 5;
+                                        Some(TerminalColor::Rgb {
+                                            r: (*r).clamp(0, 255) as u8,
+                                            g: (*g).clamp(0, 255) as u8,
+                                            b: (*b).clamp(0, 255) as u8,
+                                        })
+                                    }
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        };
+                        if let Some(color) = color {
+                            if foreground {
+                                self.style.foreground = Some(color);
+                            } else {
+                                self.style.background = Some(color);
+                            }
+                        }
+                    }
+                    index += consumed;
+                    continue;
+                }
+                _ => {}
+            }
+            index += 1;
         }
     }
 
@@ -354,19 +491,19 @@ impl TerminalScreen {
     }
 
     pub fn lines(&self) -> Vec<String> {
-        self.cells
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .collect::<String>()
-                    .trim_end_matches(' ')
-                    .to_string()
-            })
-            .collect()
+        self.cells.iter().map(|row| row_text(row)).collect()
     }
 
     pub fn scrollback(&self) -> Vec<String> {
-        self.history.iter().cloned().collect()
+        self.history.iter().map(|row| row_text(row)).collect()
+    }
+
+    pub fn styled_lines(&self) -> Vec<TerminalStyledLine> {
+        self.cells.iter().map(|row| styled_row(row)).collect()
+    }
+
+    pub fn styled_scrollback(&self) -> Vec<TerminalStyledLine> {
+        self.history.iter().map(|row| styled_row(row)).collect()
     }
 
     pub fn cursor(&self) -> (u16, u16) {
@@ -375,6 +512,45 @@ impl TerminalScreen {
             self.col.min(u16::MAX as usize) as u16,
         )
     }
+}
+
+fn row_text(row: &[Cell]) -> String {
+    row.iter()
+        .map(|cell| cell.ch)
+        .collect::<String>()
+        .trim_end_matches(' ')
+        .to_string()
+}
+
+fn styled_row(row: &[Cell]) -> TerminalStyledLine {
+    let content_len = row
+        .iter()
+        .rposition(|cell| cell.ch != ' ')
+        .map_or(0, |index| index + 1);
+    let mut runs = Vec::new();
+    let mut start = 0;
+    while start < content_len {
+        let style = row[start].style;
+        let mut end = start + 1;
+        while end < content_len && row[end].style == style {
+            end += 1;
+        }
+        if style != CellStyle::default() {
+            runs.push(TerminalStyleRun {
+                start: start.min(u16::MAX as usize) as u16,
+                length: (end - start).min(u16::MAX as usize) as u16,
+                foreground: style.foreground,
+                background: style.background,
+                bold: style.bold,
+                dim: style.dim,
+                italic: style.italic,
+                underline: style.underline,
+                inverse: style.inverse,
+            });
+        }
+        start = end;
+    }
+    TerminalStyledLine { runs }
 }
 
 struct TerminalShared {
@@ -671,7 +847,17 @@ impl TerminalManager {
     }
 
     fn session_snapshot(&self, session: &TerminalSession) -> TerminalSnapshot {
-        let (running, exit_code, revision, lines, scrollback, cursor_row, cursor_col) = {
+        let (
+            running,
+            exit_code,
+            revision,
+            lines,
+            scrollback,
+            styled_lines,
+            styled_scrollback,
+            cursor_row,
+            cursor_col,
+        ) = {
             let shared = session.shared.lock().expect("terminal state");
             (
                 shared.running,
@@ -679,6 +865,8 @@ impl TerminalManager {
                 shared.revision,
                 shared.screen.lines(),
                 shared.screen.scrollback(),
+                shared.screen.styled_lines(),
+                shared.screen.styled_scrollback(),
                 shared.screen.cursor().0,
                 shared.screen.cursor().1,
             )
@@ -692,6 +880,8 @@ impl TerminalManager {
             rows: session.info.rows,
             lines,
             scrollback,
+            styled_lines,
+            styled_scrollback,
             cursor_row,
             cursor_col,
         }
@@ -816,6 +1006,70 @@ mod tests {
         let first: u32 = history[0][1..].parse().unwrap();
         let last: u32 = history[SCROLLBACK_LINES - 1][1..].parse().unwrap();
         assert_eq!(last - first + 1, SCROLLBACK_LINES as u32);
+    }
+
+    #[test]
+    fn screen_records_sgr_colors_attributes_reset_and_styled_scrollback() {
+        let mut screen = TerminalScreen::new(2, 16);
+        screen.feed_str("\x1b[1;2;3;4;31;44mhi\x1b[0m there");
+        let lines = screen.styled_lines();
+        assert_eq!(lines[0].runs.len(), 1);
+        let run = &lines[0].runs[0];
+        assert_eq!((run.start, run.length), (0, 2));
+        assert_eq!(run.foreground, Some(TerminalColor::Indexed { index: 1 }));
+        assert_eq!(run.background, Some(TerminalColor::Indexed { index: 4 }));
+        assert!(run.bold && run.dim && run.italic && run.underline);
+        assert!(!run.inverse);
+
+        screen.feed_str("\r\n\x1b[38;2;1;2;3;48;5;196;7mX\x1b[27mY");
+        let lines = screen.styled_lines();
+        let inverse = &lines[1].runs[0];
+        assert_eq!(
+            inverse.foreground,
+            Some(TerminalColor::Rgb { r: 1, g: 2, b: 3 })
+        );
+        assert_eq!(
+            inverse.background,
+            Some(TerminalColor::Indexed { index: 196 })
+        );
+        assert!(inverse.inverse);
+        let plain = &lines[1].runs[1];
+        assert_eq!((plain.start, plain.length), (1, 1));
+        assert!(!plain.inverse);
+        assert_eq!(
+            plain.foreground,
+            Some(TerminalColor::Rgb { r: 1, g: 2, b: 3 })
+        );
+        assert_eq!(
+            plain.background,
+            Some(TerminalColor::Indexed { index: 196 })
+        );
+
+        screen.feed_str("\r\nscroll");
+        assert_eq!(screen.scrollback(), vec!["hi there"]);
+        let scrolled = screen.styled_scrollback();
+        assert_eq!(
+            scrolled[0].runs[0].foreground,
+            Some(TerminalColor::Indexed { index: 1 })
+        );
+        assert_eq!(scrolled[0].runs[0].length, 2);
+    }
+
+    #[test]
+    fn screen_resets_sgr_with_empty_and_bright_color_codes() {
+        let mut screen = TerminalScreen::new(1, 8);
+        screen.feed_str("\x1b[91;102mR\x1b[;39;49mN");
+        let runs = &screen.styled_lines()[0].runs;
+        assert_eq!(runs.len(), 1);
+        assert_eq!(
+            runs[0].foreground,
+            Some(TerminalColor::Indexed { index: 9 })
+        );
+        assert_eq!(
+            runs[0].background,
+            Some(TerminalColor::Indexed { index: 10 })
+        );
+        assert_eq!((runs[0].start, runs[0].length), (0, 1));
     }
 
     #[test]
