@@ -432,15 +432,14 @@ pub fn open_method_view(state: &AppState, tokens: AdloTokens) -> El {
                 )),
         )
         .child(hint(tokens, t(language, "settingsAgentInterceptDesc")))
-        .child(toggle_row(
+        .child(locked_toggle_row(
             tokens,
             "settings-open-method-agent-intercept",
             t(language, "settingsAgentIntercept").to_string(),
-            None,
-            prefs.agent_link_intercept,
+            t(language, "settingsAgentInterceptDesc").to_string(),
             t(language, "browserShareProfileOn"),
             t(language, "browserShareProfileOff"),
-            |s| dispatch(s, Action::SettingsAgentLinkInterceptToggle),
+            t(language, "settingsAgentInterceptUnavailable").to_string(),
         ));
     page = page.child(anchor_wrap(
         "settings-anchor-openMethod-agentLinkIntercept",

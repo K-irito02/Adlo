@@ -1892,3 +1892,101 @@ fn r5c_page_input_actions_map_to_effects_and_clear_focus_on_switch_or_close() {
             if input.action == BrowserPointerAction::Leave && input.x == 12.0 && input.y == 14.0
     ));
 }
+
+#[test]
+fn r28_restored_dsh_tab_refreshes_auth_url_before_creating_real_tab() {
+    use crate::app::state::ShellSnapshot;
+    use crate::features::browser::BrowserOpenMode;
+    use crate::features::browser::SavedBrowserTab;
+
+    let saved = SavedBrowserTab {
+        id: "browser-1".into(),
+        url: "http://127.0.0.1:3080/?token=stale".into(),
+        title: "DSH".into(),
+        center_tab_id: Some("center-1".into()),
+        active: true,
+    };
+    let mut snapshot: ShellSnapshot = AppState::new(None, None).shell.snapshot();
+    snapshot.center_tabs = vec![CenterTab {
+        id: "center-1".into(),
+        kind: CenterTabKind::Browser,
+        ref_id: Some("browser-1".into()),
+    }];
+    snapshot.center_active_tab_id = Some("center-1".into());
+    snapshot.browser_saved_tabs = vec![saved];
+    let mut state = AppState::new(Some("http://127.0.0.1:9".into()), None);
+    let effects = update(
+        &mut state,
+        Action::BootstrapLoaded(crate::app::state::BootstrapData {
+            health: adlo_protocol::HealthResponse {
+                ok: true,
+                protocol_version: adlo_protocol::PROTOCOL_VERSION,
+                version: "test".into(),
+                port: 9,
+                data_dir: "fixture".into(),
+            },
+            preferences: adlo_protocol::Preferences::default(),
+            env: adlo_protocol::EnvStatusResponse {
+                deps: Vec::new(),
+                tasks: Vec::new(),
+                wizard: adlo_protocol::WizardState::default(),
+            },
+            ui_state: adlo_protocol::UiState {
+                revision: 1,
+                shell: Some(serde_json::to_value(snapshot).unwrap()),
+                ..adlo_protocol::UiState::default()
+            },
+        }),
+    );
+    assert!(
+        effects.iter().any(|effect| matches!(
+            effect,
+            Effect::DshResolveAuthUrl { url, .. } if url.contains("3080")
+        )),
+        "saved DSH tab refreshes its token instead of opening a stale URL: {effects:?}"
+    );
+    assert!(
+        effects
+            .iter()
+            .all(|effect| !matches!(effect, Effect::BrowserCreateTab { .. })),
+        "tab creation waits for the fresh authenticated URL"
+    );
+    assert!(state.browser.restore_active.is_some());
+    let effects = update(
+        &mut state,
+        Action::BrowserAuthUrlResolved(
+            "http://127.0.0.1:3080/?token=fresh".into(),
+            BrowserOpenMode::Current,
+            None,
+        ),
+    );
+    let (request, center) = effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::BrowserCreateTab {
+                request,
+                center_tab_id,
+            } => Some((request.clone(), center_tab_id.clone())),
+            _ => None,
+        })
+        .expect("fresh auth URL creates the restored tab");
+    assert_eq!(
+        request.url.as_deref(),
+        Some("http://127.0.0.1:3080/?token=fresh")
+    );
+    assert_eq!(center.as_deref(), Some("center-1"));
+    let effects = update(
+        &mut state,
+        Action::BrowserTabCreated {
+            tab: tab_fixture("browser-9", "http://127.0.0.1:3080/?token=fresh", "DSH"),
+            center_tab_id: center,
+        },
+    );
+    assert!(!state.browser.browser_restoring());
+    assert!(state.browser.restore_active.is_none());
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::PersistUiState(_)))
+    );
+}

@@ -4638,3 +4638,49 @@ async fn update_preferences_validate_persist_across_restart_and_reset() {
         assert!(reset["updateLastCheckedAt"].is_null());
     }
 }
+
+#[tokio::test]
+async fn r28_download_preferences_sync_with_browser_runtime_and_survive_restart() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let download_dir = temp.path().join("downloads");
+    let dir_text = download_dir.to_string_lossy().to_string();
+    let client = Client::new();
+    {
+        let server = spawn_server(&data, vec![]);
+        let (status, prefs) = patch_json(
+            &client,
+            &format!("{}/api/v1/preferences", server.base),
+            json!({
+                "downloadMode": "ask",
+                "downloadDefaultDir": dir_text,
+                "migrateTrackedOnChange": true,
+            }),
+        )
+        .await;
+        assert_eq!(status, 200, "patch preferences: {prefs}");
+        assert_eq!(prefs["downloadMode"], "ask");
+        assert_eq!(prefs["downloadDefaultDir"], dir_text);
+        let (status, settings) = get_json(
+            &client,
+            &format!("{}/api/v1/browser/downloads/settings", server.base),
+        )
+        .await;
+        assert_eq!(status, 200, "download settings: {settings}");
+        assert_eq!(settings["mode"], "ask");
+        assert_eq!(settings["defaultDir"], dir_text);
+        assert_eq!(settings["migrateTrackedOnChange"], true);
+    }
+    {
+        let restarted = spawn_server(&data, vec![]);
+        let (status, settings) = get_json(
+            &client,
+            &format!("{}/api/v1/browser/downloads/settings", restarted.base),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(settings["mode"], "ask");
+        assert_eq!(settings["defaultDir"], dir_text);
+        assert_eq!(settings["migrateTrackedOnChange"], true);
+    }
+}

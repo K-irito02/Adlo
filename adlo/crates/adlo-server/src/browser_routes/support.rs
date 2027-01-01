@@ -83,3 +83,42 @@ pub(super) async fn browser_script(
             .map_err(browser_error)?,
     ))
 }
+
+pub(super) async fn browser_download_update_settings(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<BrowserDownloadSettings>, ServerError> {
+    let request: BrowserDownloadSettingsRequest = parse_body(body)?;
+    let settings = state
+        .browser
+        .update_download_settings(&request)
+        .map_err(browser_error)?;
+    // R8 Browser settings persist the same download mode/directory; keep both
+    // surfaces in sync so the runtime behavior follows either editor.
+    let mut prefs = state
+        .preferences
+        .lock()
+        .map_err(|_| ServerError::new(ErrorCode::Internal, "preferences lock poisoned"))?;
+    if request.mode.is_some() {
+        prefs.download_mode = settings.mode;
+    }
+    if request.default_dir.is_some() {
+        prefs.download_default_dir = Some(settings.default_dir.clone());
+    }
+    if request.migrate_tracked_on_change.is_some() {
+        prefs.migrate_tracked_on_change = settings.migrate_tracked_on_change;
+    }
+    let next = prefs.clone();
+    let save_error = adlo_adapters::config::save_preferences(&state.data_dir, &prefs).err();
+    drop(prefs);
+    if let Some(error) = save_error {
+        state.log.log(
+            LogLevel::Warn,
+            "browser",
+            &format!("download settings preference sync failed: {error}"),
+        );
+    } else {
+        state.broadcast_preferences(&next);
+    }
+    Ok(Json(settings))
+}

@@ -53,11 +53,17 @@ impl BrowserRuntime {
     pub fn key(&self, input: &BrowserKeyInput) -> Result<bool, BrowserError> {
         let engine_id = self.engine_id_for(&input.tab_id)?;
         let mods = mods_bits(input.modifiers);
-        let named = named_key_name(&input.key);
         let explicit_text = input
             .text
             .as_deref()
             .filter(|text| !text.is_empty() && !text.chars().any(char::is_control));
+        let named = named_key_name(&input.key).or_else(|| {
+            (input.action == BrowserKeyAction::Press
+                && explicit_text.is_none()
+                && input.key.chars().count() == 1)
+                .then(|| input.key.to_ascii_lowercase())
+                .filter(|key| key.chars().all(|ch| ch.is_ascii_alphanumeric()))
+        });
         let message = match input.action {
             BrowserKeyAction::Press => {
                 if input.key.is_empty() && explicit_text.is_none() {

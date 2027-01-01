@@ -241,19 +241,6 @@ async fn browser_download_settings(
     Json(state.browser.download_settings())
 }
 
-async fn browser_download_update_settings(
-    State(state): State<ServerState>,
-    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
-) -> Result<Json<BrowserDownloadSettings>, ServerError> {
-    let request: BrowserDownloadSettingsRequest = parse_body(body)?;
-    Ok(Json(
-        state
-            .browser
-            .update_download_settings(&request)
-            .map_err(browser_error)?,
-    ))
-}
-
 async fn browser_download_clear_history(
     State(state): State<ServerState>,
 ) -> Result<Json<usize>, ServerError> {
@@ -659,7 +646,7 @@ pub(super) fn router() -> Router<ServerState> {
         )
         .route(
             "/api/v1/browser/downloads/update-settings",
-            post(browser_download_update_settings),
+            post(support::browser_download_update_settings),
         )
         .route(
             "/api/v1/browser/downloads/clear-history",

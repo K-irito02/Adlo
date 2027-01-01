@@ -2,7 +2,27 @@
 
 use super::*;
 
-fn create_saved_browser_tab(state: &mut AppState, saved: SavedBrowserTab) -> Vec<Effect> {
+pub(super) fn create_saved_browser_tab(
+    state: &mut AppState,
+    mut saved: SavedBrowserTab,
+    resolve_dsh_auth: bool,
+) -> Vec<Effect> {
+    if resolve_dsh_auth
+        && state.base_url.is_some()
+        && landing::classify_local_auth_url(&saved.url) == Some(landing::LocalAuthOpener::Dsh)
+    {
+        // Refreshing the DSH tab on startup needs a fresh token from the
+        // running server; keep the restore descriptor until the URL resolves.
+        saved.url = saved.url.trim().to_string();
+        state.browser.restore_active = Some(saved.clone());
+        state.browser.creating = true;
+        state.browser.error = None;
+        return vec![Effect::DshResolveAuthUrl {
+            url: saved.url,
+            mode: BrowserOpenMode::Current,
+            tab_id: None,
+        }];
+    }
     state.browser.restore_active = Some(saved.clone());
     state.browser.creating = true;
     state.browser.error = None;
@@ -39,7 +59,7 @@ pub(crate) fn continue_saved_browser_restore(state: &mut AppState) -> Vec<Effect
         {
             saved.center_tab_id = None;
         }
-        return create_saved_browser_tab(state, saved);
+        return create_saved_browser_tab(state, saved, true);
     }
     let had_saved = !state.browser.saved_tabs.is_empty();
     state.browser.clear_saved_tabs();

@@ -36,6 +36,7 @@
 // where dark => suffix "-live" and light => suffix "-light-live".
 
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
@@ -494,6 +495,7 @@ async function runVariant(task, context) {
   let runDir = null;
   let adloChild = null;
   let server = null;
+  let fixtureServer = null;
 
   try {
     const filenames = artifactFilenames(spec.prefix, variant.suffix);
@@ -605,6 +607,27 @@ async function runVariant(task, context) {
       );
     }
 
+    if (spec.httpFixture) {
+      const fixture = spec.httpFixture;
+      fixtureServer = http.createServer((req, res) => {
+        const pathname = (req.url || '/').split('?')[0];
+        const file = fixture.files[pathname] || fixture.files['/'];
+        if (!file) {
+          res.writeHead(404, { 'content-type': 'text/plain' });
+          res.end('not found');
+          return;
+        }
+        const headers = { 'content-type': file.contentType, ...(file.headers || {}) };
+        res.writeHead(file.status ?? 200, headers);
+        res.end(file.body);
+      });
+      await new Promise((resolve, reject) => {
+        fixtureServer.once('error', reject);
+        fixtureServer.listen(fixture.port, '127.0.0.1', resolve);
+      });
+      result.fixtureUrl = `http://127.0.0.1:${fixture.port}`;
+    }
+
     const openResponse = await fetch(`${baseUrl}/api/v1/workspace/open`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -660,6 +683,20 @@ async function runVariant(task, context) {
     }
 
     await stopChild(adloChild);
+
+    if (spec.clipboardCheck !== null && spec.clipboardCheck !== undefined) {
+      const clip = spawnSync('powershell', ['-NoProfile', '-Command', 'Get-Clipboard -Raw'], {
+        encoding: 'utf8',
+        windowsHide: true,
+      });
+      const clipboard = (clip.stdout || '').replace(/\r?\n$/, '');
+      result.clipboard = clipboard;
+      const clipboardFile = path.join(outDir, `${spec.prefix}${variant.suffix}.clipboard.txt`);
+      fs.writeFileSync(clipboardFile, clipboard, 'utf8');
+      if (clipboard !== spec.clipboardCheck) {
+        failures.push(`clipboard expected ${JSON.stringify(spec.clipboardCheck)} but read ${JSON.stringify(clipboard)}`);
+      }
+    }
 
     let logText = '';
     try {
@@ -736,6 +773,12 @@ async function runVariant(task, context) {
     result.ok = false;
   } finally {
     if (adloChild) await stopChild(adloChild);
+    if (fixtureServer) {
+      await new Promise((resolve) => {
+        fixtureServer.close(() => resolve());
+        fixtureServer.closeAllConnections?.();
+      });
+    }
     if (server) await stopChild(server);
     if (runDir && !keep) removeDirQuietly(runDir);
   }

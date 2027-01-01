@@ -19,15 +19,37 @@ pub(crate) fn key_events(
     named: Option<&str>,
     mods: u8,
 ) -> (cef::KeyEvent, Option<cef::KeyEvent>) {
-    let (windows_code, character) = key_event_fields(text, named);
+    let (mut windows_code, character) = key_event_fields(text, named);
     let modifiers = cef_mods(mods);
-    let key_type = if down {
-        sys::cef_key_event_type_t::KEYEVENT_RAWKEYDOWN
-    } else {
-        sys::cef_key_event_type_t::KEYEVENT_KEYUP
-    };
+    if !down {
+        let event = cef::KeyEvent {
+            type_: sys::cef_key_event_type_t::KEYEVENT_KEYUP.into(),
+            modifiers,
+            windows_key_code: windows_code,
+            native_key_code: windows_code,
+            character,
+            unmodified_character: character,
+            ..Default::default()
+        };
+        return (event, None);
+    }
+    if named.is_none() && text.is_some() && character != 0 {
+        // Printable text arrives as a character event; a RAWKEYDOWN with
+        // windows_key_code 0 is ignored by Chromium's editing commands.
+        windows_code = i32::from(character);
+        let event = cef::KeyEvent {
+            type_: sys::cef_key_event_type_t::KEYEVENT_CHAR.into(),
+            modifiers,
+            windows_key_code: windows_code,
+            native_key_code: windows_code,
+            character,
+            unmodified_character: character,
+            ..Default::default()
+        };
+        return (event, None);
+    }
     let event = cef::KeyEvent {
-        type_: key_type.into(),
+        type_: sys::cef_key_event_type_t::KEYEVENT_RAWKEYDOWN.into(),
         modifiers,
         windows_key_code: windows_code,
         native_key_code: windows_code,
@@ -35,7 +57,7 @@ pub(crate) fn key_events(
         unmodified_character: character,
         ..Default::default()
     };
-    let char_event = (down && text.is_some() && character != 0).then(|| cef::KeyEvent {
+    let char_event = (text.is_some() && character != 0).then(|| cef::KeyEvent {
         type_: sys::cef_key_event_type_t::KEYEVENT_CHAR.into(),
         modifiers,
         windows_key_code: windows_code,
@@ -77,6 +99,14 @@ pub(crate) fn named_key_code(named: &str) -> i32 {
         "arrowright" | "right" => 39,
         "arrowdown" | "down" => 40,
         "delete" => 46,
+        other if other.len() == 1 => {
+            let ch = other.chars().next().unwrap_or('\0');
+            if ch.is_ascii_alphanumeric() {
+                ch.to_ascii_uppercase() as i32
+            } else {
+                0
+            }
+        }
         _ => 0,
     }
 }
@@ -98,7 +128,7 @@ pub(crate) fn cef_mods(bits: u8) -> u32 {
 
 /// JavaScript expression returning the focused frame selection as a string.
 pub(crate) fn copy_selection_script() -> &'static str {
-    "(function(){try{return String(window.getSelection ? window.getSelection().toString() : '');}catch(_e){return '';}})()"
+    "(function(){try{const a=document.activeElement;if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')&&a.selectionStart!=null&&a.selectionEnd!=null){return String(a.value.slice(a.selectionStart,a.selectionEnd));}return String(window.getSelection ? window.getSelection().toString() : '');}catch(_e){return '';}})()"
 }
 
 /// JavaScript statement inserting plain host-clipboard text into the focused editable target.

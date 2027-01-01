@@ -342,7 +342,17 @@ fn browser_page_renders_default_profile_suspend_download_and_open_method() {
         adlo_protocol::LinkOpenMethod::Panel
     );
     click(&mut rt, "settings-open-method-agent-intercept");
-    assert!(rt.state.preferences.agent_link_intercept);
+    assert!(
+        !rt.state.preferences.agent_link_intercept,
+        "agent link interception is disabled while no CEF hook exists"
+    );
+    let tree = rt.accessibility_tree();
+    assert!(
+        a11y_node(&tree, "settings-open-method-agent-intercept").is_disabled(),
+        "agent intercept toggle must advertise disabled state"
+    );
+    rt.update(|state, _| state.preferences.agent_link_intercept = true);
+    rt.frame(0.0);
     click(&mut rt, "settings-open-method-reset-intercept");
     assert!(!rt.state.preferences.agent_link_intercept);
     click(&mut rt, "settings-open-method-reset-link");

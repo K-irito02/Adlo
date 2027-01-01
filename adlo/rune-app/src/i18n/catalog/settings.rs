@@ -336,4 +336,9 @@ pub(super) const ENTRIES: &[(&str, &str, &str)] = &[
         "已持久化的偏好；智能体站点拦截运行期尚未完整接入。",
         "Persisted preference. Agent-site interception runtime is not fully wired in this build.",
     ),
+    (
+        "settingsAgentInterceptUnavailable",
+        "不可用：当前 CEF 构建未提供代理站点链接拦截钩子",
+        "Unavailable: this CEF build has no agent site-link interception hook",
+    ),
 ];

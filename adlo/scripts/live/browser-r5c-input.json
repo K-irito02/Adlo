@@ -1,0 +1,134 @@
+{
+  "name": "browser-r5c-input",
+  "prefix": "r5c-browser-input",
+  "description": "R5c real CEF page text input and clipboard paste bridge over local HTTP fixture",
+  "scene": "shell",
+  "size": "1280x800",
+  "variants": [
+    {
+      "theme": "dark",
+      "suffix": "-live"
+    },
+    {
+      "theme": "light",
+      "suffix": "-light-live"
+    }
+  ],
+  "httpFixture": {
+    "port": 38917,
+    "files": {
+      "/input": {
+        "contentType": "text/html; charset=utf-8",
+        "body": "<!doctype html><html><head><meta charset=\"utf-8\"><title>Adlo Input Fixture</title><style>html,body{margin:0;height:100%;background:#eef3ff}#field{position:fixed;inset:0;width:100%;height:100%;box-sizing:border-box;border:0;outline:0;padding:32px;font:32px/1.4 monospace;background:#eef3ff;color:#102040}</style></head><body><input id=\"field\" autofocus oninput=\"document.title='val:'+this.value\" /><script>const f=document.getElementById('field');f.value=\"\";f.addEventListener('mousedown',(e)=>{e.preventDefault();f.focus();});f.focus();window.addEventListener('load',()=>f.focus());</script></body></html>"
+      }
+    }
+  },
+  "events": [
+    {
+      "t": 0.2,
+      "type": "tap",
+      "key": "entry-open-browser"
+    },
+    {
+      "t": 0.6,
+      "type": "wait",
+      "key": "center-browser-panel",
+      "wait_s": 10
+    },
+    {
+      "t": 1,
+      "type": "wait",
+      "key": "center-browser-address",
+      "wait_s": 10
+    },
+    {
+      "t": 1.2,
+      "type": "tap",
+      "key": "center-browser-address"
+    },
+    {
+      "t": 1.35,
+      "type": "key",
+      "name": "a",
+      "cmd": true
+    },
+    {
+      "t": 1.5,
+      "type": "type",
+      "text": "http://127.0.0.1:38917/input",
+      "every": 0.003
+    },
+    {
+      "t": 2.1,
+      "type": "key",
+      "name": "Enter"
+    },
+    {
+      "t": 2.3,
+      "type": "wait",
+      "key": "center-browser-frame",
+      "wait_s": 20
+    },
+    {
+      "t": 4.5,
+      "type": "tap",
+      "x": 450,
+      "y": 400
+    },
+    {
+      "t": 5,
+      "type": "type",
+      "text": "adlo-typed",
+      "every": 0.01
+    },
+    {
+      "t": 6.2,
+      "type": "mark",
+      "name": "typed"
+    },
+    {
+      "t": 6.4,
+      "type": "tap",
+      "x": 450,
+      "y": 400
+    },
+    {
+      "t": 6.7,
+      "type": "paste",
+      "text": "-pasted"
+    },
+    {
+      "t": 7.4,
+      "type": "mark",
+      "name": "input"
+    }
+  ],
+  "artifacts": [
+    "png",
+    "tree",
+    "ui-state",
+    "sessions",
+    "workspaces",
+    "current",
+    "log"
+  ],
+  "assertions": {
+    "tree": {
+      "has": [
+        "center-browser-panel",
+        "center-browser-address",
+        "center-browser-frame"
+      ],
+      "absent": [
+        "center-browser-chooser"
+      ],
+      "labels": {
+        "center-tab-center-1": "val:adlo-typed-pasted"
+      }
+    },
+    "marks": [
+      "typed",
+      "input"
+    ]
+  }
+}

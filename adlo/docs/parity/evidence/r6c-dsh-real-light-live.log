@@ -1,0 +1,6 @@
+rune: GPU "NVIDIA GeForce RTX 3050 Laptop GPU" (wgpu; Dx12, DiscreteGpu): the GPU a window would get (it drives the primary display)
+rune-mark opened 1.5
+rune-mark loaded 5.5
+rune: 391 frames at 60 fps, gpu init 674.0 ms, first frame 103.56 ms, frame cpu mean 1.570 ms p50 0.266 p95 10.484 max 103.565, 262 instances
+rune: frame cpu p99 25.874 ms, over budget 11 of 390 frames after the first (16.67 ms a frame at 60 fps)
+rune: animating frames 24 (cpu p50 9.344 p95 17.088 ms), at-rest frames 366 (the window draws none; forced cpu p50 0.263 p95 0.571 ms), layout nodes 185, glyphs 171

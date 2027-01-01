@@ -1,0 +1,67 @@
+{
+  "generatedAt": "2027-01-01T20:48:46.994Z",
+  "platform": "win32",
+  "dsh": {
+    "conflict": {
+      "status": 200,
+      "openStatus": "port_occupied",
+      "port": 3080,
+      "occupantPid": 22304,
+      "occupantName": "node.exe",
+      "isDsh": false
+    },
+    "open": {
+      "status": 200,
+      "openStatus": "opened",
+      "url": "http://127.0.0.1:3080/?token=<redacted>",
+      "hasToken": true,
+      "running": {
+        "url": "http://127.0.0.1:3080/?token=<redacted>",
+        "port": 3080,
+        "managed": true,
+        "version": "0.2.1-rc.5",
+        "source": "system"
+      }
+    },
+    "restart": {
+      "status": 200,
+      "restarted": true,
+      "url": "http://127.0.0.1:3080/?token=<redacted>",
+      "hasToken": true,
+      "runningUrlMatches": true,
+      "version": "0.2.1-rc.5",
+      "source": "system"
+    },
+    "checks": {
+      "conflictDetected": true,
+      "openedWithToken": true,
+      "runningManaged": true,
+      "restartedWithNewToken": true
+    }
+  },
+  "opencode": {
+    "isolated": {
+      "db": "C:\\Users\\31432\\AppData\\Local\\Temp\\adlo-harness-real-oc-isolated-SgBlHB\\data\\harnesses\\opencode\\managed\\v2\\opencode.db",
+      "expectedDb": "C:\\Users\\31432\\AppData\\Local\\Temp\\adlo-harness-real-oc-isolated-SgBlHB\\data\\harnesses\\opencode\\managed\\v2\\opencode.db",
+      "dbInjected": true,
+      "opencodeSource": "C:\\Users\\31432\\AppData\\Local\\Temp\\adlo-harness-real-oc-isolated-SgBlHB\\data\\harnesses\\opencode\\managed\\shim\\opencode.cmd",
+      "path0": "C:\\Users\\31432\\AppData\\Local\\Temp\\adlo-harness-real-oc-isolated-SgBlHB\\data\\harnesses\\opencode\\managed\\shim",
+      "shimPath": "C:\\Users\\31432\\AppData\\Local\\Temp\\adlo-harness-real-oc-isolated-SgBlHB\\data\\harnesses\\opencode\\managed\\shim\\opencode.cmd",
+      "shimUsed": true,
+      "shimExists": true,
+      "installedTarget": "C:\\Users\\31432\\AppData\\Local\\Temp\\adlo-harness-real-oc-isolated-SgBlHB\\data\\harnesses\\opencode\\versions\\installed\\2.2.5\\bin\\opencode.exe",
+      "installedDir": "C:\\Users\\31432\\AppData\\Local\\Temp\\adlo-harness-real-oc-isolated-SgBlHB\\data\\harnesses\\opencode\\versions\\installed\\2.2.5\\bin"
+    },
+    "userOverride": {
+      "db": "D:/user/opencode.db",
+      "userValueWins": true,
+      "opencodeSource": "C:\\Users\\31432\\AppData\\Local\\Temp\\adlo-harness-real-oc-user-db-QgQCpn\\data\\harnesses\\opencode\\managed\\shim\\opencode.cmd"
+    },
+    "checks": {
+      "isolatedDbInjected": true,
+      "hostShimPreparedAndUsed": true,
+      "userOpencodeDbWins": true
+    }
+  },
+  "ok": true
+}

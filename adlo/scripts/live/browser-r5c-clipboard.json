@@ -1,0 +1,124 @@
+{
+  "name": "browser-r5c-clipboard",
+  "prefix": "r5c-browser-clipboard",
+  "description": "R5c real CEF page selection copy through engine wire to host clipboard and browser.clipboard.copied",
+  "scene": "shell",
+  "size": "1280x800",
+  "variants": [
+    {
+      "theme": "dark",
+      "suffix": "-live"
+    },
+    {
+      "theme": "light",
+      "suffix": "-light-live"
+    }
+  ],
+  "httpFixture": {
+    "port": 38918,
+    "files": {
+      "/copy": {
+        "contentType": "text/html; charset=utf-8",
+        "body": "<!doctype html><html><head><meta charset=\"utf-8\"><title>Adlo Input Fixture</title><style>html,body{margin:0;height:100%;background:#eef3ff}#field{position:fixed;inset:0;width:100%;height:100%;box-sizing:border-box;border:0;outline:0;padding:32px;font:32px/1.4 monospace;background:#eef3ff;color:#102040}</style></head><body><input id=\"field\" autofocus oninput=\"document.title='val:'+this.value\" /><script>const f=document.getElementById('field');f.value=\"adlo-copy-source\";document.title='val:'+f.value;f.addEventListener('pointerdown',()=>setTimeout(()=>f.select(),0));f.focus();f.select();</script></body></html>"
+      }
+    }
+  },
+  "events": [
+    {
+      "t": 0.2,
+      "type": "tap",
+      "key": "entry-open-browser"
+    },
+    {
+      "t": 0.6,
+      "type": "wait",
+      "key": "center-browser-panel",
+      "wait_s": 10
+    },
+    {
+      "t": 1,
+      "type": "wait",
+      "key": "center-browser-address",
+      "wait_s": 10
+    },
+    {
+      "t": 1.2,
+      "type": "tap",
+      "key": "center-browser-address"
+    },
+    {
+      "t": 1.35,
+      "type": "key",
+      "name": "a",
+      "cmd": true
+    },
+    {
+      "t": 1.5,
+      "type": "type",
+      "text": "http://127.0.0.1:38918/copy",
+      "every": 0.003
+    },
+    {
+      "t": 2.1,
+      "type": "key",
+      "name": "Enter"
+    },
+    {
+      "t": 2.3,
+      "type": "wait",
+      "key": "center-browser-frame",
+      "wait_s": 20
+    },
+    {
+      "t": 4.5,
+      "type": "tap",
+      "x": 450,
+      "y": 400
+    },
+    {
+      "t": 5.2,
+      "type": "key",
+      "name": "c",
+      "cmd": true
+    },
+    {
+      "t": 6.4,
+      "type": "mark",
+      "name": "copied"
+    },
+    {
+      "t": 7,
+      "type": "mark",
+      "name": "done"
+    }
+  ],
+  "artifacts": [
+    "png",
+    "tree",
+    "ui-state",
+    "sessions",
+    "workspaces",
+    "current",
+    "log"
+  ],
+  "clipboardCheck": "adlo-copy-source",
+  "assertions": {
+    "tree": {
+      "has": [
+        "center-browser-panel",
+        "center-browser-address",
+        "center-browser-frame"
+      ],
+      "absent": [
+        "center-browser-chooser"
+      ],
+      "labels": {
+        "center-tab-center-1": "val:adlo-copy-source"
+      }
+    },
+    "marks": [
+      "copied",
+      "done"
+    ]
+  }
+}

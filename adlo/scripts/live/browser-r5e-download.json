@@ -1,0 +1,46 @@
+{
+  "name": "browser-r5e-download",
+  "prefix": "r5e-browser-download",
+  "description": "R5e real CEF page download over local HTTP fixture to ledger and downloads popover",
+  "scene": "shell",
+  "size": "1280x800",
+  "variants": [
+    { "theme": "dark", "suffix": "-live" },
+    { "theme": "light", "suffix": "-light-live" }
+  ],
+  "httpFixture": {
+    "port": 38919,
+    "files": {
+      "/file.txt": {
+        "contentType": "text/plain",
+        "body": "adlo live download payload\n",
+        "headers": { "content-disposition": "attachment; filename=\"adlo-live-download.txt\"" }
+      },
+      "/page": {
+        "contentType": "text/html; charset=utf-8",
+        "body": "<!doctype html><html><head><title>Adlo Download Fixture</title></head><body style=\"background:#eef3ff;font:24px monospace;padding:32px\"><a id=\"dl\" href=\"/file.txt\" download=\"adlo-live-download.txt\">Download fixture file</a></body></html>"
+      }
+    }
+  },
+  "events": [
+    { "t": 0.2, "type": "tap", "key": "entry-open-browser" },
+    { "t": 0.6, "type": "wait", "key": "center-browser-panel", "wait_s": 10.0 },
+    { "t": 1.0, "type": "wait", "key": "center-browser-address", "wait_s": 10.0 },
+    { "t": 1.2, "type": "tap", "key": "center-browser-address" },
+    { "t": 1.35, "type": "key", "name": "a", "cmd": true },
+    { "t": 1.5, "type": "type", "text": "http://127.0.0.1:38919/file.txt", "every": 0.003 },
+    { "t": 2.1, "type": "key", "name": "Enter" },
+    { "t": 2.3, "type": "wait", "key": "center-browser-frame", "wait_s": 20.0 },
+    { "t": 6.0, "type": "tap", "key": "center-browser-downloads-button" },
+    { "t": 6.8, "type": "wait", "key": "browser-downloads-overlay", "wait_s": 5.0 },
+    { "t": 7.6, "type": "mark", "name": "downloads" }
+  ],
+  "artifacts": ["png", "tree", "ui-state", "sessions", "workspaces", "current", "log"],
+  "assertions": {
+    "tree": {
+      "has": ["center-browser-panel", "center-browser-frame", "browser-downloads-overlay", "browser-downloads-list", "browser-download-file_1"],
+      "labels": { "browser-download-name-file_1": "adlo-live-download.txt" }
+    },
+    "marks": ["downloads"]
+  }
+}

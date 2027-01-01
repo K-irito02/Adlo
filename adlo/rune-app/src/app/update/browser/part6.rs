@@ -361,7 +361,13 @@ pub(super) fn reduce_part6(
             None,
         ),
         Action::BrowserAuthUrlResolved(url, mode, _tab_id) => (
-            (|| -> Vec<Effect> { open_url_effects_inner(state, &url, mode, false) })(),
+            (|| -> Vec<Effect> {
+                if let Some(mut saved) = state.browser.restore_active.take() {
+                    saved.url = url;
+                    return create_saved_browser_tab(state, saved, false);
+                }
+                open_url_effects_inner(state, &url, mode, false)
+            })(),
             None,
         ),
         Action::BrowserScriptsLoaded(tab_id, url, scripts) => (
@@ -386,6 +392,12 @@ pub(super) fn reduce_part6(
             (|| -> Vec<Effect> {
                 state.browser.error = Some(message.clone());
                 toast(state, ToastKind::Warning, message);
+                if let Some(saved) = state.browser.restore_active.take() {
+                    // Do not strand the restore queue when DSH auth refresh
+                    // fails; restore the tab with its saved URL and surface
+                    // the error from the server.
+                    return create_saved_browser_tab(state, saved, false);
+                }
                 Vec::new()
             })(),
             None,

@@ -1,5 +1,6 @@
 //! Adlo thin server: configuration, wiring, routes, WebSocket and task effects.
 
+mod browser_preferences;
 mod browser_routes;
 mod harness;
 mod opencode_terminal;
@@ -401,6 +402,9 @@ async fn patch_preferences(
             "terminal/debug log mode preference persisted; runtime write mode is append in this build",
         );
     }
+    // R8 Browser settings share download mode/directory with the browser
+    // download runtime so changing the preference takes effect immediately.
+    browser_preferences::sync_patch(&state, &patch);
     state.broadcast_preferences(&next);
     Ok(Json(next))
 }
@@ -2315,6 +2319,7 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
         }),
     ));
     let browser = BrowserRuntime::new(BrowserRuntimeConfig::new(config.data_dir.clone()));
+    browser_preferences::apply_loaded(&browser, &preferences);
     {
         let events = events.clone();
         let history_store = Arc::clone(&browser_data);

@@ -3117,6 +3117,20 @@ impl TerminalManager {
             .window_size(cols, rows)
             .env("TERM", "xterm-256color");
         for (key, value) in env {
+            // On Windows the inherited environment commonly spells `Path`
+            // while callers use `PATH`; portable-pty's env map is
+            // case-sensitive, so align with the existing key casing.
+            #[cfg(windows)]
+            let key = std::env::vars_os()
+                .find_map(|(existing, _)| {
+                    existing
+                        .to_string_lossy()
+                        .eq_ignore_ascii_case(key)
+                        .then(|| existing.to_string_lossy().into_owned())
+                })
+                .unwrap_or_else(|| key.clone());
+            #[cfg(not(windows))]
+            let key = key.clone();
             builder = builder.env(key, value);
         }
         let config = builder.build();

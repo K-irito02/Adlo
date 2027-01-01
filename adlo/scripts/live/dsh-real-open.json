@@ -1,0 +1,27 @@
+{
+  "name": "dsh-real-open",
+  "prefix": "r6c-dsh-real",
+  "description": "R6c real system DSH open/restart auth URL in a live center browser tab",
+  "scene": "shell",
+  "size": "1280x800",
+  "variants": [
+    { "theme": "dark", "suffix": "-live" },
+    { "theme": "light", "suffix": "-light-live" }
+  ],
+  "events": [
+    { "t": 0.2, "type": "tap", "key": "entry-open-dsh" },
+    { "t": 0.6, "type": "wait", "key": "center-browser-panel", "wait_s": 30.0 },
+    { "t": 1.0, "type": "wait", "key": "center-browser-address", "wait_s": 10.0 },
+    { "t": 1.5, "type": "mark", "name": "opened" },
+    { "t": 4.0, "type": "wait", "key": "center-browser-frame", "wait_s": 15.0 },
+    { "t": 5.5, "type": "mark", "name": "loaded" }
+  ],
+  "artifacts": ["png", "tree", "ui-state", "sessions", "workspaces", "current", "log"],
+  "assertions": {
+    "tree": {
+      "has": ["center-browser-panel", "center-browser-address", "center-browser-frame"],
+      "absent": ["center-browser-chooser"]
+    },
+    "marks": ["opened", "loaded"]
+  }
+}

@@ -56,6 +56,48 @@ pub(super) fn toggle_row(
     row_el
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(super) fn locked_toggle_row(
+    tokens: AdloTokens,
+    key: &str,
+    label: String,
+    desc: String,
+    on_label: &str,
+    off_label: &str,
+    unavailable_label: String,
+) -> El {
+    row()
+        .key(key)
+        .role("switch")
+        .label(label.clone())
+        .checked(false)
+        .disabled(true)
+        .focusable(false)
+        .w_full()
+        .gap(8.0)
+        .items_center()
+        .padding(6.0)
+        .radius(3.0)
+        .fill(tokens.surface)
+        .border(1.0, tokens.border_subtle)
+        .layer_opacity(0.55)
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(txt(label, tokens.text, 12.0, 500.0))
+                .child(hint(tokens, desc)),
+        )
+        .child(badge(
+            tokens,
+            format!("{key}-state"),
+            unavailable_label,
+            Tone::Neutral,
+        ))
+        .help(format!("{on_label} / {off_label}"))
+}
+
 pub(super) fn anchor_wrap(anchor: &str, body: El) -> El {
     col().key(anchor).w_full().child(body)
 }

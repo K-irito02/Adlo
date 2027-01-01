@@ -1,0 +1,8 @@
+rune: GPU "NVIDIA GeForce RTX 3050 Laptop GPU" (wgpu; Dx12, DiscreteGpu): the GPU a window would get (it drives the primary display)
+rune: focused text caret blink triggered a full paint build because the `retained-paint` feature is disabled: enable `retained-paint` (and `partial-damage` for partial GPU redraws) on `rune` (turned off by `default-features = false`). (debug builds only; RUNE_PERF_WARN=0 silences)
+rune: `on_key` re-ran the view 8 times in a row and nothing changed: call `tx.live_only()` when the handler changes nothing the view reads. (debug builds only; RUNE_PERF_WARN=0 silences)
+rune-mark typed 6.2
+rune-mark input 7.4
+rune: 505 frames at 60 fps, gpu init 708.6 ms, first frame 102.25 ms, frame cpu mean 5.144 ms p50 0.643 p95 19.933 max 102.253, 224 instances
+rune: frame cpu p99 51.889 ms, over budget 55 of 504 frames after the first (16.67 ms a frame at 60 fps)
+rune: animating frames 48 (cpu p50 11.314 p95 28.980 ms), at-rest frames 456 (the window draws none; forced cpu p50 0.630 p95 18.770 ms), layout nodes 183, glyphs 133

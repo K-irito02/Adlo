@@ -1029,6 +1029,43 @@ export function validateSpec(raw, fallbackName) {
     events = raw.events;
   }
 
+  let clipboardCheck = null;
+  if (raw.clipboardCheck !== undefined) {
+    if (typeof raw.clipboardCheck !== 'string') fail('clipboardCheck must be a string');
+    else clipboardCheck = raw.clipboardCheck;
+  }
+
+  let httpFixture = null;
+  if (raw.httpFixture !== undefined) {
+    if (!isPlainObject(raw.httpFixture)) {
+      fail('httpFixture must be an object');
+    } else {
+      const port = Number(raw.httpFixture.port);
+      if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+        fail('httpFixture.port must be an integer between 1024 and 65535');
+      } else if (!isPlainObject(raw.httpFixture.files) || Object.keys(raw.httpFixture.files).length === 0) {
+        fail('httpFixture.files must be a non-empty object');
+      } else {
+        const files = {};
+        for (const [route, value] of Object.entries(raw.httpFixture.files)) {
+          if (typeof value === 'string') {
+            files[route] = { body: value, contentType: route.endsWith('.html') ? 'text/html; charset=utf-8' : 'application/octet-stream' };
+          } else if (isPlainObject(value) && typeof value.body === 'string') {
+            files[route] = {
+              body: value.body,
+              contentType: typeof value.contentType === 'string' ? value.contentType : 'text/html; charset=utf-8',
+              status: Number.isInteger(value.status) ? value.status : 200,
+              headers: isPlainObject(value.headers) ? value.headers : undefined,
+            };
+          } else {
+            fail('httpFixture.files[' + JSON.stringify(route) + '] must be a string or {body, contentType}');
+          }
+        }
+        httpFixture = { port, files };
+      }
+    }
+  }
+
   let artifacts = [...ARTIFACTS];
   const normalizedArtifacts = validateArtifactList(errors, raw.artifacts, 'artifacts');
   if (normalizedArtifacts) artifacts = normalizedArtifacts;
@@ -1050,6 +1087,8 @@ export function validateSpec(raw, fallbackName) {
     events,
     artifacts,
     assertions,
+    ...(httpFixture ? { httpFixture } : {}),
+    ...(clipboardCheck !== null ? { clipboardCheck } : {}),
     ...(typeof raw.description === 'string' ? { description: raw.description } : {}),
   };
 }
