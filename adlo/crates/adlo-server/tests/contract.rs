@@ -2,9 +2,16 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::path::Path;
+use std::io::{BufRead, BufReader, Write as IoWrite};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+#[cfg(unix)]
+use std::os::unix::net::UnixListener as ContractUnixListener;
+#[cfg(windows)]
+use uds_windows::UnixListener as ContractUnixListener;
 
 use adlo_domain::environment::CEF_REQUIRED_FILES;
 use futures::{SinkExt, StreamExt};
@@ -45,6 +52,8 @@ fn spawn_server(data_dir: &Path, envs: Vec<(String, OsString)>) -> ServerProcess
         "ADLO_SERVER_PORT",
         "ADLO_CEF_PATH",
         "CEF_PATH",
+        "ADLO_BROWSER_ENGINE",
+        "ADLO_BROWSER_SOCKET",
         "ADLO_INSTALL_SOURCE_DIR",
         "ADLO_ENV_TASK_DELAY_MS",
     ] {
@@ -1932,4 +1941,455 @@ async fn wizard_dismissed_and_completed_state_persists_across_restarts() {
         assert_eq!(wizard["completed"], true);
         assert_eq!(wizard["required"], false);
     }
+}
+
+struct FakeBrowserEngine {
+    received: Arc<Mutex<Vec<Value>>>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl FakeBrowserEngine {
+    fn spawn(socket: PathBuf) -> Self {
+        let _ = fs::remove_file(&socket);
+        let listener = ContractUnixListener::bind(&socket).expect("bind fake browser socket");
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let shared = Arc::clone(&received);
+        let handle = std::thread::spawn(move || {
+            let Ok((stream, _)) = listener.accept() else {
+                return;
+            };
+            let mut writer = stream.try_clone().expect("clone fake browser socket");
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
+                    continue;
+                };
+                shared.lock().unwrap().push(value.clone());
+                match value.get("type").and_then(Value::as_str) {
+                    Some("hello") => send_browser_line(
+                        &mut writer,
+                        &json!({
+                            "type": "ready",
+                            "chromium_major": 158,
+                            "pid": 77,
+                            "downloads": true,
+                            "extensions": true,
+                            "software_frames": true,
+                            "cpu_shm_version": 0
+                        }),
+                    ),
+                    Some("open_tab") => {
+                        let tab_id = value["tab_id"].as_u64().unwrap_or(0);
+                        let url = value["url"].as_str().unwrap_or("");
+                        send_browser_line(
+                            &mut writer,
+                            &json!({
+                                "type": "tab_update",
+                                "tab": {
+                                    "tab_id": tab_id,
+                                    "url": url,
+                                    "title": "Fake Title",
+                                    "loading": false,
+                                    "can_go_back": false,
+                                    "can_go_forward": false,
+                                    "zoom": 1.0,
+                                    "cursor": "default"
+                                }
+                            }),
+                        );
+                        send_browser_line(
+                            &mut writer,
+                            &json!({
+                                "type": "cpu_frame",
+                                "tab_id": tab_id,
+                                "frame_id": 1,
+                                "width": 1,
+                                "height": 1,
+                                "bgra_b64": "ECAw/w=="
+                            }),
+                        );
+                    }
+                    Some("navigate") => {
+                        let tab_id = value["tab_id"].as_u64().unwrap_or(0);
+                        let url = value["url"].as_str().unwrap_or("");
+                        send_browser_line(
+                            &mut writer,
+                            &json!({
+                                "type": "tab_update",
+                                "tab": {
+                                    "tab_id": tab_id,
+                                    "url": url,
+                                    "title": "Navigated",
+                                    "loading": false,
+                                    "can_go_back": true,
+                                    "can_go_forward": false,
+                                    "zoom": 1.0,
+                                    "cursor": "default"
+                                }
+                            }),
+                        );
+                    }
+                    Some("close_tab") => {
+                        let tab_id = value["tab_id"].as_u64().unwrap_or(0);
+                        send_browser_line(
+                            &mut writer,
+                            &json!({ "type": "tab_closed", "tab_id": tab_id }),
+                        );
+                    }
+                    Some("shutdown") => break,
+                    _ => {}
+                }
+            }
+        });
+        Self {
+            received,
+            handle: Some(handle),
+        }
+    }
+
+    fn wait_received(&self, kind: &str) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if self
+                .received
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|value| value["type"] == kind)
+            {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("fake browser engine did not receive {kind}");
+    }
+
+    fn first_received(&self, kind: &str) -> Value {
+        self.received
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|value| value["type"] == kind)
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
+
+    fn join(mut self) {
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn send_browser_line(writer: &mut impl IoWrite, value: &Value) {
+    let mut line = serde_json::to_string(value).unwrap();
+    line.push('\n');
+    writer.write_all(line.as_bytes()).unwrap();
+    writer.flush().unwrap();
+}
+
+async fn wait_browser_state(
+    client: &Client,
+    base: &str,
+    predicate: impl Fn(&Value) -> bool,
+) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let (status, state) = get_json(client, &format!("{base}/api/v1/browser/state")).await;
+        assert_eq!(status, 200);
+        if predicate(&state) {
+            return state;
+        }
+        if Instant::now() >= deadline {
+            panic!("browser state did not match before timeout: {state}");
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn browser_routes_frames_and_events_work_with_fake_engine_socket() {
+    let temp = tempfile::tempdir().unwrap();
+    let socket = temp.path().join("browser.sock");
+    let engine = FakeBrowserEngine::spawn(socket.clone());
+    let data = temp.path().join("data");
+    let server = spawn_server(
+        &data,
+        vec![(
+            "ADLO_BROWSER_SOCKET".to_string(),
+            socket.clone().into_os_string(),
+        )],
+    );
+    let base = server.base.clone();
+    let client = Client::new();
+    let mut ws = connect_ws(server.port).await;
+    let _ = next_event(&mut ws, 3000).await;
+
+    let (status, state) = get_json(&client, &format!("{base}/api/v1/browser/state")).await;
+    assert_eq!(status, 200);
+    assert_eq!(state["connected"], true);
+    assert_eq!(state["tabs"], json!([]));
+    assert!(
+        state["engineVersion"]
+            .as_str()
+            .is_some_and(|version| version.contains("158")),
+        "state: {state}"
+    );
+    let started = wait_for_type(&mut ws, "browser.state.changed", 3000).await;
+    assert_eq!(started["payload"]["connected"], true);
+    assert_eq!(started["protocolVersion"], 1);
+    engine.wait_received("hello");
+    assert_eq!(engine.first_received("hello")["software_frames"], true);
+
+    let (status, tab) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/tabs"),
+        json!({
+            "url": "https://start.test",
+            "widthPt": 800,
+            "heightPt": 600,
+            "scale": 1.0
+        }),
+    )
+    .await;
+    assert_eq!(status, 200, "tab: {tab}");
+    assert_eq!(tab["id"], "browser-1");
+    assert_eq!(tab["engineId"], 1);
+    assert_eq!(tab["url"], "https://start.test");
+    assert_eq!(tab["widthPt"], 800.0);
+    assert_eq!(tab["heightPt"], 600.0);
+    assert_eq!(tab["scale"], 1.0);
+    engine.wait_received("open_tab");
+    let open = engine.first_received("open_tab");
+    assert_eq!(open["tab_id"], 1);
+    assert_eq!(open["url"], "https://start.test");
+    assert_eq!(open["width_pt"], 800.0);
+    assert_eq!(open["height_pt"], 600.0);
+    assert_eq!(open["focused"], true);
+
+    let frame_event = wait_for_type(&mut ws, "browser.frame.updated", 3000).await;
+    assert_eq!(frame_event["payload"]["tabId"], "browser-1");
+    assert_eq!(frame_event["payload"]["frameId"], 1);
+    assert_eq!(frame_event["payload"]["width"], 1);
+    assert_eq!(frame_event["payload"]["height"], 1);
+    assert!(frame_event["payload"].get("rgba").is_none());
+    assert!(frame_event["payload"].get("pixels").is_none());
+    let state = wait_browser_state(&client, &base, |state| {
+        state["tabs"][0]["title"] == "Fake Title"
+    })
+    .await;
+    assert_eq!(state["tabs"][0]["id"], "browser-1");
+    assert_eq!(state["activeTabId"], "browser-1");
+
+    let response = client
+        .get(format!(
+            "{base}/api/v1/browser/frame?tabId=browser-1&frameId=1"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(
+        response
+            .headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok()),
+        Some("application/octet-stream")
+    );
+    let bytes = response.bytes().await.unwrap();
+    assert_eq!(bytes.as_ref(), &[0x30, 0x20, 0x10, 0xff]);
+
+    let stale = client
+        .get(format!(
+            "{base}/api/v1/browser/frame?tabId=browser-1&frameId=999"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stale.status().as_u16(), 204);
+    let missing_frame = client
+        .get(format!(
+            "{base}/api/v1/browser/frame?tabId=missing&frameId=1"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing_frame.status().as_u16(), 204);
+
+    let (status, navigated) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/navigate"),
+        json!({"tabId": "browser-1", "url": "https://next.test"}),
+    )
+    .await;
+    assert_eq!(status, 200, "navigate: {navigated}");
+    assert_eq!(navigated["url"], "https://next.test");
+    engine.wait_received("navigate");
+    let navigate_message = engine.first_received("navigate");
+    assert_eq!(navigate_message["tab_id"], 1);
+    assert_eq!(navigate_message["url"], "https://next.test");
+    let state = wait_browser_state(&client, &base, |state| {
+        state["tabs"][0]["title"] == "Navigated"
+    })
+    .await;
+    assert_eq!(state["tabs"][0]["url"], "https://next.test");
+    assert_eq!(state["tabs"][0]["canGoBack"], true);
+
+    for (route, wire_type) in [
+        ("back", "back"),
+        ("forward", "forward"),
+        ("reload", "reload"),
+        ("stop", "stop"),
+        ("focus", "focus_tab"),
+    ] {
+        let (status, result) = post_json(
+            &client,
+            &format!("{base}/api/v1/browser/{route}"),
+            json!({"tabId": "browser-1"}),
+        )
+        .await;
+        assert_eq!(status, 200, "{route}: {result}");
+        assert_eq!(result["id"], "browser-1");
+        engine.wait_received(wire_type);
+        assert_eq!(engine.first_received(wire_type)["tab_id"], 1);
+    }
+
+    let (status, resized) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/resize"),
+        json!({
+            "tabId": "browser-1",
+            "widthPt": 640,
+            "heightPt": 480,
+            "scale": 1.5
+        }),
+    )
+    .await;
+    assert_eq!(status, 200, "resize: {resized}");
+    assert_eq!(resized["widthPt"], 640.0);
+    assert_eq!(resized["heightPt"], 480.0);
+    assert_eq!(resized["scale"], 1.5);
+    engine.wait_received("resize");
+    let resize_message = engine.first_received("resize");
+    assert_eq!(resize_message["tab_id"], 1);
+    assert_eq!(resize_message["width_pt"], 640.0);
+    assert_eq!(resize_message["height_pt"], 480.0);
+    assert_eq!(resize_message["scale"], 1.5);
+
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/navigate"),
+        json!({"tabId": "missing", "url": "https://x.test"}),
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert_eq!(error["code"], "not_found");
+
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/tabs"),
+        json!({"url": "https://x.test", "widthPt": 0}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+
+    let (status, closed) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/close"),
+        json!({"tabId": "browser-1"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(closed, true);
+    engine.wait_received("close_tab");
+    let closed_event = wait_for_type(&mut ws, "browser.tab.closed", 3000).await;
+    assert_eq!(closed_event["payload"]["tabId"], "browser-1");
+    let state = wait_browser_state(&client, &base, |state| {
+        state["tabs"].as_array().is_some_and(|tabs| tabs.is_empty())
+    })
+    .await;
+    assert!(state.get("activeTabId").is_none());
+    let after_close = client
+        .get(format!(
+            "{base}/api/v1/browser/frame?tabId=browser-1&frameId=1"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(after_close.status().as_u16(), 204);
+
+    drop(client);
+    drop(ws);
+    drop(server);
+    engine.join();
+    let _ = fs::remove_file(&socket);
+}
+
+#[tokio::test]
+async fn browser_missing_engine_reports_unavailable_state_and_errors() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let missing_engine = temp.path().join("no-such-engine.exe");
+    let server = spawn_server(
+        &data,
+        vec![(
+            "ADLO_BROWSER_ENGINE".to_string(),
+            missing_engine.into_os_string(),
+        )],
+    );
+    let client = Client::new();
+    let base = server.base.clone();
+
+    let (status, state) = get_json(&client, &format!("{base}/api/v1/browser/state")).await;
+    assert_eq!(status, 200);
+    assert_eq!(state["connected"], false);
+    assert_eq!(state["tabs"], json!([]));
+    let error = state["error"].as_str().unwrap_or_default();
+    assert!(error.contains("ADLO_BROWSER_ENGINE"), "state: {state}");
+
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/tabs"),
+        json!({"url": "https://example.test"}),
+    )
+    .await;
+    assert_eq!(status, 503);
+    assert_eq!(error["code"], "unavailable");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("ADLO_BROWSER_ENGINE"),
+        "error: {error}"
+    );
+
+    let (status, error) = post_json(
+        &client,
+        &format!("{base}/api/v1/browser/navigate"),
+        json!({"tabId": "browser-1", "url": "https://example.test"}),
+    )
+    .await;
+    assert_eq!(status, 503);
+    assert_eq!(error["code"], "unavailable");
+
+    let frame = client
+        .get(format!(
+            "{base}/api/v1/browser/frame?tabId=browser-1&frameId=1"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(frame.status().as_u16(), 204);
+    drop(client);
+    drop(server);
 }
