@@ -63,6 +63,30 @@ fn failure_action(effect: &Effect, message: String) -> Action {
             request_id: *request_id,
             message,
         },
+        Effect::BrowserFetchState => Action::BrowserStateFailed(message),
+        Effect::BrowserCreateTab { .. } => Action::BrowserCreateFailed(message),
+        Effect::BrowserNavigate { .. }
+        | Effect::BrowserBack { .. }
+        | Effect::BrowserForward { .. }
+        | Effect::BrowserReload { .. }
+        | Effect::BrowserStop { .. }
+        | Effect::BrowserFocus { .. }
+        | Effect::BrowserClose { .. } => Action::BrowserActionFailed(message),
+        Effect::BrowserResize { tab_id, .. } => Action::BrowserResizeFailed {
+            tab_id: tab_id.clone(),
+            message,
+        },
+        Effect::BrowserFetchFrame {
+            tab_id,
+            frame_id,
+            generation,
+            ..
+        } => Action::BrowserFrameFailed {
+            tab_id: tab_id.clone(),
+            frame_id: *frame_id,
+            generation: *generation,
+            message,
+        },
         Effect::TerminalCreate { .. } => Action::TerminalCreateFailed(message),
         Effect::TerminalInput { .. } => Action::TerminalInputFailed(message),
         Effect::TerminalSnapshot { .. } => Action::TerminalSnapshotFailed(message),
@@ -127,18 +151,20 @@ mod native {
     use std::time::Duration;
 
     use adlo_protocol::{
-        ApiError, ClipboardIdRequest, ClipboardItem, ClipboardListResponse, ClipboardUpdateRequest,
-        DepRequest, EnvStatusResponse, EnvTask, GitSnapshot, HealthResponse, Preferences,
-        RecheckRequest, SelectSourceRequest, SetCustomPathRequest, SystemSnapshot,
-        TerminalCreateRequest, TerminalInputRequest, TerminalResizeRequest, TerminalSessionInfo,
-        TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction,
-        WizardDoneRequest, WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest,
-        WorkspaceEntryRequest, WorkspaceFileDocument, WorkspaceFileNameSearchResponse,
-        WorkspaceGitCommitRequest, WorkspaceGitFileRequest, WorkspaceGitInitRequest,
-        WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery,
-        WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
-        WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse,
-        WorkspaceTreeQuery, WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
+        ApiError, BrowserFrameQuery, BrowserNavigateRequest, BrowserResizeRequest, BrowserState,
+        BrowserTab, BrowserTabRequest, ClipboardIdRequest, ClipboardItem, ClipboardListResponse,
+        ClipboardUpdateRequest, DepRequest, EnvStatusResponse, EnvTask, GitSnapshot,
+        HealthResponse, Preferences, RecheckRequest, SelectSourceRequest, SetCustomPathRequest,
+        SystemSnapshot, TerminalCreateRequest, TerminalInputRequest, TerminalResizeRequest,
+        TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery,
+        UiState, WizardDoneAction, WizardDoneRequest, WizardState, WorkspaceChangePreview,
+        WorkspaceCreateFileRequest, WorkspaceEntryRequest, WorkspaceFileDocument,
+        WorkspaceFileNameSearchResponse, WorkspaceGitCommitRequest, WorkspaceGitFileRequest,
+        WorkspaceGitInitRequest, WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest,
+        WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest,
+        WorkspacePathRequest, WorkspaceRemovedResponse, WorkspaceRenameRequest,
+        WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
+        WorkspaceUpdateFileRequest, WslDetectionResult,
     };
     use futures::{SinkExt, StreamExt};
     use reqwest::Method;
@@ -234,6 +260,32 @@ mod native {
             Ok(bytes.to_vec())
         } else {
             Err(format!("HTTP {}", status.as_u16()))
+        }
+    }
+
+    fn get_bytes_query_optional<Q: serde::Serialize>(
+        base: &str,
+        path: &str,
+        query: &Q,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let response = client()?
+            .get(url(base, path))
+            .query(query)
+            .send()
+            .map_err(|error| format!("request failed: {error}"))?;
+        let status = response.status();
+        let bytes = response
+            .bytes()
+            .map_err(|error| format!("read response: {error}"))?;
+        if status.as_u16() == 204 {
+            return Ok(None);
+        }
+        if status.is_success() {
+            return Ok(Some(bytes.to_vec()));
+        }
+        match serde_json::from_slice::<ApiError>(&bytes) {
+            Ok(error) => Err(format!("{}: {}", error.code.as_str(), error.message)),
+            Err(_) => Err(format!("HTTP {}", status.as_u16())),
         }
     }
 
@@ -709,6 +761,145 @@ mod native {
                     snapshot,
                     operation: action.clone(),
                     generation: *generation,
+                }])
+            }
+            Effect::BrowserFetchState => {
+                let browser_state: BrowserState = get(base, "/browser/state")?;
+                Ok(vec![Action::BrowserStateLoaded(browser_state)])
+            }
+            Effect::BrowserCreateTab {
+                request,
+                center_tab_id,
+            } => {
+                let tab: BrowserTab = send(base, Method::POST, "/browser/tabs", request)?;
+                Ok(vec![Action::BrowserTabCreated {
+                    tab,
+                    center_tab_id: center_tab_id.clone(),
+                }])
+            }
+            Effect::BrowserNavigate { tab_id, url } => {
+                let tab: BrowserTab = send(
+                    base,
+                    Method::POST,
+                    "/browser/navigate",
+                    &BrowserNavigateRequest {
+                        tab_id: tab_id.clone(),
+                        url: url.clone(),
+                    },
+                )?;
+                Ok(vec![Action::BrowserTabUpdated(tab)])
+            }
+            Effect::BrowserBack { tab_id } => {
+                let tab: BrowserTab = send(
+                    base,
+                    Method::POST,
+                    "/browser/back",
+                    &BrowserTabRequest {
+                        tab_id: tab_id.clone(),
+                    },
+                )?;
+                Ok(vec![Action::BrowserTabUpdated(tab)])
+            }
+            Effect::BrowserForward { tab_id } => {
+                let tab: BrowserTab = send(
+                    base,
+                    Method::POST,
+                    "/browser/forward",
+                    &BrowserTabRequest {
+                        tab_id: tab_id.clone(),
+                    },
+                )?;
+                Ok(vec![Action::BrowserTabUpdated(tab)])
+            }
+            Effect::BrowserReload { tab_id } => {
+                let tab: BrowserTab = send(
+                    base,
+                    Method::POST,
+                    "/browser/reload",
+                    &BrowserTabRequest {
+                        tab_id: tab_id.clone(),
+                    },
+                )?;
+                Ok(vec![Action::BrowserTabUpdated(tab)])
+            }
+            Effect::BrowserStop { tab_id } => {
+                let tab: BrowserTab = send(
+                    base,
+                    Method::POST,
+                    "/browser/stop",
+                    &BrowserTabRequest {
+                        tab_id: tab_id.clone(),
+                    },
+                )?;
+                Ok(vec![Action::BrowserTabUpdated(tab)])
+            }
+            Effect::BrowserFocus { tab_id } => {
+                let tab: BrowserTab = send(
+                    base,
+                    Method::POST,
+                    "/browser/focus",
+                    &BrowserTabRequest {
+                        tab_id: tab_id.clone(),
+                    },
+                )?;
+                Ok(vec![Action::BrowserTabUpdated(tab)])
+            }
+            Effect::BrowserClose { tab_id } => {
+                let _: bool = send(
+                    base,
+                    Method::POST,
+                    "/browser/close",
+                    &BrowserTabRequest {
+                        tab_id: tab_id.clone(),
+                    },
+                )?;
+                Ok(vec![Action::BrowserClosed {
+                    tab_id: tab_id.clone(),
+                    ok: true,
+                }])
+            }
+            Effect::BrowserResize {
+                tab_id,
+                width_pt,
+                height_pt,
+                scale,
+            } => {
+                let tab: BrowserTab = send(
+                    base,
+                    Method::POST,
+                    "/browser/resize",
+                    &BrowserResizeRequest {
+                        tab_id: tab_id.clone(),
+                        width_pt: Some(*width_pt),
+                        height_pt: Some(*height_pt),
+                        scale: Some(*scale),
+                    },
+                )?;
+                Ok(vec![Action::BrowserTabUpdated(tab)])
+            }
+            Effect::BrowserFetchFrame {
+                tab_id,
+                frame_id,
+                generation,
+                width,
+                height,
+            } => {
+                let bytes = get_bytes_query_optional(
+                    base,
+                    "/browser/frame",
+                    &BrowserFrameQuery {
+                        tab_id: tab_id.clone(),
+                        frame_id: Some(*frame_id),
+                    },
+                )?
+                .unwrap_or_default();
+                Ok(vec![Action::BrowserFrameLoaded {
+                    tab_id: tab_id.clone(),
+                    frame_id: *frame_id,
+                    generation: *generation,
+                    width: *width,
+                    height: *height,
+                    bytes,
                 }])
             }
             Effect::TerminalProfiles => {

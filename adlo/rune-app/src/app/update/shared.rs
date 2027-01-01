@@ -3,13 +3,13 @@
 use super::Effect;
 
 pub(super) use adlo_protocol::{
-    ClipboardKind, ClipboardListResponse, EnvStatusChanged, EnvStatusKind, EnvStatusResponse,
-    EnvTask, EventEnvelope, GitSnapshot, Language, Preferences, PreferencesPatch,
-    ServerStatusPayload, SourceMode, SystemSnapshot, TaskStatus, TerminalSessionInfo,
-    TerminalSnapshot, ThemeMode, UiState, WizardDoneAction, WizardState, WorkspaceChangePreview,
-    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
-    WorkspaceMeta, WorkspaceOutlineItem, WorkspaceSearchResponse, WorkspaceTreeResponse,
-    WslDetectionResult,
+    BrowserCreateTabRequest, BrowserFrameMeta, BrowserState, BrowserTab, ClipboardKind,
+    ClipboardListResponse, EnvStatusChanged, EnvStatusKind, EnvStatusResponse, EnvTask,
+    EventEnvelope, GitSnapshot, Language, Preferences, PreferencesPatch, ServerStatusPayload,
+    SourceMode, SystemSnapshot, TaskStatus, TerminalSessionInfo, TerminalSnapshot, ThemeMode,
+    UiState, WizardDoneAction, WizardState, WorkspaceChangePreview, WorkspaceFileDocument,
+    WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest, WorkspaceMeta,
+    WorkspaceOutlineItem, WorkspaceSearchResponse, WorkspaceTreeResponse, WslDetectionResult,
 };
 pub(super) use std::collections::{BTreeMap, BTreeSet};
 

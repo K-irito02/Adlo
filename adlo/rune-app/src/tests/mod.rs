@@ -1,5 +1,6 @@
 mod support;
 
+mod browser;
 mod center;
 mod changes;
 mod files;

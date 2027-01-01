@@ -1,6 +1,7 @@
 //! Feature domains. Each domain has model/state/ops/view files and never
 //! imports another feature directly.
 
+pub mod browser;
 pub mod changes;
 pub mod clipboard;
 pub mod environment;

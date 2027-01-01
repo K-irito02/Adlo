@@ -237,6 +237,8 @@ fn active_tool_content(state: &AppState, tokens: AdloTokens, toolbar_collapsed: 
         crate::features::changes::view::view(state, tokens)
     } else if state.shell.active_tool == ToolId::Terminal {
         crate::features::terminal::view::view(state, tokens)
+    } else if state.shell.active_tool == ToolId::Browser {
+        crate::features::browser::view::panel(state, tokens, toolbar_collapsed)
     } else {
         legacy_tool_panel(state, tokens, toolbar_collapsed)
     }

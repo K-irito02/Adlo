@@ -87,6 +87,46 @@ pub enum Effect {
         cols: u16,
         rows: u16,
     },
+    BrowserFetchState,
+    BrowserCreateTab {
+        request: BrowserCreateTabRequest,
+        center_tab_id: Option<String>,
+    },
+    BrowserNavigate {
+        tab_id: String,
+        url: String,
+    },
+    BrowserBack {
+        tab_id: String,
+    },
+    BrowserForward {
+        tab_id: String,
+    },
+    BrowserReload {
+        tab_id: String,
+    },
+    BrowserStop {
+        tab_id: String,
+    },
+    BrowserFocus {
+        tab_id: String,
+    },
+    BrowserClose {
+        tab_id: String,
+    },
+    BrowserResize {
+        tab_id: String,
+        width_pt: f32,
+        height_pt: f32,
+        scale: f32,
+    },
+    BrowserFetchFrame {
+        tab_id: String,
+        frame_id: u64,
+        generation: u64,
+        width: u32,
+        height: u32,
+    },
     WorkspaceSaveFile {
         relative_path: String,
         content: String,

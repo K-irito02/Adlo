@@ -1,5 +1,6 @@
 //! shell, title menu and center-tab actions
 
+use super::browser as browser_update;
 use super::shared::*;
 use super::*;
 
@@ -146,6 +147,7 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.next_poll_at = None;
             persist_ui(state)
         }
+        Action::CenterOpenBrowser => browser_update::center_open_browser(state),
         Action::CenterTabSelect(id) => {
             state.terminal.close_more_menu();
             state.terminal.close_group_menu();
@@ -159,6 +161,13 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                 .is_some_and(|tab| tab.kind == CenterTabKind::Terminal && tab.ref_id.is_none());
             let mut effects = persist_ui(state);
             effects.extend(terminal_resize_effect(state));
+            if state
+                .shell
+                .active_center_tab()
+                .is_some_and(|tab| tab.kind == CenterTabKind::Browser)
+            {
+                effects.extend(browser_update::on_center_browser_visible(state));
+            }
             effects
         }
         Action::CenterTabClose(id) => {
@@ -170,9 +179,15 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             };
             let mut effects = Vec::new();
             if removed.kind == CenterTabKind::Terminal
-                && let Some(session_id) = removed.ref_id
+                && let Some(session_id) = removed.ref_id.clone()
             {
                 effects.extend(update(state, Action::TerminalCloseSession(session_id)));
+            }
+            if removed.kind == CenterTabKind::Browser
+                && let Some(tab_id) = removed.ref_id.clone()
+            {
+                let (browser_effects, _) = browser_update::close_browser_tab(state, &tab_id);
+                effects.extend(browser_effects);
             }
             recompute_center_chooser(state);
             effects.extend(persist_ui(state));
@@ -230,7 +245,11 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.terminal.close_search();
             state.shell.active_tool = tool;
             state.shell.title_menu = None;
-            persist_ui(state)
+            let mut effects = persist_ui(state);
+            if tool == ToolId::Browser {
+                effects.extend(browser_update::on_panel_browser_visible(state));
+            }
+            effects
         }
         Action::SelectGroup(group) => {
             state.shell.settings_group = group;
