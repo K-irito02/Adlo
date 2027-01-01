@@ -1,0 +1,164 @@
+use super::*;
+
+pub(super) fn browser_pointer_button(button: PointerButton) -> BrowserPointerButton {
+    match button {
+        PointerButton::Secondary => BrowserPointerButton::Right,
+        PointerButton::Middle => BrowserPointerButton::Middle,
+        _ => BrowserPointerButton::Left,
+    }
+}
+
+pub(super) fn clamp_point(x: f32, y: f32, w: f32, h: f32) -> (f32, f32) {
+    let max_x = if w.is_finite() { w.max(0.0) } else { 0.0 };
+    let max_y = if h.is_finite() { h.max(0.0) } else { 0.0 };
+    let x = if x.is_finite() {
+        x.clamp(0.0, max_x)
+    } else {
+        0.0
+    };
+    let y = if y.is_finite() {
+        y.clamp(0.0, max_y)
+    } else {
+        0.0
+    };
+    (x, y)
+}
+
+pub(super) fn track_layout(element: El, host: &str) -> El {
+    let host = host.to_string();
+    element.on_layout_tx(move |s: &mut AppState, rect, tx: &mut rune::Tx| {
+        let scale = tx.scale();
+        dispatch(
+            s,
+            Action::BrowserLayoutMeasured {
+                host: host.clone(),
+                rect,
+                scale,
+            },
+        );
+    })
+}
+
+pub(super) fn nav_button(
+    tokens: AdloTokens,
+    key: &str,
+    glyph: &'static Icon,
+    label: &str,
+    enabled: bool,
+    size: f32,
+    handler: impl Fn(&mut AppState) + 'static,
+) -> El {
+    let button = row()
+        .key(key)
+        .role("button")
+        .label(label.to_string())
+        .help(label.to_string())
+        .focusable(enabled)
+        .disabled(!enabled)
+        .size(size, size)
+        .items_center()
+        .justify_center()
+        .radius(3.0)
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .layer_opacity(if enabled { 1.0 } else { 0.45 })
+        .child(icon(glyph, 14.0).color(if enabled {
+            tokens.text_secondary
+        } else {
+            tokens.text_muted
+        }));
+    if enabled {
+        button.on_press(handler)
+    } else {
+        button
+    }
+}
+
+pub(super) fn small_icon_button(
+    tokens: AdloTokens,
+    key: String,
+    glyph: &'static Icon,
+    label: String,
+    active: bool,
+    size: f32,
+    handler: impl Fn(&mut AppState) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .size(size, size)
+        .items_center()
+        .justify_center()
+        .radius(3.0)
+        .fill(if active {
+            tokens.pressed
+        } else {
+            rune::Color::TRANSPARENT
+        })
+        .hover_fill(tokens.hover)
+        .press_fill(tokens.pressed)
+        .child(icon(glyph, 12.0).color(if active {
+            tokens.text
+        } else {
+            tokens.text_secondary
+        }))
+        .on_press(handler)
+}
+
+pub(super) fn link_button(
+    tokens: AdloTokens,
+    key: String,
+    label: String,
+    enabled: bool,
+    primary: bool,
+    handler: impl Fn(&mut AppState) + 'static,
+) -> El {
+    let button = row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(enabled)
+        .disabled(!enabled)
+        .h(26.0)
+        .px(8.0)
+        .items_center()
+        .justify_center()
+        .radius(3.0)
+        .fill(if primary {
+            tokens.accent
+        } else {
+            tokens.surface
+        })
+        .border(
+            1.0,
+            if primary {
+                tokens.accent
+            } else {
+                tokens.border
+            },
+        )
+        .hover_fill(if primary {
+            tokens.accent_hover
+        } else {
+            tokens.hover
+        })
+        .child(txt(
+            label,
+            if !enabled {
+                tokens.text_muted
+            } else if primary {
+                tokens.on_accent
+            } else {
+                tokens.text
+            },
+            11.0,
+            500.0,
+        ));
+    if enabled {
+        button.on_press(handler)
+    } else {
+        button
+    }
+}
