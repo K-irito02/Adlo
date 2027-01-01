@@ -141,6 +141,15 @@ pub fn poll_state(state: &mut AppState, _seconds: f64, tx: &mut rune::Tx) -> boo
         dispatch(state, Action::TerminalProfilesRequest);
         reschedule = true;
     }
+    if state.screen != Screen::Gallery
+        && state.shell.active_tool == ToolId::Plugins
+        && state.base_url.is_some()
+        && !state.plugins.loaded
+        && !state.plugins.loading
+    {
+        dispatch(state, Action::PluginRefresh);
+        reschedule = true;
+    }
     if terminal_active {
         if !state.terminal.has_panel_sessions()
             && !state.terminal.creating

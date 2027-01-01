@@ -1376,6 +1376,146 @@ pub struct BrowserTabClosed {
 /// Payload of `browser.frame.updated`.
 pub type BrowserFrameUpdated = BrowserFrameMeta;
 
+/// Persisted plugin lifecycle status. Runtime states are deliberately absent:
+/// the server stores only the user's enabled/stopped/disabled choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PluginStatus {
+    Enabled,
+    Stopped,
+    Disabled,
+}
+
+impl PluginStatus {
+    /// Stable lowercase wire spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Enabled => "enabled",
+            Self::Stopped => "stopped",
+            Self::Disabled => "disabled",
+        }
+    }
+
+    /// Parse a wire status; `None` means the value is invalid.
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "enabled" => Some(Self::Enabled),
+            "stopped" => Some(Self::Stopped),
+            "disabled" => Some(Self::Disabled),
+            _ => None,
+        }
+    }
+}
+
+/// Plugin summary returned by list/import/status/grants/restore routes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginSummary {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub author: Option<String>,
+    pub status: PluginStatus,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+    #[serde(default)]
+    pub grants: Vec<String>,
+    #[serde(default)]
+    pub consented: bool,
+    #[serde(default)]
+    pub origins: Vec<String>,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub panel_entry: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub source_path: String,
+    #[serde(default)]
+    pub installed_path: String,
+    #[serde(default)]
+    pub builtin: bool,
+    #[serde(default)]
+    pub tombstone: bool,
+    #[serde(default)]
+    pub installed_at: String,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// Built-in plugin catalog entry plus current registry/tombstone state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginBuiltin {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(default)]
+    pub installed: bool,
+    #[serde(default)]
+    pub dismissed: bool,
+}
+
+/// `POST /api/v1/plugin/import`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginImportRequest {
+    pub source_path: String,
+}
+
+/// Shared body for routes addressing one plugin by id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginIdRequest {
+    pub id: String,
+}
+
+/// `POST /api/v1/plugin/status`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginStatusRequest {
+    pub id: String,
+    pub status: PluginStatus,
+}
+
+/// `POST /api/v1/plugin/grants`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginGrantsRequest {
+    pub id: String,
+    #[serde(default)]
+    pub grants: Vec<String>,
+}
+
+/// `POST /api/v1/plugin/storage/get` and `storage/delete`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginStorageKeyRequest {
+    pub id: String,
+    pub key: String,
+}
+
+/// `POST /api/v1/plugin/storage/set`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginStorageSetRequest {
+    pub id: String,
+    pub key: String,
+    pub value: String,
+}
+
+/// Query for `GET /api/v1/plugin-asset?id=…&path=…`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginAssetQuery {
+    pub id: String,
+    pub path: String,
+}
+
 /// Response of `GET /api/v1/health`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1711,6 +1851,73 @@ mod tests {
             serde_json::to_string(&ErrorCode::InvalidDependency).unwrap(),
             "\"invalid_dependency\""
         );
+    }
+
+    #[test]
+    fn plugin_dtos_round_trip_camel_case_and_keep_status_strings() {
+        let summary = PluginSummary {
+            id: "dev.example.demo".into(),
+            name: "Demo".into(),
+            version: "1.0.0".into(),
+            description: None,
+            author: Some("Adlo".into()),
+            status: PluginStatus::Stopped,
+            capabilities: vec!["panel.ui".into(), "plugin.storage".into()],
+            grants: vec!["plugin.storage".into()],
+            consented: true,
+            origins: vec!["https://example.com/*".into()],
+            category: None,
+            panel_entry: Some("panel/index.html".into()),
+            icon: Some("assets/icon.png".into()),
+            source_path: "E:/src/demo".into(),
+            installed_path: "E:/data/plugins/dev.example.demo".into(),
+            builtin: false,
+            tombstone: false,
+            installed_at: "1".into(),
+            error: None,
+        };
+        let value = serde_json::to_value(&summary).unwrap();
+        assert_eq!(value["status"], "stopped");
+        assert_eq!(value["sourcePath"], "E:/src/demo");
+        assert_eq!(value["installedPath"], "E:/data/plugins/dev.example.demo");
+        assert_eq!(value["panelEntry"], "panel/index.html");
+        assert_eq!(value["consented"], true);
+        assert!(value.get("description").is_some());
+        let back: PluginSummary = serde_json::from_value(value).unwrap();
+        assert_eq!(back, summary);
+        assert_eq!(PluginStatus::parse("enabled"), Some(PluginStatus::Enabled));
+        assert_eq!(PluginStatus::parse("bogus"), None);
+        assert_eq!(PluginStatus::Disabled.as_str(), "disabled");
+
+        // Older/minimal peer payloads may omit optional fields.
+        let minimal: PluginSummary = serde_json::from_value(serde_json::json!({
+            "id": "dev.example.min",
+            "name": "Min",
+            "version": "1.0.0",
+            "status": "disabled"
+        }))
+        .unwrap();
+        assert!(!minimal.consented);
+        assert!(minimal.capabilities.is_empty());
+        assert!(!minimal.tombstone);
+
+        let import: PluginImportRequest =
+            serde_json::from_value(serde_json::json!({"sourcePath": "E:/src"})).unwrap();
+        assert_eq!(import.source_path, "E:/src");
+        let status_req: PluginStatusRequest =
+            serde_json::from_value(serde_json::json!({"id": "a.b.c", "status": "enabled"}))
+                .unwrap();
+        assert_eq!(status_req.status, PluginStatus::Enabled);
+        let grants: PluginGrantsRequest =
+            serde_json::from_value(serde_json::json!({"id": "a.b.c", "grants": ["panel.ui"]}))
+                .unwrap();
+        assert_eq!(grants.grants, ["panel.ui"]);
+        let asset: PluginAssetQuery = serde_json::from_value(serde_json::json!({
+            "id": "dev.example.min",
+            "path": "panel/index.html"
+        }))
+        .unwrap();
+        assert_eq!(asset.path, "panel/index.html");
     }
 
     #[test]

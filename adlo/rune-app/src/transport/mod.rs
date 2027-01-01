@@ -143,6 +143,37 @@ fn failure_action(effect: &Effect, message: String) -> Action {
             message,
         },
         Effect::WizardDone(_) => Action::WizardFailed(message),
+        Effect::FetchPlugins { generation } => Action::PluginListFailed {
+            message,
+            generation: *generation,
+        },
+        Effect::PluginImport { .. } => Action::PluginImportFailed(message),
+        Effect::PluginSetStatus { id, .. } => Action::PluginActionFailed {
+            id: Some(id.clone()),
+            operation: "status".into(),
+            message,
+        },
+        Effect::PluginSetGrants { id, .. } => Action::PluginActionFailed {
+            id: Some(id.clone()),
+            operation: "grants".into(),
+            message,
+        },
+        Effect::PluginStorageClear { id } => Action::PluginActionFailed {
+            id: Some(id.clone()),
+            operation: "storage-clear".into(),
+            message,
+        },
+        Effect::PluginUninstall { id } => Action::PluginActionFailed {
+            id: Some(id.clone()),
+            operation: "uninstall".into(),
+            message,
+        },
+        Effect::PluginRestore { id } => Action::PluginActionFailed {
+            id: Some(id.clone()),
+            operation: "restore".into(),
+            message,
+        },
+        Effect::FetchPluginIcon { id, .. } => Action::PluginIconFailed { id: id.clone() },
     }
 }
 
@@ -178,18 +209,19 @@ mod native {
         ApiError, BrowserFrameQuery, BrowserNavigateRequest, BrowserResizeRequest, BrowserState,
         BrowserTab, BrowserTabRequest, ClipboardIdRequest, ClipboardItem, ClipboardListResponse,
         ClipboardUpdateRequest, DepRequest, EnvStatusResponse, EnvTask, GitSnapshot,
-        HealthResponse, Preferences, RecheckRequest, SelectSourceRequest, SetCustomPathRequest,
-        SystemSnapshot, TerminalCreateRequest, TerminalEventsQuery, TerminalEventsResponse,
-        TerminalGraphicsResponse, TerminalInputRequest, TerminalResizeRequest,
-        TerminalSessionInfo, TerminalSessionRequest, TerminalSnapshot, TerminalSnapshotQuery,
-        UiState, WizardDoneAction, WizardDoneRequest, WizardState, WorkspaceChangePreview,
-        WorkspaceCreateFileRequest, WorkspaceEntryRequest, WorkspaceFileDocument,
-        WorkspaceFileNameSearchResponse, WorkspaceGitCommitRequest, WorkspaceGitFileRequest,
-        WorkspaceGitInitRequest, WorkspaceGitRepoRequest, WorkspaceGitRequest, WorkspaceIdRequest,
-        WorkspaceMediaQuery, WorkspaceMeta, WorkspaceOutlineItem, WorkspacePathPairRequest,
-        WorkspacePathRequest, WorkspaceRemovedResponse, WorkspaceRenameRequest,
-        WorkspaceSearchResponse, WorkspaceTreeQuery, WorkspaceTreeResponse,
-        WorkspaceUpdateFileRequest, WslDetectionResult,
+        HealthResponse, PluginAssetQuery, PluginBuiltin, PluginGrantsRequest, PluginIdRequest,
+        PluginImportRequest, PluginStatusRequest, PluginSummary, Preferences, RecheckRequest,
+        SelectSourceRequest, SetCustomPathRequest, SystemSnapshot, TerminalCreateRequest,
+        TerminalEventsQuery, TerminalEventsResponse, TerminalGraphicsResponse,
+        TerminalInputRequest, TerminalResizeRequest, TerminalSessionInfo, TerminalSessionRequest,
+        TerminalSnapshot, TerminalSnapshotQuery, UiState, WizardDoneAction, WizardDoneRequest,
+        WizardState, WorkspaceChangePreview, WorkspaceCreateFileRequest, WorkspaceEntryRequest,
+        WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceGitCommitRequest,
+        WorkspaceGitFileRequest, WorkspaceGitInitRequest, WorkspaceGitRepoRequest,
+        WorkspaceGitRequest, WorkspaceIdRequest, WorkspaceMediaQuery, WorkspaceMeta,
+        WorkspaceOutlineItem, WorkspacePathPairRequest, WorkspacePathRequest,
+        WorkspaceRemovedResponse, WorkspaceRenameRequest, WorkspaceSearchResponse,
+        WorkspaceTreeQuery, WorkspaceTreeResponse, WorkspaceUpdateFileRequest, WslDetectionResult,
     };
     use futures::{SinkExt, StreamExt};
     use reqwest::Method;
@@ -1152,6 +1184,94 @@ mod native {
                     &WizardDoneRequest { action },
                 )?;
                 Ok(vec![Action::WizardDoneResult(wizard)])
+            }
+            Effect::FetchPlugins { generation } => {
+                let plugins: Vec<PluginSummary> = get(base, "/plugin/list")?;
+                let builtins: Vec<PluginBuiltin> = get(base, "/plugin/builtin")?;
+                Ok(vec![Action::PluginListLoaded {
+                    plugins,
+                    builtins,
+                    generation: *generation,
+                }])
+            }
+            Effect::PluginImport { source_path } => {
+                let plugin: PluginSummary = send(
+                    base,
+                    Method::POST,
+                    "/plugin/import",
+                    &PluginImportRequest {
+                        source_path: source_path.clone(),
+                    },
+                )?;
+                Ok(vec![Action::PluginImported(plugin)])
+            }
+            Effect::PluginSetStatus { id, status } => {
+                let plugin: PluginSummary = send(
+                    base,
+                    Method::POST,
+                    "/plugin/status",
+                    &PluginStatusRequest {
+                        id: id.clone(),
+                        status: *status,
+                    },
+                )?;
+                Ok(vec![Action::PluginStatusChanged(plugin)])
+            }
+            Effect::PluginSetGrants { id, grants } => {
+                let plugin: PluginSummary = send(
+                    base,
+                    Method::POST,
+                    "/plugin/grants",
+                    &PluginGrantsRequest {
+                        id: id.clone(),
+                        grants: grants.clone(),
+                    },
+                )?;
+                Ok(vec![Action::PluginGrantsChanged(plugin)])
+            }
+            Effect::PluginStorageClear { id } => {
+                let removed: u64 = send(
+                    base,
+                    Method::POST,
+                    "/plugin/storage/clear",
+                    &PluginIdRequest { id: id.clone() },
+                )?;
+                Ok(vec![Action::PluginStorageCleared {
+                    id: id.clone(),
+                    removed,
+                }])
+            }
+            Effect::PluginUninstall { id } => {
+                let _: serde_json::Value = send(
+                    base,
+                    Method::POST,
+                    "/plugin/uninstall",
+                    &PluginIdRequest { id: id.clone() },
+                )?;
+                Ok(vec![Action::PluginUninstalled(id.clone())])
+            }
+            Effect::PluginRestore { id } => {
+                let plugin: PluginSummary = send(
+                    base,
+                    Method::POST,
+                    "/plugin/restore",
+                    &PluginIdRequest { id: id.clone() },
+                )?;
+                Ok(vec![Action::PluginRestored(plugin)])
+            }
+            Effect::FetchPluginIcon { id, path } => {
+                let bytes = get_bytes_query(
+                    base,
+                    "/plugin-asset",
+                    &PluginAssetQuery {
+                        id: id.clone(),
+                        path: path.clone(),
+                    },
+                )?;
+                Ok(vec![Action::PluginIconLoaded {
+                    id: id.clone(),
+                    bytes,
+                }])
             }
         }
     }

@@ -123,11 +123,13 @@ version = "0.1.0"
 dependencies = [
  "adlo-adapters",
  "adlo-domain",
+ "adlo-plugin",
  "adlo-protocol",
  "axum",
  "dirs",
  "futures",
  "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",

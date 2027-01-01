@@ -158,4 +158,31 @@ pub enum Effect {
     Uninstall(String),
     Cancel(String),
     WizardDone(WizardDoneAction),
+    FetchPlugins {
+        generation: u64,
+    },
+    PluginImport {
+        source_path: String,
+    },
+    PluginSetStatus {
+        id: String,
+        status: PluginStatus,
+    },
+    PluginSetGrants {
+        id: String,
+        grants: Vec<String>,
+    },
+    PluginStorageClear {
+        id: String,
+    },
+    PluginUninstall {
+        id: String,
+    },
+    PluginRestore {
+        id: String,
+    },
+    FetchPluginIcon {
+        id: String,
+        path: String,
+    },
 }

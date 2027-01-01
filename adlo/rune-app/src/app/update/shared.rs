@@ -5,14 +5,15 @@ use super::Effect;
 pub(super) use adlo_protocol::{
     BrowserCreateTabRequest, BrowserFrameMeta, BrowserState, BrowserTab, ClipboardKind,
     ClipboardListResponse, EnvStatusChanged, EnvStatusKind, EnvStatusResponse, EnvTask,
-    EventEnvelope, GitSnapshot, Language, Preferences, PreferencesPatch, ServerStatusPayload,
-    SourceMode, SystemSnapshot, TaskStatus, TerminalEventRecord, TerminalFocusRequest,
-    TerminalGraphic, TerminalKeyAction, TerminalKeyRequest, TerminalMouseAction,
-    TerminalMouseButton, TerminalMouseGeometry, TerminalMouseRequest, TerminalPasteRequest,
-    TerminalSessionInfo, TerminalSnapshot, TerminalWin32Key, ThemeMode,
-    UiState, WizardDoneAction, WizardState, WorkspaceChangePreview, WorkspaceFileDocument,
-    WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest, WorkspaceMeta,
-    WorkspaceOutlineItem, WorkspaceSearchResponse, WorkspaceTreeResponse, WslDetectionResult,
+    EventEnvelope, GitSnapshot, Language, PluginBuiltin, PluginStatus, PluginSummary, Preferences,
+    PreferencesPatch, ServerStatusPayload, SourceMode, SystemSnapshot, TaskStatus,
+    TerminalEventRecord, TerminalFocusRequest, TerminalGraphic, TerminalKeyAction,
+    TerminalKeyRequest, TerminalMouseAction, TerminalMouseButton, TerminalMouseGeometry,
+    TerminalMouseRequest, TerminalPasteRequest, TerminalSessionInfo, TerminalSnapshot,
+    TerminalWin32Key, ThemeMode, UiState, WizardDoneAction, WizardState, WorkspaceChangePreview,
+    WorkspaceFileDocument, WorkspaceFileNameSearchResponse, WorkspaceFileSearchRequest,
+    WorkspaceMeta, WorkspaceOutlineItem, WorkspaceSearchResponse, WorkspaceTreeResponse,
+    WslDetectionResult,
 };
 pub(super) use std::collections::{BTreeMap, BTreeSet};
 

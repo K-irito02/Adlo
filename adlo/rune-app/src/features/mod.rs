@@ -6,6 +6,7 @@ pub mod changes;
 pub mod clipboard;
 pub mod environment;
 pub mod files;
+pub mod plugins;
 pub mod settings;
 pub mod sysmon;
 pub mod terminal;

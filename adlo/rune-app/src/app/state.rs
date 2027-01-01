@@ -16,6 +16,7 @@ use crate::features::browser::BrowserUiState;
 use crate::features::changes::ChangesUiState;
 use crate::features::clipboard::ClipboardUiState;
 use crate::features::files::FilesUiState;
+use crate::features::plugins::PluginsUiState;
 use crate::features::sysmon::SysmonUiState;
 use crate::features::terminal::{TerminalPreferences, TerminalUiState};
 use crate::i18n;
@@ -590,6 +591,7 @@ pub struct AppState {
     pub browser: BrowserUiState,
     pub changes: ChangesUiState,
     pub files: FilesUiState,
+    pub plugins: PluginsUiState,
     pub gallery_input: TextEdit,
     pub settings_search: TextEdit,
     /// Whether the legacy settings header search field is expanded.
@@ -647,6 +649,7 @@ impl AppState {
             browser: BrowserUiState::default(),
             changes: ChangesUiState::default(),
             files: FilesUiState::default(),
+            plugins: PluginsUiState::default(),
             gallery_input: TextEdit::new(""),
             settings_search: TextEdit::new(""),
             settings_search_open: false,

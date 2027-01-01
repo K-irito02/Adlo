@@ -1,5 +1,7 @@
 //! Adlo thin server: configuration, wiring, routes, WebSocket and task effects.
 
+mod plugins;
+
 use std::collections::HashMap;
 use std::fs;
 use std::net::SocketAddr;
@@ -158,6 +160,7 @@ pub struct ServerState {
     pub tasks: Arc<std::sync::Mutex<HashMap<String, EnvTask>>>,
     pub cancels: Arc<std::sync::Mutex<HashMap<String, Arc<AtomicBool>>>>,
     pub env_ctx: Arc<EnvContext>,
+    pub plugins: Option<Arc<adlo_plugin::PluginRegistry>>,
     pub events: broadcast::Sender<EventEnvelope>,
     pub log: Arc<LogSink>,
     pub task_seq: Arc<AtomicU64>,
@@ -2129,6 +2132,21 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/api/v1/env/cancel", post(cancel))
         .route("/api/v1/env/wizard", get(get_wizard))
         .route("/api/v1/env/wizard-done", post(wizard_done))
+        .route("/api/v1/plugin/list", get(plugins::list))
+        .route("/api/v1/plugin/import", post(plugins::import))
+        .route("/api/v1/plugin/status", post(plugins::status))
+        .route("/api/v1/plugin/grants", post(plugins::grants))
+        .route("/api/v1/plugin/uninstall", post(plugins::uninstall))
+        .route("/api/v1/plugin/storage/get", post(plugins::storage_get))
+        .route("/api/v1/plugin/storage/set", post(plugins::storage_set))
+        .route(
+            "/api/v1/plugin/storage/delete",
+            post(plugins::storage_delete),
+        )
+        .route("/api/v1/plugin/storage/clear", post(plugins::storage_clear))
+        .route("/api/v1/plugin/builtin", get(plugins::builtin))
+        .route("/api/v1/plugin/restore", post(plugins::restore))
+        .route("/api/v1/plugin-asset", get(plugins::asset))
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(state.clone(), request_log))
         .with_state(state)
@@ -2253,6 +2271,7 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
             let _ = events.send(envelope);
         });
     }
+    let plugins = plugins::init(&config.data_dir, &log);
     let state = ServerState {
         data_dir: config.data_dir.clone(),
         port,
@@ -2269,6 +2288,7 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
         tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
         cancels: Arc::new(std::sync::Mutex::new(HashMap::new())),
         env_ctx: Arc::new(EnvContext::from_process()),
+        plugins,
         events,
         log: Arc::clone(&log),
         task_seq: Arc::new(AtomicU64::new(0)),

@@ -249,6 +249,9 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             if tool == ToolId::Browser {
                 effects.extend(browser_update::on_panel_browser_visible(state));
             }
+            if tool == ToolId::Plugins {
+                effects.extend(super::plugins::fetch_if_needed(state));
+            }
             effects
         }
         Action::SelectGroup(group) => {

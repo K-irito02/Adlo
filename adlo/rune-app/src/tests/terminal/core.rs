@@ -390,7 +390,7 @@ fn r4b_terminal_ansi_spans_use_ghostty_palette_byte_ranges_and_attributes() {
             faint: false,
             italic: true,
             underline: true,
-            underline_style: Default::default(),
+            underline_style: adlo_protocol::TerminalUnderlineStyle::Single,
             underline_color: None,
             blink: false,
             strikethrough: false,
