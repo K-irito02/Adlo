@@ -1,0 +1,31 @@
+{
+  "name": "terminal-r4-ansi",
+  "prefix": "r4-terminal-ansi",
+  "description": "R4 OSC 8 hyperlink, extended SGR, full background and wide glyphs live",
+  "scene": "shell",
+  "size": "1280x800",
+  "variants": [
+    { "theme": "dark", "suffix": "-live" },
+    { "theme": "light", "suffix": "-light-live" }
+  ],
+  "events": [
+    { "t": 0.2, "type": "tap", "key": "entry-open-terminal" },
+    { "t": 0.4, "type": "wait", "key": "center-terminal-chooser-card", "wait_s": 5.0 },
+    { "t": 0.7, "type": "tap", "key": "center-terminal-create" },
+    { "t": 1.0, "type": "wait", "key": "center-terminal-input", "wait_s": 20.0 },
+    { "t": 1.5, "type": "tap", "key": "center-terminal-screen" },
+    { "t": 1.8, "type": "paste", "text": "$e=[char]27; [Console]::Write(\"${e}]8;;https://example.com/adlo-r4${e}\\\\adlo-r4-link${e}]8;;${e}\\\\`n\"); [Console]::Write(\"${e}[9mSTRIKE${e}[0m ${e}[53mOVER${e}[0m ${e}[4:3mCURLY${e}[0m ${e}[48;2;20;80;140m BGFILL ${e}[0m`n\"); [Console]::Write(\"WIDE 汉字 OK`n\")\r" },
+    { "t": 6.0, "type": "mark", "name": "ansi" }
+  ],
+  "artifacts": ["png", "tree", "ui-state", "sessions", "workspaces", "current", "log"],
+  "assertions": {
+    "tree": {
+      "has": [
+        { "key": "center-terminal-screen", "focused": true }
+      ],
+      "absent": ["center-terminal-chooser-card"]
+    },
+    "sessions": { "count": 1, "running": true, "shell": "powershell" },
+    "marks": ["ansi"]
+  }
+}

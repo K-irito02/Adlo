@@ -152,9 +152,12 @@ pub(crate) fn begin_terminal_split_at(
     state.terminal.close_more_menu();
     state.terminal.close_group_menu();
     state.terminal.close_search();
+    let cwd = state
+        .effective_cwd(&session.session_id)
+        .unwrap_or_else(|| session.cwd.clone());
     vec![Effect::TerminalCreate {
         shell: Some(session.shell),
-        cwd: Some(session.cwd),
+        cwd: Some(cwd),
         cols: 48,
         rows: 32,
     }]

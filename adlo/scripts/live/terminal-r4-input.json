@@ -1,0 +1,39 @@
+{
+  "name": "terminal-r4-input",
+  "prefix": "r4-terminal-input",
+  "description": "R4 direct keyboard and paste path in center terminal",
+  "scene": "shell",
+  "size": "1280x800",
+  "variants": [
+    { "theme": "dark", "suffix": "-live" },
+    { "theme": "light", "suffix": "-light-live" }
+  ],
+  "workspace": { "seed": "empty", "files": { "keep.txt": "r4 live" } },
+  "events": [
+    { "t": 0.2, "type": "tap", "key": "entry-open-terminal" },
+    { "t": 0.4, "type": "wait", "key": "center-terminal-chooser-card", "wait_s": 5.0 },
+    { "t": 0.7, "type": "tap", "key": "center-terminal-create" },
+    { "t": 1.0, "type": "wait", "key": "center-terminal-input", "wait_s": 20.0 },
+    { "t": 1.5, "type": "tap", "key": "center-terminal-screen" },
+    { "t": 1.8, "type": "type", "text": "Write-Output 'adlo-r4-key-ok'", "every": 0.004 },
+    { "t": 2.3, "type": "key", "name": "Enter" },
+    { "t": 4.5, "type": "paste", "text": "Write-Output 'adlo-r4-paste-ok'\r" },
+    { "t": 7.0, "type": "mark", "name": "input" }
+  ],
+  "artifacts": ["png", "tree", "ui-state", "sessions", "workspaces", "current", "log"],
+  "assertions": {
+    "tree": {
+      "has": [
+        { "key": "center-terminal-screen", "focused": true },
+        "center-terminal-line-1"
+      ],
+      "labels": {
+        "center-terminal-line-1": "adlo-r4-key-ok",
+        "center-terminal-line-3": "adlo-r4-paste-ok"
+      },
+      "absent": ["center-terminal-chooser-card"]
+    },
+    "sessions": { "count": 1, "running": true, "shell": "powershell" },
+    "marks": ["input"]
+  }
+}

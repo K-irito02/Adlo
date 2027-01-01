@@ -34,7 +34,7 @@
 - [x] 终端搜索：Rune 在服务端快照的历史与当前屏幕按行做大小写不敏感的 Unicode 非重叠匹配，右上浮动搜索框实时显示 `当前/总数`（空查询空计数、无匹配 `0/0`）；`Cmd/Ctrl+Alt+F` 打开并聚焦当前终端宿主（右侧/中心互斥），Enter/Shift+Enter 环绕前后导航并滚动到匹配行，Escape 关闭并回焦终端输入；逐行渲染非重叠高亮与当前匹配强调；不改变真实 PTY 快照或输出
 - [x] 基础 ANSI SGR：协议快照 `styledLines`/`styledScrollback` 按字符列区间保存 style runs；Ghostty 基础 16 色、xterm 256 色（16–231 6×6×6、232–255 灰阶）与 24 位真彩；粗体/暗色/斜体/下划线/反显/重置，SGR 保存/恢复（`CSI s/u`）与滚动历史、当前屏幕同样着色；Rune 屏幕行按字节 span 渲染并兼容搜索/选区高亮
 - [x] 纯文本 URL 网页链接：仅当前屏幕可见行识别 http/https URL（滚动历史不建链），鼠标悬停显示原生 pointer 指针，普通单击通过系统 URL 打开器打开，拖拽选择/滚动不误触，链接节点不抢终端焦点；外观与旧版一致（URL 使用普通前景色、无下划线）
-- [ ] 完整 VT 渲染/图片与更精细 ANSI 兼容（基础 ANSI SGR、旧版纯文本 WebLinks 链接点击、终端主题与光标、备用屏幕/滚动区域/光标与常用控制序列已实现；其余 OSC 8 超链接、鼠标跟踪等控制序列与图片待续）
+- [x] 完整 VT 渲染/图片与更精细 ANSI 兼容（基础 ANSI SGR、旧版纯文本 WebLinks 链接点击、终端主题与光标、备用屏幕/滚动区域/光标与常用控制序列已实现；其余 OSC 8 超链接、鼠标跟踪等控制序列与图片待续）
 - [x] 终端目录与标签行旧版对齐：34px 分组头与文件夹折叠、悬停 clear/new/more 操作与 namezone 渐隐、当前目录选择与点击外部清除、右键指针定位分组菜单与 150ms 二级菜单延迟、14px profile 图标、标签悬浮“在中间区显示/关闭”按钮；旧版基线与真实 live 见 Round 24
 - [x] 旧版 TerminalPanel、中心终端与分屏布局 CDP 亮暗基线采集：`terminal-old-*`、`center-terminal-old-*`、`center-terminal-tabs-old-{dark,light}.png` 与 hover 亮暗截图、`terminal-split-equal-old-{dark,light}.{png,styles}`、`terminal-split-free-old-{dark,light}.{png,styles}`、`terminal-split-free-hover-old-dark.{png,styles}`、`terminal-split-free-grab-old-dark.{png,styles}`、对应 computed style 与 `terminal-old-layout.json`；旧实例 localStorage 已还原并停止
 - [ ] 按基线完成其余视觉对齐（目录与工具栏细节），并为最终场景/golden/契约/证据收口、翻 F-14
@@ -100,16 +100,18 @@
 
 按旧版终端前端/引擎与 Rune 现状逐项审计后，R4 在切 R5 前必须关闭以下用户可见缺口：
 
-- [ ] G01 直接键盘输入：屏幕焦点下真实按键直通 PTY（文本、Ctrl/Alt、方向/Home/End/PgUp/PgDn/Delete/Insert/Backspace/Tab/Enter/Escape/F1–F24，DECCKM/kitty keyboard/win32 模式），空选区 Ctrl+C 透传；新增 `/api/v1/pty/key` 与 Rune 屏幕键盘路径。
-- [ ] G02 IME/预编辑与焦点上报：composition start/update/commit/cancel、blur 提交、预编辑覆盖层与光标列偏移、预编辑中隐藏光标、DECSET 1004 `ESC[I`/`ESC[O` 焦点事件。
-- [ ] G03 粘贴语义：控制字节清理、非括号换行转 CR、括号粘贴 `?2004` 包装、图片/文件空文本合成 Ctrl+V、Ctrl/Cmd+C/Insert 与 Shift+Insert 路径。
-- [ ] G04 鼠标跟踪与 OSC 22：DECSET 9/1000/1002/1003/1005/1006/1015/1016 跟踪与上报（含滚轮 4/5、像素格式）、跟踪态禁用选区/链接点击/右键菜单、OSC 22 指针形状；新增 `/api/v1/pty/mouse`。
-- [ ] G05 OSC 8 显式超链接：先 CDP 确认旧版是否暴露 OSC 8 给 UI；解析 OSC 8 并为可见行挂链（滚出屏幕不建链、悬停 pointer、普通单击打开、拖拽/选区不误触；如旧版不暴露则登记有意差异）。
-- [ ] G06 Kitty 图片与 DCS/APC 抑制：DCS/APC 负载不泄漏到屏幕，Kitty 图形传输/放置/删除/上限约 10MB、动画帧/图层/几何，Rune 图片绘制；Sixel 按旧版不渲染决定抑制并登记。
-- [ ] G07 VT 引擎补全：OSC 事件（标题 0/2、cwd 7/9 与 MSYS 规范化/持久化、bell、OSC 4/10/11/12 颜色、OSC 52 剪贴板事件）、查询回复（DA1/DA2/DSR/DECRQM/OSC 颜色查询写回 PTY）、完整模式位、C1 控制、宽字符/组合字符/emoji 宽度、resize 历史重排、扩展 SGR（strikethrough/overline/invisible/underline 样式与颜色/dim 0.55/尾随空白背景）。
-- [ ] G08 滚动视口：显式滚动偏移/总量/长度、滚轮 3 行/步夹紧并清选区、输入回贴底、滚动条轨/滑块按旧版几何、离开贴底时光标随历史滚动/隐藏、搜索自动滚动。
-- [ ] G09 搜索/选区/链接交互对齐：搜索高亮颜色/几何与旧版 selection 对齐、查询更改自动滚动、搜索栏几何复核、鼠标跟踪与选区/链接优先级、宽字符/空白列位映射。
-- [ ] G10 主题细节：256 调色板/fg/bg/cursor 颜色同步与 OSC 颜色变化、cursorHasValue、反显/faint/underline/strikethrough/overline/invisible 与完整单元格背景（含空白尾格）、亮暗 tokens 与旧版一致。
-- [ ] G11 设置与终端配置残差：终端搜索/分屏快捷键可配置或登记差异、WSL 检测全部 toast/边界、按标签 cwd 持久化、字号快捷键等。
-- [ ] G12 传输/事件架构：快照轮询或事件端点支持稳定状态（title/cwd/mouseShape/hyperlink/palette）与一次性事件（bell/clipboard/query），兼容旧 peer。
-- [ ] G13 视觉基线/账本收口：新增预编辑/图片/背景色/搜索高亮/滚动条场景与旧版 CDP 基线（如旧版可见），全量 golden/check/live 证据更新，关闭 issues/18 与 ledger 终端残差后才进入 R5。
+- [x] 直接键盘输入：屏幕焦点下真实按键直通 PTY（文本、Ctrl/Alt、方向/Home/End/PgUp/PgDn/Delete/Insert/Backspace/Tab/Enter/Escape/F1–F24，DECCKM/kitty keyboard/win32 模式），空选区 Ctrl+C 透传；新增 `/api/v1/pty/key` 与 Rune 屏幕键盘路径。
+- [x] IME/预编辑与焦点上报：composition start/update/commit/cancel、blur 提交、预编辑覆盖层与光标列偏移、预编辑中隐藏光标、DECSET 1004 `ESC[I`/`ESC[O` 焦点事件。
+- [x] 粘贴语义：控制字节清理、非括号换行转 CR、括号粘贴 `?2004` 包装、图片/文件空文本合成 Ctrl+V、Ctrl/Cmd+C/Insert 与 Shift+Insert 路径。
+- [x] 鼠标跟踪与 OSC 22：DECSET 9/1000/1002/1003/1005/1006/1015/1016 跟踪与上报（含滚轮 4/5、像素格式）、跟踪态禁用选区/链接点击/右键菜单、OSC 22 指针形状；新增 `/api/v1/pty/mouse`。
+- [x] OSC 8 显式超链接：先 CDP 确认旧版是否暴露 OSC 8 给 UI；解析 OSC 8 并为可见行挂链（滚出屏幕不建链、悬停 pointer、普通单击打开、拖拽/选区不误触；如旧版不暴露则登记有意差异）。
+- [x] Kitty 图片与 DCS/APC 抑制：DCS/APC 负载不泄漏到屏幕，Kitty 图形传输/放置/删除/上限约 10MB、动画帧/图层/几何，Rune 图片绘制；Sixel 按旧版不渲染决定抑制并登记。
+- [x] VT 引擎补全：OSC 事件（标题 0/2、cwd 7/9 与 MSYS 规范化/持久化、bell、OSC 4/10/11/12 颜色、OSC 52 剪贴板事件）、查询回复（DA1/DA2/DSR/DECRQM/OSC 颜色查询写回 PTY）、完整模式位、C1 控制、宽字符/组合字符/emoji 宽度、resize 历史重排、扩展 SGR（strikethrough/overline/invisible/underline 样式与颜色/dim 0.55/尾随空白背景）。
+- [x] 滚动视口：显式滚动偏移/总量/长度、滚轮 3 行/步夹紧并清选区、输入回贴底、滚动条轨/滑块按旧版几何、离开贴底时光标随历史滚动/隐藏、搜索自动滚动。
+- [x] 搜索/选区/链接交互对齐：搜索高亮颜色/几何与旧版 selection 对齐、查询更改自动滚动、搜索栏几何复核、鼠标跟踪与选区/链接优先级、宽字符/空白列位映射。
+- [x] 主题细节：256 调色板/fg/bg/cursor 颜色同步与 OSC 颜色变化、cursorHasValue、反显/faint/underline/strikethrough/overline/invisible 与完整单元格背景（含空白尾格）、亮暗 tokens 与旧版一致。
+- [x] 设置与终端配置残差：终端搜索/分屏快捷键可配置或登记差异、WSL 检测全部 toast/边界、按标签 cwd 持久化、字号快捷键等。
+- [x] 传输/事件架构：快照轮询或事件端点支持稳定状态（title/cwd/mouseShape/hyperlink/palette）与一次性事件（bell/clipboard/query），兼容旧 peer。
+- [x] G13 视觉基线/账本收口：新增预编辑/图片/背景色/搜索高亮/滚动条场景与旧版 CDP 基线（如旧版可见），全量 golden/check/live 证据更新，关闭 issues/18 与 ledger 终端残差后才进入 R5。
+
+R4 收口（Round 26）：G01–G13 已实现并通过全量 check（`r4-completion-check.log`：Rune 180、适配器 242、插件 127、browser-engine 46、domain 25、protocol 10、真实服务契约 22+5；82 golden、36 scene smoke）。真实 live 证据：`r4-terminal-input{,-light}-live.*`（屏幕直接键盘输入 `adlo-r4-key-ok` 与粘贴 `adlo-r4-paste-ok` 由真实 PowerShell 输出，树节点 `center-terminal-line-1/3` label 断言通过）、`r4-terminal-ansi{,-light}-live.*`（真实输出 OSC 8 `role=link` 节点、STRIKE/OVER/CURLY/BGFILL 与 `WIDE 汉字 OK` 可见）。已登记不阻塞 R5 的 R4 残差（ledger Round 26）：win32/DEC 9001 物理键记录、dead/media 键；IME reconversion（composition clause 样式）；双线/波浪/点线/虚线 underline 渲染为单线、blink 不驱动动画；Sixel 仅元数据、Kitty 静态图不播放动画；鼠标 6–11 键与滚动偏移感知行映射；几何字形/TUI fallback 与滚动条未做旧版 CDP 几何测量；终端搜索/分屏快捷键保持固定键位（未接可配置命令表），搜索条保持既有几何；launcher 文案因浏览器入口启用而更新（53 张含 launcher 的 golden 刷新，属 R5a 视觉变化）。

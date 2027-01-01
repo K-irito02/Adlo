@@ -180,9 +180,12 @@ pub(crate) fn restart_terminal_session_now(
             session_id: active.session_id.clone(),
         });
     }
+    let cwd = state
+        .effective_cwd(&active.session_id)
+        .unwrap_or_else(|| active.cwd.clone());
     effects.push(Effect::TerminalCreate {
         shell: Some(active.shell),
-        cwd: Some(active.cwd),
+        cwd: Some(cwd),
         cols: 48,
         rows: 32,
     });
