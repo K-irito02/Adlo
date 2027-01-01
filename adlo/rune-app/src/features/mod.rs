@@ -9,6 +9,7 @@ pub mod environment;
 pub mod files;
 pub mod harness;
 pub mod network;
+pub mod notifications;
 pub mod plugins;
 pub mod settings;
 pub mod sysmon;

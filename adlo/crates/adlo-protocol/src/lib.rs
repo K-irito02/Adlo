@@ -503,6 +503,12 @@ pub struct Preferences {
     pub download_default_dir: Option<String>,
     #[serde(default)]
     pub migrate_tracked_on_change: bool,
+    /// Version the user chose to skip in update notifications.
+    #[serde(default)]
+    pub skipped_update_version: Option<String>,
+    /// Last successful update check time in milliseconds since the Unix epoch.
+    #[serde(default)]
+    pub update_last_checked_at: Option<u64>,
 }
 
 impl Default for Preferences {
@@ -530,6 +536,8 @@ impl Default for Preferences {
             download_mode: BrowserDownloadMode::Auto,
             download_default_dir: None,
             migrate_tracked_on_change: false,
+            skipped_update_version: None,
+            update_last_checked_at: None,
         }
     }
 }
@@ -584,6 +592,10 @@ pub struct PreferencesPatch {
     #[serde(default)]
     pub migrate_tracked_on_change: Option<bool>,
     #[serde(default)]
+    pub skipped_update_version: Option<String>,
+    #[serde(default)]
+    pub update_last_checked_at: Option<u64>,
+    #[serde(default)]
     pub reset: Option<bool>,
 }
 
@@ -613,6 +625,8 @@ impl PreferencesPatch {
             && self.download_mode.is_none()
             && self.download_default_dir.is_none()
             && self.migrate_tracked_on_change.is_none()
+            && self.skipped_update_version.is_none()
+            && self.update_last_checked_at.is_none()
     }
 }
 
@@ -828,6 +842,71 @@ pub struct AppInfo {
     pub current_workspace: Option<WorkspaceMeta>,
     #[serde(default)]
     pub preferences: Preferences,
+}
+
+/// Request body for `POST /api/v1/update/check`. Every field is optional: the
+/// server falls back to its own version, target platform and language.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCheckRequest {
+    #[serde(default)]
+    pub current_version: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub target: Option<String>,
+}
+
+/// Tri-state answer of one update source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateSourceStateKind {
+    Update,
+    UpToDate,
+    Unavailable,
+}
+
+/// Per-source outcome of an update check.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSourceResult {
+    pub source: String,
+    pub state: UpdateSourceStateKind,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// Merged update decision across all configured sources.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateDecision {
+    UpToDate,
+    UpdateAvailable,
+    Unavailable,
+}
+
+/// Result of `POST /api/v1/update/check`. Check-only: no download or install
+/// capability is reported.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCheckResult {
+    pub current_version: String,
+    pub decision: UpdateDecision,
+    #[serde(default)]
+    pub newest_version: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub download_url: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub sources: Vec<UpdateSourceResult>,
+    #[serde(default)]
+    pub error: Option<String>,
+    pub checked_at: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

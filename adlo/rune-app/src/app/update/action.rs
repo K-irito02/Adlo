@@ -1,6 +1,8 @@
 //! Root action enum reduced by the update router.
 
-use adlo_protocol::{AppInfo, LanguagePreference, LinkOpenMethod, LogLevel, LogMode};
+use adlo_protocol::{
+    AppInfo, LanguagePreference, LinkOpenMethod, LogLevel, LogMode, UpdateCheckResult,
+};
 
 use super::shared::*;
 use crate::features::harness::{HarnessChannel, HarnessKind, HarnessMutationOutcome};
@@ -78,6 +80,20 @@ pub enum Action {
     FetchAppInfoRequested,
     SettingsAboutDialogOpen(AboutDialogKind),
     SettingsAboutDialogClose,
+    UpdateCheckRequested {
+        manual: bool,
+    },
+    UpdateCheckLoaded(UpdateCheckResult),
+    UpdateCheckFailed(String),
+    NotificationSkipVersion,
+    NotificationsTogglePanel,
+    NotificationsClosePanel,
+    NotificationMarkRead(String),
+    NotificationsMarkAllRead,
+    NotificationClose(String),
+    NotificationsClearAll,
+    NotificationToggleExpand(String),
+    NotificationCopy(String),
     WorkspaceAdd(String),
     ToggleLeft,
     ToggleRight,

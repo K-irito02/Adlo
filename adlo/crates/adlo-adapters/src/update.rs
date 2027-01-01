@@ -6,7 +6,12 @@
 //! shell/updater integration; keeping the decision rules here makes them
 //! unit-testable without touching the network.
 
+use std::time::Duration;
+
+use adlo_protocol::{UpdateCheckResult, UpdateDecision, UpdateSourceResult, UpdateSourceStateKind};
 use semver::Version;
+
+use crate::download_source::{self, DownloadSourceConfig};
 
 /// Update source order: Gitee first (more reliable from mainland China),
 /// GitHub as fallback. Order is semantic: on equal versions the first hit wins;
@@ -215,6 +220,243 @@ fn truncate_chars(text: &str, max_chars: usize) -> String {
     out
 }
 
+/// Per-source manifest fetch timeout (matches the legacy updater check).
+pub const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+/// Character cap for summarized release notes stored in check results.
+pub const NOTES_MAX_CHARS: usize = 8000;
+
+/// Parsed `latest.json` manifest for one target platform.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateManifest {
+    pub version: String,
+    pub notes: Option<String>,
+    pub published_at: Option<String>,
+    pub download_url: Option<String>,
+}
+
+/// Validate a full target key (`windows-x86_64`) against the known key set.
+pub fn validate_target_key(target: &str) -> Result<(), String> {
+    let Some((os, arch)) = target.trim().split_once('-') else {
+        return Err(format!("unsupported update target: {target}"));
+    };
+    let key = target_key(os, arch)?;
+    if key == target.trim() {
+        Ok(())
+    } else {
+        Err(format!("unsupported update target: {target}"))
+    }
+}
+
+/// Parse a `latest.json` manifest and select the entry for `target`.
+pub fn parse_manifest(raw: &str, target: &str) -> Result<UpdateManifest, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(raw).map_err(|error| format!("invalid manifest JSON: {error}"))?;
+    let raw_version = value
+        .get("version")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|version| !version.is_empty())
+        .ok_or_else(|| "manifest is missing version".to_string())?;
+    let version = raw_version.trim_start_matches(['v', 'V']);
+    if parse_version(version).is_none() {
+        return Err(format!("manifest has invalid version: {raw_version}"));
+    }
+    let platforms = value
+        .get("platforms")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "manifest is missing platforms".to_string())?;
+    let entry = platforms
+        .get(target)
+        .ok_or_else(|| format!("manifest does not list target {target}"))?;
+    Ok(UpdateManifest {
+        version: version.to_string(),
+        notes: value
+            .get("notes")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string),
+        published_at: value
+            .get("pub_date")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string),
+        download_url: entry
+            .get("url")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string),
+    })
+}
+
+/// One source's fetch result used by the pure evaluator.
+#[derive(Debug, Clone)]
+pub struct UpdateSourceOutcome {
+    pub source: String,
+    pub manifest: Result<UpdateManifest, String>,
+}
+
+/// Pure multi-source evaluation shared by real checks and unit tests.
+pub fn evaluate_update_check(
+    current_version: &str,
+    language: &str,
+    outcomes: &[UpdateSourceOutcome],
+    checked_at: u64,
+) -> UpdateCheckResult {
+    let states: Vec<SourceState<'_>> = outcomes
+        .iter()
+        .map(|outcome| match &outcome.manifest {
+            Ok(manifest) if is_newer(&manifest.version, current_version) => {
+                SourceState::Update(manifest.version.as_str())
+            }
+            Ok(_) => SourceState::UpToDate,
+            Err(_) => SourceState::Unavailable,
+        })
+        .collect();
+    let decision = decide(&states);
+    let source_results: Vec<UpdateSourceResult> = outcomes
+        .iter()
+        .zip(states.iter())
+        .map(|(outcome, state)| match state {
+            SourceState::Update(version) => UpdateSourceResult {
+                source: outcome.source.clone(),
+                state: UpdateSourceStateKind::Update,
+                version: Some((*version).to_string()),
+                error: None,
+            },
+            SourceState::UpToDate => UpdateSourceResult {
+                source: outcome.source.clone(),
+                state: UpdateSourceStateKind::UpToDate,
+                version: outcome
+                    .manifest
+                    .as_ref()
+                    .ok()
+                    .map(|manifest| manifest.version.clone()),
+                error: None,
+            },
+            SourceState::Unavailable => UpdateSourceResult {
+                source: outcome.source.clone(),
+                state: UpdateSourceStateKind::Unavailable,
+                version: None,
+                error: outcome.manifest.as_ref().err().cloned(),
+            },
+        })
+        .collect();
+
+    match decision {
+        Decision::Found(index) => {
+            let manifest = outcomes[index]
+                .manifest
+                .as_ref()
+                .expect("decide only selects a fetched manifest");
+            let notes = manifest
+                .notes
+                .as_deref()
+                .map(|raw| summarize_notes(raw, language, NOTES_MAX_CHARS))
+                .filter(|notes| !notes.is_empty());
+            UpdateCheckResult {
+                current_version: current_version.to_string(),
+                decision: UpdateDecision::UpdateAvailable,
+                newest_version: Some(manifest.version.clone()),
+                notes,
+                download_url: manifest.download_url.clone(),
+                source: Some(outcomes[index].source.clone()),
+                sources: source_results,
+                error: None,
+                checked_at,
+            }
+        }
+        Decision::UpToDate => UpdateCheckResult {
+            current_version: current_version.to_string(),
+            decision: UpdateDecision::UpToDate,
+            newest_version: None,
+            notes: None,
+            download_url: None,
+            source: None,
+            sources: source_results,
+            error: None,
+            checked_at,
+        },
+        Decision::Unavailable => {
+            let messages: Vec<String> = outcomes
+                .iter()
+                .filter_map(|outcome| outcome.manifest.as_ref().err().cloned())
+                .collect();
+            UpdateCheckResult {
+                current_version: current_version.to_string(),
+                decision: UpdateDecision::Unavailable,
+                newest_version: None,
+                notes: None,
+                download_url: None,
+                source: None,
+                sources: source_results,
+                error: Some(if messages.is_empty() {
+                    "no update sources are configured".to_string()
+                } else {
+                    messages.join(" | ")
+                }),
+                checked_at,
+            }
+        }
+    }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+async fn fetch_manifest(
+    client: &reqwest::Client,
+    source: &str,
+    target: &str,
+) -> Result<UpdateManifest, String> {
+    let response = client
+        .get(source)
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|error| format!("request failed: {error}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {}", status.as_u16()));
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|error| format!("read manifest failed: {error}"))?;
+    let raw = String::from_utf8_lossy(&bytes);
+    parse_manifest(&raw, target)
+}
+
+/// Fetch every update source over HTTP (through the configured proxy) and
+/// merge the answers with [`evaluate_update_check`]. Check-only: no download
+/// or installation is performed.
+pub async fn check_for_update(
+    current_version: &str,
+    language: &str,
+    target: &str,
+    sources: &[String],
+    config: &DownloadSourceConfig,
+) -> Result<UpdateCheckResult, String> {
+    validate_target_key(target)?;
+    let client = download_source::build_http_client_with_timeout(config, UPDATE_CHECK_TIMEOUT)
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut outcomes = Vec::with_capacity(sources.len());
+    for source in sources {
+        let manifest = fetch_manifest(&client, source, target).await;
+        outcomes.push(UpdateSourceOutcome {
+            source: source.clone(),
+            manifest,
+        });
+    }
+    Ok(evaluate_update_check(
+        current_version,
+        language,
+        &outcomes,
+        now_ms(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -386,5 +628,150 @@ mod tests {
         assert_eq!(decide(&states), Decision::Found(1));
         let states = [SourceState::Update("0.10.0"), SourceState::Update("0.9.0")];
         assert_eq!(decide(&states), Decision::Found(0));
+    }
+
+    fn manifest_json(version: &str, notes: &str) -> String {
+        serde_json::json!({
+            "version": version,
+            "notes": notes,
+            "pub_date": "2026-12-28T13:24:34Z",
+            "platforms": {
+                "windows-x86_64": {
+                    "url": "https://example.test/Adlo_0.4.0_x64-setup.exe",
+                    "signature": "test-signature"
+                }
+            }
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn parse_manifest_reads_version_notes_and_target_entry() {
+        let manifest = parse_manifest(
+            &manifest_json("v0.4.0", "## 修复\n- 修好了"),
+            "windows-x86_64",
+        )
+        .expect("manifest");
+        assert_eq!(manifest.version, "0.4.0");
+        assert_eq!(manifest.notes.as_deref(), Some("## 修复\n- 修好了"));
+        assert_eq!(
+            manifest.download_url.as_deref(),
+            Some("https://example.test/Adlo_0.4.0_x64-setup.exe")
+        );
+        assert_eq!(
+            manifest.published_at.as_deref(),
+            Some("2026-12-28T13:24:34Z")
+        );
+    }
+
+    #[test]
+    fn parse_manifest_rejects_missing_target_and_invalid_payloads() {
+        let err = parse_manifest(&manifest_json("0.4.0", ""), "darwin-aarch64").unwrap_err();
+        assert!(err.contains("does not list target"));
+        assert!(parse_manifest("not json", "windows-x86_64").is_err());
+        assert!(parse_manifest(r#"{"platforms":{}}"#, "windows-x86_64").is_err());
+        assert!(
+            parse_manifest(
+                r#"{"version":"oops","platforms":{"windows-x86_64":{"url":"x"}}}"#,
+                "windows-x86_64"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn validate_target_key_accepts_known_keys_and_rejects_unknown() {
+        assert!(validate_target_key("windows-x86_64").is_ok());
+        assert!(validate_target_key("darwin-aarch64").is_ok());
+        assert!(validate_target_key("linux-armv7").is_ok());
+        assert!(validate_target_key("windows-loongarch64").is_err());
+        assert!(validate_target_key("").is_err());
+    }
+
+    #[test]
+    fn evaluate_update_check_picks_newest_and_summarizes_notes_by_language() {
+        let outcomes = vec![
+            UpdateSourceOutcome {
+                source: "gitee".into(),
+                manifest: Ok(
+                    parse_manifest(&manifest_json("0.3.0", "国内版本"), "windows-x86_64").unwrap(),
+                ),
+            },
+            UpdateSourceOutcome {
+                source: "github".into(),
+                manifest: Ok(parse_manifest(
+                    &manifest_json("0.4.0", "## 中文\n- 修复\n\n## English\n- Fixed"),
+                    "windows-x86_64",
+                )
+                .unwrap()),
+            },
+        ];
+        let zh = evaluate_update_check("0.3.0", "zh", &outcomes, 123);
+        assert_eq!(zh.decision, UpdateDecision::UpdateAvailable);
+        assert_eq!(zh.newest_version.as_deref(), Some("0.4.0"));
+        assert_eq!(zh.source.as_deref(), Some("github"));
+        assert_eq!(zh.notes.as_deref(), Some("中文\n修复"));
+        assert_eq!(zh.checked_at, 123);
+        assert_eq!(zh.sources[0].state, UpdateSourceStateKind::UpToDate);
+        assert_eq!(zh.sources[1].state, UpdateSourceStateKind::Update);
+    }
+
+    #[test]
+    fn evaluate_update_check_treats_missing_target_as_unavailable_and_merges_up_to_date() {
+        let unavailable = UpdateSourceOutcome {
+            source: "gitee".into(),
+            manifest: Err("HTTP 502".into()),
+        };
+        let up_to_date = UpdateSourceOutcome {
+            source: "github".into(),
+            manifest: Ok(UpdateManifest {
+                version: "0.3.0".into(),
+                notes: None,
+                published_at: None,
+                download_url: None,
+            }),
+        };
+        let result = evaluate_update_check("0.3.0", "en", &[unavailable, up_to_date], 7);
+        assert_eq!(result.decision, UpdateDecision::UpToDate);
+        assert!(result.error.is_none());
+        assert_eq!(result.sources[0].state, UpdateSourceStateKind::Unavailable);
+        assert_eq!(result.sources[0].error.as_deref(), Some("HTTP 502"));
+        assert_eq!(result.sources[1].state, UpdateSourceStateKind::UpToDate);
+
+        let all_down = evaluate_update_check(
+            "0.3.0",
+            "en",
+            &[
+                UpdateSourceOutcome {
+                    source: "gitee".into(),
+                    manifest: Err("timeout".into()),
+                },
+                UpdateSourceOutcome {
+                    source: "github".into(),
+                    manifest: Err("HTTP 404".into()),
+                },
+            ],
+            7,
+        );
+        assert_eq!(all_down.decision, UpdateDecision::Unavailable);
+        assert!(all_down.newest_version.is_none());
+        assert_eq!(all_down.error.as_deref(), Some("timeout | HTTP 404"));
+    }
+
+    #[test]
+    fn evaluate_update_check_reports_up_to_date_for_equal_or_newer_current() {
+        let outcome = UpdateSourceOutcome {
+            source: "gitee".into(),
+            manifest: Ok(UpdateManifest {
+                version: "0.3.0".into(),
+                notes: Some("ignored".into()),
+                published_at: None,
+                download_url: None,
+            }),
+        };
+        let result = evaluate_update_check("0.4.0", "zh", &[outcome], 9);
+        assert_eq!(result.decision, UpdateDecision::UpToDate);
+        assert!(result.notes.is_none());
+        assert!(result.sources[0].version.is_some());
     }
 }

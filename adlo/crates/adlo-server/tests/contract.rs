@@ -2463,7 +2463,7 @@ async fn browser_routes_frames_and_events_work_with_fake_engine_socket() {
         ),
         (
             "ime",
-            json!({"tabId": "browser-1", "action": "commit", "text": "你好"}),
+            json!({"tabId": "browser-1", "action": "commit", "text": "浣犲ソ"}),
             "ime",
             3,
         ),
@@ -2517,7 +2517,7 @@ async fn browser_routes_frames_and_events_work_with_fake_engine_socket() {
     let imes = engine.received_of("ime");
     assert_eq!(imes[0]["preedit"], "ni");
     assert_eq!(imes[1]["preedit"], "nih");
-    assert_eq!(imes[2]["commit"], "你好");
+    assert_eq!(imes[2]["commit"], "浣犲ソ");
     assert_eq!(imes[2]["preedit"], Value::Null);
     assert_eq!(imes[3]["preedit"], "");
 
@@ -4367,5 +4367,274 @@ async fn browser_preferences_validate_persist_across_restart_and_reset() {
         assert_eq!(reset["downloadMode"], "auto");
         assert!(reset["downloadDefaultDir"].is_null());
         assert_eq!(reset["migrateTrackedOnChange"], false);
+    }
+}
+
+fn write_no_proxy_download_source_config(data_dir: &Path) {
+    let config_dir = data_dir.join("config");
+    fs::create_dir_all(&config_dir).unwrap();
+    fs::write(
+        config_dir.join("download-sources.json"),
+        json!({
+            "proxy": {
+                "mode": "none",
+                "http_proxy": null,
+                "https_proxy": null,
+                "no_proxy": null
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+}
+
+async fn spawn_mock_update_source(
+    routes: Vec<(&'static str, u16, Value)>,
+) -> (String, tokio::task::JoinHandle<()>) {
+    let entries: Arc<Vec<(&'static str, u16, String)>> = Arc::new(
+        routes
+            .into_iter()
+            .map(|(path, status, body)| (path, status, body.to_string()))
+            .collect(),
+    );
+    let router = axum::Router::new().fallback(move |request: axum::extract::Request| {
+        let entries = Arc::clone(&entries);
+        async move {
+            let path = format!("/{}", request.uri().path().trim_start_matches('/'));
+            let found = entries
+                .iter()
+                .find(|(route, _, _)| *route == path.as_str())
+                .cloned();
+            match found {
+                Some((_, status, body)) => (
+                    axum::http::StatusCode::from_u16(status).unwrap(),
+                    [(axum::http::header::CONTENT_TYPE, "application/json")],
+                    body,
+                ),
+                None => (
+                    axum::http::StatusCode::NOT_FOUND,
+                    [(axum::http::header::CONTENT_TYPE, "application/json")],
+                    json!({"error": "not found"}).to_string(),
+                ),
+            }
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    (format!("http://{addr}"), handle)
+}
+
+fn update_manifest(version: &str, notes: &str) -> Value {
+    json!({
+        "version": version,
+        "notes": notes,
+        "pub_date": "2026-12-28T13:24:34Z",
+        "platforms": {
+            "windows-x86_64": {
+                "url": format!("https://example.test/Adlo_{version}_x64-setup.exe"),
+                "signature": "dGVzdC1zaWduYXR1cmU="
+            }
+        }
+    })
+}
+
+#[tokio::test]
+async fn update_check_merges_mock_sources_notes_language_and_unavailable_truthfully() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+    write_no_proxy_download_source_config(&data);
+    let notes = "## 涓枃鏇存柊\n- 淇宕╂簝\n\n## English\n- Fixed a crash";
+    let (mock_base, _mock) = spawn_mock_update_source(vec![
+        ("/gitee", 200, update_manifest("v0.4.0", notes)),
+        ("/github", 200, update_manifest("0.3.0", "")),
+    ])
+    .await;
+    let sources = format!("{mock_base}/gitee,{mock_base}/github");
+    let server = spawn_server(
+        &data,
+        vec![("ADLO_UPDATE_SOURCES".into(), OsString::from(sources))],
+    );
+    let client = Client::new();
+    let url = format!("{}/api/v1/update/check", server.base);
+
+    let (status, result) = post_json(
+        &client,
+        &url,
+        json!({
+            "currentVersion": "0.3.0",
+            "language": "en-US",
+            "target": "windows-x86_64"
+        }),
+    )
+    .await;
+    assert_eq!(status, 200, "result: {result}");
+    assert_eq!(result["currentVersion"], "0.3.0");
+    assert_eq!(result["decision"], "update_available");
+    assert_eq!(result["newestVersion"], "0.4.0");
+    assert_eq!(result["notes"], "Fixed a crash");
+    assert_eq!(
+        result["downloadUrl"],
+        "https://example.test/Adlo_v0.4.0_x64-setup.exe"
+    );
+    assert!(
+        result["source"]
+            .as_str()
+            .is_some_and(|source| source.ends_with("/gitee"))
+    );
+    assert!(result["checkedAt"].as_u64().is_some_and(|value| value > 0));
+    assert_eq!(result["sources"][0]["state"], "update");
+    assert_eq!(result["sources"][1]["state"], "up_to_date");
+    assert!(result.get("error").is_none_or(Value::is_null));
+
+    // Chinese summary selects the Chinese section before `## English`.
+    let (status, zh) = post_json(
+        &client,
+        &url,
+        json!({"currentVersion": "0.3.0", "language": "zh", "target": "windows-x86_64"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(zh["notes"], "涓枃鏇存柊\n淇宕╂簝");
+
+    // Current version already newest -> up_to_date.
+    let (status, current) = post_json(
+        &client,
+        &url,
+        json!({"currentVersion": "0.4.0", "language": "zh"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(current["decision"], "up_to_date");
+    assert!(current["newestVersion"].is_null());
+    assert_eq!(current["sources"][0]["state"], "up_to_date");
+
+    // Invalid target key is rejected at the route, not guessed.
+    let (status, error) = post_json(
+        &client,
+        &url,
+        json!({"currentVersion": "0.3.0", "target": "windows-loongarch64"}),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(error["code"], "invalid_request");
+
+    // Empty body uses server defaults instead of failing.
+    let (status, defaulted) = post_json(&client, &url, json!({})).await;
+    assert_eq!(status, 200);
+    assert!(
+        defaulted["currentVersion"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty())
+    );
+}
+
+#[tokio::test]
+async fn update_check_reports_all_sources_unavailable_and_survives_another_source_failing() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+    write_no_proxy_download_source_config(&data);
+    let (mock_base, _mock) = spawn_mock_update_source(vec![
+        ("/broken", 502, json!({"error": "upstream"})),
+        ("/current", 200, update_manifest("0.3.0", "")),
+    ])
+    .await;
+
+    let all_broken = format!("{mock_base}/broken,{mock_base}/missing");
+    {
+        let server = spawn_server(
+            &data,
+            vec![(
+                "ADLO_UPDATE_SOURCES".into(),
+                OsString::from(all_broken.clone()),
+            )],
+        );
+        let client = Client::new();
+        let (status, result) = post_json(
+            &client,
+            &format!("{}/api/v1/update/check", server.base),
+            json!({"currentVersion": "0.3.0", "target": "windows-x86_64"}),
+        )
+        .await;
+        assert_eq!(status, 200, "result: {result}");
+        assert_eq!(result["decision"], "unavailable");
+        assert!(result["newestVersion"].is_null());
+        assert!(
+            result["error"]
+                .as_str()
+                .is_some_and(|error| error.contains("502"))
+        );
+        assert_eq!(result["sources"][0]["state"], "unavailable");
+        assert_eq!(result["sources"][1]["state"], "unavailable");
+        assert!(result["sources"][0]["error"].as_str().is_some());
+    }
+
+    // One failed source must not flip a real up_to_date answer into failure.
+    let mixed = format!("{mock_base}/broken,{mock_base}/current");
+    let server = spawn_server(
+        &data,
+        vec![("ADLO_UPDATE_SOURCES".into(), OsString::from(mixed))],
+    );
+    let client = Client::new();
+    let (status, result) = post_json(
+        &client,
+        &format!("{}/api/v1/update/check", server.base),
+        json!({"currentVersion": "0.3.0", "target": "windows-x86_64"}),
+    )
+    .await;
+    assert_eq!(status, 200, "result: {result}");
+    assert_eq!(result["decision"], "up_to_date");
+    assert!(result["error"].is_null());
+    assert_eq!(result["sources"][0]["state"], "unavailable");
+    assert_eq!(result["sources"][1]["state"], "up_to_date");
+}
+
+#[tokio::test]
+async fn update_preferences_validate_persist_across_restart_and_reset() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let client = Client::new();
+    {
+        let server = spawn_server(&data, vec![]);
+        let base = server.base.clone();
+        let (status, bad) = patch_json(
+            &client,
+            &format!("{base}/api/v1/preferences"),
+            json!({"skippedUpdateVersion": "0.4 bad"}),
+        )
+        .await;
+        assert_eq!(status, 400);
+        assert_eq!(bad["code"], "invalid_request");
+
+        let (status, prefs) = patch_json(
+            &client,
+            &format!("{base}/api/v1/preferences"),
+            json!({"skippedUpdateVersion": "v0.4.0", "updateLastCheckedAt": 1767000000000u64}),
+        )
+        .await;
+        assert_eq!(status, 200, "prefs: {prefs}");
+        assert_eq!(prefs["skippedUpdateVersion"], "0.4.0");
+        assert_eq!(prefs["updateLastCheckedAt"], 1_767_000_000_000u64);
+    }
+    {
+        let server = spawn_server(&data, vec![]);
+        let (status, prefs) =
+            get_json(&client, &format!("{}/api/v1/preferences", server.base)).await;
+        assert_eq!(status, 200);
+        assert_eq!(prefs["skippedUpdateVersion"], "0.4.0");
+        assert_eq!(prefs["updateLastCheckedAt"], 1_767_000_000_000u64);
+        let (status, reset) = patch_json(
+            &client,
+            &format!("{}/api/v1/preferences", server.base),
+            json!({"reset": true}),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert!(reset["skippedUpdateVersion"].is_null());
+        assert!(reset["updateLastCheckedAt"].is_null());
     }
 }

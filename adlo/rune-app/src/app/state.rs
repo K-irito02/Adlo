@@ -19,6 +19,7 @@ use crate::features::dsh::DshUiState;
 use crate::features::files::FilesUiState;
 use crate::features::harness::HarnessUiState;
 use crate::features::network::NetworkUiState;
+use crate::features::notifications::{NotificationsState, UpdateUiState};
 use crate::features::plugins::PluginsUiState;
 use crate::features::settings::browser::BrowserSettingsUiState;
 use crate::features::settings::model::SettingsUiState;
@@ -646,6 +647,10 @@ pub struct AppState {
     pub app_info: Option<AppInfo>,
     pub app_info_error: Option<String>,
     pub app_info_loading: bool,
+    /// Notification center (conflict/update cards) and panel visibility.
+    pub notifications: NotificationsState,
+    /// Check-only application update state shown in About and notifications.
+    pub update_check: UpdateUiState,
     /// Last center tab whose strip position was revealed by the poll loop.
     pub revealed_center_tab: Option<String>,
     /// Server-owned shell UI state revision; each local change increments it.
@@ -713,6 +718,8 @@ impl AppState {
             app_info: None,
             app_info_error: None,
             app_info_loading: false,
+            notifications: NotificationsState::default(),
+            update_check: UpdateUiState::default(),
             revealed_center_tab: None,
             ui_state_revision: 0,
             ui_state_initialized: false,

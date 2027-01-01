@@ -3,6 +3,7 @@
 mod harness;
 mod plugins;
 mod source;
+mod update;
 
 use std::collections::HashMap;
 use std::fs;
@@ -191,6 +192,7 @@ pub struct ServerState {
     pub opencode_op_lock: Arc<tokio::sync::Mutex<()>>,
     pub dsh_task: Arc<harness::HarnessTaskSlot>,
     pub opencode_task: Arc<harness::HarnessTaskSlot>,
+    pub update_sources: Vec<String>,
     pub dsh_runtime: adlo_adapters::dsh_runtime::DshRuntime,
 }
 
@@ -2677,6 +2679,7 @@ pub fn build_router(state: ServerState) -> Router {
             "/api/v1/browser/default-open-settings",
             post(open_default_browser_settings),
         )
+        .route("/api/v1/update/check", post(update::check))
         .route("/api/v1/events", get(ws_handler))
         .route(
             "/api/v1/preferences",
@@ -3230,6 +3233,7 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
         opencode_op_lock: Arc::new(tokio::sync::Mutex::new(())),
         dsh_task: Arc::new(harness::HarnessTaskSlot::new()),
         opencode_task: Arc::new(harness::HarnessTaskSlot::new()),
+        update_sources: update::sources_from_env(),
         dsh_runtime: adlo_adapters::dsh_runtime::DshRuntime::for_server(&config.data_dir),
     };
     sync_workspace_watcher(&state);

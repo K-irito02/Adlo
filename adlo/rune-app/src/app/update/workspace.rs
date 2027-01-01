@@ -13,6 +13,12 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.files.opening = false;
             state.files.error = None;
             state.changes.reset_for_workspace();
+            crate::features::notifications::sync_conflict_notifications(
+                &mut state.notifications,
+                None,
+                state.language,
+                crate::features::notifications::system_now_ms(),
+            );
             state.files.reset_workspace_content();
             let mut effects = Vec::new();
             if state.files.current.is_some() && state.base_url.is_some() {

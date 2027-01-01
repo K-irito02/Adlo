@@ -7,6 +7,7 @@ use rune::{El, ScrollSpec, TextStyle, col, el, icon, row, text, text_input};
 use crate::app::state::{AppState, SettingsGroup, ToolId};
 use crate::app::update::{Action, dispatch};
 use crate::design::theme::AdloTokens;
+use crate::features::notifications::{UpdatePhase, format_relative_time};
 use crate::features::settings::about::{self, NoticeEntry};
 use crate::features::settings::model::{
     self, AboutDialogKind, LogModeKind, RESETTABLE_GROUPS, ResetAllPhase, ShortcutCaptureTarget,
@@ -2401,18 +2402,7 @@ fn about_page(state: &AppState, tokens: AdloTokens) -> El {
                     .key("settings-about-open-logs-note"),
             ),
     );
-    page = page.child(
-        row()
-            .key("settings-about-update")
-            .w_full()
-            .padding(6.0)
-            .radius(3.0)
-            .fill(tokens.surface)
-            .child(
-                hint(tokens, t(language, "aboutUpdateUnsupported"))
-                    .key("settings-about-update-note"),
-            ),
-    );
+    page = page.child(about_update_section(state, tokens));
     page = page.child(txt(
         t(language, "aboutCopyright"),
         tokens.text_muted,
@@ -2421,6 +2411,182 @@ fn about_page(state: &AppState, tokens: AdloTokens) -> El {
     ));
 
     page
+}
+
+fn about_update_section(state: &AppState, tokens: AdloTokens) -> El {
+    let language = state.language;
+    let update = &state.update_check;
+    let phase = update.phase();
+    let now_ms = state.notifications.now_ms;
+    let last_checked = state
+        .preferences
+        .update_last_checked_at
+        .or_else(|| update.result.as_ref().map(|result| result.checked_at));
+    let last_checked_text = last_checked
+        .map(|timestamp| {
+            format_t(
+                language,
+                "aboutUpdateLastChecked",
+                &[("time", &format_relative_time(timestamp, now_ms, language))],
+            )
+        })
+        .unwrap_or_else(|| t(language, "aboutUpdateNeverChecked").to_string());
+    let status = match phase {
+        UpdatePhase::Checking => t(language, "aboutUpdateChecking").to_string(),
+        UpdatePhase::Error => match &update.error {
+            Some(_) => t(language, "aboutUpdateError").to_string(),
+            None => t(language, "updateCheckFailed").to_string(),
+        },
+        UpdatePhase::Available => match update.available_version() {
+            Some(version) => format_t(language, "aboutUpdateAvailable", &[("version", version)]),
+            None => t(language, "aboutUpdateUpToDate").to_string(),
+        },
+        UpdatePhase::UpToDate => {
+            if last_checked.is_some() {
+                format!(
+                    "{} · {}",
+                    t(language, "aboutUpdateUpToDate"),
+                    last_checked_text
+                )
+            } else {
+                t(language, "aboutUpdateUpToDate").to_string()
+            }
+        }
+        UpdatePhase::Unavailable => t(language, "aboutUpdateUnavailable").to_string(),
+        UpdatePhase::Idle => last_checked_text,
+    };
+    let check_label = if phase == UpdatePhase::Error {
+        t(language, "aboutUpdateRetry")
+    } else if phase == UpdatePhase::Checking {
+        t(language, "aboutUpdateChecking")
+    } else {
+        t(language, "aboutUpdateCheck")
+    };
+    let mut row_view = row()
+        .key("settings-about-update")
+        .w_full()
+        .gap(6.0)
+        .items_center()
+        .flex_wrap()
+        .padding(6.0)
+        .radius(3.0)
+        .fill(tokens.surface)
+        .child(
+            hint(tokens, status.clone())
+                .key("settings-about-update-note")
+                .role("status")
+                .label(status),
+        )
+        .child(button_sm::<AppState>(
+            tokens,
+            "settings-about-update-check",
+            check_label,
+            false,
+            phase != UpdatePhase::Checking,
+            |s| {
+                dispatch(s, Action::UpdateCheckRequested { manual: true });
+            },
+        ))
+        .child(button_sm::<AppState>(
+            tokens,
+            "settings-about-update-download",
+            t(language, "updateDownload"),
+            false,
+            false,
+            |_| {},
+        ))
+        .child(button_sm::<AppState>(
+            tokens,
+            "settings-about-update-install",
+            t(language, "updateInstallNow"),
+            false,
+            false,
+            |_| {},
+        ));
+    if let Some(error) = &update.error {
+        row_view = row_view.child(
+            hint(tokens, error.clone())
+                .key("settings-about-update-error")
+                .role("alert")
+                .label(error.clone()),
+        );
+    }
+    if phase == UpdatePhase::Unavailable
+        && let Some(error) = update
+            .result
+            .as_ref()
+            .and_then(|result| result.error.as_ref())
+    {
+        row_view = row_view.child(
+            hint(tokens, error.clone())
+                .key("settings-about-update-error")
+                .role("alert")
+                .label(error.clone()),
+        );
+    }
+    let mut section = col()
+        .key("settings-anchor-about-update")
+        .w_full()
+        .gap(4.0)
+        .child(row_view);
+    if phase == UpdatePhase::Available
+        && let Some(version) = update.available_version().map(str::to_string)
+    {
+        let notes = update
+            .available_notes()
+            .filter(|notes| !notes.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| t(language, "updateNoNotes").to_string());
+        let skipped = state.preferences.skipped_update_version.as_deref() == Some(version.as_str());
+        let mut actions = row()
+            .key("settings-about-update-actions")
+            .w_full()
+            .gap(6.0)
+            .items_center()
+            .flex_wrap();
+        if skipped {
+            actions = actions.child(
+                hint(tokens, t(language, "aboutUpdateSkipped"))
+                    .key("settings-about-update-skipped"),
+            );
+        } else {
+            actions = actions.child(button_sm::<AppState>(
+                tokens,
+                "settings-about-update-skip",
+                t(language, "updateSkipVersion"),
+                false,
+                true,
+                |s| dispatch(s, Action::NotificationSkipVersion),
+            ));
+        }
+        section = section.child(actions).child(
+            col()
+                .key("settings-about-update-release-notes")
+                .w_full()
+                .gap(2.0)
+                .padding(6.0)
+                .radius(2.0)
+                .fill(tokens.bg)
+                .child(txt(
+                    t(language, "aboutUpdateReleaseNotes"),
+                    tokens.text_secondary,
+                    11.0,
+                    600.0,
+                ))
+                .child(
+                    txt(notes.clone(), tokens.text_secondary, 11.0, 400.0)
+                        .key("settings-about-update-notes")
+                        .role("note")
+                        .label(notes)
+                        .wrap(),
+                ),
+        );
+    }
+    section = section.child(
+        hint(tokens, t(language, "updateInstallUnavailable"))
+            .key("settings-about-update-install-note"),
+    );
+    section
 }
 
 fn link_button(tokens: AdloTokens, key: &str, label: &str, url: &'static str) -> El {

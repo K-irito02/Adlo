@@ -10,6 +10,7 @@ mod dsh_runtime;
 mod files;
 mod harness_settings;
 mod leftbar;
+mod notifications;
 mod plugin_tree;
 mod plugins;
 mod settings_ext;

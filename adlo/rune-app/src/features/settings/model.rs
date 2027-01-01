@@ -462,6 +462,24 @@ pub fn apply_preferences_patch(
     if let Some(migrate) = patch.migrate_tracked_on_change {
         next.migrate_tracked_on_change = migrate;
     }
+    if let Some(version) = &patch.skipped_update_version {
+        let trimmed = version.trim().trim_start_matches(['v', 'V']);
+        if trimmed.is_empty()
+            || trimmed.len() > 64
+            || trimmed
+                .chars()
+                .any(|ch| ch.is_control() || ch.is_whitespace())
+            || !trimmed
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '+'))
+        {
+            return Err("invalid update version".into());
+        }
+        next.skipped_update_version = Some(trimmed.to_string());
+    }
+    if let Some(checked_at) = patch.update_last_checked_at {
+        next.update_last_checked_at = Some(checked_at);
+    }
     Ok(next)
 }
 

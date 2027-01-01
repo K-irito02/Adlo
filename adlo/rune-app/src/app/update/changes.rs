@@ -3,6 +3,17 @@
 use super::shared::*;
 use super::*;
 
+/// Reconcile conflict notifications with the latest applied Git snapshot.
+fn sync_conflict_notifications(state: &mut AppState) {
+    let snapshot = state.changes.snapshot.clone();
+    crate::features::notifications::sync_conflict_notifications(
+        &mut state.notifications,
+        snapshot.as_ref(),
+        state.language,
+        crate::features::notifications::system_now_ms(),
+    );
+}
+
 pub(super) fn begin_changes_preview(state: &mut AppState, keep_existing: bool) -> Option<Effect> {
     let relative_path = state.changes.selected.clone()?;
     let workspace_path = state.files.current.as_ref()?.root_path.clone();
@@ -65,6 +76,9 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             generation,
         } => {
             let applied = state.changes.apply_status(snapshot, generation);
+            if applied {
+                sync_conflict_notifications(state);
+            }
             if applied
                 && state.changes.selected.is_some()
                 && state.base_url.is_some()
@@ -118,7 +132,9 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             snapshot,
             generation,
         } => {
-            state.changes.apply_init_result(snapshot, generation);
+            if state.changes.apply_init_result(snapshot, generation) {
+                sync_conflict_notifications(state);
+            }
             Vec::new()
         }
         Action::ChangesInitFailed {
@@ -403,6 +419,7 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             if !state.changes.apply_status(snapshot, generation) {
                 return Vec::new();
             }
+            sync_conflict_notifications(state);
             state.changes.git_busy = false;
             state.changes.action_error = None;
             match &operation {

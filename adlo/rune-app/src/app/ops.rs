@@ -6,7 +6,7 @@ use std::sync::Arc;
 use adlo_protocol::EventEnvelope;
 
 use crate::app::state::{AppEvent, AppState};
-use crate::app::update::{Action, Effect, update};
+use crate::app::update::{Action, Effect, dispatch, update};
 use crate::transport;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -216,6 +216,10 @@ pub fn bootstrap(state: &mut AppState) {
                     Effect::FetchAppInfo,
                 ],
             );
+            // Startup update check is check-only and asynchronous so it never
+            // blocks the first frame; results feed the notification center and
+            // the About row.
+            dispatch(state, Action::UpdateCheckRequested { manual: false });
         }
     }
     start_event_stream(state);

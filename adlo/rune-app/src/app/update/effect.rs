@@ -360,4 +360,8 @@ pub enum Effect {
     RecheckDeps {
         deps: Vec<String>,
     },
+    CheckUpdate {
+        current_version: String,
+        language: String,
+    },
 }

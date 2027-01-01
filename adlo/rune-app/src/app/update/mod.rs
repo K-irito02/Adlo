@@ -14,6 +14,7 @@ mod environment;
 mod files;
 mod harness;
 mod network;
+mod notifications;
 mod plugins;
 mod settings;
 mod settings_pages;
@@ -35,6 +36,18 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::ThemeSelected(..) | Action::LanguageSelected(..) | Action::ResetPreferences => {
             shell::reduce(state, action)
         }
+        Action::UpdateCheckRequested { .. }
+        | Action::UpdateCheckLoaded(..)
+        | Action::UpdateCheckFailed(..)
+        | Action::NotificationSkipVersion
+        | Action::NotificationsTogglePanel
+        | Action::NotificationsClosePanel
+        | Action::NotificationMarkRead(..)
+        | Action::NotificationsMarkAllRead
+        | Action::NotificationClose(..)
+        | Action::NotificationsClearAll
+        | Action::NotificationToggleExpand(..)
+        | Action::NotificationCopy(..) => notifications::reduce(state, action),
         Action::LanguagePreferenceSelected(..)
         | Action::OpenSettingsGroup(..)
         | Action::SettingsSearchHistoryPick(..)
