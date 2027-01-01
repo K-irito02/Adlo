@@ -18,12 +18,18 @@ sha2.workspace = true
 hex.workspace = true
 tokio.workspace = true
 rust-pty.workspace = true
+reqwest.workspace = true
+semver.workspace = true
+tracing.workspace = true
+flate2.workspace = true
+tar.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 uuid.workspace = true
 notify.workspace = true
 image.workspace = true
 clipboard-win.workspace = true
+windows-registry = "0.6"
 
 [dev-dependencies]
 tempfile.workspace = true

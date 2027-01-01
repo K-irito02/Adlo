@@ -2,7 +2,9 @@
 
 pub mod clipboard;
 pub mod config;
+pub mod download_source;
 pub mod environment;
+pub mod harness_version;
 pub mod logging;
 pub mod pty;
 pub mod sysmon;
