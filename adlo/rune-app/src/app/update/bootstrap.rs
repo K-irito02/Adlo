@@ -1,0 +1,173 @@
+//! bootstrap, preferences and server-event actions
+
+use super::environment::{apply_env, apply_status, handle_task_update};
+use super::shared::*;
+use super::terminal::restore::begin_saved_terminal_restore;
+use super::*;
+
+pub(super) fn update_server_event(state: &mut AppState, event: EventEnvelope) -> Vec<Effect> {
+    match event.event_type.as_str() {
+        "preferences.changed" => {
+            if let Ok(preferences) = serde_json::from_value::<Preferences>(event.payload) {
+                state.theme_mode = preferences.theme_mode;
+                state.language = preferences.language;
+                state.preferences = preferences;
+                state.preferences_loaded = true;
+                state.preferences_error = None;
+                state.environment.set_sources(&state.preferences);
+            }
+        }
+        "env.status.changed" => {
+            if let Ok(status) = serde_json::from_value::<EnvStatusChanged>(event.payload) {
+                apply_status(state, status.deps, status.tasks);
+            }
+        }
+        "env.task.progress" => {
+            if let Some(task) = event.payload.get("task").cloned()
+                && let Ok(task) = serde_json::from_value::<EnvTask>(task)
+            {
+                return handle_task_update(state, task);
+            }
+        }
+        "clipboard.changed" => {
+            if state.base_url.is_some() {
+                return vec![Effect::FetchClipboard { silent: true }];
+            }
+        }
+        "workspace.file.changed" => {
+            if state.base_url.is_some() && state.files.current.is_some() {
+                if event
+                    .payload
+                    .get("operation")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("external")
+                    && let Some(path) = event
+                        .payload
+                        .get("path")
+                        .and_then(serde_json::Value::as_str)
+                    && let Some(editor) = state.files.editor.as_mut()
+                    && editor.path == path
+                {
+                    editor.external_change = true;
+                }
+                state.files.tree_loading = true;
+                let mut effects = vec![Effect::WorkspaceTree {
+                    relative_path: None,
+                }];
+                effects.extend(state.files.expanded.iter().cloned().map(|relative_path| {
+                    Effect::WorkspaceTree {
+                        relative_path: Some(relative_path),
+                    }
+                }));
+                if let Some(effect) = begin_changes_refresh(state) {
+                    effects.push(effect);
+                }
+                return effects;
+            }
+        }
+        "server.status" => {
+            if let Ok(status) = serde_json::from_value::<ServerStatusPayload>(event.payload)
+                && !matches!(state.connection, ConnectionState::Connected(_))
+            {
+                state.connection = ConnectionState::Connected(HealthInfo {
+                    port: status.port,
+                    data_dir: status.data_dir,
+                    version: "?".to_string(),
+                });
+            }
+        }
+        _ => {}
+    }
+    Vec::new()
+}
+
+/// Reduce bootstrap, preferences and server-event actions actions; returns effects for the root executor.
+pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
+    match action {
+        Action::BootstrapLoaded(data) => {
+            let BootstrapData {
+                health,
+                preferences,
+                env,
+                ui_state,
+            } = data;
+            state.connection = ConnectionState::Connected(HealthInfo {
+                port: health.port,
+                data_dir: health.data_dir,
+                version: health.version,
+            });
+            state.theme_mode = preferences.theme_mode;
+            state.language = preferences.language;
+            state.preferences = preferences;
+            state.preferences_loaded = true;
+            state.preferences_error = None;
+            state.environment.set_sources(&state.preferences);
+            apply_env(state, env, true);
+            let mut effects = Vec::new();
+            if !state.ui_state_initialized {
+                if let Some(shell) = ui_state.shell.as_ref()
+                    && let Ok(snapshot) = serde_json::from_value::<ShellSnapshot>(shell.clone())
+                {
+                    // Dangling browser/terminal references are pruned until the
+                    // shared PTY/CEF runtime can resolve them.
+                    state.clipboard.scroll_y = snapshot.clipboard_scroll_y;
+                    state.clipboard.scroll_restored = false;
+                    let terminal_preferences = snapshot.terminal.clone();
+                    state.shell = ShellState::restore(snapshot, |_| false);
+                    state.terminal.restore_preferences(terminal_preferences);
+                    effects.extend(begin_saved_terminal_restore(state));
+                }
+                state.ui_state_revision = ui_state.revision;
+                state.ui_state_initialized = true;
+            }
+            effects
+        }
+        Action::BootstrapFailed(message) => {
+            state.connection = ConnectionState::Error(message.clone());
+            state.ws_connected = false;
+            state.preferences_error = Some(message.clone());
+            state.environment.loading = false;
+            state.environment.error = Some(message.clone());
+            toast(state, ToastKind::Error, message);
+            Vec::new()
+        }
+        Action::RetryBootstrap => {
+            if state.base_url.is_none() {
+                return Vec::new();
+            }
+            state.connection = ConnectionState::Connecting;
+            state.environment.loading = true;
+            state.preferences_error = None;
+            vec![Effect::Bootstrap]
+        }
+        Action::PreferencesPatched {
+            preferences,
+            refresh_env,
+        } => {
+            state.theme_mode = preferences.theme_mode;
+            state.language = preferences.language;
+            state.preferences = preferences;
+            state.preferences_loaded = true;
+            state.preferences_error = None;
+            state.environment.set_sources(&state.preferences);
+            if refresh_env {
+                state.environment.loading = true;
+                vec![Effect::FetchEnv]
+            } else {
+                Vec::new()
+            }
+        }
+        Action::PreferencesFailed(message) => {
+            state.preferences_error = Some(message.clone());
+            toast(state, ToastKind::Error, message);
+            Vec::new()
+        }
+        Action::UiStateFailed(_message) => Vec::new(),
+        Action::ServerEvent(event) => update_server_event(state, event),
+        Action::WsConnected(connected) => {
+            state.ws_connected = connected;
+            Vec::new()
+        }
+        _ => unreachable!("bootstrap received an action outside its domain"),
+    }
+}
