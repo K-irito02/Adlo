@@ -12,6 +12,8 @@ dirs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+semver.workspace = true
+url.workspace = true
 regex.workspace = true
 sysinfo.workspace = true
 sha2.workspace = true
@@ -24,6 +26,12 @@ uuid.workspace = true
 notify.workspace = true
 image.workspace = true
 clipboard-win.workspace = true
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_System_Registry",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 tempfile.workspace = true
