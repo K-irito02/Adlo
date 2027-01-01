@@ -1,0 +1,56 @@
+{
+  "name": "terminal-theme-cursor",
+  "prefix": "r4b-terminal-theme-cursor",
+  "description": "center terminal theme/cursor evidence in dark and light",
+  "scene": "shell",
+  "size": "1280x800",
+  "variants": [
+    { "theme": "dark", "suffix": "-live" },
+    { "theme": "light", "suffix": "-light-live" }
+  ],
+  "events": [
+    { "t": 0.2, "type": "tap", "key": "entry-open-terminal" },
+    { "t": 0.4, "type": "wait", "key": "center-terminal-chooser-card", "wait_s": 5.0 },
+    { "t": 0.7, "type": "tap", "key": "center-terminal-create" },
+    { "t": 1.0, "type": "wait", "key": "center-terminal-input", "wait_s": 20.0 },
+    { "t": 1.5, "type": "tap", "key": "center-terminal-input" },
+    { "t": 1.6, "type": "type", "text": "Write-Output 'adlo-r25-theme-cursor-ok'", "every": 0.004 },
+    { "t": 2.1, "type": "tap", "key": "center-terminal-send" },
+    { "t": 5.0, "type": "mark", "name": "cursor" }
+  ],
+  "artifacts": ["png", "tree", "ui-state", "sessions", "workspaces", "current", "log"],
+  "assertions": {
+    "tree": {
+      "has": [
+        "center-terminal-screen",
+        { "key": "center-terminal-input", "focused": true },
+        "center-terminal-cursor",
+        "center-terminal-cursor-shape-block-hollow",
+        { "key": "center-tab-center-1", "label": "PowerShell" }
+      ],
+      "absent": ["center-terminal-chooser-card"],
+      "rects": [
+        { "key": "center-terminal-screen", "rect": [180, 67, 720, 693] },
+        { "key": "center-terminal-input", "x": 188, "y": 765, "width": 660, "height": 30 }
+      ],
+      "labels": {
+        "center-terminal-input": "输入命令，Enter 发送",
+        "center-terminal-send": "发送"
+      }
+    },
+    "sessions": {
+      "count": 1,
+      "running": true,
+      "shell": "powershell"
+    },
+    "uiState": {
+      "pathEquals": {
+        "shell.centerTabs.0.id": "center-1",
+        "shell.centerTabs.0.kind": "terminal",
+        "shell.terminal.activeCenterRoot": { "$regex": "^term-" },
+        "shell.terminal.activePanelRoot": null
+      }
+    },
+    "marks": ["cursor"]
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "name": "navigator-hover",
+  "prefix": "r4b-terminal-navigator-hover",
+  "description": "right terminal navigator group hover in dark and light",
+  "scene": "shell",
+  "size": "1280x800",
+  "variants": [
+    { "theme": "dark", "suffix": "-live" },
+    { "theme": "light", "suffix": "-light-live" }
+  ],
+  "workspace": {
+    "files": {
+      "README.md": "# adlo navigator hover live fixture\n"
+    }
+  },
+  "events": [
+    { "t": 0.2, "type": "tap", "key": "tool-tab-terminal" },
+    { "t": 0.3, "type": "wait", "key": "terminal-input", "wait_s": 20.0 },
+    { "t": 1.0, "type": "wait", "key": "terminal-tab-0", "wait_s": 20.0 },
+    { "t": 1.3, "type": "wait", "key": "terminal-group-name-1", "wait_s": 10.0 },
+    { "t": 1.6, "type": "move", "x": 962, "y": 255 },
+    { "t": 2.3, "type": "mark", "name": "hover" }
+  ],
+  "artifacts": ["png", "tree", "ui-state", "sessions", "workspaces", "current", "log"],
+  "assertions": {
+    "tree": {
+      "has": [
+        "rightpanel",
+        "terminal-panel",
+        { "key": "terminal-group-1", "hover": true },
+        { "key": "terminal-group-name-1", "label": "workspace", "hover": true },
+        { "key": "terminal-tab-0", "role": "tab", "label": "PowerShell" }
+      ],
+      "absent": ["center-terminal-chooser-card"],
+      "rects": [
+        { "key": "rightpanel", "rect": [900, 36, 380, 764] },
+        { "key": "terminal-group-1", "x": 903, "y": 238, "width": 180, "height": 34 },
+        { "key": "terminal-tab-0", "x": 903, "y": 272, "width": 180, "height": 28 }
+      ],
+      "labels": {
+        "terminal-input": "输入命令，Enter 发送",
+        "terminal-tab-0": "PowerShell"
+      }
+    },
+    "sessions": {
+      "count": 1,
+      "running": true,
+      "shell": "powershell"
+    },
+    "uiState": {
+      "pathEquals": {
+        "shell.activeTool": "terminal",
+        "shell.terminal.navigatorCollapsed": false,
+        "shell.terminal.navigatorActiveWorkspace": null
+      }
+    },
+    "marks": ["hover"]
+  }
+}
