@@ -376,6 +376,7 @@ fn r4b_saved_terminal_tabs_filter_invalid_entries_and_skip_unavailable_profiles(
                 }
             }
         })),
+        plugins: None,
     };
     let (mut restored, effects) = restore_ui_state_with_effects(ui);
     assert_eq!(
@@ -517,6 +518,7 @@ fn r4b_saved_terminal_tab_restore_failure_kills_partial_sessions_and_clears_plan
                 }
             }
         })),
+        plugins: None,
     };
     let (mut restored, effects) = restore_ui_state_with_effects(ui);
     assert!(restored.terminal.restore_active.is_some());

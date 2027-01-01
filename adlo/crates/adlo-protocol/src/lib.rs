@@ -174,6 +174,9 @@ pub struct UiState {
     pub revision: u64,
     #[serde(default)]
     pub shell: Option<serde_json::Value>,
+    /// R7b plugin navigator preferences (opaque JSON snapshot `PluginUiPreferences`).
+    #[serde(default)]
+    pub plugins: Option<serde_json::Value>,
 }
 
 /// Clipboard payload type. The wire values match the legacy history schema.
@@ -1918,6 +1921,31 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(asset.path, "panel/index.html");
+    }
+
+    #[test]
+    fn ui_state_plugins_section_is_defaults_compatible_and_round_trips() {
+        let legacy: UiState = serde_json::from_value(serde_json::json!({
+            "revision": 3,
+            "shell": {"leftCollapsed": true}
+        }))
+        .unwrap();
+        assert_eq!(legacy.revision, 3);
+        assert!(legacy.plugins.is_none());
+        assert_eq!(UiState::default(), UiState::default());
+
+        let state = UiState {
+            revision: 4,
+            shell: None,
+            plugins: Some(serde_json::json!({
+                "navigatorMode": "search",
+                "categories": [{"id": "cat-1", "name": "Work", "parent": null}]
+            })),
+        };
+        let value = serde_json::to_value(&state).unwrap();
+        assert_eq!(value["plugins"]["navigatorMode"], "search");
+        let back: UiState = serde_json::from_value(value).unwrap();
+        assert_eq!(back, state);
     }
 
     #[test]

@@ -457,6 +457,7 @@ fn bootstrap_restores_ui_state_and_shell_changes_persist_with_revision() {
                     "toolbarCollapsed": {"files": true},
                     "clipboardScrollY": 77.0
                 })),
+                plugins: None,
             },
         }),
     );
@@ -510,6 +511,7 @@ fn bootstrap_restores_ui_state_and_shell_changes_persist_with_revision() {
             ui_state: adlo_protocol::UiState {
                 revision: 3,
                 shell: Some(serde_json::json!({"leftWidth": 180.0})),
+                plugins: None,
             },
         }),
     );

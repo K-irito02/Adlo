@@ -151,6 +151,11 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                     state.terminal.restore_preferences(terminal_preferences);
                     effects.extend(begin_saved_terminal_restore(state));
                 }
+                if let Some(plugins) = ui_state.plugins.as_ref() {
+                    let preferences =
+                        crate::features::plugins::PluginUiPreferences::from_value(plugins);
+                    state.plugins.restore_preferences(preferences);
+                }
                 state.ui_state_revision = ui_state.revision;
                 state.ui_state_initialized = true;
             }

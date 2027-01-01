@@ -236,10 +236,37 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::PluginUninstallConfirmed
         | Action::PluginUninstalled(..)
         | Action::PluginRestore(..)
+        | Action::PluginRestoreRequested(..)
+        | Action::PluginRestoreCancelled
+        | Action::PluginRestoreConfirmed
         | Action::PluginRestored(..)
         | Action::PluginActionFailed { .. }
         | Action::PluginIconLoaded { .. }
-        | Action::PluginIconFailed { .. } => plugins::reduce(state, action),
+        | Action::PluginIconFailed { .. }
+        | Action::PluginNavigatorModeSelected(..)
+        | Action::PluginSetNavigatorWidth(..)
+        | Action::PluginStatusFilterToggle(..)
+        | Action::PluginSearchQueryChanged
+        | Action::PluginCategorySelect(..)
+        | Action::PluginCategoryToggleExpanded(..)
+        | Action::PluginToggleExpandAll
+        | Action::PluginOpenCategoryMenu(..)
+        | Action::PluginCloseCategoryMenu
+        | Action::PluginOpenPluginMenu(..)
+        | Action::PluginClosePluginMenu
+        | Action::PluginCategoryDialogOpen(..)
+        | Action::PluginCategoryDialogCancel
+        | Action::PluginCategoryDialogSubmit
+        | Action::PluginCategoryDeleteRequested(..)
+        | Action::PluginCategoryDeleteCancelled
+        | Action::PluginCategoryDeleteConfirmed
+        | Action::PluginCategoryMove(..)
+        | Action::PluginDragStart { .. }
+        | Action::PluginDragMove { .. }
+        | Action::PluginDragEnd { .. }
+        | Action::PluginRowMeasured { .. }
+        | Action::PluginTreeMeasured { .. }
+        | Action::PluginToolbarVisibilityToggle { .. } => plugins::reduce(state, action),
         Action::ToggleSourceMenu(..)
         | Action::SelectSource { .. }
         | Action::SaveCustomPath { .. }
