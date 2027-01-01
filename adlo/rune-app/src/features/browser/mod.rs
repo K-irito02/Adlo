@@ -9,9 +9,11 @@ pub mod downloads;
 pub mod downloads_view;
 pub mod landing;
 pub mod landing_view;
+pub mod nav_dnd;
 pub mod restore;
 pub mod view;
 
+use nav_dnd::{BrowserNavDrag, BrowserNavDropTarget};
 pub use restore::SavedBrowserTab;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -370,6 +372,9 @@ pub struct BrowserUiState {
     pub restore_active: Option<SavedBrowserTab>,
     /// Per-tab URL marks for already requested content-script injection.
     pub content_script_marks: BTreeSet<String>,
+    /// Navigator drag session and measured drop targets.
+    pub nav_drag: Option<BrowserNavDrag>,
+    pub nav_drop_targets: Vec<BrowserNavDropTarget>,
 }
 
 /// Free helper used by the reducer and tests: display title for rows.

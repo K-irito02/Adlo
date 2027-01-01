@@ -127,13 +127,13 @@ test('bad CLI configuration exits non-zero', async () => {
   assert.equal(code, 2);
 });
 
-test('scene manifest carries 36 scenes and 82 golden cases with smoke coverage', () => {
-  assert.equal(scenes.length, 36);
-  assert.equal(goldenCases.length, 82);
+test('scene manifest carries 55 scenes and 120 golden cases with smoke coverage', () => {
+  assert.equal(scenes.length, 55);
+  assert.equal(goldenCases.length, 120);
   assert.equal(manifestGoldenCases, goldenCases);
-  assert.equal(new Set(scenes.map((entry) => entry.name)).size, 36);
-  assert.equal(new Set(goldenCases.map(goldenCaseName)).size, 82);
-  assert.equal(Object.keys(SCENES).length, 36);
+  assert.equal(new Set(scenes.map((entry) => entry.name)).size, 55);
+  assert.equal(new Set(goldenCases.map(goldenCaseName)).size, 120);
+  assert.equal(Object.keys(SCENES).length, 55);
   for (const entry of scenes) {
     assert.ok(DOMAINS.includes(entry.domain), `${entry.name} has unknown domain ${entry.domain}`);
     assert.ok(Array.isArray(entry.golden));

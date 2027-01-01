@@ -130,7 +130,7 @@ pub(super) fn add_pane_menu(
         .shadow(10.0, 15.0, rune::Color::BLACK.alpha(0.35));
     for direction in ["up", "down", "left", "right"] {
         let title = split_title(state, direction);
-        let shortcut = split_shortcut(direction);
+        let shortcut = &split_shortcut(state, direction);
         let item_prefix = prefix.to_string();
         let item_direction = direction.to_string();
         let item = row()
@@ -185,7 +185,7 @@ pub(super) fn add_pane_tooltip(state: &AppState, tokens: AdloTokens, prefix: &st
         return None;
     }
     let title = split_title(state, direction);
-    let shortcut = split_shortcut(direction);
+    let shortcut = &split_shortcut(state, direction);
     let token = split_dir_token(state, direction);
     let arrow = split_arrow(direction);
     let compat_bg = if tokens.dark {
@@ -330,11 +330,24 @@ pub(super) fn terminal_add_pane_key(
             );
             return true;
         }
-        let shortcut = event.mods.alt
-            && event.mods.shift
-            && !event.mods.ctrl
-            && !event.mods.cmd
-            && !tx.text_focused();
+        let command_id = format!("terminal.split-{direction}");
+        let event_raw = crate::features::settings::shortcuts::event_to_keybind(event);
+        let binding = crate::features::settings::shortcuts::effective_keybind(
+            &state.preferences,
+            &command_id,
+        );
+        let matches_binding = match (
+            event_raw
+                .as_deref()
+                .and_then(crate::features::settings::shortcuts::signature),
+            binding
+                .as_deref()
+                .and_then(crate::features::settings::shortcuts::signature),
+        ) {
+            (Some(event_signature), Some(bound_signature)) => event_signature == bound_signature,
+            _ => false,
+        };
+        let shortcut = matches_binding && !tx.text_focused();
         if shortcut && host_session(state, prefix).is_some() {
             dispatch(
                 state,

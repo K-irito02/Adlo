@@ -783,3 +783,46 @@ fn parses_kitty_and_sixel_graphics_without_leaking_text() {
     assert!(graphics.graphics().is_empty());
     assert_eq!(graphics.lines()[0], "");
 }
+
+#[test]
+fn recorded_opencode_tui_stream_replays_text_borders_and_wide_cells() {
+    let fixture = include_bytes!("../../tests/fixtures/opencode_tui_stream.bin");
+    let text = std::str::from_utf8(fixture).expect("recorded stream is UTF-8");
+    let mut screen = TerminalScreen::new(30, 100);
+    screen.feed_str(text);
+    assert!(
+        screen.alternate_screen_active(),
+        "1049 alternate screen stays active"
+    );
+    let joined = screen.lines().join("\n");
+    assert!(joined.contains("OpenCode"), "rendered screen:\n{joined}");
+    assert!(joined.contains("New session"), "rendered screen:\n{joined}");
+    let lines = screen.lines();
+    assert_eq!(lines.len(), 30);
+    // Box-drawing / block glyphs must be single-width so rows never shift by a column.
+    let box_lines = lines
+        .iter()
+        .filter(|line| {
+            line.contains('\u{2500}') || line.contains('\u{2502}') || line.contains('\u{2588}')
+        })
+        .count();
+    assert!(
+        box_lines > 0,
+        "TUI borders/blocks are rendered as text:\n{joined}"
+    );
+    for line in &lines {
+        let width: usize = line
+            .chars()
+            .map(|ch| {
+                if is_wide_char(ch) {
+                    2
+                } else if is_combining_char(ch) {
+                    0
+                } else {
+                    1
+                }
+            })
+            .sum();
+        assert!(width <= 100, "row exceeds 100 columns ({width}): {line:?}");
+    }
+}

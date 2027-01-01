@@ -165,16 +165,16 @@ async fn browser_ime(
     Ok(Json(state.browser.ime(&request).map_err(browser_error)?))
 }
 
-async fn browser_script(
+async fn browser_reorder_tabs(
     State(state): State<ServerState>,
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
-) -> Result<Json<bool>, ServerError> {
-    let request: adlo_protocol::BrowserScriptInput = parse_body(body)?;
+) -> Result<Json<BrowserState>, ServerError> {
+    let request: adlo_protocol::BrowserReorderTabsRequest = parse_body(body)?;
     ensure_browser(&state);
     Ok(Json(
         state
             .browser
-            .evaluate_script(&request)
+            .reorder_tabs(&request)
             .map_err(browser_error)?,
     ))
 }
@@ -643,7 +643,12 @@ pub(super) fn router() -> Router<ServerState> {
         .route("/api/v1/browser/key", post(browser_key))
         .route("/api/v1/browser/ime", post(browser_ime))
         .route("/api/v1/browser/clipboard", post(browser_clipboard))
-        .route("/api/v1/browser/script", post(browser_script))
+        .route("/api/v1/browser/script", post(support::browser_script))
+        .route("/api/v1/browser/tabs/reorder", post(browser_reorder_tabs))
+        .route(
+            "/api/v1/browser/bookmarks/move",
+            post(support::browser_move_bookmark),
+        )
         .route("/api/v1/browser/close", post(browser_close))
         .route("/api/v1/browser/resize", post(browser_resize))
         .route("/api/v1/browser/frame", get(browser_frame))

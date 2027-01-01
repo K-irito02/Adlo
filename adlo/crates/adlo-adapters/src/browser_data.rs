@@ -14,14 +14,14 @@ use adlo_protocol::{
     BrowserBookmarksSnapshot, BrowserCreateFolderRequest, BrowserDeleteFolderRequest,
     BrowserHistoryDeleteRequest, BrowserHistoryEntry, BrowserHistoryRecordRequest,
     BrowserHistoryResponse, BrowserHistoryTitleRequest, BrowserHistoryUrlRequest,
-    BrowserRemoveBookmarkRequest, BrowserRemoveBookmarkUrlRequest, BrowserSearchEngine,
-    BrowserSearchEngineDeleteRequest, BrowserSearchEngineSaveRequest, BrowserSearchEnginesSnapshot,
-    BrowserToggleBookmarkRequest, BrowserUpdateBookmarkRequest, BrowserUpdateFolderRequest,
-    DEFAULT_SEARCH_ENGINE_ID, bookmarks_to_transfer_nodes, builtin_search_engines,
-    default_search_engine, history_day_key, history_dedup_key, history_document_key,
-    history_month_key, history_year_key, hostname_from_url, is_history_candidate,
-    is_placeholder_title, parse_bookmark_html, serialize_bookmark_html, strip_token_param,
-    validate_search_engine_template,
+    BrowserMoveBookmarkRequest, BrowserRemoveBookmarkRequest, BrowserRemoveBookmarkUrlRequest,
+    BrowserSearchEngine, BrowserSearchEngineDeleteRequest, BrowserSearchEngineSaveRequest,
+    BrowserSearchEnginesSnapshot, BrowserToggleBookmarkRequest, BrowserUpdateBookmarkRequest,
+    BrowserUpdateFolderRequest, DEFAULT_SEARCH_ENGINE_ID, bookmarks_to_transfer_nodes,
+    builtin_search_engines, default_search_engine, history_day_key, history_dedup_key,
+    history_document_key, history_month_key, history_year_key, hostname_from_url,
+    is_history_candidate, is_placeholder_title, parse_bookmark_html, serialize_bookmark_html,
+    strip_token_param, validate_search_engine_template,
 };
 
 const DATA_FILE_RELATIVE: [&str; 2] = ["browser", "browser-data.json"];
@@ -900,6 +900,297 @@ impl BrowserDataStore {
 
     // ---- history ----
 
+    fn folder_is_descendant(&self, candidate_id: &str, ancestor_id: &str) -> bool {
+        let mut current = Some(candidate_id.to_string());
+        let mut guard = 0usize;
+        while let Some(id) = current {
+            if id == ancestor_id {
+                return true;
+            }
+            guard += 1;
+            if guard > 128 {
+                return false;
+            }
+            current = self
+                .data
+                .folders
+                .iter()
+                .find(|folder| folder.id == id)
+                .and_then(|folder| folder.parent_id.clone());
+        }
+        false
+    }
+
+    /// Drag-and-drop reorder/move for bookmarks and folders.
+    pub fn move_bookmark_item(
+        &mut self,
+        request: &BrowserMoveBookmarkRequest,
+    ) -> Result<BrowserBookmarksSnapshot, BrowserDataError> {
+        let zone = request.zone.trim().to_ascii_lowercase();
+        if !matches!(zone.as_str(), "before" | "middle" | "after") {
+            return Err(BrowserDataError::invalid(format!(
+                "invalid drop zone: {}",
+                request.zone
+            )));
+        }
+        let kind = request.kind.trim().to_ascii_lowercase();
+        match kind.as_str() {
+            "bookmark" => self.move_bookmark(request, &zone)?,
+            "folder" => self.move_folder(request, &zone)?,
+            _ => {
+                return Err(BrowserDataError::invalid(format!(
+                    "invalid move kind: {}",
+                    request.kind
+                )));
+            }
+        }
+        self.persist()?;
+        Ok(self.bookmarks_snapshot())
+    }
+
+    fn take_bookmark_entry(&mut self, id: &str) -> Option<(String, String, BrowserBookmarkEntry)> {
+        for folder_index in 0..self.data.folders.len() {
+            if let Some(pos) = self.data.folders[folder_index]
+                .entries
+                .iter()
+                .position(|entry| entry.id == id)
+            {
+                let folder_id = self.data.folders[folder_index].id.clone();
+                let entry = self.data.folders[folder_index].entries.remove(pos);
+                return Some(("folder".to_string(), folder_id, entry));
+            }
+        }
+        let workspace_keys: Vec<String> = self.data.workspace_bookmarks.keys().cloned().collect();
+        for key in workspace_keys {
+            if let Some(entries) = self.data.workspace_bookmarks.get_mut(&key)
+                && let Some(pos) = entries.iter().position(|entry| entry.id == id)
+            {
+                let entry = entries.remove(pos);
+                return Some(("workspace".to_string(), key, entry));
+            }
+        }
+        None
+    }
+
+    fn restore_bookmark_entry(
+        &mut self,
+        container_kind: &str,
+        container_id: &str,
+        entry: BrowserBookmarkEntry,
+    ) {
+        if container_kind == "folder" {
+            if let Some(folder) = self
+                .data
+                .folders
+                .iter_mut()
+                .find(|folder| folder.id == container_id)
+            {
+                folder.entries.insert(0, entry);
+            }
+        } else {
+            self.data
+                .workspace_bookmarks
+                .entry(container_id.to_string())
+                .or_default()
+                .insert(0, entry);
+        }
+    }
+
+    fn bookmark_target(&self, target_id: &str) -> Option<(String, String, Option<usize>)> {
+        if self
+            .data
+            .folders
+            .iter()
+            .any(|folder| folder.id == target_id)
+        {
+            return Some(("folder".to_string(), target_id.to_string(), None));
+        }
+        for folder in &self.data.folders {
+            if let Some(index) = folder
+                .entries
+                .iter()
+                .position(|entry| entry.id == target_id)
+            {
+                return Some(("folder".to_string(), folder.id.clone(), Some(index)));
+            }
+        }
+        for (key, entries) in &self.data.workspace_bookmarks {
+            if let Some(index) = entries.iter().position(|entry| entry.id == target_id) {
+                return Some(("workspace".to_string(), key.clone(), Some(index)));
+            }
+        }
+        None
+    }
+
+    fn insert_bookmark_entry(
+        &mut self,
+        target_kind: &str,
+        target_id: &str,
+        index: Option<usize>,
+        zone: &str,
+        entry: BrowserBookmarkEntry,
+    ) {
+        if target_kind == "folder" {
+            if let Some(folder) = self
+                .data
+                .folders
+                .iter_mut()
+                .find(|folder| folder.id == target_id)
+            {
+                match (index, zone) {
+                    (Some(index), "before") => folder.entries.insert(index, entry),
+                    (Some(index), "after") => folder
+                        .entries
+                        .insert((index + 1).min(folder.entries.len()), entry),
+                    _ => {
+                        if zone == "before" {
+                            folder.entries.insert(0, entry);
+                        } else {
+                            folder.entries.push(entry);
+                        }
+                    }
+                }
+            }
+        } else if let Some(entries) = self.data.workspace_bookmarks.get_mut(target_id) {
+            match (index, zone) {
+                (Some(index), "before") => entries.insert(index, entry),
+                (Some(index), "after") => entries.insert((index + 1).min(entries.len()), entry),
+                _ => {
+                    if zone == "before" {
+                        entries.insert(0, entry);
+                    } else {
+                        entries.push(entry);
+                    }
+                }
+            }
+        }
+    }
+
+    fn move_bookmark(
+        &mut self,
+        request: &BrowserMoveBookmarkRequest,
+        zone: &str,
+    ) -> Result<(), BrowserDataError> {
+        let Some(target_id) = request.target_id.as_deref() else {
+            return Err(BrowserDataError::invalid(
+                "moving a bookmark requires a target id",
+            ));
+        };
+        if target_id == request.id {
+            return Err(BrowserDataError::invalid(
+                "cannot drop a bookmark on itself",
+            ));
+        }
+        let target_kind = self
+            .bookmark_target(target_id)
+            .ok_or_else(|| BrowserDataError::not_found(format!("target not found: {target_id}")))?;
+        if target_kind.0 == "folder" && target_kind.2.is_none() && zone == "middle" {
+            // Dropping into a folder is valid; same as append into folder.
+        } else if target_kind.2.is_none() {
+            // Folder target with before/after also moves into the folder at the
+            // corresponding edge (bookmarks always live inside a container).
+        } else if zone == "middle" {
+            return Err(BrowserDataError::invalid(
+                "middle drop is only valid on a folder target",
+            ));
+        }
+        let Some((source_kind, source_id, entry)) = self.take_bookmark_entry(&request.id) else {
+            return Err(BrowserDataError::not_found(format!(
+                "bookmark not found: {}",
+                request.id
+            )));
+        };
+        let Some((kind, container_id, index)) = self.bookmark_target(target_id) else {
+            self.restore_bookmark_entry(&source_kind, &source_id, entry);
+            return Err(BrowserDataError::not_found(format!(
+                "target not found: {target_id}"
+            )));
+        };
+        self.insert_bookmark_entry(&kind, &container_id, index, zone, entry);
+        Ok(())
+    }
+
+    fn move_folder(
+        &mut self,
+        request: &BrowserMoveBookmarkRequest,
+        zone: &str,
+    ) -> Result<(), BrowserDataError> {
+        let Some(target_id) = request.target_id.as_deref() else {
+            if zone != "after" && zone != "middle" {
+                return Err(BrowserDataError::invalid(
+                    "moving a folder requires a target id",
+                ));
+            }
+            let Some(index) = self
+                .data
+                .folders
+                .iter()
+                .position(|folder| folder.id == request.id)
+            else {
+                return Err(BrowserDataError::not_found(format!(
+                    "folder not found: {}",
+                    request.id
+                )));
+            };
+            let mut folder = self.data.folders.remove(index);
+            folder.parent_id = None;
+            folder.parent_type = None;
+            self.data.folders.push(folder);
+            return Ok(());
+        };
+        if target_id == request.id {
+            return Err(BrowserDataError::invalid("cannot drop a folder on itself"));
+        }
+        let source_index = self
+            .data
+            .folders
+            .iter()
+            .position(|folder| folder.id == request.id)
+            .ok_or_else(|| {
+                BrowserDataError::not_found(format!("folder not found: {}", request.id))
+            })?;
+        let target_index = self
+            .data
+            .folders
+            .iter()
+            .position(|folder| folder.id == target_id)
+            .ok_or_else(|| {
+                BrowserDataError::not_found(format!("target folder not found: {target_id}"))
+            })?;
+        if self.folder_is_descendant(target_id, &request.id) {
+            return Err(BrowserDataError::invalid(
+                "cannot move a folder into its own descendant",
+            ));
+        }
+        let target_parent_id = self.data.folders[target_index].parent_id.clone();
+        let target_parent_type = self.data.folders[target_index].parent_type.clone();
+        let mut folder = self.data.folders.remove(source_index);
+        if zone == "middle" {
+            folder.parent_id = Some(target_id.to_string());
+            folder.parent_type = Some("folder".to_string());
+            self.data.folders.push(folder);
+            return Ok(());
+        }
+        folder.parent_id = target_parent_id;
+        folder.parent_type = target_parent_type;
+        let Some(target_index) = self
+            .data
+            .folders
+            .iter()
+            .position(|folder| folder.id == target_id)
+        else {
+            self.data.folders.push(folder);
+            return Ok(());
+        };
+        let insert_at = if zone == "before" {
+            target_index
+        } else {
+            (target_index + 1).min(self.data.folders.len())
+        };
+        self.data.folders.insert(insert_at, folder);
+        Ok(())
+    }
+
     pub fn history_response(&self, query: Option<&str>) -> BrowserHistoryResponse {
         let needle = query.map(str::trim).filter(|value| !value.is_empty());
         let entries = match needle {
@@ -1441,592 +1732,5 @@ fn parse_numeric_suffix(id: &str) -> u64 {
         .and_then(|part| part.parse::<u64>().ok())
         .unwrap_or(0)
 }
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn temp_store() -> (tempfile::TempDir, BrowserDataStore) {
-        let dir = tempfile::tempdir().unwrap();
-        let store = BrowserDataStore::open(dir.path()).unwrap();
-        (dir, store)
-    }
-
-    fn add_folder(store: &mut BrowserDataStore, name: &str, parent: Option<&str>) -> String {
-        let before: BTreeSet<String> = store
-            .bookmarks_snapshot()
-            .folders
-            .into_iter()
-            .map(|folder| folder.id)
-            .collect();
-        store
-            .create_folder(
-                BrowserCreateFolderRequest {
-                    name: name.into(),
-                    parent_id: parent.map(str::to_string),
-                    parent_type: parent.map(|_| "folder".to_string()),
-                },
-                1_000,
-            )
-            .unwrap();
-        store
-            .bookmarks_snapshot()
-            .folders
-            .into_iter()
-            .find(|folder| !before.contains(&folder.id))
-            .map(|folder| folder.id)
-            .unwrap()
-    }
-
-    #[test]
-    fn bookmark_folders_validation_and_cascade_persist_across_reopen() {
-        let (dir, mut store) = temp_store();
-        let folder_id = add_folder(&mut store, "Work", None);
-        let child_id = add_folder(&mut store, "Docs", Some(&folder_id));
-        let req = BrowserAddBookmarkRequest {
-            url: "https://example.test/docs".into(),
-            title: "Example Docs".into(),
-            folder_id: Some(child_id.clone()),
-            ..BrowserAddBookmarkRequest::default()
-        };
-        store.add_bookmark(req.clone(), 2_000).unwrap();
-        let duplicate = store.add_bookmark(req, 2_001).unwrap_err();
-        assert_eq!(duplicate.kind, BrowserDataErrorKind::Conflict);
-        let empty_url = store
-            .add_bookmark(
-                BrowserAddBookmarkRequest {
-                    url: "   ".into(),
-                    ..BrowserAddBookmarkRequest::default()
-                },
-                1,
-            )
-            .unwrap_err();
-        assert_eq!(empty_url.kind, BrowserDataErrorKind::InvalidRequest);
-
-        let snapshot = store.bookmarks_snapshot();
-        assert_eq!(snapshot.bookmarks.len(), 1);
-        assert_eq!(snapshot.folders.len(), 2);
-        let entry = snapshot
-            .folders
-            .iter()
-            .find(|folder| folder.id == child_id)
-            .unwrap()
-            .entries
-            .first()
-            .unwrap()
-            .clone();
-
-        let renamed = store
-            .update_folder(BrowserUpdateFolderRequest {
-                id: child_id.clone(),
-                name: "Documents".into(),
-            })
-            .unwrap();
-        assert!(
-            renamed
-                .folders
-                .iter()
-                .any(|folder| folder.id == child_id && folder.name == "Documents")
-        );
-        let missing_folder = store
-            .delete_folder(BrowserDeleteFolderRequest {
-                id: "missing".into(),
-            })
-            .unwrap_err();
-        assert_eq!(missing_folder.kind, BrowserDataErrorKind::NotFound);
-
-        // Persistence across a simulated server restart.
-        drop(store);
-        let mut reopened = BrowserDataStore::open(dir.path()).unwrap();
-        let snapshot = reopened.bookmarks_snapshot();
-        assert_eq!(snapshot.bookmarks.len(), 1);
-        assert!(
-            snapshot
-                .folders
-                .iter()
-                .any(|folder| folder.name == "Documents")
-        );
-        assert!(
-            dir.path()
-                .join("browser")
-                .join("browser-data.json")
-                .is_file()
-        );
-
-        // Removing the bookmark entry prunes the orphaned global index tuple.
-        let removed = reopened
-            .remove_bookmark(BrowserRemoveBookmarkRequest {
-                id: entry.id.clone(),
-                url: entry.url.clone(),
-                folder_id: None,
-            })
-            .unwrap();
-        assert!(removed.bookmarks.is_empty());
-        assert!(
-            !removed
-                .folders
-                .iter()
-                .any(|folder| folder.id == child_id && !folder.entries.is_empty())
-        );
-        let missing_bookmark = reopened
-            .remove_bookmark(BrowserRemoveBookmarkRequest {
-                id: entry.id,
-                url: entry.url,
-                folder_id: None,
-            })
-            .unwrap_err();
-        assert_eq!(missing_bookmark.kind, BrowserDataErrorKind::NotFound);
-
-        // Cascade folder deletion removes descendant folders and index tuples.
-        let req = BrowserAddBookmarkRequest {
-            url: "https://example.test/nested".into(),
-            title: "Nested".into(),
-            folder_id: Some(child_id.clone()),
-            ..BrowserAddBookmarkRequest::default()
-        };
-        reopened.add_bookmark(req, 3_000).unwrap();
-        let deleted = reopened
-            .delete_folder(BrowserDeleteFolderRequest { id: folder_id })
-            .unwrap();
-        assert!(deleted.folders.is_empty());
-        assert!(deleted.bookmarks.is_empty());
-    }
-
-    #[test]
-    fn workspace_bookmarks_toggle_and_remove_url_are_consistent() {
-        let (dir, mut store) = temp_store();
-        let added = store
-            .add_bookmark(
-                BrowserAddBookmarkRequest {
-                    url: "https://ws.test/a".into(),
-                    title: "WS".into(),
-                    workspace_id: Some("ws-1".into()),
-                    source_tab_id: Some("browser-1".into()),
-                    ..BrowserAddBookmarkRequest::default()
-                },
-                10,
-            )
-            .unwrap();
-        assert_eq!(added.workspace_bookmarks["ws-1"].len(), 1);
-        let dup = store.add_bookmark(
-            BrowserAddBookmarkRequest {
-                url: "https://ws.test/a".into(),
-                title: "WS".into(),
-                workspace_id: Some("ws-1".into()),
-                ..BrowserAddBookmarkRequest::default()
-            },
-            11,
-        );
-        assert_eq!(dup.unwrap_err().kind, BrowserDataErrorKind::Conflict);
-
-        let toggled = store
-            .toggle_bookmark(
-                BrowserToggleBookmarkRequest {
-                    url: "https://index.test/".into(),
-                    title: "Index".into(),
-                },
-                12,
-            )
-            .unwrap();
-        assert_eq!(toggled.bookmarks.len(), 2);
-        assert!(
-            toggled
-                .bookmarks
-                .iter()
-                .any(|entry| entry.url == "https://index.test/")
-        );
-        let cleared = store
-            .remove_bookmarks_for_url(BrowserRemoveBookmarkUrlRequest {
-                url: "https://index.test".into(),
-            })
-            .unwrap();
-        assert!(
-            !cleared
-                .bookmarks
-                .iter()
-                .any(|entry| entry.url == "https://index.test/")
-        );
-
-        let workspace_cleared = store
-            .remove_bookmarks_for_url(BrowserRemoveBookmarkUrlRequest {
-                url: "https://ws.test/a".into(),
-            })
-            .unwrap();
-        assert!(workspace_cleared.workspace_bookmarks.is_empty());
-        assert!(workspace_cleared.bookmarks.is_empty());
-
-        let clear_all = store
-            .add_bookmark(
-                BrowserAddBookmarkRequest {
-                    url: "https://keep.test/".into(),
-                    title: "Keep".into(),
-                    new_folder_name: Some("Saved".into()),
-                    ..BrowserAddBookmarkRequest::default()
-                },
-                20,
-            )
-            .unwrap();
-        assert_eq!(clear_all.folders.len(), 1);
-        let after = store.delete_all_bookmarks().unwrap();
-        assert!(after.bookmarks.is_empty());
-        assert_eq!(after.folders.len(), 1, "folder structure must be kept");
-        assert!(after.folders[0].entries.is_empty());
-        drop(store);
-        let reopened = BrowserDataStore::open(dir.path()).unwrap();
-        assert!(reopened.bookmarks_snapshot().bookmarks.is_empty());
-    }
-
-    #[test]
-    fn history_strips_token_coalesces_dedupes_and_prunes_retention() {
-        let (_dir, mut store) = temp_store();
-        let base = 1_700_000_000_000_i64;
-        store
-            .record_history(
-                BrowserHistoryRecordRequest {
-                    url: "https://site.test/page?token=secret&x=1".into(),
-                    title: "Site".into(),
-                },
-                base,
-            )
-            .unwrap();
-        let first = &store.history_response(None).entries[0];
-        assert_eq!(first.url, "https://site.test/page?x=1");
-        assert_eq!(first.title, "Site");
-
-        // Same document URL variant inside the 2s coalescing window merges.
-        let merged = store
-            .record_history(
-                BrowserHistoryRecordRequest {
-                    url: "https://site.test/page?x=1&from_nav=1".into(),
-                    title: "Better Site Title".into(),
-                },
-                base + 1_500,
-            )
-            .unwrap();
-        assert_eq!(merged.entries.len(), 1);
-        assert_eq!(merged.entries[0].title, "Better Site Title");
-        assert_eq!(merged.entries[0].visited_at, base + 1_500);
-
-        // Same day same dedup key after the window still dedupes.
-        let deduped = store
-            .record_history(
-                BrowserHistoryRecordRequest {
-                    url: "https://www.site.test/page/?x=1&from_nav=1&utm_source=news".into(),
-                    title: "Better Site Title".into(),
-                },
-                base + 50_000,
-            )
-            .unwrap();
-        assert_eq!(deduped.entries.len(), 1);
-
-        // Different content identity on the same path stays a separate entry.
-        let other = store
-            .record_history(
-                BrowserHistoryRecordRequest {
-                    url: "https://site.test/page?x=2".into(),
-                    title: "Other".into(),
-                },
-                base + 53_000,
-            )
-            .unwrap();
-        assert_eq!(other.entries.len(), 2);
-
-        // Next day keeps a fresh entry.
-        let next_day = base + 86_400_000 + 50_200;
-        let day2 = store
-            .record_history(
-                BrowserHistoryRecordRequest {
-                    url: "https://site.test/page?x=1".into(),
-                    title: "Better Site Title".into(),
-                },
-                next_day,
-            )
-            .unwrap();
-        assert_eq!(day2.entries.len(), 3);
-
-        // 180-day retention filters expired entries.
-        let far_future = next_day + (BROWSER_HISTORY_RETENTION_DAYS + 1) * 86_400_000;
-        let pruned = store
-            .record_history(
-                BrowserHistoryRecordRequest {
-                    url: "https://fresh.test/".into(),
-                    title: "Fresh".into(),
-                },
-                far_future,
-            )
-            .unwrap();
-        assert_eq!(pruned.entries.len(), 1);
-        assert_eq!(pruned.entries[0].url, "https://fresh.test/");
-
-        // Title updates ignore placeholders; URL updates rewrite the newest match.
-        let ignored = store
-            .update_history_title(BrowserHistoryTitleRequest {
-                url: "https://fresh.test/".into(),
-                title: "https://fresh.test/".into(),
-            })
-            .unwrap();
-        assert_eq!(ignored.entries[0].title, "Fresh");
-        let titled = store
-            .update_history_title(BrowserHistoryTitleRequest {
-                url: "https://fresh.test/".into(),
-                title: "Fresh Title".into(),
-            })
-            .unwrap();
-        assert_eq!(titled.entries[0].title, "Fresh Title");
-        let moved = store
-            .update_history_url(BrowserHistoryUrlRequest {
-                old_url: "https://fresh.test/".into(),
-                new_url: "https://fresh.test/final?token=abc".into(),
-            })
-            .unwrap();
-        assert_eq!(moved.entries[0].url, "https://fresh.test/final");
-
-        // Delete levels.
-        let second_day = far_future + 86_400_000;
-        store
-            .record_history(
-                BrowserHistoryRecordRequest {
-                    url: "https://next.test/".into(),
-                    title: "Next".into(),
-                },
-                second_day,
-            )
-            .unwrap();
-        let day_key = history_day_key(far_future);
-        let after_day = store
-            .delete_history(BrowserHistoryDeleteRequest {
-                id: None,
-                level: Some("day".into()),
-                key: Some(day_key),
-            })
-            .unwrap();
-        assert_eq!(after_day.entries.len(), 1);
-        assert_eq!(after_day.entries[0].url, "https://next.test/");
-        assert_eq!(
-            store
-                .delete_history(BrowserHistoryDeleteRequest {
-                    id: None,
-                    level: Some("year".into()),
-                    key: Some("bad".into()),
-                })
-                .unwrap_err()
-                .kind,
-            BrowserDataErrorKind::InvalidRequest
-        );
-        let cleared = store.clear_history().unwrap();
-        assert!(cleared.entries.is_empty());
-        assert!(cleared.total == 0);
-    }
-
-    #[test]
-    fn history_caps_entries_at_maximum() {
-        let (_dir, mut store) = temp_store();
-        let base = 1_700_000_000_000_i64;
-        for index in 0..(BROWSER_HISTORY_MAX_ENTRIES + 5) {
-            store
-                .record_history(
-                    BrowserHistoryRecordRequest {
-                        url: format!("https://cap.test/{}", index),
-                        title: format!("Cap {index}"),
-                    },
-                    base + index as i64,
-                )
-                .unwrap();
-        }
-        let response = store.history_response(None);
-        assert_eq!(response.entries.len(), BROWSER_HISTORY_MAX_ENTRIES);
-        assert_eq!(response.max_entries, BROWSER_HISTORY_MAX_ENTRIES);
-        assert_eq!(response.retention_days, BROWSER_HISTORY_RETENTION_DAYS);
-        assert_eq!(
-            response.entries[0].url,
-            format!("https://cap.test/{}", BROWSER_HISTORY_MAX_ENTRIES + 4)
-        );
-    }
-
-    #[test]
-    fn search_engine_management_validates_and_persists() {
-        let (dir, mut store) = temp_store();
-        let initial = store.search_engines_snapshot();
-        assert_eq!(initial.engines.len(), 7);
-        assert_eq!(initial.default_engine_id, "google");
-        assert!(initial.engines.iter().any(|engine| engine.name == "Bing"));
-        assert!(
-            initial
-                .engines
-                .iter()
-                .any(|engine| engine.name == "DuckDuckGo")
-        );
-
-        let invalid = store
-            .save_search_engine(BrowserSearchEngineSaveRequest {
-                id: None,
-                name: "Bad".into(),
-                url_template: "https://bad.test/search".into(),
-            })
-            .unwrap_err();
-        assert_eq!(invalid.kind, BrowserDataErrorKind::InvalidRequest);
-
-        let saved = store
-            .save_search_engine(BrowserSearchEngineSaveRequest {
-                id: None,
-                name: "My Search".into(),
-                url_template: "https://search.test/?q=%s".into(),
-            })
-            .unwrap();
-        let custom = saved
-            .engines
-            .iter()
-            .find(|engine| engine.name == "My Search")
-            .unwrap()
-            .clone();
-        assert!(!custom.is_built_in);
-        let custom_id = custom.id.clone();
-
-        let selected = store.select_search_engine(&custom_id).unwrap();
-        assert_eq!(selected.default_engine_id, custom_id);
-        assert!(
-            selected
-                .engines
-                .iter()
-                .find(|engine| engine.id == custom_id)
-                .unwrap()
-                .is_default
-        );
-
-        let updated = store
-            .save_search_engine(BrowserSearchEngineSaveRequest {
-                id: Some(custom_id.clone()),
-                name: "Renamed Search".into(),
-                url_template: "https://search.test/find?q=%s".into(),
-            })
-            .unwrap();
-        assert!(
-            updated
-                .engines
-                .iter()
-                .any(|engine| engine.id == custom_id && engine.name == "Renamed Search")
-        );
-        assert_eq!(
-            store
-                .save_search_engine(BrowserSearchEngineSaveRequest {
-                    id: Some("google".into()),
-                    name: "Google".into(),
-                    url_template: "https://www.google.com/search?q=%s".into(),
-                })
-                .unwrap_err()
-                .kind,
-            BrowserDataErrorKind::InvalidRequest
-        );
-        assert_eq!(
-            store
-                .delete_search_engine(BrowserSearchEngineDeleteRequest { id: "bing".into() })
-                .unwrap_err()
-                .kind,
-            BrowserDataErrorKind::InvalidRequest
-        );
-
-        drop(store);
-        let mut reopened = BrowserDataStore::open(dir.path()).unwrap();
-        let persisted = reopened.search_engines_snapshot();
-        assert_eq!(persisted.default_engine_id, custom_id);
-        assert!(
-            persisted
-                .engines
-                .iter()
-                .any(|engine| engine.id == custom_id && engine.name == "Renamed Search")
-        );
-        let deleted = reopened
-            .delete_search_engine(BrowserSearchEngineDeleteRequest {
-                id: custom_id.clone(),
-            })
-            .unwrap();
-        assert_eq!(deleted.default_engine_id, "google");
-        assert!(!deleted.engines.iter().any(|engine| engine.id == custom_id));
-        assert_eq!(
-            reopened
-                .delete_search_engine(BrowserSearchEngineDeleteRequest { id: custom_id })
-                .unwrap_err()
-                .kind,
-            BrowserDataErrorKind::NotFound
-        );
-    }
-
-    #[test]
-    fn netscape_import_export_round_trips_and_skips_duplicates() {
-        let (_dir, mut store) = temp_store();
-        let html = r#"<!DOCTYPE NETSCAPE-Bookmark-file-1>
-<TITLE>My Bookmarks</TITLE>
-<H1>My Bookmarks</H1>
-<DL><p>
-    <DT><H3>Folder A</H3>
-    <DL><p>
-        <DT><A HREF="https://a.test/" ADD_DATE="1700000000">Alpha</A>
-        <DT><H3>Nested B</H3>
-        <DL><p>
-            <DT><A HREF="https://b.test/path" ADD_DATE="1700000100">Beta</A>
-            <DT><A HREF="javascript:alert(1)">Bad</A>
-        </DL><p>
-    </DL><p>
-    <DT><A HREF="https://top.test/" ADD_DATE="1700000200">Top</A>
-</DL><p>"#;
-        let imported = store.import_bookmarks(html, 1_700_000_000_000).unwrap();
-        assert_eq!(imported.imported, 3);
-        assert_eq!(imported.invalid, 1);
-        assert_eq!(imported.skipped, 0);
-        assert!(imported.folders_created >= 3);
-        let folder_a = imported
-            .snapshot
-            .folders
-            .iter()
-            .find(|folder| folder.name == "Folder A")
-            .expect("folder A imported");
-        assert_eq!(folder_a.entries.len(), 1);
-        assert_eq!(folder_a.entries[0].url, "https://a.test/");
-        let nested = imported
-            .snapshot
-            .folders
-            .iter()
-            .find(|folder| folder.name == "Nested B")
-            .expect("nested folder imported");
-        assert_eq!(nested.entries[0].url, "https://b.test/path");
-        assert_eq!(nested.parent_id.as_deref(), Some(folder_a.id.as_str()));
-        assert!(
-            imported
-                .snapshot
-                .bookmarks
-                .iter()
-                .any(|entry| entry.url == "https://top.test/")
-        );
-
-        // Re-importing the same file skips duplicates and creates no new folders.
-        let folders_before = imported.snapshot.folders.len();
-        let again = store.import_bookmarks(html, 1_700_000_100_000).unwrap();
-        assert_eq!(again.imported, 0);
-        assert_eq!(again.skipped, 3);
-        assert_eq!(again.snapshot.folders.len(), folders_before);
-
-        let exported = store.export_bookmarks();
-        assert!(
-            exported
-                .html
-                .contains("<!DOCTYPE NETSCAPE-Bookmark-file-1>")
-        );
-        assert!(exported.html.contains("HREF=\"https://a.test/\""));
-        assert!(exported.html.contains("<H3>Folder A</H3>"));
-        assert!(exported.html.contains("<H3>Nested B</H3>"));
-
-        // Round-trip into a fresh store.
-        let (_dir2, mut fresh) = temp_store();
-        let round_trip = fresh
-            .import_bookmarks(&exported.html, 1_700_000_200_000)
-            .unwrap();
-        assert_eq!(round_trip.imported, 3);
-        assert_eq!(round_trip.invalid, 0);
-
-        let too_large = "x".repeat(BROWSER_BOOKMARK_IMPORT_LIMIT_BYTES + 1);
-        assert_eq!(
-            fresh.import_bookmarks(&too_large, 1).unwrap_err().kind,
-            BrowserDataErrorKind::InvalidRequest
-        );
-    }
-}
+mod tests;

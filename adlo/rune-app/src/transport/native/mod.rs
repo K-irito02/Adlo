@@ -6,17 +6,17 @@ use adlo_protocol::{
     BrowserCreateFolderRequest, BrowserDeleteFolderRequest, BrowserDownloadRecord,
     BrowserDownloadRedownloadRequest, BrowserDownloadRequest, BrowserDownloadSettings,
     BrowserFrameQuery, BrowserHistoryDeleteRequest, BrowserHistoryRecordRequest,
-    BrowserHistoryResponse, BrowserNavigateRequest, BrowserPortDetails, BrowserPortDetailsQuery,
-    BrowserPortScanQuery, BrowserPortScanResponse, BrowserRemoveBookmarkRequest,
-    BrowserRemoveBookmarkUrlRequest, BrowserResizeRequest, BrowserScriptInput,
-    BrowserSearchEngineDeleteRequest, BrowserSearchEngineSaveRequest,
-    BrowserSearchEngineSelectRequest, BrowserSearchEnginesSnapshot, BrowserState, BrowserTab,
-    BrowserTabRequest, BrowserToggleBookmarkRequest, BrowserUpdateBookmarkRequest,
-    BrowserUpdateFolderRequest, ClipboardIdRequest, ClipboardItem, ClipboardListResponse,
-    ClipboardUpdateRequest, DefaultBrowserStatus, DepRequest, DownloadSourceConfig,
-    DownloadSourceStatus, DshOpenRequest, DshOpenResponse, DshOpenStatus, DshRestartRequest,
-    DshRestartResponse, DshRunningResponse, EnvStatusResponse, EnvTask, GitSnapshot,
-    HarnessInstallVersionRequest, HarnessSettingsSnapshot, HarnessSourceMode,
+    BrowserHistoryResponse, BrowserMoveBookmarkRequest, BrowserNavigateRequest, BrowserPortDetails,
+    BrowserPortDetailsQuery, BrowserPortScanQuery, BrowserPortScanResponse,
+    BrowserRemoveBookmarkRequest, BrowserRemoveBookmarkUrlRequest, BrowserReorderTabsRequest,
+    BrowserResizeRequest, BrowserScriptInput, BrowserSearchEngineDeleteRequest,
+    BrowserSearchEngineSaveRequest, BrowserSearchEngineSelectRequest, BrowserSearchEnginesSnapshot,
+    BrowserState, BrowserTab, BrowserTabRequest, BrowserToggleBookmarkRequest,
+    BrowserUpdateBookmarkRequest, BrowserUpdateFolderRequest, ClipboardIdRequest, ClipboardItem,
+    ClipboardListResponse, ClipboardUpdateRequest, DefaultBrowserStatus, DepRequest,
+    DownloadSourceConfig, DownloadSourceStatus, DshOpenRequest, DshOpenResponse, DshOpenStatus,
+    DshRestartRequest, DshRestartResponse, DshRunningResponse, EnvStatusResponse, EnvTask,
+    GitSnapshot, HarnessInstallVersionRequest, HarnessSettingsSnapshot, HarnessSourceMode,
     HarnessVersionRequest, HarnessVersionSourceRequest, HarnessVersionTaskResponse, HealthResponse,
     OpencodeIsolatedSessionDbRequest, OpencodeIsolatedSessionDbState, PluginAssetQuery,
     PluginBuiltin, PluginContentScriptsQuery, PluginContentScriptsResponse, PluginGrantsRequest,
@@ -233,6 +233,37 @@ fn perform_local(effect: &Effect) -> Option<Vec<Action>> {
 }
 
 fn perform_native(base: &str, effect: &Effect) -> Result<Vec<Action>, String> {
+    if let Effect::BrowserReorderTabs { ids } = effect {
+        let state: BrowserState = send(
+            base,
+            Method::POST,
+            "/browser/tabs/reorder",
+            &BrowserReorderTabsRequest { ids: ids.clone() },
+        )?;
+        return Ok(vec![Action::BrowserStateLoaded(state)]);
+    }
+    if let Effect::BrowserMoveBookmark {
+        kind,
+        id,
+        target_id,
+        zone,
+    } = effect
+    {
+        let snapshot: BrowserBookmarksSnapshot = send(
+            base,
+            Method::POST,
+            "/browser/bookmarks/move",
+            &BrowserMoveBookmarkRequest {
+                kind: kind.clone(),
+                id: id.clone(),
+                target_id: target_id.clone(),
+                zone: zone.clone(),
+            },
+        )?;
+        return Ok(vec![Action::Extra(Box::new(
+            crate::app::update::ExtraAction::BrowserBookmarksMoved(snapshot),
+        ))]);
+    }
     if let Effect::BrowserFetchContentScripts { tab_id, url } = effect {
         let query = PluginContentScriptsQuery {
             url: url.clone(),

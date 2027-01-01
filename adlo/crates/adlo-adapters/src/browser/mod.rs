@@ -34,8 +34,8 @@ use adlo_protocol::{
     BrowserDownloadSettings, BrowserDownloadSettingsRequest, BrowserDownloadState,
     BrowserFocusInput, BrowserFrameMeta, BrowserImeAction, BrowserImeInput, BrowserKeyAction,
     BrowserKeyInput, BrowserModifiers, BrowserPointerAction, BrowserPointerButton,
-    BrowserPointerInput, BrowserResizeRequest, BrowserScriptInput, BrowserState, BrowserTab,
-    BrowserWheelInput, EnvStatusKind, Preferences,
+    BrowserPointerInput, BrowserReorderTabsRequest, BrowserResizeRequest, BrowserScriptInput,
+    BrowserState, BrowserTab, BrowserWheelInput, EnvStatusKind, Preferences,
 };
 use serde_json::Value;
 

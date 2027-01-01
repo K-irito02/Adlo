@@ -500,6 +500,64 @@ pub fn start() {
             app::scenes::scene_settings_terminal_wsl_empty,
         ),
         ("wizard", app::scenes::scene_wizard),
+        ("browser-landing", app::scenes_m2::scene_browser_landing),
+        (
+            "browser-navigator-bookmarks",
+            app::scenes_m2::scene_browser_navigator_bookmarks,
+        ),
+        ("browser-history", app::scenes_m2::scene_browser_history),
+        ("browser-search", app::scenes_m2::scene_browser_search),
+        ("browser-downloads", app::scenes_m2::scene_browser_downloads),
+        (
+            "browser-bookmark-dialog",
+            app::scenes_m2::scene_browser_bookmark_dialog,
+        ),
+        (
+            "browser-delete-all",
+            app::scenes_m2::scene_browser_delete_all,
+        ),
+        ("plugins-navigator", app::scenes_m2::scene_plugins_navigator),
+        (
+            "settings-workspace",
+            app::scenes_m2_settings::scene_settings_workspace,
+        ),
+        (
+            "settings-shortcuts",
+            app::scenes_m2_settings::scene_settings_shortcuts,
+        ),
+        (
+            "settings-storage",
+            app::scenes_m2_settings::scene_settings_storage,
+        ),
+        (
+            "settings-browser",
+            app::scenes_m2_settings::scene_settings_browser,
+        ),
+        (
+            "settings-open-method",
+            app::scenes_m2_settings::scene_settings_open_method,
+        ),
+        ("settings-dsh", app::scenes_m2_settings::scene_settings_dsh),
+        (
+            "settings-opencode",
+            app::scenes_m2_settings::scene_settings_opencode,
+        ),
+        (
+            "settings-network",
+            app::scenes_m2_settings::scene_settings_network,
+        ),
+        (
+            "settings-about",
+            app::scenes_m2_settings::scene_settings_about,
+        ),
+        (
+            "dsh-port-conflict",
+            app::scenes_m2_settings::scene_dsh_port_conflict,
+        ),
+        (
+            "notifications-center",
+            app::scenes_m2_settings::scene_notifications_center,
+        ),
     ];
     spec.setup = Some(setup_state);
     spec.poll = Some(poll_state);

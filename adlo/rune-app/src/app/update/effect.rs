@@ -264,6 +264,15 @@ pub enum Effect {
         tab_id: String,
         script: String,
     },
+    BrowserReorderTabs {
+        ids: Vec<String>,
+    },
+    BrowserMoveBookmark {
+        kind: String,
+        id: String,
+        target_id: Option<String>,
+        zone: String,
+    },
     WorkspaceSaveFile {
         relative_path: String,
         content: String,

@@ -77,6 +77,8 @@ impl Default for BrowserUiState {
             restore_queue: VecDeque::new(),
             restore_active: None,
             content_script_marks: BTreeSet::new(),
+            nav_drag: None,
+            nav_drop_targets: Vec::new(),
         }
     }
 }

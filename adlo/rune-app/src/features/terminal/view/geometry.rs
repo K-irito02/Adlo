@@ -641,13 +641,14 @@ pub(super) fn split_title(state: &AppState, direction: &str) -> &'static str {
     t(state.language, key)
 }
 
-pub(super) fn split_shortcut(direction: &str) -> &'static str {
-    match direction {
-        "up" => "Alt+Shift+↑",
-        "down" => "Alt+Shift+↓",
-        "left" => "Alt+Shift+←",
-        _ => "Alt+Shift+→",
-    }
+pub(super) fn split_shortcut(state: &AppState, direction: &str) -> String {
+    let id = format!("terminal.split-{direction}");
+    let Some(raw) =
+        crate::features::settings::shortcuts::effective_keybind(&state.preferences, &id)
+    else {
+        return String::new();
+    };
+    crate::features::settings::shortcuts::format_keybind(&raw)
 }
 
 pub(super) fn split_dir_token(state: &AppState, direction: &str) -> &'static str {

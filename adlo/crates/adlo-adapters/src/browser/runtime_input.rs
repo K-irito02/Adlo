@@ -400,6 +400,45 @@ impl BrowserRuntime {
 
     /// Host-bridged page clipboard copy/paste. The engine receives only the
     /// host clipboard text for paste and returns selected text as `copied_text`.
+    /// Reorder the logical tab list (drag reorder in the navigator). The request
+    /// must be an exact permutation of the current tab ids.
+    pub fn reorder_tabs(
+        &self,
+        request: &BrowserReorderTabsRequest,
+    ) -> Result<BrowserState, BrowserError> {
+        let snapshot = {
+            let mut core = self
+                .shared
+                .core
+                .lock()
+                .map_err(|_| BrowserError::internal("browser runtime lock poisoned"))?;
+            let current_ids: std::collections::BTreeSet<&str> =
+                core.tabs.iter().map(|tab| tab.id.as_str()).collect();
+            let requested_ids: std::collections::BTreeSet<&str> =
+                request.ids.iter().map(String::as_str).collect();
+            if request.ids.len() != core.tabs.len()
+                || requested_ids.len() != request.ids.len()
+                || requested_ids != current_ids
+            {
+                return Err(BrowserError::invalid(
+                    "tab reorder must list every current tab id exactly once",
+                ));
+            }
+            let mut previous = std::mem::take(&mut core.tabs);
+            let mut reordered = Vec::with_capacity(previous.len());
+            for id in &request.ids {
+                if let Some(position) = previous.iter().position(|tab| &tab.id == id) {
+                    reordered.push(previous.remove(position));
+                }
+            }
+            core.tabs = reordered;
+            core.snapshot()
+        };
+        self.shared
+            .emit(BrowserEvent::StateChanged(snapshot.clone()));
+        Ok(snapshot)
+    }
+
     /// Evaluate a wrapped script in the tab's main frame through the engine CDP bridge.
     pub fn evaluate_script(&self, input: &BrowserScriptInput) -> Result<bool, BrowserError> {
         let engine_id = self.engine_id_for(&input.tab_id)?;

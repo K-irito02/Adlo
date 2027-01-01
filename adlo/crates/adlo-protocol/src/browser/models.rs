@@ -137,6 +137,28 @@ pub struct BrowserDeleteFolderRequest {
     pub id: String,
 }
 
+/// `POST /api/v1/browser/tabs/reorder`: complete ordered tab id list.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserReorderTabsRequest {
+    pub ids: Vec<String>,
+}
+
+/// `POST /api/v1/browser/bookmarks/move`: drag reorder/move for bookmarks and
+/// folders. `kind` is `bookmark` or `folder`; `zone` is `before`, `middle` or
+/// `after`. Dropping on a folder with `middle` nests into it; `before`/`after`
+/// on a folder moves a bookmark to the folder edge.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserMoveBookmarkRequest {
+    pub kind: String,
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_id: Option<String>,
+    #[serde(default)]
+    pub zone: String,
+}
+
 /// One history entry; newest first in every response.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

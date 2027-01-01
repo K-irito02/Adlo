@@ -8,8 +8,16 @@ import { scenes as filesScenes } from '../scenes/files.mjs';
 import { scenes as changesScenes } from '../scenes/changes.mjs';
 import { scenes as terminalScenes } from '../scenes/terminal.mjs';
 import { scenes as settingsScenes } from '../scenes/settings.mjs';
+import { scenes as browserPluginScenes } from '../scenes/browser_plugins.mjs';
+import { notificationScenes, settingsScenesM2 } from '../scenes/m2_settings.mjs';
 
-export const DOMAINS = ['shell', 'leftbar', 'files', 'changes', 'terminal', 'settings'];
+const normalized = (list) =>
+  list.map((entry) => ({
+    ...entry,
+    smoke: { validate: null, ...entry.smoke },
+  }));
+
+export const DOMAINS = ['shell', 'leftbar', 'files', 'changes', 'terminal', 'settings', 'browser', 'plugins'];
 
 // Scene order is the smoke manifest order.
 export const scenes = [
@@ -19,6 +27,9 @@ export const scenes = [
   ...changesScenes,
   ...terminalScenes,
   ...settingsScenes,
+  ...normalized(browserPluginScenes),
+  ...normalized(settingsScenesM2),
+  ...normalized(notificationScenes),
 ];
 
 // Golden output order (independent of domain grouping) to keep CLI output stable.
@@ -105,6 +116,44 @@ const GOLDEN_CASE_ORDER = [
   'settings-terminal-wsl-empty-dark.png',
   'wizard-light.png',
   'wizard-dark.png',
+  'browser-landing-light.png',
+  'browser-landing-dark.png',
+  'browser-navigator-bookmarks-light.png',
+  'browser-navigator-bookmarks-dark.png',
+  'browser-history-light.png',
+  'browser-history-dark.png',
+  'browser-search-light.png',
+  'browser-search-dark.png',
+  'browser-downloads-light.png',
+  'browser-downloads-dark.png',
+  'browser-bookmark-dialog-light.png',
+  'browser-bookmark-dialog-dark.png',
+  'browser-delete-all-light.png',
+  'browser-delete-all-dark.png',
+  'plugins-navigator-light.png',
+  'plugins-navigator-dark.png',
+  'settings-workspace-light.png',
+  'settings-workspace-dark.png',
+  'settings-shortcuts-light.png',
+  'settings-shortcuts-dark.png',
+  'settings-storage-light.png',
+  'settings-storage-dark.png',
+  'settings-browser-light.png',
+  'settings-browser-dark.png',
+  'settings-open-method-light.png',
+  'settings-open-method-dark.png',
+  'settings-dsh-light.png',
+  'settings-dsh-dark.png',
+  'settings-opencode-light.png',
+  'settings-opencode-dark.png',
+  'settings-network-light.png',
+  'settings-network-dark.png',
+  'settings-about-light.png',
+  'settings-about-dark.png',
+  'dsh-port-conflict-light.png',
+  'dsh-port-conflict-dark.png',
+  'notifications-center-light.png',
+  'notifications-center-dark.png',
 ];
 
 export function goldenCaseName(testCase) {

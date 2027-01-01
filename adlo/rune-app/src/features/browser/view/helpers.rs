@@ -74,6 +74,66 @@ pub(super) fn nav_button(
     }
 }
 
+pub(super) fn attach_nav_drag(element: El, kind: &str, id: String) -> El {
+    let measure_kind = kind.to_string();
+    let measure_id = id.clone();
+    let drag_kind = kind.to_string();
+    let drag_id = id;
+    element
+        .on_layout(move |s: &mut AppState, rect: [f32; 4]| {
+            dispatch(
+                s,
+                Action::Extra(Box::new(
+                    crate::app::update::ExtraAction::BrowserNavDropTarget {
+                        kind: measure_kind.clone(),
+                        id: measure_id.clone(),
+                        rect,
+                    },
+                )),
+            );
+        })
+        .on_drag(
+            move |s: &mut AppState, drag: &mut rune::Drag, _tx: &mut rune::Tx| match drag.phase {
+                rune::Phase::Down => {
+                    let [x, y] = drag.window_point();
+                    dispatch(
+                        s,
+                        Action::Extra(Box::new(
+                            crate::app::update::ExtraAction::BrowserNavDragStart {
+                                kind: drag_kind.clone(),
+                                id: drag_id.clone(),
+                                x,
+                                y,
+                            },
+                        )),
+                    );
+                }
+                rune::Phase::Move => {
+                    let [x, y] = drag.window_point();
+                    dispatch(
+                        s,
+                        Action::Extra(Box::new(
+                            crate::app::update::ExtraAction::BrowserNavDragMove { x, y },
+                        )),
+                    );
+                }
+                rune::Phase::Up => {
+                    let [x, y] = drag.window_point();
+                    dispatch(
+                        s,
+                        Action::Extra(Box::new(
+                            crate::app::update::ExtraAction::BrowserNavDragEnd {
+                                x,
+                                y,
+                                cancelled: drag.cancelled(),
+                            },
+                        )),
+                    );
+                }
+            },
+        )
+}
+
 pub(super) fn small_icon_button(
     tokens: AdloTokens,
     key: String,

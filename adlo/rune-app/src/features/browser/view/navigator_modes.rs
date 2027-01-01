@@ -26,82 +26,81 @@ pub(super) fn tabs_mode(state: &AppState, tokens: AdloTokens) -> El {
         let bookmark_url = tab.url.clone();
         let bookmark_title = title.clone();
         let bookmarked = is_url_bookmarked(&state.browser.bookmarks, &tab.url);
-        list = list.child(
-            row()
-                .key(format!("browser-tab-nav-{index}"))
-                .role("tab")
-                .label(title.clone())
-                .a11y_selected(selected)
-                .focusable(true)
-                .w_full()
-                .h(27.0)
-                .min_h(27.0)
-                .px(6.0)
-                .gap(4.0)
-                .items_center()
-                .radius(3.0)
-                .fill(if selected {
-                    tokens.pressed
-                } else {
-                    rune::Color::TRANSPARENT
-                })
-                .hover_fill(tokens.hover)
-                .child(
-                    txt(
-                        title,
-                        if selected {
-                            tokens.text
-                        } else {
-                            tokens.text_secondary
-                        },
-                        11.0,
-                        400.0,
-                    )
-                    .grow(1.0)
-                    .truncate(),
-                )
-                .child(small_icon_button(
-                    tokens,
-                    format!("browser-tab-nav-bookmark-{index}"),
-                    &icons::BOOKMARK,
-                    t(language, "browser.bookmark").to_string(),
-                    bookmarked,
-                    20.0,
-                    move |s: &mut AppState| {
-                        if is_url_bookmarked(&s.browser.bookmarks, &bookmark_url) {
-                            dispatch(s, Action::BrowserBookmarkRemoveUrl(bookmark_url.clone()));
-                        } else {
-                            dispatch(
-                                s,
-                                Action::BrowserBookmarkToggle {
-                                    url: bookmark_url.clone(),
-                                    title: bookmark_title.clone(),
-                                },
-                            );
-                        }
+        let tab_row = row()
+            .key(format!("browser-tab-nav-{index}"))
+            .role("tab")
+            .label(title.clone())
+            .a11y_selected(selected)
+            .focusable(true)
+            .w_full()
+            .h(27.0)
+            .min_h(27.0)
+            .px(6.0)
+            .gap(4.0)
+            .items_center()
+            .radius(3.0)
+            .fill(if selected {
+                tokens.pressed
+            } else {
+                rune::Color::TRANSPARENT
+            })
+            .hover_fill(tokens.hover)
+            .child(
+                txt(
+                    title,
+                    if selected {
+                        tokens.text
+                    } else {
+                        tokens.text_secondary
                     },
-                ))
-                .child(small_icon_button(
-                    tokens,
-                    format!("browser-tab-nav-close-{index}"),
-                    &icons::CLOSE,
-                    t(language, "browser.closeTab").to_string(),
-                    false,
-                    20.0,
-                    move |s: &mut AppState| {
+                    11.0,
+                    400.0,
+                )
+                .grow(1.0)
+                .truncate(),
+            )
+            .child(small_icon_button(
+                tokens,
+                format!("browser-tab-nav-bookmark-{index}"),
+                &icons::BOOKMARK,
+                t(language, "browser.bookmark").to_string(),
+                bookmarked,
+                20.0,
+                move |s: &mut AppState| {
+                    if is_url_bookmarked(&s.browser.bookmarks, &bookmark_url) {
+                        dispatch(s, Action::BrowserBookmarkRemoveUrl(bookmark_url.clone()));
+                    } else {
                         dispatch(
                             s,
-                            Action::BrowserClose {
-                                tab_id: close_id.clone(),
+                            Action::BrowserBookmarkToggle {
+                                url: bookmark_url.clone(),
+                                title: bookmark_title.clone(),
                             },
                         );
-                    },
-                ))
-                .on_press(move |s: &mut AppState| {
-                    let _ = &bookmark_id;
-                    dispatch(s, Action::BrowserSelectTab(select_id.clone()));
-                }),
-        );
+                    }
+                },
+            ))
+            .child(small_icon_button(
+                tokens,
+                format!("browser-tab-nav-close-{index}"),
+                &icons::CLOSE,
+                t(language, "browser.closeTab").to_string(),
+                false,
+                20.0,
+                move |s: &mut AppState| {
+                    dispatch(
+                        s,
+                        Action::BrowserClose {
+                            tab_id: close_id.clone(),
+                        },
+                    );
+                },
+            ))
+            .on_press(move |s: &mut AppState| {
+                let _ = &bookmark_id;
+                dispatch(s, Action::BrowserSelectTab(select_id.clone()));
+            });
+        list = list.child(attach_nav_drag(tab_row, "tab", tab.id.clone()));
     }
     list
 }

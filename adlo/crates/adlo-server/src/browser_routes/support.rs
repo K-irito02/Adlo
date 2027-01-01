@@ -61,3 +61,25 @@ pub(super) fn parse_port_param(raw: Option<&str>) -> Result<u16, ServerError> {
     }
     Ok(port as u16)
 }
+
+pub(super) async fn browser_move_bookmark(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<adlo_protocol::BrowserBookmarksSnapshot>, ServerError> {
+    let request: adlo_protocol::BrowserMoveBookmarkRequest = parse_body(body)?;
+    with_browser_data(&state, |store| store.move_bookmark_item(&request))
+}
+
+pub(super) async fn browser_script(
+    State(state): State<ServerState>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<bool>, ServerError> {
+    let request: adlo_protocol::BrowserScriptInput = parse_body(body)?;
+    ensure_browser(&state);
+    Ok(Json(
+        state
+            .browser
+            .evaluate_script(&request)
+            .map_err(browser_error)?,
+    ))
+}

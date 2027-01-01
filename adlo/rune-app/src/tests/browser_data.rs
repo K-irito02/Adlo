@@ -1299,3 +1299,154 @@ fn r5d_navigator_persistence_hydrates_open_mode_and_selection() {
     assert_eq!(old_restored.browser_navigator_mode, BrowserNavMode::Tabs);
     assert!(old_restored.browser_selected_folder_id.is_none());
 }
+
+#[test]
+fn browser_nav_drag_resolves_tab_reorder_and_bookmark_moves() {
+    use crate::app::update::ExtraAction;
+    use crate::features::browser::nav_dnd::{
+        BrowserNavDrag, BrowserNavDropTarget, reorder_tab_ids, resolve_browser_nav_drop,
+    };
+
+    assert_eq!(
+        reorder_tab_ids(&["a".into(), "b".into(), "c".into()], "c", "a", "before"),
+        Some(vec!["c".into(), "a".into(), "b".into()])
+    );
+    assert!(reorder_tab_ids(&["a".into()], "a", "a", "before").is_none());
+
+    let mut drag = BrowserNavDrag::new("bookmark", "bm-1", 10.0, 10.0);
+    drag.update_pointer(15.0, 10.0);
+    assert!(drag.is_active());
+    let targets = vec![
+        BrowserNavDropTarget {
+            kind: "bookmark".into(),
+            id: "bm-2".into(),
+            rect: [0.0, 0.0, 100.0, 20.0],
+        },
+        BrowserNavDropTarget {
+            kind: "folder".into(),
+            id: "folder-1".into(),
+            rect: [0.0, 40.0, 100.0, 20.0],
+        },
+    ];
+    let drop = resolve_browser_nav_drop(&drag, &targets, 50.0, 5.0).unwrap();
+    assert_eq!(drop.kind, "bookmark");
+    assert_eq!(drop.target_id, "bm-2");
+    assert_eq!(drop.zone, "before");
+    let drop = resolve_browser_nav_drop(&drag, &targets, 50.0, 50.0).unwrap();
+    assert_eq!(drop.target_id, "folder-1");
+    assert_eq!(drop.zone, "middle");
+    let mut folder_drag = BrowserNavDrag::new("folder", "folder-1", 10.0, 60.0);
+    folder_drag.update_pointer(15.0, 60.0);
+    // A folder cannot drop onto a bookmark row.
+    assert!(resolve_browser_nav_drop(&folder_drag, &targets, 50.0, 5.0).is_none());
+    // A bookmark dropped on another bookmark's top edge reorders before it.
+    let mut bookmark_drag = BrowserNavDrag::new("bookmark", "bm-1", 10.0, 60.0);
+    bookmark_drag.update_pointer(15.0, 60.0);
+    let drop = resolve_browser_nav_drop(&bookmark_drag, &targets, 50.0, 5.0).unwrap();
+    assert_eq!(drop.target_id, "bm-2");
+    assert_eq!(drop.zone, "before");
+
+    // Reducer: tab drop reorders local tabs and emits the persistence effect.
+    let mut state = library_state(
+        vec![
+            tab_fixture("tab-1", "https://a.test", "A"),
+            tab_fixture("tab-2", "https://b.test", "B"),
+        ],
+        Some("tab-1"),
+        BrowserBookmarksSnapshot::default(),
+        empty_history(),
+        engine_snapshot("duckduckgo"),
+    );
+    state.browser.tabs[0].id = "tab-1".into();
+    state.browser.tabs[1].id = "tab-2".into();
+    update(
+        &mut state,
+        Action::Extra(Box::new(ExtraAction::BrowserNavDropTarget {
+            kind: "tab".into(),
+            id: "tab-2".into(),
+            rect: [0.0, 0.0, 100.0, 24.0],
+        })),
+    );
+    update(
+        &mut state,
+        Action::Extra(Box::new(ExtraAction::BrowserNavDragStart {
+            kind: "tab".into(),
+            id: "tab-1".into(),
+            x: 10.0,
+            y: 10.0,
+        })),
+    );
+    update(
+        &mut state,
+        Action::Extra(Box::new(ExtraAction::BrowserNavDragMove {
+            x: 15.0,
+            y: 10.0,
+        })),
+    );
+    let effects = update(
+        &mut state,
+        Action::Extra(Box::new(ExtraAction::BrowserNavDragEnd {
+            x: 50.0,
+            y: 20.0,
+            cancelled: false,
+        })),
+    );
+    assert_eq!(
+        state
+            .browser
+            .tabs
+            .iter()
+            .map(|tab| tab.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["tab-2", "tab-1"]
+    );
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::BrowserReorderTabs { ids }
+            if ids == &vec!["tab-2".to_string(), "tab-1".to_string()]
+    )));
+    assert!(state.browser.nav_drag.is_none());
+
+    // Bookmark drop emits a server move effect.
+    let effects = update(
+        &mut state,
+        Action::Extra(Box::new(ExtraAction::BrowserNavDropTarget {
+            kind: "folder".into(),
+            id: "folder-1".into(),
+            rect: [0.0, 0.0, 100.0, 24.0],
+        })),
+    );
+    assert!(effects.is_empty());
+    update(
+        &mut state,
+        Action::Extra(Box::new(ExtraAction::BrowserNavDragStart {
+            kind: "bookmark".into(),
+            id: "bm-1".into(),
+            x: 10.0,
+            y: 10.0,
+        })),
+    );
+    update(
+        &mut state,
+        Action::Extra(Box::new(ExtraAction::BrowserNavDragMove {
+            x: 15.0,
+            y: 10.0,
+        })),
+    );
+    let effects = update(
+        &mut state,
+        Action::Extra(Box::new(ExtraAction::BrowserNavDragEnd {
+            x: 50.0,
+            y: 12.0,
+            cancelled: false,
+        })),
+    );
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::BrowserMoveBookmark { kind, id, target_id, zone }
+            if kind == "bookmark"
+                && id == "bm-1"
+                && target_id.as_deref() == Some("folder-1")
+                && zone == "middle"
+    )));
+}

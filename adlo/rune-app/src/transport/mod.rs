@@ -181,7 +181,9 @@ fn failure_action(effect: &Effect, message: String) -> Action {
         | Effect::BrowserFocusInput(_)
         | Effect::BrowserClipboardInput(_)
         | Effect::BrowserFetchContentScripts { .. }
-        | Effect::BrowserEvaluateScript { .. } => Action::BrowserActionFailed(message),
+        | Effect::BrowserEvaluateScript { .. }
+        | Effect::BrowserReorderTabs { .. }
+        | Effect::BrowserMoveBookmark { .. } => Action::BrowserActionFailed(message),
         Effect::TerminalCreate { .. } => Action::TerminalCreateFailed(message),
         Effect::TerminalInput { .. } => Action::TerminalInputFailed(message),
         Effect::TerminalKey(request) => Action::TerminalKeyFailed {

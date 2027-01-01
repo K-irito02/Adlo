@@ -987,3 +987,66 @@ fn r4b_layout_card_labels_commit_clamp_cancel_and_close() {
     assert!(!rt.state.terminal.layout_card.open_center);
     assert!(rt.find("center-terminal-layout-card").is_none());
 }
+
+#[test]
+fn r6_terminal_split_and_search_shortcuts_follow_keybind_preferences() {
+    let mut state = AppState::new(Some("http://127.0.0.1:1".into()), None);
+    scenes::scene_terminal_split(&mut state);
+    state
+        .preferences
+        .keybinds
+        .insert("terminal.split-left".into(), "mod+alt+left".into());
+    state
+        .preferences
+        .keybinds
+        .insert("terminal.search".into(), "mod+alt+s".into());
+    let mut rt = runtime(state, 1280.0, 800.0);
+    click(&mut rt, "center-terminal-pane-term-split-fixture-2-screen");
+
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Left,
+        mods: rune::Mods {
+            alt: true,
+            shift: true,
+            ..Default::default()
+        },
+    });
+    rt.frame(0.0);
+    assert!(
+        rt.state.terminal.split_pending.is_none(),
+        "the old default Alt+Shift+Left no longer splits once rebound"
+    );
+
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Left,
+        mods: rune::Mods {
+            ctrl: true,
+            alt: true,
+            ..Default::default()
+        },
+    });
+    rt.frame(0.0);
+    let pending = rt
+        .state
+        .terminal
+        .split_pending
+        .as_ref()
+        .expect("rebound Ctrl+Alt+Left splits the active terminal");
+    assert_eq!(pending.host, "center-terminal");
+    assert_eq!(pending.direction, "left");
+
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Command('s'),
+        mods: rune::Mods {
+            ctrl: true,
+            alt: true,
+            ..Default::default()
+        },
+    });
+    rt.frame(0.0);
+    assert!(
+        rt.state.terminal.search_open,
+        "rebound terminal.search opens the search bar"
+    );
+    assert!(rt.find("center-terminal-search-input").is_some());
+}

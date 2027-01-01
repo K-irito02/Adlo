@@ -293,7 +293,7 @@ pub(super) fn bookmark_entry_row(
     let star_url = entry.url.clone();
     let star_title = entry.title.clone();
     let star = is_url_bookmarked(&state.browser.bookmarks, &entry.url);
-    row()
+    let entry_row = row()
         .key(format!("browser-bookmark-{}", entry.id))
         .role("button")
         .label(format!("{title} — {}", entry.url))
@@ -400,7 +400,8 @@ pub(super) fn bookmark_entry_row(
                     mode: super::super::BrowserOpenMode::Current,
                 },
             );
-        })
+        });
+    attach_nav_drag(entry_row, "bookmark", entry.id.clone())
 }
 
 pub(super) fn folder_tree(
@@ -518,7 +519,7 @@ pub(super) fn folder_tree(
             .on_press(move |s: &mut AppState| {
                 dispatch(s, Action::BrowserNavFolderSelect(Some(id.clone())));
             });
-        tree = tree.child(row);
+        tree = tree.child(attach_nav_drag(row, "folder", folder.id.clone()));
         if expanded {
             if !folder.entries.is_empty() {
                 let mut entries_col = col().w_full().gap(1.0).pl(18.0);

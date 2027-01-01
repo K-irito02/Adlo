@@ -11,6 +11,8 @@ mod clipboard;
 mod dsh;
 mod effect;
 mod environment;
+pub use extra::ExtraAction;
+mod extra;
 mod files;
 mod harness;
 mod network;
@@ -34,6 +36,7 @@ use crate::app::state::{AppState, EnvironmentUiState, ShellState};
 /// Pure root update: mutate state and return effects; never perform I/O.
 pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
+        Action::Extra(extra) => extra::reduce(state, *extra),
         Action::PluginOpenPanel(..) => plugins_panel::reduce(state, action),
         Action::ThemeSelected(..) | Action::LanguageSelected(..) | Action::ResetPreferences => {
             shell::reduce(state, action)

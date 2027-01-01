@@ -1318,4 +1318,5 @@ pub enum Action {
     DshRunningFailed {
         generation: u64,
     },
+    Extra(Box<super::extra::ExtraAction>),
 }
