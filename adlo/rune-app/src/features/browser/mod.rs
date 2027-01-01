@@ -3,6 +3,8 @@
 //! explicit loading/unavailable states and viewport tracking. No page pixels or
 //! metadata are ever fabricated here.
 
+pub mod downloads;
+pub mod downloads_view;
 pub mod landing;
 pub mod landing_view;
 pub mod view;
@@ -353,6 +355,8 @@ pub struct BrowserUiState {
     pub background_generation: u64,
     pub background_dialog_open: bool,
     pub copy_notice: Option<String>,
+    /// R5e download ledger, settings, popover and progress samples.
+    pub downloads: downloads::BrowserDownloadsState,
 }
 
 impl Default for BrowserUiState {
@@ -425,6 +429,7 @@ impl Default for BrowserUiState {
             background_generation: 0,
             background_dialog_open: false,
             copy_notice: None,
+            downloads: downloads::BrowserDownloadsState::default(),
         }
     }
 }

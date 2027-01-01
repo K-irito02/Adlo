@@ -1848,6 +1848,122 @@ pub struct BrowserTabClosed {
 /// Payload of `browser.frame.updated`.
 pub type BrowserFrameUpdated = BrowserFrameMeta;
 
+/// Lifecycle state of one tracked browser download.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BrowserDownloadState {
+    #[default]
+    InProgress,
+    Completed,
+    Failed,
+    Paused,
+    Canceled,
+}
+
+/// One tracked browser download persisted under `<data_dir>/browser/downloads.json`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserDownloadRecord {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_id: Option<String>,
+    #[serde(default)]
+    pub url: String,
+    pub filename: String,
+    pub path: String,
+    #[serde(default)]
+    pub received_bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_bytes: Option<u64>,
+    #[serde(default)]
+    pub state: BrowserDownloadState,
+    #[serde(default)]
+    pub started_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completed_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// Whether the engine reported the transfer can resume after pause.
+    #[serde(default)]
+    pub can_resume: bool,
+    #[serde(default)]
+    pub paused: bool,
+    /// Whether the destination is inside the configured default download dir.
+    #[serde(default)]
+    pub from_default_path: bool,
+    /// Whether the file currently exists on disk.
+    #[serde(default)]
+    pub file_exists: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_modified: Option<String>,
+}
+
+/// Download behavior settings (`GET /api/v1/browser/downloads/settings`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserDownloadSettings {
+    #[serde(default)]
+    pub mode: BrowserDownloadMode,
+    /// Absolute destination directory; empty means the platform default.
+    #[serde(default)]
+    pub default_dir: String,
+    /// Migrate tracked files when `defaultDir` changes.
+    #[serde(default)]
+    pub migrate_tracked_on_change: bool,
+}
+
+/// `auto` downloads directly; `ask` asks before saving each file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BrowserDownloadMode {
+    #[default]
+    Auto,
+    Ask,
+}
+
+/// `POST /api/v1/browser/downloads/update-settings` (all fields optional).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserDownloadSettingsRequest {
+    #[serde(default)]
+    pub mode: Option<BrowserDownloadMode>,
+    #[serde(default)]
+    pub default_dir: Option<String>,
+    #[serde(default)]
+    pub migrate_tracked_on_change: Option<bool>,
+}
+
+/// Download-id scoped requests (`remove`/`open`/`show`/`reveal`/`pause`/etc.).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserDownloadRequest {
+    pub id: String,
+}
+
+/// `POST /api/v1/browser/downloads/redownload`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserDownloadRedownloadRequest {
+    pub id: String,
+    #[serde(default)]
+    pub tab_id: Option<String>,
+}
+
+/// Payload of `browser.download.updated`.
+pub type BrowserDownloadUpdated = BrowserDownloadRecord;
+
+/// Payload of `browser.downloads.changed`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserDownloadsChanged {
+    #[serde(default)]
+    pub downloads: Vec<BrowserDownloadRecord>,
+}
+
 /// Default local development ports scanned by the browser landing page
 /// (mirrors the legacy `DEFAULT_CONFIGURED_PORTS` list).
 pub const BROWSER_DEFAULT_PORTS: [u16; 21] = [
@@ -3560,6 +3676,104 @@ mod tests {
             .unwrap()["focused"],
             false
         );
+    }
+
+    #[test]
+    fn browser_download_dtos_round_trip_camel_case_with_defaults() {
+        let record = BrowserDownloadRecord {
+            id: "file_1".into(),
+            tab_id: Some("browser-1".into()),
+            url: "https://example.test/a.bin".into(),
+            filename: "a.bin".into(),
+            path: "C:/Downloads/a.bin".into(),
+            received_bytes: 4,
+            total_bytes: Some(8),
+            state: BrowserDownloadState::InProgress,
+            started_at: 100,
+            completed_at: None,
+            error: None,
+            can_resume: true,
+            paused: false,
+            from_default_path: true,
+            file_exists: true,
+            mime_type: Some("application/octet-stream".into()),
+            etag: Some("etag-1".into()),
+            last_modified: None,
+        };
+        let value = serde_json::to_value(&record).unwrap();
+        assert_eq!(value["id"], "file_1");
+        assert_eq!(value["tabId"], "browser-1");
+        assert_eq!(value["receivedBytes"], 4);
+        assert_eq!(value["totalBytes"], 8);
+        assert_eq!(value["state"], "inProgress");
+        assert_eq!(value["startedAt"], 100);
+        assert_eq!(value["canResume"], true);
+        assert_eq!(value["paused"], false);
+        assert_eq!(value["fromDefaultPath"], true);
+        assert_eq!(value["fileExists"], true);
+        assert_eq!(value["mimeType"], "application/octet-stream");
+        assert_eq!(value["etag"], "etag-1");
+        assert!(value.get("completedAt").is_none());
+        assert!(value.get("error").is_none());
+        assert!(value.get("lastModified").is_none());
+        assert_eq!(
+            serde_json::from_value::<BrowserDownloadRecord>(value).unwrap(),
+            record
+        );
+
+        for (wire, state) in [
+            ("inProgress", BrowserDownloadState::InProgress),
+            ("completed", BrowserDownloadState::Completed),
+            ("failed", BrowserDownloadState::Failed),
+            ("paused", BrowserDownloadState::Paused),
+            ("canceled", BrowserDownloadState::Canceled),
+        ] {
+            let parsed: BrowserDownloadState =
+                serde_json::from_value(serde_json::json!(wire)).unwrap();
+            assert_eq!(parsed, state, "{wire}");
+            assert_eq!(serde_json::to_value(state).unwrap(), wire);
+        }
+
+        let settings: BrowserDownloadSettings = serde_json::from_value(serde_json::json!({
+            "defaultDir": "C:/Downloads"
+        }))
+        .unwrap();
+        assert_eq!(settings.mode, BrowserDownloadMode::Auto);
+        assert_eq!(settings.default_dir, "C:/Downloads");
+        assert!(!settings.migrate_tracked_on_change);
+        let value = serde_json::to_value(BrowserDownloadSettings {
+            mode: BrowserDownloadMode::Ask,
+            default_dir: "C:/Downloads".into(),
+            migrate_tracked_on_change: true,
+        })
+        .unwrap();
+        assert_eq!(value["mode"], "ask");
+        assert_eq!(value["defaultDir"], "C:/Downloads");
+        assert_eq!(value["migrateTrackedOnChange"], true);
+
+        let request: BrowserDownloadSettingsRequest = serde_json::from_value(
+            serde_json::json!({"mode": "ask", "defaultDir": "D:/dl", "migrateTrackedOnChange": true}),
+        )
+        .unwrap();
+        assert_eq!(request.mode, Some(BrowserDownloadMode::Ask));
+        assert_eq!(request.default_dir.as_deref(), Some("D:/dl"));
+        assert_eq!(request.migrate_tracked_on_change, Some(true));
+
+        let id_request: BrowserDownloadRequest =
+            serde_json::from_value(serde_json::json!({"id": "file_1"})).unwrap();
+        assert_eq!(id_request.id, "file_1");
+
+        let redownload: BrowserDownloadRedownloadRequest =
+            serde_json::from_value(serde_json::json!({"id": "file_1", "tabId": "browser-1"}))
+                .unwrap();
+        assert_eq!(redownload.id, "file_1");
+        assert_eq!(redownload.tab_id.as_deref(), Some("browser-1"));
+
+        let changed = serde_json::to_value(BrowserDownloadsChanged {
+            downloads: vec![record],
+        })
+        .unwrap();
+        assert_eq!(changed["downloads"][0]["id"], "file_1");
     }
 
     #[test]

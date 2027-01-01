@@ -277,6 +277,27 @@ stroke_icon!(
     r#"<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>"#
 );
 stroke_icon!(
+    DOWNLOAD,
+    "adlo-download",
+    r#"<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>"#
+);
+stroke_icon!(
+    PAUSE,
+    "adlo-pause",
+    r#"<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>"#
+);
+stroke_icon!(PLAY, "adlo-play", r#"<path d="m7 4 13 8-13 8Z"/>"#);
+stroke_icon!(
+    COPY,
+    "adlo-copy",
+    r#"<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>"#
+);
+stroke_icon!(
+    DELETE,
+    "adlo-delete",
+    r#"<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/><path d="m10 11 4 4"/><path d="m14 11-4 4"/>"#
+);
+stroke_icon!(
     FOLD_VERTICAL,
     "adlo-fold-vertical",
     r#"<path d="M4 5h6"/><path d="M14 5h6"/><path d="M4 12h4"/><path d="M16 12h4"/><path d="M4 19h6"/><path d="M14 19h6"/><path d="m10 9 2 3 2-3"/><path d="m10 15 2-3 2 3"/>"#

@@ -203,6 +203,60 @@ impl EngineTab {
     }
 }
 
+/// Decoded `EngineMsg::Download` payload (`file` object).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EngineDownloadFile {
+    pub id: String,
+    pub name: String,
+    pub mime: String,
+    pub bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub state: String,
+    pub path: String,
+    pub error: Option<String>,
+    pub source_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawDownloadFile {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    mime: String,
+    #[serde(default)]
+    bytes: u64,
+    #[serde(default)]
+    total_bytes: Option<u64>,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    error: Option<String>,
+    #[serde(default)]
+    source_url: Option<String>,
+}
+
+impl EngineDownloadFile {
+    fn from_value(value: &Value) -> Result<Self, String> {
+        let raw: RawDownloadFile =
+            serde_json::from_value(value.clone()).map_err(|error| error.to_string())?;
+        Ok(Self {
+            id: raw.id,
+            name: raw.name,
+            mime: raw.mime,
+            bytes: raw.bytes,
+            total_bytes: raw.total_bytes,
+            state: raw.state,
+            path: raw.path,
+            error: raw.error,
+            source_url: raw.source_url,
+        })
+    }
+}
+
 /// Decoded engine-to-host messages relevant to R5a.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineInbound {
@@ -219,6 +273,10 @@ pub enum EngineInbound {
     },
     TabUpdate {
         tab: EngineTab,
+    },
+    Download {
+        tab_id: u64,
+        file: EngineDownloadFile,
     },
     TabClosed {
         tab_id: u64,
@@ -292,6 +350,19 @@ pub fn parse_engine_line(line: &str) -> Result<EngineInbound, String> {
                 .and_then(Value::as_u64)
                 .ok_or_else(|| "tab_closed is missing tab_id".to_string())?;
             Ok(EngineInbound::TabClosed { tab_id })
+        }
+        "download" => {
+            let tab_id = value
+                .get("tab_id")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| "download is missing tab_id".to_string())?;
+            let file_value = value
+                .get("file")
+                .ok_or_else(|| "download is missing file".to_string())?;
+            Ok(EngineInbound::Download {
+                tab_id,
+                file: EngineDownloadFile::from_value(file_value)?,
+            })
         }
         "cpu_frame" => {
             let tab_id = value
@@ -625,6 +696,38 @@ mod tests {
                 kind: "bookmarks_state".into()
             }
         );
+
+        let download = parse_engine_line(
+            r#"{"type":"download","tab_id":4,"file":{"id":"file_1","name":"a.bin","mime":"application/octet-stream","bytes":12,"total_bytes":24,"state":"pending","path":"C:/dl/a.bin","source_url":"https://x.test/a.bin"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            download,
+            EngineInbound::Download {
+                tab_id: 4,
+                file: EngineDownloadFile {
+                    id: "file_1".into(),
+                    name: "a.bin".into(),
+                    mime: "application/octet-stream".into(),
+                    bytes: 12,
+                    total_bytes: Some(24),
+                    state: "pending".into(),
+                    path: "C:/dl/a.bin".into(),
+                    error: None,
+                    source_url: Some("https://x.test/a.bin".into()),
+                }
+            }
+        );
+        let failed = parse_engine_line(
+            r#"{"type":"download","tab_id":4,"file":{"id":"file_1","name":"a.bin","mime":"","bytes":24,"state":"failed","path":"C:/dl/a.bin","error":"too_large"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            failed,
+            EngineInbound::Download { file, .. }
+                if file.state == "failed" && file.error.as_deref() == Some("too_large")
+        ));
+        assert!(parse_engine_line(r#"{"type":"download","tab_id":4}"#).is_err());
         assert!(parse_engine_line("not-json").is_err());
         assert!(parse_engine_line(r#"{"type":"cpu_frame"}"#).is_err());
     }
