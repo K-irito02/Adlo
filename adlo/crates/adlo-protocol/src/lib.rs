@@ -3094,6 +3094,77 @@ pub struct OpencodeIsolatedSessionDbState {
     pub enabled: bool,
 }
 
+// ---------------------------------------------------------------------------
+// DSH runtime DTOs (R6c)
+// ---------------------------------------------------------------------------
+
+/// One process holding the DSH default port.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DshPortOccupant {
+    pub pid: u32,
+    pub name: String,
+    pub cmdline: String,
+    pub is_dsh: bool,
+}
+
+/// Occupant payload returned by `POST /api/v1/dsh/open` on port conflict.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DshPortOccupiedInfo {
+    pub port: u16,
+    pub processes: Vec<DshPortOccupant>,
+}
+
+/// `POST /api/v1/dsh/open` request (empty body means `force = false`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DshOpenRequest {
+    pub force: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DshOpenStatus {
+    #[default]
+    Opened,
+    PortOccupied,
+}
+
+/// `POST /api/v1/dsh/open` response.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DshOpenResponse {
+    pub status: DshOpenStatus,
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub occupant: Option<DshPortOccupiedInfo>,
+}
+
+/// `POST /api/v1/dsh/restart` request.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DshRestartRequest {
+    pub force: bool,
+}
+
+/// `POST /api/v1/dsh/restart` response.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DshRestartResponse {
+    pub restarted: bool,
+    pub url: Option<String>,
+}
+
+/// `GET /api/v1/dsh/running` response.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DshRunningResponse {
+    pub running: Option<HarnessRunningInfo>,
+    pub starting: bool,
+    pub url: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3255,11 +3326,11 @@ mod tests {
         let state = UiState {
             revision: 4,
             shell: None,
+            browser: Default::default(),
             plugins: Some(serde_json::json!({
                 "navigatorMode": "search",
                 "categories": [{"id": "cat-1", "name": "Work", "parent": null}]
             })),
-            browser: Default::default(),
         };
         let value = serde_json::to_value(&state).unwrap();
         assert_eq!(value["plugins"]["navigatorMode"], "search");

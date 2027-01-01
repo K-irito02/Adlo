@@ -191,6 +191,7 @@ pub struct ServerState {
     pub opencode_op_lock: Arc<tokio::sync::Mutex<()>>,
     pub dsh_task: Arc<harness::HarnessTaskSlot>,
     pub opencode_task: Arc<harness::HarnessTaskSlot>,
+    pub dsh_runtime: adlo_adapters::dsh_runtime::DshRuntime,
 }
 
 impl ServerState {
@@ -2869,6 +2870,15 @@ pub fn build_router(state: ServerState) -> Router {
             get(harness::dsh_settings_snapshot),
         )
         .route(
+            "/api/v1/dsh/open",
+            get(harness::dsh_open_get).post(harness::dsh_open),
+        )
+        .route(
+            "/api/v1/dsh/restart",
+            get(harness::dsh_restart_get).post(harness::dsh_restart),
+        )
+        .route("/api/v1/dsh/running", get(harness::dsh_running))
+        .route(
             "/api/v1/opencode/version-status",
             get(harness::opencode_version_status),
         )
@@ -3138,6 +3148,7 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
         opencode_op_lock: Arc::new(tokio::sync::Mutex::new(())),
         dsh_task: Arc::new(harness::HarnessTaskSlot::new()),
         opencode_task: Arc::new(harness::HarnessTaskSlot::new()),
+        dsh_runtime: adlo_adapters::dsh_runtime::DshRuntime::for_server(&config.data_dir),
     };
     sync_workspace_watcher(&state);
     let router = build_router(state.clone());
@@ -3162,9 +3173,11 @@ pub async fn run(config: ServerConfig) -> Result<(), String> {
     println!("adlo-server listening on {url}");
     use std::io::Write as _;
     let _ = std::io::stdout().flush();
+    let dsh_runtime_shutdown = state.dsh_runtime.clone();
     axum::serve(listener, router)
-        .with_graceful_shutdown(async {
+        .with_graceful_shutdown(async move {
             let _ = tokio::signal::ctrl_c().await;
+            dsh_runtime_shutdown.stop().await;
         })
         .await
         .map_err(|error| format!("server failed: {error}"))

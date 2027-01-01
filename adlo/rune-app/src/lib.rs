@@ -289,6 +289,41 @@ pub fn poll_state(state: &mut AppState, _seconds: f64, tx: &mut rune::Tx) -> boo
         state.harness_task_next_poll = None;
         tx.cancel_wake(HARNESS_WAKE);
     }
+    const DSH_WAKE: rune::WakeKey = rune::WakeKey::new(5);
+    let dsh_visible = state.screen == crate::app::state::Screen::Shell
+        && state.base_url.is_some()
+        && ((state.shell.active_tool == ToolId::Settings
+            && state.shell.settings_group == crate::app::state::SettingsGroup::Dsh)
+            || state
+                .shell
+                .active_center_tab()
+                .is_some_and(|tab| tab.kind == crate::app::state::CenterTabKind::Launcher));
+    if dsh_visible {
+        let clock = tx.clock();
+        let due = match state.dsh.next_poll_at {
+            Some(due) => due,
+            None => {
+                tx.wake_at_key(DSH_WAKE, clock);
+                clock
+            }
+        };
+        if clock >= due {
+            let interval = if state.dsh.starting || state.dsh.restarting || state.dsh.opening {
+                1.0
+            } else {
+                5.0
+            };
+            state.dsh.next_poll_at = Some(clock + interval);
+            tx.wake_at_key(DSH_WAKE, clock + interval);
+            dispatch(state, Action::DshPoll);
+            reschedule = true;
+        } else {
+            tx.wake_at_key(DSH_WAKE, due);
+        }
+    } else if state.dsh.next_poll_at.is_some() {
+        state.dsh.next_poll_at = None;
+        tx.cancel_wake(DSH_WAKE);
+    }
     const GROUP_MENU_WAKE: rune::WakeKey = rune::WakeKey::new(3);
     let pending_hide = state
         .terminal

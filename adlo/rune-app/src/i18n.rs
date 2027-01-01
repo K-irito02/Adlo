@@ -2338,6 +2338,85 @@ const ENTRIES: &[(&str, &str, &str)] = &[
         "DSH launch, restart and port-conflict handling are not wired in this slice; no runtime status is faked here.",
     ),
     ("harness.restart", "重启", "Restart"),
+    (
+        "harness.runtimeDesc",
+        "重启后新安装的插件或修改过的配置会生效",
+        "Restart to apply newly installed plugins or configuration changes",
+    ),
+    ("harness.runtimeRunning", "运行中", "Running"),
+    ("harness.runtimeStopped", "未运行", "Not running"),
+    ("harness.runtimeStarting", "启动中", "Starting"),
+    // DSH runtime open/restart/port-conflict copy (R6c).
+    ("dsh.openFailed", "打开失败", "Failed to open"),
+    (
+        "dsh.openNoVersion",
+        "暂无可用版本，请先在设置 DSH 组版本管理中安装",
+        "No usable version; install one in Settings → DSH → Version first",
+    ),
+    (
+        "dsh.versionBusyRetry",
+        "版本操作进行中，请稍候再试",
+        "A version operation is in progress, please try again shortly",
+    ),
+    (
+        "dsh.portConflictTitle",
+        "无法打开 DeepSeek Harness",
+        "Can't open DeepSeek Harness",
+    ),
+    (
+        "dsh.portConflictMessage",
+        "3080 端口正被{processes}使用。",
+        "Port 3080 is currently used by {processes}.",
+    ),
+    (
+        "dsh.portConflictMessageMulti",
+        "3080 端口正被以下进程使用：",
+        "Port 3080 is currently used by these processes:",
+    ),
+    (
+        "dsh.portConflictQuestion",
+        "要结束占用并重启应用内的 DeepSeek Harness 吗？",
+        "End it and restart the app's DeepSeek Harness?",
+    ),
+    (
+        "dsh.portConflictOtherWarning",
+        "其中还有其它程序，结束它们可能会影响正在使用它们的应用。",
+        "Other programs are also using this port; ending them may affect the apps using them.",
+    ),
+    (
+        "dsh.portConflictUnidentified",
+        "无法识别占用 3080 端口的进程，请手动结束后再试。",
+        "Could not identify the process using port 3080. Close it manually and try again.",
+    ),
+    ("dsh.portConflictWarningSuffix", "", " "),
+    (
+        "dsh.portConflictProcess",
+        "{name}（PID {pid}）",
+        "{name} (PID {pid})",
+    ),
+    ("dsh.portConflictConfirm", "结束并重启", "End and restart"),
+    ("dsh.portConflictCancel", "取消", "Cancel"),
+    ("dsh.restartButton", "重启", "Restart"),
+    (
+        "dsh.restartConfirmTitle",
+        "重启 DeepSeek Harness？",
+        "Restart DeepSeek Harness?",
+    ),
+    (
+        "dsh.restartConfirmMessage",
+        "重启会断开当前打开的 DeepSeek Harness 页面并重新启动助手；新安装的插件或修改过的配置将在重启后生效，正在进行中的操作可能会中断。",
+        "Restarting will disconnect open DeepSeek Harness pages and start the assistant again. Newly installed plugins or configuration changes take effect after the restart, and ongoing operations may be interrupted.",
+    ),
+    (
+        "dsh.restartSuccess",
+        "DeepSeek Harness 已重启",
+        "DeepSeek Harness restarted",
+    ),
+    (
+        "dsh.restartManualFailed",
+        "重启 DeepSeek Harness 失败，请稍后重试",
+        "Failed to restart DeepSeek Harness; please try again",
+    ),
     // R8a settings shell / General / Workspace / Shortcuts / About.
     ("settingsLanguage", "语言", "Language"),
     ("languageSystem", "跟随系统", "System"),
