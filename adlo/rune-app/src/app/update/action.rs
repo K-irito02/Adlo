@@ -17,6 +17,7 @@ pub enum Action {
     CloseTitleMenu,
     CenterTabAdd,
     CenterOpenTerminal,
+    CenterOpenBrowser,
     CenterTabSelect(String),
     CenterTabClose(String),
     CenterTabReorder {
@@ -588,6 +589,72 @@ pub enum Action {
     TerminalResizeFailed {
         session_id: String,
         message: String,
+    },
+    BrowserFetchState {
+        silent: bool,
+    },
+    BrowserStateLoaded(BrowserState),
+    BrowserStateChanged(BrowserState),
+    BrowserStateFailed(String),
+    BrowserNewTab,
+    BrowserTabCreated {
+        tab: BrowserTab,
+        center_tab_id: Option<String>,
+    },
+    BrowserCreateFailed(String),
+    BrowserActionFailed(String),
+    BrowserResizeFailed {
+        tab_id: String,
+        message: String,
+    },
+    BrowserNavigate {
+        tab_id: Option<String>,
+        url: String,
+    },
+    BrowserBack {
+        tab_id: Option<String>,
+    },
+    BrowserForward {
+        tab_id: Option<String>,
+    },
+    BrowserReload {
+        tab_id: Option<String>,
+    },
+    BrowserStop {
+        tab_id: Option<String>,
+    },
+    BrowserFocus(String),
+    BrowserSelectTab(String),
+    BrowserClose {
+        tab_id: String,
+    },
+    BrowserClosed {
+        tab_id: String,
+        ok: bool,
+    },
+    BrowserTabUpdated(BrowserTab),
+    BrowserTabClosed {
+        tab_id: String,
+    },
+    BrowserFrameUpdated(BrowserFrameMeta),
+    BrowserFrameLoaded {
+        tab_id: String,
+        frame_id: u64,
+        generation: u64,
+        width: u32,
+        height: u32,
+        bytes: Vec<u8>,
+    },
+    BrowserFrameFailed {
+        tab_id: String,
+        frame_id: u64,
+        generation: u64,
+        message: String,
+    },
+    BrowserLayoutMeasured {
+        host: String,
+        rect: [f32; 4],
+        scale: f32,
     },
     SysmonCollapsedToggle,
     SysmonPoll,

@@ -1,0 +1,896 @@
+use super::support::*;
+use crate::app::scenes;
+use crate::app::state::{AppState, CenterTab, CenterTabKind, ToolId};
+use crate::app::update::{Action, Effect, update};
+use adlo_protocol::{BrowserFrameMeta, BrowserState, BrowserTab, EventEnvelope};
+
+fn tab_fixture(id: &str, url: &str, title: &str) -> BrowserTab {
+    BrowserTab {
+        id: id.into(),
+        engine_id: Some(1),
+        url: url.into(),
+        title: title.into(),
+        loading: false,
+        can_go_back: false,
+        can_go_forward: false,
+        width_pt: 800.0,
+        height_pt: 600.0,
+        scale: 1.0,
+    }
+}
+
+fn shell_state(base_url: Option<&str>) -> AppState {
+    let mut state = AppState::new(base_url.map(str::to_string), None);
+    scenes::scene_shell(&mut state);
+    state
+}
+
+fn loaded_browser_state(tabs: Vec<BrowserTab>, active: Option<&str>) -> AppState {
+    let mut state = shell_state(None);
+    update(
+        &mut state,
+        Action::BrowserStateLoaded(BrowserState {
+            connected: true,
+            engine_version: Some("Chromium 158".into()),
+            error: None,
+            tabs,
+            active_tab_id: active.map(str::to_string),
+        }),
+    );
+    state
+}
+
+fn load_frame(
+    state: &mut AppState,
+    tab_id: &str,
+    frame_id: u64,
+    width: u32,
+    height: u32,
+    bytes: Vec<u8>,
+) {
+    let effects = update(
+        state,
+        Action::BrowserFrameUpdated(BrowserFrameMeta {
+            tab_id: tab_id.to_string(),
+            frame_id,
+            width,
+            height,
+        }),
+    );
+    let (generation, _) = effects
+        .into_iter()
+        .find_map(|effect| match effect {
+            Effect::BrowserFetchFrame {
+                tab_id: effect_tab,
+                frame_id: effect_frame,
+                generation,
+                width: effect_width,
+                height: effect_height,
+            } if effect_tab == tab_id
+                && effect_frame == frame_id
+                && effect_width == width
+                && effect_height == height =>
+            {
+                Some((generation, effect_frame))
+            }
+            _ => None,
+        })
+        .expect("frame metadata must request a frame fetch");
+    update(
+        state,
+        Action::BrowserFrameLoaded {
+            tab_id: tab_id.to_string(),
+            frame_id,
+            generation,
+            width,
+            height,
+            bytes,
+        },
+    );
+}
+
+#[test]
+fn r5a_launcher_open_browser_converts_center_tab_and_creates_real_tab() {
+    let mut state = shell_state(Some("http://127.0.0.1:1"));
+    let effects = update(&mut state, Action::CenterOpenBrowser);
+    assert_eq!(state.shell.center_tabs.len(), 1);
+    assert_eq!(state.shell.center_tabs[0].kind, CenterTabKind::Browser);
+    assert_eq!(state.shell.center_tabs[0].ref_id, None);
+    assert_eq!(
+        state.shell.center_active_tab_id.as_deref(),
+        Some("center-1")
+    );
+    assert!(state.browser.creating);
+    assert!(state.browser.loading);
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::BrowserFetchState)),
+        "center browser visibility must fetch runtime state: {effects:?}"
+    );
+    let (request, center_tab_id) = effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::BrowserCreateTab {
+                request,
+                center_tab_id,
+            } => Some((request.clone(), center_tab_id.clone())),
+            _ => None,
+        })
+        .expect("launcher must create a real browser tab");
+    assert_eq!(center_tab_id.as_deref(), Some("center-1"));
+    assert_eq!(request.url, None);
+
+    let effects = update(
+        &mut state,
+        Action::BrowserTabCreated {
+            tab: tab_fixture("browser-1", "about:blank", ""),
+            center_tab_id: Some("center-1".into()),
+        },
+    );
+    assert_eq!(
+        state.shell.center_tabs[0].ref_id.as_deref(),
+        Some("browser-1")
+    );
+    assert_eq!(state.browser.active_tab_id.as_deref(), Some("browser-1"));
+    assert_eq!(state.browser.tabs.len(), 1);
+    assert!(!state.browser.creating);
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::PersistUiState(_))),
+        "new center browser binding must persist shell state"
+    );
+    let effects = update(
+        &mut state,
+        Action::BrowserStateLoaded(BrowserState {
+            connected: true,
+            engine_version: Some("Chromium 158".into()),
+            error: None,
+            tabs: vec![tab_fixture("browser-1", "about:blank", "")],
+            active_tab_id: Some("browser-1".into()),
+        }),
+    );
+    assert!(
+        effects
+            .iter()
+            .all(|effect| !matches!(effect, Effect::BrowserCreateTab { .. }))
+    );
+
+    let expected_title = crate::i18n::t(state.language, "browser.newTab").to_string();
+    let rt = runtime(state, 1280.0, 800.0);
+    for key in [
+        "center-browser-panel",
+        "center-browser-toolbar",
+        "center-browser-address",
+        "center-browser-newtab",
+    ] {
+        assert!(rt.find(key).is_some(), "missing key {key}");
+    }
+    assert!(rt.find("center-browser-frame").is_none());
+    assert!(rt.find("center-tab-placeholder").is_none());
+    let tree = rt.accessibility_tree();
+    assert_eq!(
+        a11y_node(&tree, "center-tab-center-1").label(),
+        Some(expected_title.as_str())
+    );
+
+    // The actual launcher button click converts the launcher and reports the
+    // offline error truthfully when there is no server transport.
+    let offline = shell_state(None);
+    let mut rt = runtime(offline, 1280.0, 800.0);
+    click(&mut rt, "entry-open-browser");
+    assert_eq!(rt.state.shell.center_tabs[0].kind, CenterTabKind::Browser);
+    assert!(rt.state.browser.error.is_some());
+    assert!(rt.find("center-browser-unavailable").is_some());
+    assert!(rt.find("center-browser-newtab").is_none());
+    assert!(rt.find("center-browser-frame").is_none());
+}
+
+#[test]
+fn r5a_address_submit_dispatches_navigate_and_nav_actions_map_to_effects() {
+    let mut state = loaded_browser_state(
+        vec![tab_fixture("browser-1", "https://start.test/", "Start")],
+        Some("browser-1"),
+    );
+    state.base_url = Some("http://127.0.0.1:1".into());
+    let effects = update(
+        &mut state,
+        Action::BrowserNavigate {
+            tab_id: Some("browser-1".into()),
+            url: "https://example.test/path".into(),
+        },
+    );
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserNavigate { tab_id, url }]
+            if tab_id == "browser-1" && url == "https://example.test/path"
+    ));
+
+    for (action, expect) in [
+        (
+            Action::BrowserBack {
+                tab_id: Some("browser-1".into()),
+            },
+            "back",
+        ),
+        (
+            Action::BrowserForward {
+                tab_id: Some("browser-1".into()),
+            },
+            "forward",
+        ),
+        (
+            Action::BrowserReload {
+                tab_id: Some("browser-1".into()),
+            },
+            "reload",
+        ),
+        (
+            Action::BrowserStop {
+                tab_id: Some("browser-1".into()),
+            },
+            "stop",
+        ),
+        (Action::BrowserFocus("browser-1".into()), "focus"),
+    ] {
+        let effects = update(&mut state, action);
+        assert!(
+            effects.iter().any(|effect| match (expect, effect) {
+                ("back", Effect::BrowserBack { tab_id })
+                | ("forward", Effect::BrowserForward { tab_id })
+                | ("reload", Effect::BrowserReload { tab_id })
+                | ("stop", Effect::BrowserStop { tab_id })
+                | ("focus", Effect::BrowserFocus { tab_id }) => tab_id == "browser-1",
+                _ => false,
+            }),
+            "expected {expect} effect, got {effects:?}"
+        );
+    }
+    let effects = update(
+        &mut state,
+        Action::BrowserClose {
+            tab_id: "browser-1".into(),
+        },
+    );
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserClose { tab_id }] if tab_id == "browser-1"
+    ));
+
+    // Runtime address input: typing updates the bound TextEdit and Enter
+    // dispatches BrowserNavigate with the typed URL.
+    let mut state = loaded_browser_state(
+        vec![tab_fixture("browser-1", "https://start.test/", "Start")],
+        Some("browser-1"),
+    );
+    state.base_url = Some("http://127.0.0.1:1".into());
+    state.shell.active_tool = ToolId::Browser;
+    state.browser.address = rune::TextEdit::new("https://typed.test/");
+    let mut rt = runtime(state, 1280.0, 800.0);
+    focus(&mut rt, "browser-address");
+    press(&mut rt, rune::Key::Text("a".into()));
+    assert_eq!(rt.state.browser.address.text, "https://typed.test/a");
+    rt.update(|state, _| {
+        state.browser.address = rune::TextEdit::new("https://typed.test/");
+    });
+    rt.frame(0.0);
+    focus(&mut rt, "browser-address");
+    press(&mut rt, rune::Key::Enter);
+    assert_eq!(
+        rt.state.browser.address_synced_url, "https://typed.test/",
+        "address submit must dispatch navigate with the typed URL"
+    );
+}
+
+#[test]
+fn r5a_center_tab_close_closes_browser_tab_and_keeps_others() {
+    let mut state = loaded_browser_state(
+        vec![
+            tab_fixture("browser-1", "https://one.test/", "One"),
+            tab_fixture("browser-2", "https://two.test/", "Two"),
+        ],
+        Some("browser-1"),
+    );
+    state.base_url = Some("http://127.0.0.1:1".into());
+    state.shell.center_tabs = vec![
+        CenterTab {
+            id: "center-1".into(),
+            kind: CenterTabKind::Browser,
+            ref_id: Some("browser-1".into()),
+        },
+        CenterTab {
+            id: "center-2".into(),
+            kind: CenterTabKind::Browser,
+            ref_id: Some("browser-2".into()),
+        },
+    ];
+    state.shell.center_active_tab_id = Some("center-1".into());
+    let effects = update(&mut state, Action::CenterTabClose("center-1".into()));
+    assert!(
+        effects.iter().any(
+            |effect| matches!(effect, Effect::BrowserClose { tab_id } if tab_id == "browser-1")
+        ),
+        "closing a center browser tab must call /browser/close: {effects:?}"
+    );
+    assert!(state.browser.tab("browser-1").is_none());
+    assert!(state.browser.tab("browser-2").is_some());
+    assert_eq!(state.shell.center_tabs.len(), 1);
+    assert_eq!(state.shell.center_tabs[0].id, "center-2");
+    assert_eq!(
+        state.shell.center_active_tab_id.as_deref(),
+        Some("center-2")
+    );
+}
+
+#[test]
+fn r5a_layout_measures_viewport_and_sends_resize_only_on_change() {
+    let mut state = shell_state(Some("http://127.0.0.1:1"));
+    update(
+        &mut state,
+        Action::BrowserStateLoaded(BrowserState {
+            connected: true,
+            engine_version: Some("Chromium 158".into()),
+            error: None,
+            tabs: vec![tab_fixture("browser-1", "https://page.test/", "Page")],
+            active_tab_id: Some("browser-1".into()),
+        }),
+    );
+    // Matching dimensions require no resize.
+    assert!(
+        update(
+            &mut state,
+            Action::BrowserLayoutMeasured {
+                host: "browser".into(),
+                rect: [0.0, 0.0, 800.0, 600.0],
+                scale: 1.0,
+            }
+        )
+        .is_empty()
+    );
+    // Repeated identical layout is ignored.
+    assert!(
+        update(
+            &mut state,
+            Action::BrowserLayoutMeasured {
+                host: "browser".into(),
+                rect: [0.0, 0.0, 800.0, 600.0],
+                scale: 1.0,
+            }
+        )
+        .is_empty()
+    );
+    let effects = update(
+        &mut state,
+        Action::BrowserLayoutMeasured {
+            host: "browser".into(),
+            rect: [0.0, 0.0, 900.0, 600.0],
+            scale: 1.0,
+        },
+    );
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserResize { tab_id, width_pt, height_pt, scale }]
+            if tab_id == "browser-1"
+                && (*width_pt - 900.0).abs() < 0.01
+                && (*height_pt - 600.0).abs() < 0.01
+                && (*scale - 1.0).abs() < 0.001
+    ));
+    // Pending resize suppresses duplicate requests for the same target.
+    assert!(
+        update(
+            &mut state,
+            Action::BrowserLayoutMeasured {
+                host: "browser".into(),
+                rect: [0.0, 0.0, 900.0, 600.0],
+                scale: 1.0,
+            }
+        )
+        .is_empty()
+    );
+    // Sub-threshold change is ignored.
+    assert!(
+        update(
+            &mut state,
+            Action::BrowserLayoutMeasured {
+                host: "browser".into(),
+                rect: [0.0, 0.0, 900.2, 600.0],
+                scale: 1.0,
+            }
+        )
+        .is_empty()
+    );
+    // Server tab metadata clears the pending target.
+    let mut resized = tab_fixture("browser-1", "https://page.test/", "Page");
+    resized.width_pt = 900.0;
+    update(&mut state, Action::BrowserTabUpdated(resized));
+    assert!(state.browser.resize_pending.is_empty());
+    let effects = update(
+        &mut state,
+        Action::BrowserLayoutMeasured {
+            host: "browser".into(),
+            rect: [0.0, 0.0, 1000.0, 620.0],
+            scale: 1.0,
+        },
+    );
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserResize { tab_id, .. }] if tab_id == "browser-1"
+    ));
+
+    // New tabs created from the measured host carry its real viewport size.
+    let mut state = shell_state(Some("http://127.0.0.1:1"));
+    update(
+        &mut state,
+        Action::BrowserStateLoaded(BrowserState {
+            connected: true,
+            engine_version: None,
+            error: None,
+            tabs: Vec::new(),
+            active_tab_id: None,
+        }),
+    );
+    assert!(
+        update(
+            &mut state,
+            Action::BrowserLayoutMeasured {
+                host: "browser".into(),
+                rect: [0.0, 0.0, 720.0, 480.0],
+                scale: 1.25,
+            }
+        )
+        .is_empty()
+    );
+    let effects = update(&mut state, Action::BrowserNewTab);
+    let request = effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::BrowserCreateTab { request, .. } => Some(request.clone()),
+            _ => None,
+        })
+        .expect("new tab must create a browser tab");
+    assert_eq!(request.url, None);
+    assert_eq!(request.width_pt, Some(720.0));
+    assert_eq!(request.height_pt, Some(480.0));
+    assert_eq!(request.scale, Some(1.25));
+}
+
+#[test]
+fn r5a_frame_bytes_decode_to_pixels_and_stale_frames_are_ignored() {
+    let mut state = loaded_browser_state(
+        vec![tab_fixture("browser-1", "https://page.test/", "Page")],
+        Some("browser-1"),
+    );
+    assert!(
+        update(
+            &mut state,
+            Action::BrowserFrameUpdated(BrowserFrameMeta {
+                tab_id: "missing-tab".into(),
+                frame_id: 1,
+                width: 1,
+                height: 1,
+            })
+        )
+        .is_empty(),
+        "frames for unknown tabs are stale"
+    );
+    let effects = update(
+        &mut state,
+        Action::BrowserFrameUpdated(BrowserFrameMeta {
+            tab_id: "browser-1".into(),
+            frame_id: 7,
+            width: 2,
+            height: 1,
+        }),
+    );
+    let generation = match effects.as_slice() {
+        [
+            Effect::BrowserFetchFrame {
+                tab_id,
+                frame_id,
+                generation,
+                width,
+                height,
+            },
+        ] => {
+            assert_eq!(tab_id, "browser-1");
+            assert_eq!(*frame_id, 7);
+            assert_eq!(*width, 2);
+            assert_eq!(*height, 1);
+            *generation
+        }
+        other => panic!("unexpected frame fetch effects: {other:?}"),
+    };
+    // Wrong generation is a stale response and must not replace anything.
+    update(
+        &mut state,
+        Action::BrowserFrameLoaded {
+            tab_id: "browser-1".into(),
+            frame_id: 7,
+            generation: generation + 99,
+            width: 2,
+            height: 1,
+            bytes: vec![0; 8],
+        },
+    );
+    assert!(state.browser.frame.is_none());
+    assert!(state.browser.frame_pending.is_some());
+
+    let bytes = vec![0x30, 0x20, 0x10, 0xff, 0x01, 0x02, 0x03, 0xff];
+    update(
+        &mut state,
+        Action::BrowserFrameLoaded {
+            tab_id: "browser-1".into(),
+            frame_id: 7,
+            generation,
+            width: 2,
+            height: 1,
+            bytes: bytes.clone(),
+        },
+    );
+    let frame = state.browser.frame.as_ref().expect("frame decoded");
+    assert_eq!((frame.tab_id.as_str(), frame.frame_id), ("browser-1", 7));
+    assert_eq!((frame.width, frame.height), (2, 1));
+    assert_eq!(frame.pixels.size(), (2, 1));
+    assert_eq!(frame.rgba(), bytes);
+    assert!(state.browser.frame_pending.is_none());
+
+    // Older metadata cannot replace a newer frame.
+    assert!(
+        update(
+            &mut state,
+            Action::BrowserFrameUpdated(BrowserFrameMeta {
+                tab_id: "browser-1".into(),
+                frame_id: 6,
+                width: 1,
+                height: 1,
+            })
+        )
+        .is_empty()
+    );
+    // Newer frame request supersedes the previous frame id.
+    let effects = update(
+        &mut state,
+        Action::BrowserFrameUpdated(BrowserFrameMeta {
+            tab_id: "browser-1".into(),
+            frame_id: 8,
+            width: 1,
+            height: 1,
+        }),
+    );
+    let generation2 = match effects.as_slice() {
+        [Effect::BrowserFetchFrame { generation, .. }] => *generation,
+        other => panic!("unexpected frame fetch effects: {other:?}"),
+    };
+    assert!(generation2 != generation);
+    // The previous frame stays visible until a new real frame arrives.
+    assert_eq!(state.browser.frame.as_ref().map(|f| f.frame_id), Some(7));
+    update(
+        &mut state,
+        Action::BrowserFrameLoaded {
+            tab_id: "browser-1".into(),
+            frame_id: 8,
+            generation: generation2,
+            width: 1,
+            height: 1,
+            bytes: vec![9, 8, 7, 255],
+        },
+    );
+    let frame = state.browser.frame.as_ref().expect("latest frame");
+    assert_eq!(frame.frame_id, 8);
+    assert_eq!(frame.pixels.size(), (1, 1));
+    assert_eq!(frame.rgba(), vec![9, 8, 7, 255]);
+
+    // Malformed payload never becomes fake pixels.
+    let effects = update(
+        &mut state,
+        Action::BrowserFrameUpdated(BrowserFrameMeta {
+            tab_id: "browser-1".into(),
+            frame_id: 9,
+            width: 2,
+            height: 2,
+        }),
+    );
+    let generation3 = match effects.as_slice() {
+        [Effect::BrowserFetchFrame { generation, .. }] => *generation,
+        other => panic!("unexpected frame fetch effects: {other:?}"),
+    };
+    update(
+        &mut state,
+        Action::BrowserFrameLoaded {
+            tab_id: "browser-1".into(),
+            frame_id: 9,
+            generation: generation3,
+            width: 2,
+            height: 2,
+            bytes: vec![1, 2, 3],
+        },
+    );
+    assert_eq!(state.browser.frame.as_ref().map(|f| f.frame_id), Some(8));
+    assert!(state.browser.frame_error.is_some());
+}
+
+#[test]
+fn r5a_browser_events_update_tabs_metadata_and_frames() {
+    let mut state = shell_state(None);
+    let snapshot = BrowserState {
+        connected: true,
+        engine_version: Some("Chromium 158".into()),
+        error: None,
+        tabs: vec![tab_fixture("browser-1", "https://one.test/", "One")],
+        active_tab_id: Some("browser-1".into()),
+    };
+    update(
+        &mut state,
+        Action::ServerEvent(EventEnvelope::new(
+            "browser.state.changed",
+            serde_json::to_value(&snapshot).unwrap(),
+        )),
+    );
+    assert!(state.browser.connected);
+    assert_eq!(
+        state.browser.engine_version.as_deref(),
+        Some("Chromium 158")
+    );
+    assert_eq!(state.browser.tabs.len(), 1);
+    assert_eq!(state.browser.address.text, "https://one.test/");
+
+    let mut updated = tab_fixture("browser-1", "https://two.test/", "Two");
+    updated.loading = true;
+    updated.can_go_back = true;
+    updated.can_go_forward = true;
+    update(
+        &mut state,
+        Action::ServerEvent(EventEnvelope::new(
+            "browser.tab.updated",
+            serde_json::to_value(&updated).unwrap(),
+        )),
+    );
+    let tab = state.browser.tab("browser-1").unwrap();
+    assert_eq!(tab.title, "Two");
+    assert_eq!(tab.url, "https://two.test/");
+    assert!(tab.loading && tab.can_go_back && tab.can_go_forward);
+    assert_eq!(state.browser.address.text, "https://two.test/");
+
+    let effects = update(
+        &mut state,
+        Action::ServerEvent(EventEnvelope::new(
+            "browser.frame.updated",
+            serde_json::json!({
+                "tabId": "browser-1",
+                "frameId": 3,
+                "width": 4,
+                "height": 2
+            }),
+        )),
+    );
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::BrowserFetchFrame { tab_id, frame_id, width, height, .. }]
+            if tab_id == "browser-1" && *frame_id == 3 && *width == 4 && *height == 2
+    ));
+
+    state.shell.center_tabs = vec![CenterTab {
+        id: "center-1".into(),
+        kind: CenterTabKind::Browser,
+        ref_id: Some("browser-1".into()),
+    }];
+    state.shell.center_active_tab_id = Some("center-1".into());
+    update(
+        &mut state,
+        Action::ServerEvent(EventEnvelope::new(
+            "browser.tab.closed",
+            serde_json::json!({ "tabId": "browser-1" }),
+        )),
+    );
+    assert!(state.browser.tab("browser-1").is_none());
+    assert!(state.browser.frame.is_none());
+    assert_eq!(state.shell.center_tabs.len(), 1);
+    assert_eq!(state.shell.center_tabs[0].kind, CenterTabKind::Launcher);
+}
+
+#[test]
+fn r5a_panel_browser_tool_replaces_placeholder_and_renders_new_tab_landing() {
+    let mut state = shell_state(Some("http://127.0.0.1:1"));
+    update(
+        &mut state,
+        Action::BrowserStateLoaded(BrowserState {
+            connected: true,
+            engine_version: Some("Chromium 158".into()),
+            error: None,
+            tabs: vec![tab_fixture("browser-1", "about:blank", "")],
+            active_tab_id: Some("browser-1".into()),
+        }),
+    );
+    let effects = update(&mut state, Action::SelectTool(ToolId::Browser));
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::PersistUiState(_)))
+    );
+    let rt = runtime(state, 1280.0, 800.0);
+    assert!(rt.find("browser-panel").is_some());
+    assert!(rt.find("tool-placeholder-browser").is_none());
+    assert!(rt.find("tool-empty-browser").is_none());
+    for key in [
+        "browser-toolbar",
+        "browser-address",
+        "browser-back",
+        "browser-forward",
+        "browser-reload",
+        "browser-stop",
+        "browser-tab-0",
+        "browser-newtab",
+        "browser-new-tab-landing",
+    ] {
+        assert!(rt.find(key).is_some(), "missing panel browser key {key}");
+    }
+    assert!(rt.find("browser-frame").is_none());
+
+    // Selecting the browser tool with a loaded/connected empty runtime
+    // requests a real new tab through the measured panel viewport.
+    let mut state = shell_state(Some("http://127.0.0.1:1"));
+    update(
+        &mut state,
+        Action::BrowserStateLoaded(BrowserState {
+            connected: true,
+            engine_version: None,
+            error: None,
+            tabs: Vec::new(),
+            active_tab_id: None,
+        }),
+    );
+    let effects = update(&mut state, Action::SelectTool(ToolId::Browser));
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::BrowserCreateTab {
+            center_tab_id: None,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn r5a_missing_cef_renders_real_error_without_fake_page() {
+    let mut state = shell_state(Some("http://127.0.0.1:1"));
+    let cef_error = "CEF unavailable: missing required CEF file: Adlo Browser Engine/libcef.dll";
+    update(
+        &mut state,
+        Action::BrowserStateLoaded(BrowserState {
+            connected: false,
+            engine_version: None,
+            error: Some(cef_error.into()),
+            tabs: vec![tab_fixture("browser-1", "https://stale.test/", "Stale")],
+            active_tab_id: Some("browser-1".into()),
+        }),
+    );
+    state.shell.active_tool = ToolId::Browser;
+    let rt = runtime(state, 1280.0, 800.0);
+    for key in [
+        "browser-panel",
+        "browser-unavailable",
+        "browser-error",
+        "browser-retry",
+    ] {
+        assert!(rt.find(key).is_some(), "missing unavailable key {key}");
+    }
+    let text = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("browser-error"))
+        .and_then(|element| element.text)
+        .unwrap_or_default();
+    assert!(
+        text.contains(cef_error),
+        "real backend error text required, got {text}"
+    );
+    for absent in [
+        "browser-frame",
+        "browser-newtab",
+        "browser-address",
+        "browser-waiting",
+    ] {
+        assert!(
+            rt.find(absent).is_none(),
+            "unavailable browser must not render fake page key {absent}"
+        );
+    }
+
+    // Center Browser tab shows the same real error and no frame/landing shell.
+    let mut state = shell_state(None);
+    update(
+        &mut state,
+        Action::BrowserStateLoaded(BrowserState {
+            connected: false,
+            engine_version: None,
+            error: Some(cef_error.into()),
+            tabs: Vec::new(),
+            active_tab_id: None,
+        }),
+    );
+    state.shell.center_tabs = vec![CenterTab {
+        id: "center-browser".into(),
+        kind: CenterTabKind::Browser,
+        ref_id: None,
+    }];
+    state.shell.center_active_tab_id = Some("center-browser".into());
+    let rt = runtime(state, 1280.0, 800.0);
+    assert!(rt.find("center-browser-panel").is_some());
+    assert!(rt.find("center-browser-unavailable").is_some());
+    let text = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("center-browser-error"))
+        .and_then(|element| element.text)
+        .unwrap_or_default();
+    assert!(text.contains(cef_error), "center error text lost: {text}");
+    assert!(rt.find("center-browser-frame").is_none());
+    assert!(rt.find("center-browser-newtab").is_none());
+}
+
+#[test]
+fn r5a_panel_and_center_browser_hosts_render_real_frames_and_isolate_display() {
+    let mut state = loaded_browser_state(
+        vec![
+            tab_fixture("browser-1", "https://panel.test/", "Panel"),
+            tab_fixture("browser-2", "https://center.test/", "Center"),
+        ],
+        Some("browser-1"),
+    );
+    state.base_url = None;
+    state.shell.active_tool = ToolId::Browser;
+    state.shell.center_tabs = vec![CenterTab {
+        id: "center-browser".into(),
+        kind: CenterTabKind::Browser,
+        ref_id: Some("browser-2".into()),
+    }];
+    state.shell.center_active_tab_id = Some("center-browser".into());
+    load_frame(&mut state, "browser-1", 1, 1, 1, vec![10, 20, 30, 255]);
+    let expected_title = "Center".to_string();
+    let mut rt = runtime(state, 1280.0, 800.0);
+    for key in [
+        "browser-panel",
+        "browser-toolbar",
+        "browser-address",
+        "browser-back",
+        "browser-forward",
+        "browser-reload",
+        "browser-stop",
+        "browser-tab-0",
+        "browser-tab-1",
+        "browser-frame",
+        "center-browser-panel",
+        "center-browser-toolbar",
+        "center-browser-address",
+        "center-browser-frame",
+    ] {
+        if key == "center-browser-frame" {
+            assert!(
+                rt.find(key).is_none(),
+                "center host must not show another tab's frame"
+            );
+            continue;
+        }
+        assert!(rt.find(key).is_some(), "missing browser host key {key}");
+    }
+    assert!(
+        rt.find("center-browser-waiting").is_some() || rt.find("center-browser-loading").is_some(),
+        "center host without its own frame shows an explicit wait state"
+    );
+    let tree = rt.accessibility_tree();
+    assert_eq!(
+        a11y_node(&tree, "center-tab-center-browser").label(),
+        Some(expected_title.as_str()),
+        "center tab title follows the real browser tab title"
+    );
+    // Switching the right panel tool keeps the center host isolated.
+    click(&mut rt, "tool-tab-files");
+    assert!(rt.find("browser-panel").is_none());
+    assert!(rt.find("center-browser-panel").is_some());
+    // Center frame appears once its referenced tab receives a real frame.
+    rt.update(|state, _| {
+        load_frame(state, "browser-2", 1, 1, 1, vec![40, 50, 60, 255]);
+    });
+    rt.frame(0.0);
+    assert!(rt.find("center-browser-frame").is_some());
+}

@@ -97,7 +97,15 @@ fn window_button(
 fn tab_title(state: &AppState, tab: &CenterTab) -> String {
     match tab.kind {
         CenterTabKind::Launcher => t(state.language, "center.newTab").to_string(),
-        CenterTabKind::Browser => t(state.language, "center.tab.browser").to_string(),
+        CenterTabKind::Browser => {
+            let fallback = t(state.language, "browser.newTab").to_string();
+            tab.ref_id
+                .as_deref()
+                .and_then(|id| state.browser.tab(id))
+                .map(|browser_tab| browser_tab.title.trim().to_string())
+                .filter(|title| !title.is_empty())
+                .unwrap_or(fallback)
+        }
         CenterTabKind::Terminal => {
             let chooser_active = state.terminal.center_chooser_open
                 && tab.ref_id.is_none()

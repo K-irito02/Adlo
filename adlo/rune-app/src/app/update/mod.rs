@@ -5,6 +5,7 @@
 
 mod action;
 mod bootstrap;
+mod browser;
 mod changes;
 mod clipboard;
 mod effect;
@@ -37,6 +38,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::CloseTitleMenu
         | Action::CenterTabAdd
         | Action::CenterOpenTerminal
+        | Action::CenterOpenBrowser
         | Action::CenterTabSelect(..)
         | Action::CenterTabClose(..)
         | Action::CenterTabReorder { .. }
@@ -91,6 +93,30 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::SysmonPoll
         | Action::SysmonLoaded(..)
         | Action::SysmonFailed(..) => sysmon::reduce(state, action),
+        Action::BrowserFetchState { .. }
+        | Action::BrowserStateLoaded(..)
+        | Action::BrowserStateChanged(..)
+        | Action::BrowserStateFailed(..)
+        | Action::BrowserNewTab
+        | Action::BrowserTabCreated { .. }
+        | Action::BrowserCreateFailed(..)
+        | Action::BrowserActionFailed(..)
+        | Action::BrowserResizeFailed { .. }
+        | Action::BrowserNavigate { .. }
+        | Action::BrowserBack { .. }
+        | Action::BrowserForward { .. }
+        | Action::BrowserReload { .. }
+        | Action::BrowserStop { .. }
+        | Action::BrowserFocus(..)
+        | Action::BrowserSelectTab(..)
+        | Action::BrowserClose { .. }
+        | Action::BrowserClosed { .. }
+        | Action::BrowserTabUpdated(..)
+        | Action::BrowserTabClosed { .. }
+        | Action::BrowserFrameUpdated(..)
+        | Action::BrowserFrameLoaded { .. }
+        | Action::BrowserFrameFailed { .. }
+        | Action::BrowserLayoutMeasured { .. } => browser::reduce(state, action),
         Action::WorkspaceLoaded(..)
         | Action::WorkspaceListLoaded(..)
         | Action::WorkspaceFailed(..)

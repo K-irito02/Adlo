@@ -174,6 +174,26 @@ pub fn poll_state(state: &mut AppState, _seconds: f64, tx: &mut rune::Tx) -> boo
         state.terminal.next_poll_at = None;
         tx.cancel_wake(TERMINAL_WAKE);
     }
+    let browser_visible = state.screen == Screen::Shell
+        && (state.shell.active_tool == ToolId::Browser
+            || state
+                .shell
+                .active_center_tab()
+                .is_some_and(|tab| tab.kind == crate::app::state::CenterTabKind::Browser));
+    if browser_visible && state.base_url.is_some() {
+        if !state.browser.loaded && !state.browser.loading {
+            dispatch(state, Action::BrowserFetchState { silent: false });
+            reschedule = true;
+        } else if state.browser.loaded
+            && state.browser.connected
+            && state.browser.tabs.is_empty()
+            && !state.browser.creating
+            && state.browser.error.is_none()
+        {
+            dispatch(state, Action::BrowserNewTab);
+            reschedule = true;
+        }
+    }
     const GROUP_MENU_WAKE: rune::WakeKey = rune::WakeKey::new(3);
     let pending_hide = state
         .terminal

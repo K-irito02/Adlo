@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::terminal_runtime::TerminalRuntimeState;
 use crate::app::update::Action;
+use crate::features::browser::BrowserUiState;
 use crate::features::changes::ChangesUiState;
 use crate::features::clipboard::ClipboardUiState;
 use crate::features::files::FilesUiState;
@@ -586,6 +587,7 @@ pub struct AppState {
     pub terminal: TerminalUiState,
     /// Per-session event cursor, reported cwd/title/bell/clipboard and errors.
     pub terminal_runtime: TerminalRuntimeState,
+    pub browser: BrowserUiState,
     pub changes: ChangesUiState,
     pub files: FilesUiState,
     pub gallery_input: TextEdit,
@@ -642,6 +644,7 @@ impl AppState {
             sysmon: SysmonUiState::default(),
             terminal: TerminalUiState::default(),
             terminal_runtime: TerminalRuntimeState::default(),
+            browser: BrowserUiState::default(),
             changes: ChangesUiState::default(),
             files: FilesUiState::default(),
             gallery_input: TextEdit::new(""),

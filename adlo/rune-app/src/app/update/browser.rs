@@ -1,0 +1,753 @@
+//! Browser panel/center actions, runtime state events, frame fetching and
+//! viewport resize coordination. Effects describe all I/O; no reducer arm
+//! performs HTTP.
+
+use super::shared::*;
+use super::*;
+
+use crate::features::browser::{
+    BROWSER_HOST_CENTER, BROWSER_HOST_PANEL, BROWSER_RESIZE_EPSILON, BrowserFrame,
+    BrowserFramePending, BrowserHostLayout,
+};
+
+fn set_offline(state: &mut AppState) -> Vec<Effect> {
+    state.browser.loaded = true;
+    state.browser.loading = false;
+    state.browser.connected = false;
+    state.browser.error = Some(i18n::t(state.language, "browser.offline").to_string());
+    state.browser.frame = None;
+    state.browser.frame_pending = None;
+    state.browser.frame_error = None;
+    state.browser.creating = false;
+    state.browser.resize_pending.clear();
+    Vec::new()
+}
+
+fn request_state_effect(state: &mut AppState, _silent: bool) -> Vec<Effect> {
+    if state.base_url.is_none() {
+        return set_offline(state);
+    }
+    if state.browser.loading {
+        return Vec::new();
+    }
+    state.browser.loading = true;
+    vec![Effect::BrowserFetchState]
+}
+
+fn begin_browser_create(
+    state: &mut AppState,
+    url: Option<String>,
+    center_tab_id: Option<String>,
+    host: &str,
+) -> Vec<Effect> {
+    if state.base_url.is_none() {
+        return set_offline(state);
+    }
+    state.browser.creating = true;
+    state.browser.error = None;
+    let viewport = state.browser.viewport_for_host(host);
+    let request = BrowserCreateTabRequest {
+        url,
+        width_pt: viewport.map(|viewport| viewport.width_pt),
+        height_pt: viewport.map(|viewport| viewport.height_pt),
+        scale: viewport.map(|viewport| viewport.scale),
+    };
+    vec![Effect::BrowserCreateTab {
+        request,
+        center_tab_id,
+    }]
+}
+
+fn focused_tab_id(state: &AppState) -> Option<String> {
+    if let Some(center) = state
+        .shell
+        .active_center_tab()
+        .filter(|tab| tab.kind == CenterTabKind::Browser)
+    {
+        return center
+            .ref_id
+            .clone()
+            .filter(|id| state.browser.tab(id).is_some());
+    }
+    state.browser.panel_tab_id()
+}
+
+fn host_tab_id(state: &AppState, host: &str) -> Option<String> {
+    if host == BROWSER_HOST_CENTER {
+        state
+            .shell
+            .active_center_tab()
+            .filter(|tab| tab.kind == CenterTabKind::Browser)
+            .and_then(|tab| tab.ref_id.clone())
+            .filter(|id| state.browser.tab(id).is_some())
+    } else {
+        state.browser.panel_tab_id()
+    }
+}
+
+fn resolve_tab_for_action(state: &AppState, requested: Option<&str>) -> Option<String> {
+    requested
+        .filter(|id| state.browser.tab(id).is_some())
+        .map(str::to_string)
+        .or_else(|| focused_tab_id(state))
+        .filter(|id| state.browser.tab(id).is_some())
+}
+
+/// Keep the shared address draft in sync with the focused browser tab without
+/// overwriting an unsaved user edit when unrelated metadata arrives.
+pub(super) fn sync_browser_address(state: &mut AppState) {
+    if let Some(tab_id) = focused_tab_id(state)
+        && let Some(tab) = state.browser.tab(&tab_id)
+    {
+        let tab_id = tab.id.clone();
+        let url = tab.url.clone();
+        let tab_changed = state.browser.address_tab_id.as_deref() != Some(tab_id.as_str());
+        let url_changed = state.browser.address_synced_url != url;
+        let editable = state.browser.address.text.trim().is_empty()
+            || state.browser.address.text == state.browser.address_synced_url;
+        if tab_changed || (url_changed && editable) {
+            state.browser.address = rune::TextEdit::new(url.clone());
+        }
+        state.browser.address_tab_id = Some(tab_id);
+        state.browser.address_synced_url = url;
+        return;
+    }
+    if state.browser.tabs.is_empty() {
+        if state.browser.address_tab_id.is_some() {
+            state.browser.address = rune::TextEdit::new("");
+        }
+        state.browser.address_tab_id = None;
+        state.browser.address_synced_url.clear();
+    }
+}
+
+fn same_viewport(
+    left: &crate::features::browser::BrowserViewport,
+    right: &crate::features::browser::BrowserViewport,
+) -> bool {
+    (left.width_pt - right.width_pt).abs() < BROWSER_RESIZE_EPSILON
+        && (left.height_pt - right.height_pt).abs() < BROWSER_RESIZE_EPSILON
+        && (left.scale - right.scale).abs() < 0.001
+}
+
+fn maybe_resize_for_host(state: &mut AppState, host: &str) -> Vec<Effect> {
+    if state.base_url.is_none() || !state.browser.connected {
+        return Vec::new();
+    }
+    let Some(viewport) = state
+        .browser
+        .layout(host)
+        .and_then(|layout| layout.viewport())
+    else {
+        return Vec::new();
+    };
+    let Some(tab_id) = host_tab_id(state, host) else {
+        return Vec::new();
+    };
+    let Some(tab) = state.browser.tab(&tab_id) else {
+        return Vec::new();
+    };
+    let matches = (tab.width_pt - viewport.width_pt).abs() < BROWSER_RESIZE_EPSILON
+        && (tab.height_pt - viewport.height_pt).abs() < BROWSER_RESIZE_EPSILON
+        && (tab.scale - viewport.scale).abs() < 0.001;
+    if matches {
+        state.browser.resize_pending.remove(&tab_id);
+        return Vec::new();
+    }
+    if state
+        .browser
+        .resize_pending
+        .get(&tab_id)
+        .is_some_and(|pending| same_viewport(pending, &viewport))
+    {
+        return Vec::new();
+    }
+    state
+        .browser
+        .resize_pending
+        .insert(tab_id.clone(), viewport);
+    vec![Effect::BrowserResize {
+        tab_id,
+        width_pt: viewport.width_pt,
+        height_pt: viewport.height_pt,
+        scale: viewport.scale,
+    }]
+}
+
+fn remove_browser_tab_local(state: &mut AppState, tab_id: &str) -> bool {
+    let removed = state.browser.remove_tab(tab_id).is_some();
+    let active_removed = state
+        .shell
+        .center_active_tab_id
+        .as_deref()
+        .and_then(|active| state.shell.center_tabs.iter().find(|tab| tab.id == active))
+        .is_some_and(|tab| {
+            tab.kind == CenterTabKind::Browser && tab.ref_id.as_deref() == Some(tab_id)
+        });
+    let before = state.shell.center_tabs.len();
+    state.shell.center_tabs.retain(|tab| {
+        !(tab.kind == CenterTabKind::Browser && tab.ref_id.as_deref() == Some(tab_id))
+    });
+    let mut center_changed = state.shell.center_tabs.len() != before;
+    if state.shell.center_tabs.is_empty() {
+        let next_id = format!("center-{}", state.shell.next_center_tab);
+        state.shell.next_center_tab = state.shell.next_center_tab.wrapping_add(1);
+        state
+            .shell
+            .center_tabs
+            .push(CenterTab::launcher(next_id.clone()));
+        state.shell.center_active_tab_id = Some(next_id);
+        center_changed = true;
+    } else if active_removed
+        || state
+            .shell
+            .center_active_tab_id
+            .as_deref()
+            .is_some_and(|active| !state.shell.center_tabs.iter().any(|tab| tab.id == active))
+    {
+        state.shell.center_active_tab_id = state.shell.center_tabs.last().map(|tab| tab.id.clone());
+        center_changed = true;
+    }
+    if center_changed {
+        recompute_center_chooser(state);
+    }
+    if removed || center_changed {
+        sync_browser_address(state);
+    }
+    center_changed
+}
+
+/// Close one browser tab locally and describe the real `/browser/close`
+/// request. Returns whether center tabs changed and therefore need a UI-state
+/// persist.
+pub(super) fn close_browser_tab(state: &mut AppState, tab_id: &str) -> (Vec<Effect>, bool) {
+    let existed = state.browser.tab(tab_id).is_some();
+    let center_changed = remove_browser_tab_local(state, tab_id);
+    let mut effects = Vec::new();
+    if existed && state.base_url.is_some() {
+        effects.push(Effect::BrowserClose {
+            tab_id: tab_id.to_string(),
+        });
+    }
+    (effects, center_changed)
+}
+
+/// Center launcher "打开浏览器": convert the launcher (or create a center tab)
+/// and ensure a real browser tab exists.
+pub(super) fn center_open_browser(state: &mut AppState) -> Vec<Effect> {
+    state.terminal.close_more_menu();
+    state.terminal.close_group_menu();
+    state.terminal.close_search();
+    state.terminal.center_chooser_open = false;
+
+    let active_index = state
+        .shell
+        .center_active_tab_id
+        .as_deref()
+        .and_then(|active| {
+            state
+                .shell
+                .center_tabs
+                .iter()
+                .position(|tab| tab.id == active)
+        });
+    let (center_tab_id, existing_ref) = match active_index {
+        Some(index) => match state.shell.center_tabs[index].kind {
+            CenterTabKind::Launcher => {
+                let tab = &mut state.shell.center_tabs[index];
+                tab.kind = CenterTabKind::Browser;
+                tab.ref_id = None;
+                (tab.id.clone(), None)
+            }
+            CenterTabKind::Browser => {
+                let tab = &state.shell.center_tabs[index];
+                let existing = tab
+                    .ref_id
+                    .clone()
+                    .filter(|id| state.browser.tab(id).is_some());
+                (tab.id.clone(), existing)
+            }
+            CenterTabKind::Terminal => {
+                let id = format!("center-{}", state.shell.next_center_tab);
+                state.shell.next_center_tab = state.shell.next_center_tab.wrapping_add(1);
+                state.shell.center_tabs.push(CenterTab {
+                    id: id.clone(),
+                    kind: CenterTabKind::Browser,
+                    ref_id: None,
+                });
+                (id, None)
+            }
+        },
+        None => {
+            let id = format!("center-{}", state.shell.next_center_tab);
+            state.shell.next_center_tab = state.shell.next_center_tab.wrapping_add(1);
+            state.shell.center_tabs.push(CenterTab {
+                id: id.clone(),
+                kind: CenterTabKind::Browser,
+                ref_id: None,
+            });
+            (id, None)
+        }
+    };
+    state.shell.center_active_tab_id = Some(center_tab_id.clone());
+
+    let mut effects = Vec::new();
+    if state.base_url.is_none() {
+        set_offline(state);
+        return effects;
+    }
+    effects.extend(request_state_effect(state, false));
+    if let Some(tab_id) = existing_ref {
+        state.browser.active_tab_id = Some(tab_id.clone());
+        sync_browser_address(state);
+        if state.browser.connected {
+            effects.push(Effect::BrowserFocus { tab_id });
+        }
+        effects.extend(maybe_resize_for_host(state, BROWSER_HOST_CENTER));
+    } else if !state.browser.creating {
+        effects.extend(begin_browser_create(
+            state,
+            None,
+            Some(center_tab_id),
+            BROWSER_HOST_CENTER,
+        ));
+    }
+    effects.extend(persist_ui(state));
+    effects
+}
+
+/// Called when the right-panel browser tool becomes visible.
+pub(super) fn on_panel_browser_visible(state: &mut AppState) -> Vec<Effect> {
+    sync_browser_address(state);
+    let mut effects = Vec::new();
+    if state.base_url.is_none() {
+        return effects;
+    }
+    if !state.browser.loaded && !state.browser.loading {
+        effects.extend(request_state_effect(state, false));
+    } else if state.browser.loaded
+        && state.browser.connected
+        && state.browser.tabs.is_empty()
+        && !state.browser.creating
+        && state.browser.error.is_none()
+    {
+        effects.extend(begin_browser_create(state, None, None, BROWSER_HOST_PANEL));
+    }
+    effects.extend(maybe_resize_for_host(state, BROWSER_HOST_PANEL));
+    effects
+}
+
+/// Called when a center browser tab becomes active.
+pub(super) fn on_center_browser_visible(state: &mut AppState) -> Vec<Effect> {
+    sync_browser_address(state);
+    let mut effects = Vec::new();
+    if state.base_url.is_none() {
+        return effects;
+    }
+    if !state.browser.loaded && !state.browser.loading {
+        effects.extend(request_state_effect(state, false));
+    }
+    if let Some(tab_id) = host_tab_id(state, BROWSER_HOST_CENTER) {
+        state.browser.active_tab_id = Some(tab_id.clone());
+        state.browser.error = None;
+        if state.browser.connected {
+            effects.push(Effect::BrowserFocus { tab_id });
+        }
+    }
+    effects.extend(maybe_resize_for_host(state, BROWSER_HOST_CENTER));
+    effects
+}
+
+fn tab_action_effect(
+    state: &mut AppState,
+    requested: Option<&str>,
+    make: impl FnOnce(String) -> Effect,
+) -> Vec<Effect> {
+    if state.base_url.is_none() {
+        return set_offline(state);
+    }
+    let Some(tab_id) = resolve_tab_for_action(state, requested) else {
+        return Vec::new();
+    };
+    if state.browser.connected {
+        state.browser.error = None;
+    }
+    vec![make(tab_id)]
+}
+
+fn active_center_browser_id(state: &AppState) -> Option<String> {
+    state
+        .shell
+        .active_center_tab()
+        .filter(|tab| tab.kind == CenterTabKind::Browser)
+        .map(|tab| tab.id.clone())
+}
+
+/// Reduce browser actions; returns effects for the root executor.
+pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
+    match action {
+        Action::BrowserFetchState { silent } => request_state_effect(state, silent),
+        Action::BrowserStateLoaded(snapshot) | Action::BrowserStateChanged(snapshot) => {
+            state.browser.apply_state(snapshot);
+            sync_browser_address(state);
+            let mut effects = Vec::new();
+            if state.browser.connected && state.screen == crate::app::state::Screen::Shell {
+                if state.shell.active_tool == ToolId::Browser {
+                    effects.extend(maybe_resize_for_host(state, BROWSER_HOST_PANEL));
+                }
+                if state
+                    .shell
+                    .active_center_tab()
+                    .is_some_and(|tab| tab.kind == CenterTabKind::Browser)
+                {
+                    effects.extend(maybe_resize_for_host(state, BROWSER_HOST_CENTER));
+                }
+            }
+            effects
+        }
+        Action::BrowserStateFailed(message) => {
+            state.browser.loading = false;
+            state.browser.loaded = true;
+            state.browser.connected = false;
+            state.browser.error = Some(message);
+            state.browser.frame = None;
+            state.browser.frame_pending = None;
+            state.browser.frame_error = None;
+            state.browser.creating = false;
+            state.browser.resize_pending.clear();
+            Vec::new()
+        }
+        Action::BrowserNewTab => {
+            if state.base_url.is_none() {
+                return set_offline(state);
+            }
+            if state.browser.creating {
+                return Vec::new();
+            }
+            if let Some(center_id) = active_center_browser_id(state)
+                && state
+                    .shell
+                    .center_tabs
+                    .iter()
+                    .find(|tab| tab.id == center_id)
+                    .is_some_and(|tab| tab.ref_id.is_none())
+            {
+                return begin_browser_create(state, None, Some(center_id), BROWSER_HOST_CENTER);
+            }
+            begin_browser_create(state, None, None, BROWSER_HOST_PANEL)
+        }
+        Action::BrowserTabCreated { tab, center_tab_id } => {
+            state.browser.creating = false;
+            state.browser.error = None;
+            let tab_id = tab.id.clone();
+            state.browser.upsert_tab(tab);
+            state.browser.active_tab_id = Some(tab_id.clone());
+            let mut effects = Vec::new();
+            let mut persist = false;
+            let mut orphan = false;
+            if let Some(center_id) = center_tab_id.as_deref() {
+                if let Some(center) =
+                    state.shell.center_tabs.iter_mut().find(|center| {
+                        center.id == center_id && center.kind == CenterTabKind::Browser
+                    })
+                {
+                    if center.ref_id.is_none() {
+                        center.ref_id = Some(tab_id.clone());
+                        persist = true;
+                    } else if center.ref_id.as_deref() != Some(tab_id.as_str()) {
+                        orphan = true;
+                    }
+                } else {
+                    orphan = true;
+                }
+            }
+            if orphan {
+                let _ = remove_browser_tab_local(state, &tab_id);
+                effects.push(Effect::BrowserClose { tab_id });
+                if persist {
+                    effects.extend(persist_ui(state));
+                }
+                return effects;
+            }
+            sync_browser_address(state);
+            effects.extend(maybe_resize_for_host(state, BROWSER_HOST_PANEL));
+            if active_center_browser_id(state).is_some() {
+                effects.extend(maybe_resize_for_host(state, BROWSER_HOST_CENTER));
+            }
+            if persist {
+                effects.extend(persist_ui(state));
+            }
+            effects
+        }
+        Action::BrowserCreateFailed(message) => {
+            state.browser.creating = false;
+            if message.starts_with("unavailable") {
+                state.browser.connected = false;
+                state.browser.frame = None;
+                state.browser.frame_pending = None;
+                state.browser.resize_pending.clear();
+            }
+            state.browser.error = Some(message);
+            Vec::new()
+        }
+        Action::BrowserActionFailed(message) => {
+            state.browser.error = Some(message.clone());
+            if message.starts_with("unavailable") {
+                state.browser.connected = false;
+                state.browser.frame = None;
+                state.browser.frame_pending = None;
+                state.browser.resize_pending.clear();
+            }
+            if message.starts_with("not_found") {
+                return request_state_effect(state, true);
+            }
+            Vec::new()
+        }
+        Action::BrowserResizeFailed { tab_id, message } => {
+            state.browser.resize_pending.remove(&tab_id);
+            state.browser.error = Some(message.clone());
+            if message.starts_with("unavailable") {
+                state.browser.connected = false;
+                state.browser.frame = None;
+                state.browser.frame_pending = None;
+            }
+            Vec::new()
+        }
+        Action::BrowserNavigate { tab_id, url } => {
+            let url = url.trim().to_string();
+            if url.is_empty() {
+                return Vec::new();
+            }
+            if state.base_url.is_none() {
+                return set_offline(state);
+            }
+            if let Some(target) = resolve_tab_for_action(state, tab_id.as_deref()) {
+                if state.browser.connected {
+                    state.browser.error = None;
+                }
+                state.browser.address_synced_url = url.clone();
+                vec![Effect::BrowserNavigate {
+                    tab_id: target,
+                    url,
+                }]
+            } else {
+                let (host, center_id) = match active_center_browser_id(state) {
+                    Some(center_id) => (BROWSER_HOST_CENTER, Some(center_id)),
+                    None => (BROWSER_HOST_PANEL, None),
+                };
+                begin_browser_create(state, Some(url), center_id, host)
+            }
+        }
+        Action::BrowserBack { tab_id } => tab_action_effect(state, tab_id.as_deref(), |tab_id| {
+            Effect::BrowserBack { tab_id }
+        }),
+        Action::BrowserForward { tab_id } => {
+            tab_action_effect(state, tab_id.as_deref(), |tab_id| Effect::BrowserForward {
+                tab_id,
+            })
+        }
+        Action::BrowserReload { tab_id } => tab_action_effect(state, tab_id.as_deref(), |tab_id| {
+            Effect::BrowserReload { tab_id }
+        }),
+        Action::BrowserStop { tab_id } => tab_action_effect(state, tab_id.as_deref(), |tab_id| {
+            Effect::BrowserStop { tab_id }
+        }),
+        Action::BrowserFocus(tab_id) | Action::BrowserSelectTab(tab_id) => {
+            if state.browser.tab(&tab_id).is_none() {
+                return Vec::new();
+            }
+            state.browser.active_tab_id = Some(tab_id.clone());
+            sync_browser_address(state);
+            let mut effects = Vec::new();
+            if state.base_url.is_some() && state.browser.connected {
+                effects.push(Effect::BrowserFocus { tab_id });
+                effects.extend(maybe_resize_for_host(state, BROWSER_HOST_PANEL));
+                if active_center_browser_id(state).is_some() {
+                    effects.extend(maybe_resize_for_host(state, BROWSER_HOST_CENTER));
+                }
+            }
+            effects
+        }
+        Action::BrowserClose { tab_id } => {
+            let (effects, center_changed) = close_browser_tab(state, &tab_id);
+            if center_changed {
+                let mut effects = effects;
+                effects.extend(persist_ui(state));
+                effects
+            } else {
+                effects
+            }
+        }
+        Action::BrowserClosed { tab_id, .. } => {
+            let center_changed = remove_browser_tab_local(state, &tab_id);
+            if center_changed {
+                persist_ui(state)
+            } else {
+                Vec::new()
+            }
+        }
+        Action::BrowserTabUpdated(tab) => {
+            state.browser.apply_tab_updated(tab);
+            if state.browser.connected {
+                state.browser.error = None;
+            }
+            sync_browser_address(state);
+            let mut effects = Vec::new();
+            if state.browser.connected && state.screen == crate::app::state::Screen::Shell {
+                if state.shell.active_tool == ToolId::Browser {
+                    effects.extend(maybe_resize_for_host(state, BROWSER_HOST_PANEL));
+                }
+                if active_center_browser_id(state).is_some() {
+                    effects.extend(maybe_resize_for_host(state, BROWSER_HOST_CENTER));
+                }
+            }
+            effects
+        }
+        Action::BrowserTabClosed { tab_id } => {
+            let center_changed = remove_browser_tab_local(state, &tab_id);
+            if center_changed {
+                persist_ui(state)
+            } else {
+                Vec::new()
+            }
+        }
+        Action::BrowserFrameUpdated(meta) => {
+            if !state.browser.connected
+                || meta.width == 0
+                || meta.height == 0
+                || state.browser.tab(&meta.tab_id).is_none()
+            {
+                return Vec::new();
+            }
+            if let Some(frame) = state.browser.frame.as_ref()
+                && frame.tab_id == meta.tab_id
+                && frame.frame_id >= meta.frame_id
+            {
+                return Vec::new();
+            }
+            if let Some(pending) = state.browser.frame_pending.as_ref()
+                && pending.tab_id == meta.tab_id
+                && pending.frame_id >= meta.frame_id
+            {
+                return Vec::new();
+            }
+            let generation = state.browser.next_frame_generation();
+            state.browser.frame_pending = Some(BrowserFramePending {
+                tab_id: meta.tab_id.clone(),
+                frame_id: meta.frame_id,
+                width: meta.width,
+                height: meta.height,
+                generation,
+            });
+            state.browser.frame_error = None;
+            vec![Effect::BrowserFetchFrame {
+                tab_id: meta.tab_id,
+                frame_id: meta.frame_id,
+                generation,
+                width: meta.width,
+                height: meta.height,
+            }]
+        }
+        Action::BrowserFrameLoaded {
+            tab_id,
+            frame_id,
+            generation,
+            width,
+            height,
+            bytes,
+        } => {
+            let Some(pending) = state.browser.frame_pending.as_ref() else {
+                return Vec::new();
+            };
+            if pending.tab_id != tab_id
+                || pending.frame_id != frame_id
+                || pending.generation != generation
+                || pending.width != width
+                || pending.height != height
+            {
+                return Vec::new();
+            }
+            state.browser.frame_pending = None;
+            if state.browser.tab(&tab_id).is_none() {
+                return Vec::new();
+            }
+            // 204 No Content for a stale frame: keep the previous real frame.
+            if bytes.is_empty() {
+                return Vec::new();
+            }
+            let expected = u64::from(width) * u64::from(height) * 4;
+            if expected == 0 || bytes.len() as u64 != expected {
+                state.browser.frame_error = Some(format!(
+                    "browser frame size mismatch: expected {expected} bytes, got {}",
+                    bytes.len()
+                ));
+                return Vec::new();
+            }
+            let pixels = rune::Pixels::from_rgba(width, height, bytes);
+            if pixels.size() != (width, height) {
+                state.browser.frame_error =
+                    Some("browser frame decode failed: invalid RGBA dimensions".to_string());
+                return Vec::new();
+            }
+            let url = state
+                .browser
+                .tab(&tab_id)
+                .map(|tab| tab.url.clone())
+                .unwrap_or_default();
+            state.browser.frame = Some(BrowserFrame {
+                tab_id,
+                url,
+                frame_id,
+                width,
+                height,
+                pixels,
+            });
+            state.browser.frame_error = None;
+            Vec::new()
+        }
+        Action::BrowserFrameFailed {
+            tab_id,
+            frame_id,
+            generation,
+            message,
+        } => {
+            if let Some(pending) = state.browser.frame_pending.as_ref()
+                && pending.tab_id == tab_id
+                && pending.frame_id == frame_id
+                && pending.generation == generation
+            {
+                state.browser.frame_pending = None;
+                state.browser.frame_error = Some(message);
+            }
+            Vec::new()
+        }
+        Action::BrowserLayoutMeasured { host, rect, scale } => {
+            if !rect[2].is_finite()
+                || !rect[3].is_finite()
+                || rect[2] <= 0.0
+                || rect[3] <= 0.0
+                || !scale.is_finite()
+                || scale <= 0.0
+            {
+                return Vec::new();
+            }
+            let changed = match state.browser.layout(&host) {
+                Some(previous) => {
+                    (previous.rect[2] - rect[2]).abs() >= BROWSER_RESIZE_EPSILON
+                        || (previous.rect[3] - rect[3]).abs() >= BROWSER_RESIZE_EPSILON
+                        || (previous.scale - scale).abs() >= 0.001
+                }
+                None => true,
+            };
+            if !changed {
+                return Vec::new();
+            }
+            state
+                .browser
+                .layouts
+                .insert(host.clone(), BrowserHostLayout { rect, scale });
+            maybe_resize_for_host(state, &host)
+        }
+        _ => unreachable!("browser received an action outside its domain"),
+    }
+}

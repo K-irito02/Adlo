@@ -76,6 +76,35 @@ pub(super) fn update_server_event(state: &mut AppState, event: EventEnvelope) ->
                 });
             }
         }
+        "browser.state.changed" => {
+            if let Ok(browser_state) = serde_json::from_value::<BrowserState>(event.payload) {
+                return update(state, Action::BrowserStateChanged(browser_state));
+            }
+        }
+        "browser.tab.updated" => {
+            if let Ok(tab) = serde_json::from_value::<BrowserTab>(event.payload) {
+                return update(state, Action::BrowserTabUpdated(tab));
+            }
+        }
+        "browser.tab.closed" => {
+            if let Some(tab_id) = event
+                .payload
+                .get("tabId")
+                .and_then(serde_json::Value::as_str)
+            {
+                return update(
+                    state,
+                    Action::BrowserTabClosed {
+                        tab_id: tab_id.to_string(),
+                    },
+                );
+            }
+        }
+        "browser.frame.updated" => {
+            if let Ok(meta) = serde_json::from_value::<BrowserFrameMeta>(event.payload) {
+                return update(state, Action::BrowserFrameUpdated(meta));
+            }
+        }
         _ => {}
     }
     Vec::new()
@@ -166,6 +195,14 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::ServerEvent(event) => update_server_event(state, event),
         Action::WsConnected(connected) => {
             state.ws_connected = connected;
+            if connected
+                && state.base_url.is_some()
+                && state.browser.loaded
+                && !state.browser.loading
+            {
+                state.browser.loading = true;
+                return vec![Effect::BrowserFetchState];
+            }
             Vec::new()
         }
         _ => unreachable!("bootstrap received an action outside its domain"),

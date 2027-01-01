@@ -18,7 +18,7 @@ pub fn view(state: &AppState, tokens: AdloTokens) -> El {
     } else {
         match state.shell.active_center_tab().map(|tab| tab.kind) {
             Some(CenterTabKind::Launcher) | None => entry_page(state, tokens),
-            Some(CenterTabKind::Browser) => unavailable_center(state, tokens, "center.tab.browser"),
+            Some(CenterTabKind::Browser) => crate::features::browser::view::center(state, tokens),
             Some(CenterTabKind::Terminal) => {
                 crate::features::terminal::view::center_view(state, tokens)
             }
@@ -225,8 +225,8 @@ fn entry_page(state: &AppState, tokens: AdloTokens) -> El {
             &icons::GLOBE,
             t(language, "center.openBrowser"),
             false,
-            false,
-            |_s: &mut AppState| {},
+            true,
+            |s: &mut AppState| dispatch(s, Action::CenterOpenBrowser),
         ))
         .child(entry_button(
             tokens,
@@ -262,18 +262,4 @@ fn entry_page(state: &AppState, tokens: AdloTokens) -> El {
         .items_center()
         .justify_center()
         .child(entries)
-}
-
-fn unavailable_center(state: &AppState, tokens: AdloTokens, label_key: &'static str) -> El {
-    let language = state.language;
-    col()
-        .key("center-tab-placeholder")
-        .w_full()
-        .grow(1.0)
-        .padding(24.0)
-        .gap(8.0)
-        .items_center()
-        .justify_center()
-        .child(section_title(tokens, t(language, label_key)))
-        .child(hint(tokens, t(language, "center.unavailable")))
 }
