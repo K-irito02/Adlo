@@ -3,9 +3,26 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { decodePng, diffImages, encodePng } from './lib/png.mjs';
 import { main as visualParity, parseArgs, parseSize } from './visual-parity.mjs';
+import {
+  DOMAINS,
+  goldenCaseName,
+  goldenCases as manifestGoldenCases,
+  matchesOnly,
+  parseOnlyPatterns,
+  sceneEntry,
+  scenes,
+  selectGoldenCases,
+  selectScenes,
+} from './lib/scenes.mjs';
+import { defaultJobs, parseJobs, runPool } from './lib/process.mjs';
+import { goldenCases, parseArgs as parseGoldenArgs } from './golden.mjs';
+import { parseArgs as parseSmokeArgs, SCENES, validateScene } from './scene-smoke.mjs';
+
+const ADLO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function solid(width, height, rgba) {
   const data = Buffer.alloc(width * height * 4);
@@ -99,4 +116,128 @@ test('missing oracle is an explicit degraded report, not a silent success', asyn
 test('bad CLI configuration exits non-zero', async () => {
   const code = await visualParity(['--scene', 'base', '--size', 'bad']);
   assert.equal(code, 2);
+});
+
+test('scene manifest carries 36 scenes and 82 golden cases with smoke coverage', () => {
+  assert.equal(scenes.length, 36);
+  assert.equal(goldenCases.length, 82);
+  assert.equal(manifestGoldenCases, goldenCases);
+  assert.equal(new Set(scenes.map((entry) => entry.name)).size, 36);
+  assert.equal(new Set(goldenCases.map(goldenCaseName)).size, 82);
+  assert.equal(Object.keys(SCENES).length, 36);
+  for (const entry of scenes) {
+    assert.ok(DOMAINS.includes(entry.domain), `${entry.name} has unknown domain ${entry.domain}`);
+    assert.ok(Array.isArray(entry.golden));
+    assert.ok(Array.isArray(entry.smoke.keys) && entry.smoke.keys.length > 0, `${entry.name} has no smoke keys`);
+    assert.ok(Object.hasOwn(entry.smoke, 'validate'));
+    assert.ok(entry.smoke.validate === null || typeof entry.smoke.validate === 'function');
+    assert.deepEqual(SCENES[entry.name], entry.smoke.keys);
+  }
+  for (const testCase of goldenCases) {
+    const entry = sceneEntry(testCase.scene);
+    assert.ok(entry, `golden case ${goldenCaseName(testCase)} has no scene entry`);
+    assert.ok(Array.isArray(entry.smoke.keys) && entry.smoke.keys.length > 0, `${testCase.scene} has no smoke entry`);
+    assert.ok(['light', 'dark'].includes(testCase.theme));
+    assert.ok(Number.isInteger(testCase.width) && testCase.width > 0);
+    assert.ok(Number.isInteger(testCase.height) && testCase.height > 0);
+    if (testCase.script) {
+      assert.ok(fs.existsSync(path.join(ADLO_ROOT, testCase.script)), `missing script ${testCase.script}`);
+    }
+  }
+});
+
+test('golden and smoke arg parsing support jobs, domain, list and only patterns', () => {
+  const goldenOptions = parseGoldenArgs(['--only', 'shell,terminal-split', '--domain', 'terminal', '--jobs', '1', '--list']);
+  assert.equal(goldenOptions.only, 'shell,terminal-split');
+  assert.equal(goldenOptions.domain, 'terminal');
+  assert.equal(goldenOptions.jobs, 1);
+  assert.equal(goldenOptions.list, true);
+  assert.throws(() => parseGoldenArgs(['--jobs', '0']), /positive integer/);
+  assert.throws(() => parseGoldenArgs(['--jobs', '2.5']), /positive integer/);
+  assert.throws(() => parseGoldenArgs(['--domain', 'nope']), /unknown domain/);
+  assert.throws(() => parseGoldenArgs(['--only']), /requires/);
+  assert.equal(parseGoldenArgs([]).jobs, defaultJobs());
+  assert.equal(parseGoldenArgs(['--only', 'shell']).only, 'shell');
+
+  const smokeOptions = parseSmokeArgs(['--only', 'files,leftbar', '--domain', 'files', '--jobs', '3', '--list']);
+  assert.equal(smokeOptions.only, 'files,leftbar');
+  assert.equal(smokeOptions.domain, 'files');
+  assert.equal(smokeOptions.jobs, 3);
+  assert.equal(smokeOptions.list, true);
+  assert.throws(() => parseSmokeArgs(['--domain', 'nope']), /unknown domain/);
+  assert.throws(() => parseSmokeArgs(['--jobs', '0']), /positive integer/);
+});
+
+test('only filtering keeps exact scene matches and accepts comma-separated substrings', () => {
+  assert.deepEqual(parseOnlyPatterns(' a, b ,,c '), ['a', 'b', 'c']);
+  assert.deepEqual(parseOnlyPatterns(null), []);
+  assert.equal(matchesOnly([], ['anything']), true);
+  assert.equal(matchesOnly(['shell'], ['shell', 'shell-light.png']), true);
+  assert.equal(matchesOnly(['shell'], ['changes', 'changes-light.png']), false);
+
+  const exactScene = selectGoldenCases(goldenCases, { only: 'shell' });
+  assert.ok(exactScene.length > 0);
+  assert.ok(exactScene.every((testCase) => testCase.scene === 'shell'));
+  assert.deepEqual(
+    selectGoldenCases(goldenCases, { only: 'shell-640x480' }).map(goldenCaseName),
+    ['shell-640x480-light.png', 'shell-640x480-dark.png'],
+  );
+  assert.deepEqual(
+    selectGoldenCases(goldenCases, { only: 'shell-overlay,changes-commit' }).map(goldenCaseName),
+    [
+      'shell-overlay-light.png',
+      'shell-overlay-dark.png',
+      'changes-commit-light.png',
+    ],
+  );
+
+  const terminalCases = selectGoldenCases(goldenCases, { domain: 'terminal' });
+  assert.ok(terminalCases.length > 0);
+  assert.ok(terminalCases.every((testCase) => sceneEntry(testCase.scene).domain === 'terminal'));
+  assert.equal(selectGoldenCases(goldenCases, { domain: 'terminal', only: 'settings' }).length, 0);
+
+  assert.deepEqual(
+    selectScenes(scenes, { domain: 'files' }).map((entry) => entry.name),
+    ['files', 'files-search', 'files-preview', 'files-outline', 'files-markdown-preview', 'files-image-preview'],
+  );
+  assert.deepEqual(
+    selectScenes(scenes, { only: 'settings-terminal-wsl' }).map((entry) => entry.name),
+    ['settings-terminal-wsl', 'settings-terminal-wsl-empty'],
+  );
+  assert.throws(() => selectScenes(scenes, { domain: 'nope' }), /unknown domain/);
+});
+
+test('smoke validation keeps manifest keys and special hook ordering', () => {
+  const errors = validateScene('base', { elements: [], accessibility: null });
+  assert.equal(errors[0], 'missing element key base-root');
+  assert.equal(errors.at(-1), 'base connection status is not Connected');
+  assert.throws(() => validateScene('no-such-scene', { elements: [] }), /unknown scene/);
+});
+
+test('process helpers parse jobs and run pooled work in input order', async () => {
+  assert.equal(parseJobs('1'), 1);
+  assert.equal(parseJobs('4'), 4);
+  assert.throws(() => parseJobs('0'), /positive integer/);
+  assert.throws(() => parseJobs('abc'), /positive integer/);
+  assert.ok(defaultJobs() >= 1 && defaultJobs() <= 4);
+
+  let active = 0;
+  let maxActive = 0;
+  const results = await runPool([30, 10, 20, 5], async (delay, index) => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    active -= 1;
+    return index * 2;
+  }, { concurrency: 2 });
+  assert.deepEqual(results, [0, 2, 4, 6]);
+  assert.ok(maxActive >= 1 && maxActive <= 2);
+
+  const completion = [];
+  const ordered = await runPool([25, 5, 15], async (delay, index) => {
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    return index;
+  }, { concurrency: 3, onResult(result, index) { completion.push([index, result]); } });
+  assert.deepEqual(ordered, [0, 1, 2]);
+  assert.equal(completion.length, 3);
 });

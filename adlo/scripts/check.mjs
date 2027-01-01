@@ -20,19 +20,36 @@ function step(label, command, args) {
 
 const argv = new Set(process.argv.slice(2));
 if (argv.has('--help') || argv.has('-h')) {
-  console.log('usage: node scripts/check.mjs [--skip-wasm] [--skip-tests]');
+  console.log(`usage: node scripts/check.mjs [--skip-wasm] [--skip-tests] [--skip-smoke] [--skip-golden] [--fast]
+
+  --skip-wasm    skip the wasm32 cargo check
+  --skip-tests   skip cargo tests and script tests
+  --skip-smoke   skip the headless scene smoke
+  --skip-golden  skip the screenshot golden regression
+  --fast         quick Rust loop: fmt + clippy + cargo test -p adlo-rune --lib;
+                 skips workspace tests, script tests, wasm, smoke and golden`);
   process.exit(0);
 }
 
+const fast = argv.has('--fast');
+const skipTests = argv.has('--skip-tests');
+const skipWasm = fast || argv.has('--skip-wasm');
+const skipSmoke = fast || argv.has('--skip-smoke');
+const skipGolden = fast || argv.has('--skip-golden');
+
 step('cargo fmt --all -- --check', 'cargo', ['fmt', '--all', '--', '--check']);
 step('cargo clippy --workspace --all-targets -- -D warnings', 'cargo', ['clippy', '--workspace', '--all-targets', '--', '-D', 'warnings']);
-if (!argv.has('--skip-tests')) {
-  step('cargo test --workspace', 'cargo', ['test', '--workspace']);
-  step('node --test scripts/*.test.mjs', process.execPath, ['--test', ...["scripts/scripts.test.mjs"]]);
+if (!skipTests) {
+  if (fast) {
+    step('cargo test -p adlo-rune --lib', 'cargo', ['test', '-p', 'adlo-rune', '--lib']);
+  } else {
+    step('cargo test --workspace', 'cargo', ['test', '--workspace']);
+    step('node --test scripts/*.test.mjs', process.execPath, ['--test', ...["scripts/scripts.test.mjs"]]);
+  }
 }
-if (!argv.has('--skip-wasm')) {
+if (!skipWasm) {
   step('cargo check -p adlo-rune --target wasm32-unknown-unknown', 'cargo', ['check', '-p', 'adlo-rune', '--target', 'wasm32-unknown-unknown']);
 }
-step('headless scene smoke', process.execPath, ['scripts/scene-smoke.mjs']);
-step('screenshot golden regression', process.execPath, ['scripts/golden.mjs']);
+if (!skipSmoke) step('headless scene smoke', process.execPath, ['scripts/scene-smoke.mjs']);
+if (!skipGolden) step('screenshot golden regression', process.execPath, ['scripts/golden.mjs']);
 console.log('\ncheck: all steps passed');
