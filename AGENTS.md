@@ -21,7 +21,7 @@
 
 ## 不可违反的约定
 
-1. **分支固定 `slot-1`**；不改其它工作树源码，不推送（除非用户明确批准）。当前 2–3 天冲刺经用户明确授权：可创建临时本地分支/独立 worktree（如 `adlo-r4-*`、`adlo-r5-*`）并行推进，最终只合入 `slot-1`，完成后清理临时 worktree；`main`/`slot-2` 仍只读。
+1. **分支固定 `slot-1`**；不改其它工作树源码，不推送（除非用户明确批准）。当前 2–3 天冲刺经用户明确授权：可创建临时本地分支/独立 worktree（如 `adlo-r4-*`、`adlo-r5-*`）并行推进，最终只合入 `slot-1`，完成后清理临时 worktree；`main`/`slot-2` 仍只读。**Worktree/磁盘纪律**：优先复用少量 worker worktree（保留其 `adlo/target` 避免每个切片全量重编译），不要为每个切片无限新建 worktree；每个切片合并且测试通过后立即运行 `node adlo/scripts/worktree-gc.mjs --apply` 删除已合并且干净的 worktree、分支与 target，并用 `node adlo/scripts/worktree-gc.mjs` 检查磁盘占用；多代理并行时避免在多个 worktree 同时保留重复的 10GB+ target。
 2. **旧版只读**：`main` / `slot-2` 是功能行为 oracle；可以读/运行对照，不可改。当前 2–3 天冲刺经用户明确授权：可把旧版 Rust 后端实现移植/适配进 `adlo-adapters`/`adlo-server`（保持 `adlo`/`ADLO_` 命名与分层边界）；Rune UI 仍从零原生实现，不复制旧 React 组件，设计 token/SVG 图标/文案表/静态资源可复用。
 3. **命名**：新体系所有标识统一使用完整前缀 `adlo` / `ADLO_`（crate、二进制、环境变量、CLI、协议字段、配置键）；旧 `adl` 命名只留在备份与 oracle。
 4. **对等口径**：旧版 UI/UX 是硬基线（[ADR 0011](adlo/docs/adr/0011-legacy-ui-ux-hard-baseline.md)）：布局几何、颜色、字体/图标、文案、键位与鼠标/键盘/焦点流程须等价；React DOM/CSS 或抗锯齿无需逐像素一致。未实现能力按 ADR 明确禁用/空态，不伪造数据；任何有意差异登记到 `adlo/docs/parity/feature-ledger.md`。
