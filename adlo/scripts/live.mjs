@@ -510,7 +510,10 @@ async function runVariant(task, context) {
     }
 
     const random = crypto.randomBytes(8).toString('hex');
-    runDir = path.join(ADLO_ROOT, 'target', `live-${sanitizeName(spec.name)}-${random}`);
+    const runRoot = process.env.ADLO_LIVE_RUN_ROOT
+      ? path.resolve(process.env.ADLO_LIVE_RUN_ROOT)
+      : path.join(ADLO_ROOT, 'target');
+    runDir = path.join(runRoot, `live-${sanitizeName(spec.name)}-${random}`);
     fs.mkdirSync(runDir, { recursive: true });
     result.runDir = keep ? runDir : null;
     const dataDir = path.join(runDir, 'data');
