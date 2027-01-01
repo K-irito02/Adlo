@@ -189,6 +189,19 @@ pub(super) fn source_block(
                         .grow(1.0),
                     ),
             );
+        if kind == HarnessKind::Dsh {
+            block = block.child(
+                button_sm::<AppState>(
+                    tokens,
+                    &key(kind, "source-next"),
+                    t(language, "harness.sourceApplyNext"),
+                    false,
+                    !busy,
+                    move |s| dispatch(s, Action::HarnessSourceModeApplyNext { kind }),
+                )
+                .w_full(),
+            );
+        }
     }
     block = block.child(source_note(language, kind, page, tokens));
     if let Some(error) = page.version.row_error("source") {

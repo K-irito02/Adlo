@@ -1159,6 +1159,9 @@ pub enum Action {
     HarnessSourceModeConfirm {
         kind: HarnessKind,
     },
+    HarnessSourceModeApplyNext {
+        kind: HarnessKind,
+    },
     HarnessSourceModeCancel {
         kind: HarnessKind,
     },

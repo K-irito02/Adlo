@@ -589,4 +589,14 @@ pub(super) const ENTRIES: &[(&str, &str, &str)] = &[
         "原生 Rune（native-wasm）",
         "Native Rune (native-wasm)",
     ),
+    (
+        "harness.sourceApplyNext",
+        "下次启动生效",
+        "Apply next launch",
+    ),
+    (
+        "dsh.versionSourceNextLaunchSaved",
+        "已保存，下次启动生效",
+        "Saved; applies on next launch",
+    ),
 ];

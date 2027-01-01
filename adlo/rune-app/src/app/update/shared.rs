@@ -85,6 +85,10 @@ pub(super) fn persist_ui(state: &mut AppState) -> Vec<Effect> {
     snapshot.clipboard_scroll_y = state.clipboard.scroll_y;
     snapshot.settings_search_history = state.settings_ui.history.clone();
     snapshot.browser_saved_tabs = state.browser.persisted_saved_tabs(&state.shell);
+    snapshot.pending_dsh_source = state
+        .harness
+        .pending_dsh_source
+        .map(|mode| mode.as_str().to_string());
     let mut terminal_preferences = state.terminal.preferences();
     terminal_preferences.active_center_root = state
         .shell

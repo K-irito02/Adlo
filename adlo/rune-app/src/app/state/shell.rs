@@ -47,6 +47,9 @@ pub struct ShellSnapshot {
     /// Browser tabs to recreate against the CEF engine on startup.
     #[serde(default)]
     pub browser_saved_tabs: Vec<SavedBrowserTab>,
+    /// DSH version source deferred to the next launch/restart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_dsh_source: Option<String>,
 }
 
 pub(super) fn default_sysmon_collapsed() -> bool {
@@ -145,6 +148,7 @@ impl ShellState {
             browser_selected_folder_id: self.browser_selected_folder_id.clone(),
             settings_search_history: Vec::new(),
             browser_saved_tabs: Vec::new(),
+            pending_dsh_source: None,
         }
     }
 

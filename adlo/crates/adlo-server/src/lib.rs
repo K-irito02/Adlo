@@ -2,6 +2,7 @@
 
 mod browser_routes;
 mod harness;
+mod opencode_terminal;
 mod plugins;
 mod source;
 mod update;
@@ -1311,11 +1312,12 @@ async fn pty_create(
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<TerminalSessionInfo>, ServerError> {
     let request: TerminalCreateRequest = parse_body(body)?;
+    let env = opencode_terminal::terminal_env(&state);
     let info = state
         .pty_manager
         .lock()
         .await
-        .create(&request)
+        .create_with_env(&request, &env)
         .await
         .map_err(pty_error)?;
     Ok(Json(info))

@@ -801,3 +801,119 @@ fn snapshot_and_opencode_status_keep_runtime_fields_truthful() {
         Some("http://127.0.0.1:3080/?token=snap")
     );
 }
+
+#[test]
+fn r6d_dsh_source_switch_can_defer_to_next_launch_and_close_dsh_tabs_when_empty() {
+    let mut state = loaded_dsh_state();
+    state.browser.tabs.push(adlo_protocol::BrowserTab {
+        id: "browser-1".into(),
+        engine_id: Some(1),
+        url: "http://127.0.0.1:3080/?token=old".into(),
+        title: "DSH".into(),
+        loading: false,
+        can_go_back: false,
+        can_go_forward: false,
+        width_pt: 800.0,
+        height_pt: 600.0,
+        scale: 1.0,
+    });
+    state.browser.active_tab_id = Some("browser-1".into());
+    state.dsh.last_url = Some("http://127.0.0.1:3080/?token=old".into());
+    state.dsh.running = Some(running_info("http://127.0.0.1:3080/?token=old"));
+
+    update(
+        &mut state,
+        Action::HarnessSourceModeRequested {
+            kind: HarnessKind::Dsh,
+            mode: HarnessSourceMode::Host,
+        },
+    );
+    assert_eq!(
+        state.harness.dsh.version.pending_source_mode,
+        Some(HarnessSourceMode::Host)
+    );
+    let effects = update(
+        &mut state,
+        Action::HarnessSourceModeApplyNext {
+            kind: HarnessKind::Dsh,
+        },
+    );
+    assert_eq!(
+        state.harness.pending_dsh_source,
+        Some(HarnessSourceMode::Host)
+    );
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::SetHarnessVersionSource { .. }))
+    );
+    let persisted = effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::PersistUiState(ui_state) => ui_state.shell.clone(),
+            _ => None,
+        })
+        .expect("deferred source persists to ui-state");
+    assert_eq!(persisted["pendingDshSource"], "host");
+
+    let effects = update(
+        &mut state,
+        Action::HarnessSourceModeSaved {
+            kind: HarnessKind::Dsh,
+            mode: HarnessSourceMode::Host,
+        },
+    );
+    assert_eq!(state.harness.pending_dsh_source, None);
+    assert!(state.browser.tab("browser-1").is_none());
+    assert!(state.dsh.running.is_none());
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::BrowserClose { tab_id } if tab_id == "browser-1"
+    )));
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::PersistUiState(_)))
+    );
+}
+
+#[test]
+fn r6d_dsh_pending_source_is_applied_on_next_bootstrap() {
+    let mut snapshot = AppState::new(None, None).shell.snapshot();
+    snapshot.pending_dsh_source = Some("system".into());
+    let mut fresh = AppState::new(Some(BASE.to_string()), None);
+    let effects = update(
+        &mut fresh,
+        Action::BootstrapLoaded(crate::app::state::BootstrapData {
+            health: adlo_protocol::HealthResponse {
+                ok: true,
+                protocol_version: adlo_protocol::PROTOCOL_VERSION,
+                version: "test".into(),
+                port: 9,
+                data_dir: "fixture".into(),
+            },
+            preferences: adlo_protocol::Preferences::default(),
+            env: adlo_protocol::EnvStatusResponse {
+                deps: Vec::new(),
+                tasks: Vec::new(),
+                wizard: adlo_protocol::WizardState::default(),
+            },
+            ui_state: adlo_protocol::UiState {
+                revision: 2,
+                shell: Some(serde_json::to_value(snapshot).unwrap()),
+                ..adlo_protocol::UiState::default()
+            },
+        }),
+    );
+    assert_eq!(
+        fresh.harness.pending_dsh_source,
+        Some(HarnessSourceMode::System)
+    );
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::SetHarnessVersionSource {
+            kind: HarnessKind::Dsh,
+            mode: HarnessSourceMode::System,
+        }
+    )));
+}

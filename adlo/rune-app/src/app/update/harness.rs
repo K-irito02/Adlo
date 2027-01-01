@@ -93,6 +93,36 @@ fn mutation_success_text(
     i18n::format_t(language, outcome.success_key(), &[("version", value)])
 }
 
+fn harness_url_origin(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.is_empty() {
+        return None;
+    }
+    Some(format!("{scheme}://{authority}"))
+}
+
+fn close_dsh_browser_tabs(state: &mut AppState, effects: &mut Vec<Effect>) {
+    let previous_origin = state.dsh.last_url.as_deref().and_then(harness_url_origin);
+    let ids: Vec<String> = state
+        .browser
+        .tabs
+        .iter()
+        .filter(|tab| {
+            let url = tab.url.as_str();
+            url.contains("127.0.0.1:3080")
+                || url.contains("localhost:3080")
+                || url.contains("://[::1]:3080")
+                || (previous_origin.is_some() && harness_url_origin(url) == previous_origin)
+        })
+        .map(|tab| tab.id.clone())
+        .collect();
+    for id in ids {
+        let (mut close_effects, _) = super::browser::close_browser_tab(state, &id);
+        effects.append(&mut close_effects);
+    }
+}
+
 pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
         Action::HarnessRefresh { kind } => begin_refresh(state, kind),
@@ -193,18 +223,73 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.harness.page_mut(kind).version.pending_source_mode = None;
             Vec::new()
         }
+        Action::HarnessSourceModeApplyNext { kind } => {
+            let Some(mode) = state
+                .harness
+                .page_mut(kind)
+                .version
+                .pending_source_mode
+                .take()
+            else {
+                return Vec::new();
+            };
+            if kind != HarnessKind::Dsh {
+                return Vec::new();
+            }
+            state.harness.pending_dsh_source = Some(mode);
+            let effects = persist_ui(state);
+            toast(
+                state,
+                ToastKind::Success,
+                i18n::t(state.language, "dsh.versionSourceNextLaunchSaved"),
+            );
+            effects
+        }
         Action::HarnessSourceModeSaved { kind, mode } => {
-            let page = state.harness.page_mut(kind);
-            page.version.source_saving = false;
-            page.version.pending_source_mode = None;
-            page.version.row_errors.remove("source");
-            set_source_mode(kind, page, mode);
+            let target_empty = {
+                let page = state.harness.page(kind);
+                page.source_status
+                    .as_ref()
+                    .is_some_and(|status| match mode {
+                        HarnessSourceMode::Auto => {
+                            status.version_source.resolved_by_mode.auto
+                                == HarnessEffectiveSource::None
+                        }
+                        HarnessSourceMode::System => {
+                            status.version_source.resolved_by_mode.system
+                                == HarnessEffectiveSource::None
+                        }
+                        HarnessSourceMode::Host => {
+                            status.version_source.resolved_by_mode.host
+                                == HarnessEffectiveSource::None
+                        }
+                    })
+            };
+            {
+                let page = state.harness.page_mut(kind);
+                page.version.source_saving = false;
+                page.version.pending_source_mode = None;
+                page.version.row_errors.remove("source");
+                set_source_mode(kind, page, mode);
+            }
+            let mut effects = Vec::new();
+            if kind == HarnessKind::Dsh {
+                if state.harness.pending_dsh_source == Some(mode) {
+                    state.harness.pending_dsh_source = None;
+                    effects.extend(persist_ui(state));
+                }
+                if target_empty {
+                    close_dsh_browser_tabs(state, &mut effects);
+                    state.dsh.running = None;
+                    state.dsh.last_url = None;
+                }
+            }
             toast(
                 state,
                 ToastKind::Success,
                 i18n::t(state.language, "harness.sourceSaved"),
             );
-            Vec::new()
+            effects
         }
         Action::HarnessSourceModeFailed { kind, message } => {
             let language = state.language;

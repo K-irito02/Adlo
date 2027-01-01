@@ -376,6 +376,8 @@ impl HarnessPageUi {
 pub struct HarnessUiState {
     pub dsh: HarnessPageUi,
     pub opencode: HarnessPageUi,
+    /// Pending DSH version-source mode applied on the next launch/restart.
+    pub pending_dsh_source: Option<HarnessSourceMode>,
 }
 
 impl HarnessUiState {

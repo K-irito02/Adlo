@@ -156,6 +156,7 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::HarnessSelectChannelVersion { .. }
         | Action::HarnessSourceModeRequested { .. }
         | Action::HarnessSourceModeConfirm { .. }
+        | Action::HarnessSourceModeApplyNext { .. }
         | Action::HarnessSourceModeCancel { .. }
         | Action::HarnessSourceModeSaved { .. }
         | Action::HarnessSourceModeFailed { .. }

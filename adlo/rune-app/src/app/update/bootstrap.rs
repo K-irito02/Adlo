@@ -179,14 +179,27 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                     let terminal_preferences = snapshot.terminal.clone();
                     let history = snapshot.settings_search_history.clone();
                     let saved_browser_tabs = snapshot.browser_saved_tabs.clone();
+                    let pending_dsh_source = snapshot
+                        .pending_dsh_source
+                        .as_deref()
+                        .and_then(adlo_protocol::HarnessSourceMode::parse);
                     state.shell = ShellState::restore(snapshot, |id| {
                         saved_browser_tabs.iter().any(|tab| tab.id == id)
                     });
                     state.terminal.restore_preferences(terminal_preferences);
                     state.browser.restore_saved_tabs(saved_browser_tabs);
+                    state.harness.pending_dsh_source = pending_dsh_source;
                     state.settings_ui.history = history;
                     effects.extend(begin_saved_terminal_restore(state));
                     effects.extend(super::browser::begin_saved_browser_restore(state));
+                    if state.base_url.is_some()
+                        && let Some(mode) = pending_dsh_source
+                    {
+                        effects.push(Effect::SetHarnessVersionSource {
+                            kind: crate::features::harness::HarnessKind::Dsh,
+                            mode,
+                        });
+                    }
                 }
                 state
                     .browser

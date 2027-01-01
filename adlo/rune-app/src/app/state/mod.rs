@@ -723,6 +723,7 @@ mod tests {
                 browser_selected_folder_id: None,
                 settings_search_history: Vec::new(),
                 browser_saved_tabs: Vec::new(),
+                pending_dsh_source: None,
             }
         };
         let restored = ShellState::restore(snapshot, |id| id == "b1" || id == "t1");
@@ -768,6 +769,7 @@ mod tests {
                     browser_selected_folder_id: None,
                     settings_search_history: Vec::new(),
                     browser_saved_tabs: Vec::new(),
+                    pending_dsh_source: None,
                 }
             },
             |_| false,
