@@ -219,6 +219,13 @@ pub(super) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             if state.shell.active_tool == ToolId::Settings {
                 effects.extend(super::shell::ensure_settings_group_loaded(state));
             }
+            if let Some(url) = state.pending_external_open.take() {
+                let mode = match state.preferences.browser_default_open_location {
+                    adlo_protocol::BrowserDefaultOpenLocation::Center => BrowserOpenMode::Center,
+                    adlo_protocol::BrowserDefaultOpenLocation::Panel => BrowserOpenMode::NewTab,
+                };
+                effects.extend(super::browser::open_url_effects(state, &url, mode));
+            }
             effects
         }
         Action::BootstrapFailed(message) => {

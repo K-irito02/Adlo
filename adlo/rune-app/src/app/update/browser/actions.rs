@@ -121,6 +121,15 @@ pub(crate) fn library_mutation_effect(state: &mut AppState, effect: Effect) -> V
     vec![effect]
 }
 
+/// Mapping from the R8 Open-method preference to the browser host: legacy
+/// `middle` opens in the center area, `panel` opens in the right panel tool.
+pub(crate) fn link_open_mode(method: adlo_protocol::LinkOpenMethod) -> BrowserOpenMode {
+    match method {
+        adlo_protocol::LinkOpenMethod::Middle => BrowserOpenMode::Center,
+        adlo_protocol::LinkOpenMethod::Panel => BrowserOpenMode::NewTab,
+    }
+}
+
 pub(crate) fn open_url_effects(
     state: &mut AppState,
     raw: &str,
@@ -166,7 +175,10 @@ pub(crate) fn open_url_effects_inner(
                 begin_browser_create(state, Some(url), center_id, host)
             }
         }
-        BrowserOpenMode::NewTab => begin_browser_create(state, Some(url), None, BROWSER_HOST_PANEL),
+        BrowserOpenMode::NewTab => {
+            state.shell.active_tool = crate::app::state::ToolId::Browser;
+            begin_browser_create(state, Some(url), None, BROWSER_HOST_PANEL)
+        }
         BrowserOpenMode::Center => {
             let active_center = state
                 .shell

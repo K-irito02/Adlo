@@ -24,21 +24,25 @@ impl BrowserRuntime {
                 });
                 opener
             });
-        Self {
-            shared: Arc::new(Shared {
-                config,
-                core: Mutex::new(Core::default()),
-                writer: Mutex::new(None),
-                sink: Mutex::new(None),
-                lifecycle: Mutex::new(Lifecycle {
-                    phase: LifecyclePhase::Stopped,
-                    child: None,
-                    owns_socket: false,
-                }),
-                downloads: Mutex::new(downloads),
-                opener: Mutex::new(opener),
+        let shared = Arc::new(Shared {
+            config,
+            core: Mutex::new(Core::default()),
+            writer: Mutex::new(None),
+            sink: Mutex::new(None),
+            lifecycle: Mutex::new(Lifecycle {
+                phase: LifecyclePhase::Stopped,
+                child: None,
+                owns_socket: false,
             }),
-        }
+            downloads: Mutex::new(downloads),
+            opener: Mutex::new(opener),
+            suspend_policy: Mutex::new(suspend::SuspendPolicy::default()),
+        });
+        let weak = Arc::downgrade(&shared);
+        let _ = thread::Builder::new()
+            .name("adlo-browser-suspend".into())
+            .spawn(move || suspend::suspend_loop(weak));
+        Self { shared }
     }
 
     /// Install the event callback. Called from route threads and the reader
@@ -320,6 +324,7 @@ impl BrowserRuntime {
             };
             core.tabs.push(tab.clone());
             core.engine_to_logical.insert(engine_id, logical.clone());
+            core.last_active.insert(logical.clone(), Instant::now());
             core.active_tab_id = Some(logical);
             (tab, engine_id, previous_active)
         };
@@ -346,7 +351,7 @@ impl BrowserRuntime {
         if url.is_empty() {
             return Err(BrowserError::invalid("navigate url must not be empty"));
         }
-        let engine_id = self.engine_id_for(tab_id)?;
+        let engine_id = self.ensure_resumed(tab_id)?;
         self.shared
             .send_host(&wire::navigate_message(engine_id, url))?;
         let tab = {
@@ -388,7 +393,7 @@ impl BrowserRuntime {
         tab_id: &str,
         build: fn(u64) -> Value,
     ) -> Result<BrowserTab, BrowserError> {
-        let engine_id = self.engine_id_for(tab_id)?;
+        let engine_id = self.ensure_resumed(tab_id)?;
         self.shared.send_host(&build(engine_id))?;
         let core = self
             .shared
@@ -414,7 +419,7 @@ impl BrowserRuntime {
         tab_id: &str,
         focused: bool,
     ) -> Result<BrowserTab, BrowserError> {
-        let engine_id = self.engine_id_for(tab_id)?;
+        let engine_id = self.ensure_resumed(tab_id)?;
         self.shared
             .send_host(&wire::focus_message(engine_id, focused))?;
         let (tab, snapshot) = {
@@ -430,6 +435,7 @@ impl BrowserRuntime {
             };
             let snapshot = if focused {
                 core.active_tab_id = Some(tab_id.to_string());
+                core.last_active.insert(tab_id.to_string(), Instant::now());
                 Some(core.snapshot())
             } else {
                 None

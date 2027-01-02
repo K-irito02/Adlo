@@ -399,6 +399,8 @@ pub struct AppState {
     pub preferences: Preferences,
     pub preferences_loaded: bool,
     pub preferences_error: Option<String>,
+    /// `--adlo-open` target captured at launch and opened once preferences load.
+    pub pending_external_open: Option<String>,
     pub screen: Screen,
     pub shell: ShellState,
     pub environment: EnvironmentUiState,
@@ -476,6 +478,7 @@ impl AppState {
             preferences,
             preferences_loaded: false,
             preferences_error: None,
+            pending_external_open: None,
             screen: Screen::Shell,
             shell: ShellState::default(),
             environment: EnvironmentUiState::default(),

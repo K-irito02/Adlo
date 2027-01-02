@@ -12,14 +12,17 @@ mod runtime_core;
 mod runtime_input;
 mod runtime_io;
 use runtime_io::*;
+mod suspend;
 mod wire;
 
+#[cfg(test)]
+mod suspend_tests;
 #[cfg(test)]
 mod tests;
 
 pub use downloads::{DownloadOpenKind, MAX_DOWNLOAD_HISTORY, system_download_dir};
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -277,6 +280,10 @@ struct Core {
     next_logical_id: u64,
     next_engine_id: u64,
     engine_to_logical: HashMap<u64, String>,
+    /// Logical tab ids whose CEF browser is closed but metadata is kept.
+    suspended: BTreeSet<String>,
+    /// Last time each logical tab was active (or protected).
+    last_active: BTreeMap<String, Instant>,
 }
 
 impl Core {
@@ -303,6 +310,8 @@ impl Core {
         self.active_tab_id = None;
         self.frames.clear();
         self.engine_to_logical.clear();
+        self.suspended.clear();
+        self.last_active.clear();
         self.next_engine_id = 0;
         self.connected = false;
         self.engine_version = None;
@@ -313,6 +322,8 @@ impl Core {
         let position = self.tabs.iter().position(|tab| tab.id == logical)?;
         let removed = self.tabs.remove(position);
         self.frames.remove(&removed.id);
+        self.suspended.remove(&removed.id);
+        self.last_active.remove(&removed.id);
         if self.active_tab_id.as_deref() == Some(removed.id.as_str()) {
             self.active_tab_id = self.tabs.last().map(|tab| tab.id.clone());
         }
@@ -328,6 +339,7 @@ struct Shared {
     lifecycle: Mutex<Lifecycle>,
     downloads: Mutex<DownloadStore>,
     opener: Mutex<Option<DownloadOpener>>,
+    suspend_policy: Mutex<suspend::SuspendPolicy>,
 }
 
 impl Shared {

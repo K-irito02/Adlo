@@ -341,15 +341,14 @@ pub(super) fn browser_profile_block(
                     SettingsRow::BrowserShareProfile,
                 )),
         )
-        .child(toggle_row(
+        .child(locked_toggle_row(
             tokens,
             "settings-browser-share-profile",
             t(language, "browserShareProfile").to_string(),
-            Some(t(language, "browserShareProfileDesc").to_string()),
-            prefs.browser_share_profile,
+            t(language, "browserShareProfileDesc").to_string(),
             t(language, "browserShareProfileOn"),
             t(language, "browserShareProfileOff"),
-            |s| dispatch(s, Action::BrowserSettingsShareProfileToggle),
+            t(language, "browserShareProfileUnavailable").to_string(),
         ));
     anchor_wrap("settings-anchor-browser-profile", block)
 }
