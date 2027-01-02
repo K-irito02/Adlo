@@ -16,6 +16,26 @@ fn is_html_path(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn file_path_to_url(path: &Path) -> Option<String> {
+    Url::from_file_path(path).ok().map(|url| url.to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn file_path_to_url(_path: &Path) -> Option<String> {
+    None
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn url_to_file_path(url: &Url) -> Option<std::path::PathBuf> {
+    url.to_file_path().ok()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn url_to_file_path(_url: &Url) -> Option<std::path::PathBuf> {
+    None
+}
+
 /// Normalize an external-open target to an http/https URL or local `.html`
 /// file URL. Mirrors the adapter helper without requiring a UI dependency on
 /// the adapter crate.
@@ -34,7 +54,7 @@ pub fn normalize_open_target(raw: &str) -> Option<String> {
         if !is_html_path(path) {
             return None;
         }
-        return Url::from_file_path(path).ok().map(|url| url.to_string());
+        return file_path_to_url(path);
     }
     let Ok(url) = Url::parse(trimmed) else {
         return None;
@@ -42,7 +62,7 @@ pub fn normalize_open_target(raw: &str) -> Option<String> {
     match url.scheme() {
         "http" | "https" => url.host_str().map(|_| url.to_string()),
         "file" => {
-            let file_path = url.to_file_path().ok()?;
+            let file_path = url_to_file_path(&url)?;
             is_html_path(&file_path).then(|| url.to_string())
         }
         _ => None,

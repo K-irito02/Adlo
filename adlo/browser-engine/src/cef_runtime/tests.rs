@@ -14,14 +14,14 @@ fn named_key_codes_map_to_windows_virtual_keys() {
     assert!(!closed_matches_generation(Some(&3), 2));
     assert!(!closed_matches_generation(None, 2));
     let (down, char_event) = key_events(true, Some("a"), None, 0);
-    let char_event = char_event.expect("text key must emit char event");
-    assert_eq!(
-        char_event.type_,
-        sys::cef_key_event_type_t::KEYEVENT_CHAR.into()
+    assert!(
+        char_event.is_none(),
+        "printable text is delivered as the primary CHAR event"
     );
-    assert_eq!(char_event.character, b'a' as u16);
-    assert_eq!(char_event.unmodified_character, b'a' as u16);
+    assert_eq!(down.type_, sys::cef_key_event_type_t::KEYEVENT_CHAR.into());
+    assert_eq!(down.windows_key_code, b'a' as i32);
     assert_eq!(down.character, b'a' as u16);
+    assert_eq!(down.unmodified_character, b'a' as u16);
     let (up, no_char) = key_events(false, Some("a"), None, 0);
     assert!(no_char.is_none());
     assert_eq!(up.character, b'a' as u16);
@@ -35,13 +35,9 @@ fn named_key_codes_map_to_windows_virtual_keys() {
     assert_eq!(tabs.close_tab_calls(), 1);
     assert!(!generations.contains_key(&1));
     let sequence = key_sequence(true, Some("a"), None, 0);
-    assert_eq!(sequence.len(), 2);
+    assert_eq!(sequence.len(), 1);
     assert_eq!(
         sequence[0].type_,
-        sys::cef_key_event_type_t::KEYEVENT_RAWKEYDOWN.into()
-    );
-    assert_eq!(
-        sequence[1].type_,
         sys::cef_key_event_type_t::KEYEVENT_CHAR.into()
     );
     let up_sequence = key_sequence(false, Some("a"), None, 0);

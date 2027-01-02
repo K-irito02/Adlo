@@ -16,7 +16,7 @@
 | 规格 | [features/m1-shell-settings-environment/spec.md](./features/m1-shell-settings-environment/spec.md) | M1 壳框架态、设置基础与环境首启 |
 | 工单 | `features/m1-shell-settings-environment/issues/` | M1 逐票垂直切片（`01`–`07`） |
 | 规格 | [features/m2-legacy-ui-parity/spec.md](./features/m2-legacy-ui-parity/spec.md) | M2 旧版 UI/UX 对等：R0 旧壳 → R1–R8 按可见区域切片 |
-| 工单 | `features/m2-legacy-ui-parity/issues/` | M2 R0–R8 逐票工单：R0–R4 已收口，R5–R8 主路径与残差见 ledger Round 27 |
+| 工单 | `features/m2-legacy-ui-parity/issues/` | M2 R0–R8 逐票工单：R0–R4 已收口，R5–R8 主路径与残差见 ledger Round 28–29 与 `issues/19`–`22` |
 | 规格 | [features/m2-legacy-ui-parity/r2-workspace-files-spec.md](./features/m2-legacy-ui-parity/r2-workspace-files-spec.md) | R2 工作区/文件面板八票规格（`issues/04`–`11` 已落地，高级平台延后项见 `issues/12`） |
 | 规格 | [features/m2-legacy-ui-parity/r3-changes-panel-spec.md](./features/m2-legacy-ui-parity/r3-changes-panel-spec.md) | R3 变更面板规格：`issues/13`–`15` 已完成；patch review/高级 Git 交互延后至 `issues/16`（blocked by R6/R8） |
 | 规格 | [features/m2-legacy-ui-parity/r4-terminal-spec.md](./features/m2-legacy-ui-parity/r4-terminal-spec.md) | R4 终端规格：`issues/17`（真实 PTY/右侧单终端，已完成）、`issues/18`（多标签/分屏/目录/profile/中心终端，当前前沿） |
@@ -28,7 +28,7 @@
 ## 规划状态
 
 - 已拍板：平台优先级、重写形态、分层 crate 与 UI 模块、状态与异步模型、设计系统基线、命名前缀、协议与移动端连接、数据策略、旧源码归档策略、M1 范围，以及 [旧版 UI/UX 硬基线 ADR 0011](./adr/0011-legacy-ui-ux-hard-baseline.md) 与 R0–R8 顺序。
-- 工作树现状（2027-01-02）：M0/M1 已完成；M2 R0–R4 已收口，R5–R8 主路径已落地（Round 27：R5 浏览器、R6 Harness、R7 插件、R8 设置与壳）。逐切片实现、验证计数（Rune 278、golden 82、协议 24、domain 31、适配器 268、插件 127、browser-engine 46、真实契约 35+2+3+5 等）、视觉刷新原因与已知残差统一见 [feature-ledger.md](./parity/feature-ledger.md) Round 26–27 与 [issues/](./features/m2-legacy-ui-parity/issues/)；门禁日志见 `parity/evidence/r27-full-check.log`。Agent 证据与 worktree 规则见 `agents/`。R2 平台残差延后到 `issues/12`，R3 patch review/高级 Git 延后到 `issues/16`。
+- 工作树现状（2027-01-02）：M0/M1 已完成；M2 R0–R4 已收口，R5–R8 主路径与 Round 29 运行期残差收口已落地（真实 CEF 下载控制/favicon/挂起与链接路由、R6 Harness、R7 插件确定性 live、R8 设置与壳）。逐切片实现、验证计数（Rune 295、golden 120、scene 55、协议 24、domain 31、适配器 281、插件 127、browser-engine 49、cef feature 52、服务端 7 单测 + 36 contract + 1 download_controls + 2 dsh_runtime + 3 harness + 6 plugin、脚本测试 57）、视觉刷新原因与已知残差统一见 [feature-ledger.md](./parity/feature-ledger.md) Round 26–29 与 [issues/](./features/m2-legacy-ui-parity/issues/)；门禁日志见 `parity/evidence/r29-full-check.log`。Agent 证据与 worktree 规则见 `agents/`。R2 平台残差延后到 `issues/12`，R3 patch review/高级 Git 延后到 `issues/16`。
 
 ## Agent 技能与迁移调研
 

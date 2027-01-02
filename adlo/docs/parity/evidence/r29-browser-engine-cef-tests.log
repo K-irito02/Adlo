@@ -1,0 +1,65 @@
+# command: cargo test -p adlo-browser-engine --features cef --offline
+# status: 0 signal: null elapsed: 8.1s
+=== stdout ===
+
+running 52 tests
+test cef_runtime::tests::cef_api_hash_and_args_are_available ... ok
+test cef_download::tests::control_registry_invokes_callbacks_and_cleans_entries ... ok
+test downloads::tests::sanitize_download_name_strips_paths_and_reserved_chars ... ok
+test browser_data::tests::cdp_ledger_tracks_pending_and_events_with_limits ... ok
+test cef_runtime::tests::poll_events_drops_stale_generation_for_non_address_events ... ok
+test cef_runtime::tests::named_key_codes_map_to_windows_virtual_keys ... ok
+test engine_state::tests::apply_tab_event_updates_title_address_and_history_snapshot ... ok
+test engine_state::tests::cdp_results_and_events_update_ledger_and_emit_wire_lines ... ok
+test engine_state::tests::cef_callback_events_update_loading_and_close_tabs ... ok
+test engine_state::tests::cpu_frame_line_validates_dimensions_and_encodes_bgra ... ok
+test engine_state::tests::favicon_urls_update_snapshot_and_clear_on_cross_origin_navigation ... ok
+test engine_state::tests::hello_and_unknown_tab_commands_are_safe ... ok
+test engine_state::tests::list_extensions_returns_registered_actions ... ok
+test engine_state::tests::load_verified_extension_rejects_invalid_crx_without_registering ... ok
+test engine_state::tests::open_navigate_resize_close_emit_tab_lifecycle_messages ... ok
+test downloads::tests::ledger_tracks_paused_and_resumed_state ... ok
+test engine_state::tests::set_audio_muted_updates_tab_snapshot ... ok
+test downloads::tests::ledger_tracks_progress_completion_and_failure ... ok
+test extensions::tests::crx3_header_requires_rsa_or_ecdsa_proof_and_signed_header_data ... ok
+test downloads::tests::ledger_cancels_downloads_over_the_size_cap ... ok
+test extensions::tests::crx_header_validation_accepts_v2_v3_and_rejects_bad_archives ... ok
+test extensions::tests::extension_id_is_derived_from_public_key_sha256 ... ok
+test extensions::tests::extension_id_must_be_32_chromium_letters ... ok
+test extensions::tests::manifest_from_chrome_json_parses_permissions_action_and_options ... ok
+test engine_state::tests::install_extension_crx_rejects_bad_payload_without_extracting ... ok
+test extensions::tests::registry_registers_lists_and_unregisters_extensions ... ok
+test extensions::tests::registry_rejects_unknown_permissions ... ok
+test protocol::tests::base64_encodes_frame_payloads ... ok
+test protocol::tests::enums_use_snake_case_wire_names ... ok
+test protocol::tests::line_framing_roundtrips_newline_delimited_json ... ok
+test protocol::tests::wire_constants_match_reference_protocol ... ok
+test server::tests::hello_returns_ready_with_identity ... ok
+test server::tests::ready_message_reports_cef_capabilities_when_enabled ... ok
+test server::tests::unknown_type_is_an_error_and_unimplemented_command_has_no_reply ... ok
+test tests::describe_json_exposes_engine_identity ... ok
+test engine_state::tests::address_records_empty_title_and_ignores_unknown_tabs ... ok
+test tests::identity_matches_bundled_env_baseline ... ok
+test wire::tests::engine_ready_serializes_type_tag_and_capabilities ... ok
+test wire::tests::host_download_control_messages_decode_file_id ... ok
+test wire::tests::host_hello_decodes_via_borrowed_type_tag ... ok
+test wire::tests::host_navigate_decodes_required_fields ... ok
+test browser_data::tests::corrupt_browser_data_files_are_ignored_without_panicking ... ok
+test extensions::tests::crx3_identity_binds_public_key_crx_id_and_signed_payload ... ok
+test browser_data::tests::bookmarks_upsert_remove_and_persist ... ok
+test engine_state::tests::install_extension_crx_verifies_unpacks_and_registers ... ok
+test browser_data::tests::site_rules_upsert_remove_sync_and_persist ... ok
+test extensions::tests::production_verifier_accepts_real_ecdsa_crx3_and_registers_manifest ... ok
+test browser_data::tests::history_dedupes_consecutive_visits_and_persists ... ok
+test tests::verify_stage_reports_missing_and_complete_bundles ... ok
+test engine_state::tests::browser_data_and_cdp_ledger_wire_commands_roundtrip ... ok
+test engine_state::tests::reload_extension_crx_reverifies_swaps_files_and_updates_manifest ... ok
+test extensions::tests::crx3_field_binding_rsa_positive_and_multi_proof ... ok
+
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.03s
+
+
+=== stderr ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.92s
+     Running unittests src\main.rs (target\debug\deps\adlo_browser_engine-2ac0da1d04270de8.exe)
+

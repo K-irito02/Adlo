@@ -1,0 +1,26 @@
+{
+  "generatedAt": "2027-01-02T02:22:25.059Z",
+  "page": {
+    "tabId": "browser-1",
+    "url": "http://127.0.0.1:53038/",
+    "title": "Adlo Favicon Fixture",
+    "faviconPrefix": "data:image/png;base64,iVBORw0KGgoAAAANSU",
+    "faviconLength": 198
+  },
+  "broken": {
+    "tabId": "browser-3",
+    "title": "Adlo Broken Favicon",
+    "favicon": null
+  },
+  "cache": {
+    "secondTabFavicon": true,
+    "cacheEntries": 1
+  },
+  "checks": {
+    "realFaviconDataUrl": true,
+    "titleFromRealPage": true,
+    "originCacheReused": true,
+    "brokenIconKeepsFallback": true
+  },
+  "ok": true
+}
