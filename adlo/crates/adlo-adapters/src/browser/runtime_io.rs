@@ -84,6 +84,10 @@ pub(super) fn reader_loop(
                 shared.emit(BrowserEvent::StateChanged(snapshot));
             }
             wire::EngineInbound::TabUpdate { tab } => {
+                let engine_favicon = tab
+                    .favicon
+                    .as_deref()
+                    .and_then(favicon::validate_favicon_data_url);
                 let updated = match shared.core.lock() {
                     Ok(mut core) => {
                         let Some(logical) = core.engine_to_logical.get(&tab.tab_id).cloned() else {
@@ -92,6 +96,14 @@ pub(super) fn reader_loop(
                         let Some(entry) = core.find_mut(&logical) else {
                             continue;
                         };
+                        let old_origin = adlo_protocol::normalize_origin(&entry.url);
+                        let new_origin = adlo_protocol::normalize_origin(&tab.url);
+                        if old_origin != new_origin {
+                            entry.favicon = None;
+                        }
+                        if let Some(favicon) = engine_favicon {
+                            entry.favicon = Some(favicon);
+                        }
                         entry.url = tab.url;
                         entry.title = tab.title;
                         entry.loading = tab.loading;
@@ -101,7 +113,19 @@ pub(super) fn reader_loop(
                     }
                     Err(_) => continue,
                 };
+                let needs_fetch = updated.favicon.is_none();
+                let page_url = updated.url.clone();
+                let origin = adlo_protocol::normalize_origin(&page_url);
+                let loading = tab.loading;
+                let urls = tab.favicon_urls;
                 shared.emit(BrowserEvent::TabUpdated(updated));
+                if needs_fetch && let Some(origin) = origin {
+                    if let Some(data_url) =
+                        shared.resolve_favicon(origin.clone(), &page_url, &urls, loading)
+                    {
+                        shared.apply_favicon_for_origin(&origin, Some(data_url));
+                    }
+                }
             }
             wire::EngineInbound::TabClosed { tab_id } => {
                 let (removed, snapshot) = match shared.core.lock() {

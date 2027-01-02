@@ -1794,54 +1794,6 @@ pub struct TerminalGraphicsResponse {
     pub next_seq: u64,
 }
 
-fn default_browser_scale() -> f32 {
-    1.0
-}
-
-/// One browser tab owned by the server-side CEF OSR runtime.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BrowserTab {
-    /// Server-assigned stable id (`browser-1`, `browser-2`, ...).
-    pub id: String,
-    /// Numeric tab id used on the engine wire protocol while attached.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub engine_id: Option<u64>,
-    #[serde(default)]
-    pub url: String,
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub loading: bool,
-    #[serde(default)]
-    pub can_go_back: bool,
-    #[serde(default)]
-    pub can_go_forward: bool,
-    #[serde(default)]
-    pub width_pt: f32,
-    #[serde(default)]
-    pub height_pt: f32,
-    #[serde(default = "default_browser_scale")]
-    pub scale: f32,
-}
-
-impl Default for BrowserTab {
-    fn default() -> Self {
-        Self {
-            id: String::new(),
-            engine_id: None,
-            url: String::new(),
-            title: String::new(),
-            loading: false,
-            can_go_back: false,
-            can_go_forward: false,
-            width_pt: 0.0,
-            height_pt: 0.0,
-            scale: default_browser_scale(),
-        }
-    }
-}
-
 /// Authoritative browser runtime snapshot returned by `GET /api/v1/browser/state`.
 /// `connected = false` with `error` set represents a real unavailable state; no
 /// placeholder page or tab is fabricated.

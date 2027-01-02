@@ -816,6 +816,7 @@ fn r6d_dsh_source_switch_can_defer_to_next_launch_and_close_dsh_tabs_when_empty(
         width_pt: 800.0,
         height_pt: 600.0,
         scale: 1.0,
+        favicon: None,
     });
     state.browser.active_tab_id = Some("browser-1".into());
     state.dsh.last_url = Some("http://127.0.0.1:3080/?token=old".into());

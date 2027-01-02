@@ -3,6 +3,7 @@ mod support;
 mod browser;
 mod browser_data;
 mod browser_downloads;
+mod browser_favicon;
 mod browser_landing;
 mod center;
 mod changes;

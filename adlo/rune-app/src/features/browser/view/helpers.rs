@@ -1,5 +1,14 @@
 use super::*;
 
+/// Render a real decoded favicon. Callers keep their existing static fallback
+/// icon when no valid favicon pixels are cached for the URL's origin.
+pub(super) fn favicon_image(key: String, pixels: &rune::Pixels, size: f32) -> El {
+    el().key(key)
+        .size(size, size)
+        .radius(2.0)
+        .pixels_fit(pixels, SurfaceFit::Fit)
+}
+
 pub(super) fn browser_pointer_button(button: PointerButton) -> BrowserPointerButton {
     match button {
         PointerButton::Secondary => BrowserPointerButton::Right,

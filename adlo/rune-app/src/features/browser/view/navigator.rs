@@ -293,6 +293,14 @@ pub(super) fn bookmark_entry_row(
     let star_url = entry.url.clone();
     let star_title = entry.title.clone();
     let star = is_url_bookmarked(&state.browser.bookmarks, &entry.url);
+    let leading = match state.browser.favicon_for_url(&entry.url) {
+        Some(pixels) => favicon_image(
+            format!("browser-bookmark-favicon-{}", entry.id),
+            pixels,
+            12.0,
+        ),
+        None => icon(&icons::FOLDER, 12.0).color(tokens.text_muted),
+    };
     let entry_row = row()
         .key(format!("browser-bookmark-{}", entry.id))
         .role("button")
@@ -306,7 +314,7 @@ pub(super) fn bookmark_entry_row(
         .items_center()
         .radius(3.0)
         .hover_fill(tokens.hover)
-        .child(icon(&icons::FOLDER, 12.0).color(tokens.text_muted))
+        .child(leading)
         .child(txt(title, tokens.text, 11.0, 400.0).grow(1.0).truncate())
         .child(small_icon_button(
             tokens,

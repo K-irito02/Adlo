@@ -77,6 +77,9 @@ pub struct TabSnapshot {
     /// Site favicon as a bounded `data:image/png;base64,...` data URL (`UP-109` `#65094`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub favicon: Option<String>,
+    /// Real favicon URL candidates reported by Chromium (`DisplayHandler::on_favicon_urlchange`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub favicon_urls: Vec<String>,
     /// Isolation scope of this tab (with proxy credentials stripped), preserved across reconnects.
     #[serde(default, skip_serializing_if = "ContextKind::is_default")]
     pub context: ContextKind,

@@ -1,5 +1,59 @@
 use super::*;
 
+fn default_browser_scale() -> f32 {
+    1.0
+}
+
+/// One browser tab owned by the server-side CEF OSR runtime.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserTab {
+    /// Server-assigned stable id (`browser-1`, `browser-2`, ...).
+    pub id: String,
+    /// Numeric tab id used on the engine wire protocol while attached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_id: Option<u64>,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub loading: bool,
+    #[serde(default)]
+    pub can_go_back: bool,
+    #[serde(default)]
+    pub can_go_forward: bool,
+    #[serde(default)]
+    pub width_pt: f32,
+    #[serde(default)]
+    pub height_pt: f32,
+    #[serde(default = "default_browser_scale")]
+    pub scale: f32,
+    /// Real site favicon as a bounded `data:image/png;base64,...` data URL.
+    /// Absent until the adapter fetches and validates a real image; never a
+    /// placeholder data URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favicon: Option<String>,
+}
+
+impl Default for BrowserTab {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            engine_id: None,
+            url: String::new(),
+            title: String::new(),
+            loading: false,
+            can_go_back: false,
+            can_go_forward: false,
+            width_pt: 0.0,
+            height_pt: 0.0,
+            scale: default_browser_scale(),
+            favicon: None,
+        }
+    }
+}
+
 /// A bookmark URL/title snapshot in the global bookmark index.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

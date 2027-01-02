@@ -8,6 +8,7 @@
 //! time; tests use a fake local-socket engine.
 
 mod downloads;
+mod favicon;
 mod runtime_core;
 mod runtime_input;
 mod runtime_io;
@@ -339,6 +340,7 @@ struct Shared {
     lifecycle: Mutex<Lifecycle>,
     downloads: Mutex<DownloadStore>,
     opener: Mutex<Option<DownloadOpener>>,
+    favicons: Mutex<favicon::FaviconStore>,
     suspend_policy: Mutex<suspend::SuspendPolicy>,
 }
 

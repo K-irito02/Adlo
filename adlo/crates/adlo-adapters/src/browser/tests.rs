@@ -1735,3 +1735,410 @@ fn runtime_controls_downloads_and_redownloads_over_wire() {
     engine.join().unwrap();
     let _ = fs::remove_file(&socket);
 }
+
+struct FaviconScriptedEngine {
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl FaviconScriptedEngine {
+    fn spawn(socket: PathBuf, build_tab: Arc<dyn Fn(u64, &str) -> Value + Send + Sync>) -> Self {
+        let _ = fs::remove_file(&socket);
+        let listener = UnixListener::bind(&socket).expect("bind scripted engine socket");
+        let handle = thread::spawn(move || {
+            let Ok((stream, _)) = listener.accept() else {
+                return;
+            };
+            let mut writer = stream.try_clone().expect("clone scripted socket");
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
+                    continue;
+                };
+                match value.get("type").and_then(Value::as_str) {
+                    Some("hello") => send_line(
+                        &mut writer,
+                        &json!({
+                            "type": "ready",
+                            "chromium_major": 158,
+                            "pid": 77,
+                            "downloads": true,
+                            "extensions": true,
+                            "software_frames": true,
+                            "cpu_shm_version": 0
+                        }),
+                    ),
+                    Some("open_tab") => {
+                        let tab_id = value["tab_id"].as_u64().unwrap_or(0);
+                        let url = value["url"].as_str().unwrap_or("");
+                        let tab = build_tab(tab_id, url);
+                        send_line(&mut writer, &json!({ "type": "tab_update", "tab": tab }));
+                    }
+                    Some("shutdown") => break,
+                    _ => {}
+                }
+            }
+        });
+        Self {
+            handle: Some(handle),
+        }
+    }
+
+    fn join(mut self) {
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+struct HttpFixture {
+    base: String,
+    counts: Arc<Mutex<HashMap<String, usize>>>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl HttpFixture {
+    fn start(routes: HashMap<String, (u16, Vec<u8>)>) -> Self {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind fixture http");
+        let addr = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let routes = Arc::new(routes);
+        let counts: Arc<Mutex<HashMap<String, usize>>> = Arc::new(Mutex::new(HashMap::new()));
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let thread_counts = Arc::clone(&counts);
+        let thread_stop = Arc::clone(&stop);
+        let handle = thread::spawn(move || {
+            while !thread_stop.load(std::sync::atomic::Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                        let mut buffer = [0u8; 4096];
+                        let read = stream.read(&mut buffer).unwrap_or(0);
+                        let request = String::from_utf8_lossy(&buffer[..read]);
+                        let path = request
+                            .lines()
+                            .next()
+                            .and_then(|line| line.split_whitespace().nth(1))
+                            .unwrap_or("/")
+                            .to_string();
+                        *thread_counts
+                            .lock()
+                            .unwrap()
+                            .entry(path.clone())
+                            .or_insert(0) += 1;
+                        let (status, body) = match routes.get(&path) {
+                            Some((200, body)) => ("200 OK".to_string(), body.clone()),
+                            Some((code, _)) => (format!("{code} Error"), Vec::new()),
+                            None => ("404 Not Found".to_string(), Vec::new()),
+                        };
+                        let header = format!(
+                            "HTTP/1.1 {status}\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
+                        let _ = stream.write_all(header.as_bytes());
+                        let _ = stream.write_all(&body);
+                        let _ = stream.flush();
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        Self {
+            base: format!("http://127.0.0.1:{}", addr.port()),
+            counts,
+            stop,
+            handle: Some(handle),
+        }
+    }
+
+    fn count(&self, path: &str) -> usize {
+        self.counts.lock().unwrap().get(path).copied().unwrap_or(0)
+    }
+}
+
+impl Drop for HttpFixture {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn fixture_png() -> Vec<u8> {
+    let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([220, 40, 40, 255]));
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(image)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    png
+}
+
+#[test]
+fn runtime_fetches_real_favicon_caches_memory_and_disk_and_propagates() {
+    let png = fixture_png();
+    let expected_data_url = format!("data:image/png;base64,{}", wire::base64_encode(&png));
+    let mut routes = HashMap::new();
+    routes.insert("/missing.ico".to_string(), (404, Vec::new()));
+    routes.insert("/icon.png".to_string(), (200, png));
+    let server = HttpFixture::start(routes);
+
+    let favicon_urls = json!(["/missing.ico", "/icon.png"]);
+    let build: Arc<dyn Fn(u64, &str) -> Value + Send + Sync> = Arc::new(move |tab_id, url| {
+        json!({
+            "tab_id": tab_id,
+            "url": url,
+            "title": "Fav",
+            "loading": false,
+            "can_go_back": false,
+            "can_go_forward": false,
+            "favicon_urls": favicon_urls
+        })
+    });
+
+    let temp = tempfile::tempdir().unwrap();
+    let socket = unique_socket_path("favicon-memory");
+    let engine = FaviconScriptedEngine::spawn(socket.clone(), Arc::clone(&build));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink_events = Arc::clone(&events);
+    let runtime = BrowserRuntime::new(runtime_config(&temp, &socket));
+    runtime.set_event_sink(move |event| {
+        sink_events.lock().unwrap().push(event);
+    });
+    let state = runtime.ensure_started(|| {
+        Ok(BrowserLaunch::Connect {
+            socket_path: socket.clone(),
+        })
+    });
+    assert!(state.connected, "state: {state:?}");
+
+    let page_url = format!("{}/page", server.base);
+    let tab = runtime
+        .create_tab(&BrowserCreateTabRequest {
+            url: Some(page_url.clone()),
+            width_pt: Some(800.0),
+            height_pt: Some(600.0),
+            scale: Some(1.0),
+        })
+        .unwrap();
+    assert_eq!(tab.favicon, None);
+    wait_until(|| {
+        runtime
+            .state()
+            .tabs
+            .iter()
+            .any(|tab| tab.favicon.as_deref() == Some(expected_data_url.as_str()))
+    });
+    assert_eq!(server.count("/missing.ico"), 1);
+    assert_eq!(server.count("/icon.png"), 1);
+    assert!(events.lock().unwrap().iter().any(|event| matches!(
+        event,
+        BrowserEvent::TabUpdated(tab)
+            if tab.id == "browser-1" && tab.favicon.as_deref() == Some(expected_data_url.as_str())
+    )));
+
+    // Same-origin tab reuses the in-memory cache without any new HTTP request.
+    let second = runtime
+        .create_tab(&BrowserCreateTabRequest {
+            url: Some(format!("{}/second", server.base)),
+            width_pt: Some(800.0),
+            height_pt: Some(600.0),
+            scale: Some(1.0),
+        })
+        .unwrap();
+    wait_until(|| {
+        runtime.state().tabs.iter().any(|tab| {
+            tab.id == second.id && tab.favicon.as_deref() == Some(expected_data_url.as_str())
+        })
+    });
+    assert_eq!(server.count("/missing.ico"), 1);
+    assert_eq!(server.count("/icon.png"), 1);
+
+    runtime.shutdown();
+    drop(runtime);
+    engine.join();
+
+    // A fresh runtime reads the bounded disk cache under the browser data dir.
+    let socket2 = unique_socket_path("favicon-disk");
+    let engine2 = FaviconScriptedEngine::spawn(socket2.clone(), Arc::clone(&build));
+    let runtime2 = BrowserRuntime::new(runtime_config(&temp, &socket2));
+    let state = runtime2.ensure_started(|| {
+        Ok(BrowserLaunch::Connect {
+            socket_path: socket2.clone(),
+        })
+    });
+    assert!(state.connected);
+    runtime2
+        .create_tab(&BrowserCreateTabRequest {
+            url: Some(page_url),
+            width_pt: Some(800.0),
+            height_pt: Some(600.0),
+            scale: Some(1.0),
+        })
+        .unwrap();
+    wait_until(|| {
+        runtime2
+            .state()
+            .tabs
+            .iter()
+            .any(|tab| tab.favicon.as_deref() == Some(expected_data_url.as_str()))
+    });
+    assert_eq!(server.count("/missing.ico"), 1);
+    assert_eq!(server.count("/icon.png"), 1);
+    runtime2.shutdown();
+    drop(runtime2);
+    engine2.join();
+}
+
+#[test]
+fn runtime_favicon_failures_keep_none_and_never_fabricate_an_icon() {
+    let valid_data_url = format!(
+        "data:image/png;base64,{}",
+        wire::base64_encode(&fixture_png())
+    );
+    let mut routes = HashMap::new();
+    routes.insert(
+        "/invalid.png".to_string(),
+        (200, b"not a real image".to_vec()),
+    );
+    let server = HttpFixture::start(routes);
+    let build: Arc<dyn Fn(u64, &str) -> Value + Send + Sync> = {
+        let valid_data_url = valid_data_url.clone();
+        Arc::new(move |tab_id, url| {
+            let (favicon, favicon_urls) = if url.contains("/bad-icon") {
+                (Value::Null, json!(["/invalid.png"]))
+            } else if url.contains("/plain") {
+                (Value::Null, json!([]))
+            } else if url.contains("/engine-good") {
+                (json!(valid_data_url), json!([]))
+            } else if url.contains("/engine-bad") {
+                (json!("data:image/png;base64,AAAA"), json!([]))
+            } else {
+                (Value::Null, json!([]))
+            };
+            let mut tab = json!({
+                "tab_id": tab_id,
+                "url": url,
+                "title": "Fav",
+                "loading": false,
+                "can_go_back": false,
+                "can_go_forward": false,
+                "favicon_urls": favicon_urls
+            });
+            if !favicon.is_null() {
+                tab["favicon"] = favicon;
+            }
+            tab
+        })
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let socket = unique_socket_path("favicon-fail");
+    let engine = FaviconScriptedEngine::spawn(socket.clone(), Arc::clone(&build));
+    let runtime = BrowserRuntime::new(runtime_config(&temp, &socket));
+    let state = runtime.ensure_started(|| {
+        Ok(BrowserLaunch::Connect {
+            socket_path: socket.clone(),
+        })
+    });
+    assert!(state.connected);
+
+    let open = |path: &str| {
+        let tab = runtime
+            .create_tab(&BrowserCreateTabRequest {
+                url: Some(format!("{}{path}", server.base)),
+                width_pt: Some(800.0),
+                height_pt: Some(600.0),
+                scale: Some(1.0),
+            })
+            .unwrap();
+        wait_until(|| {
+            runtime
+                .state()
+                .tabs
+                .iter()
+                .any(|candidate| candidate.id == tab.id && candidate.title == "Fav")
+        });
+        tab.id
+    };
+
+    // Explicit favicon URL returning a 200 non-image body fails closed.
+    let bad_id = open("/bad-icon");
+    wait_until(|| server.count("/invalid.png") == 1);
+    thread::sleep(Duration::from_millis(120));
+    assert_eq!(
+        runtime
+            .state()
+            .tabs
+            .iter()
+            .find(|tab| tab.id == bad_id)
+            .and_then(|tab| tab.favicon.clone()),
+        None
+    );
+    // A second tab on the same origin does not refetch the failed URL.
+    let bad_again = open("/bad-icon-2");
+    thread::sleep(Duration::from_millis(80));
+    assert_eq!(server.count("/invalid.png"), 1);
+    assert_eq!(
+        runtime
+            .state()
+            .tabs
+            .iter()
+            .find(|tab| tab.id == bad_again)
+            .and_then(|tab| tab.favicon.clone()),
+        None
+    );
+
+    // No engine URL and no /favicon.ico on the server: 404 leaves None.
+    let plain_id = open("/plain");
+    wait_until(|| server.count("/favicon.ico") >= 1);
+    thread::sleep(Duration::from_millis(120));
+    assert_eq!(
+        runtime
+            .state()
+            .tabs
+            .iter()
+            .find(|tab| tab.id == plain_id)
+            .and_then(|tab| tab.favicon.clone()),
+        None
+    );
+
+    // Invalid engine data URL is rejected (fallback already failed -> None).
+    let bad_engine_id = open("/engine-bad");
+    thread::sleep(Duration::from_millis(80));
+    assert_eq!(
+        runtime
+            .state()
+            .tabs
+            .iter()
+            .find(|tab| tab.id == bad_engine_id)
+            .and_then(|tab| tab.favicon.clone()),
+        None
+    );
+
+    // Validated engine PNG data URL propagates without fabricated data.
+    let good_engine_id = open("/engine-good");
+    wait_until(|| {
+        runtime.state().tabs.iter().any(|tab| {
+            tab.id == good_engine_id && tab.favicon.as_deref() == Some(valid_data_url.as_str())
+        })
+    });
+    runtime.shutdown();
+    drop(runtime);
+    engine.join();
+}

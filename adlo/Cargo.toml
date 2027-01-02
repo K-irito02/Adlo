@@ -47,7 +47,7 @@ rusqlite = { version = "0.39", features = ["bundled", "serde_json"] }
 r2d2 = "0.8"
 r2d2_sqlite = "0.34"
 rust-pty = "0.6"
-image = { version = "0.25", default-features = false, features = ["png", "bmp"] }
+image = { version = "0.25", default-features = false, features = ["png", "bmp", "ico"] }
 clipboard-win = "5.4"
 rune = { git = "https://github.com/anomalyco/rune", rev = "2327e704", default-features = false }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "2327e704", default-features = false, features = ["menu", "table"] }

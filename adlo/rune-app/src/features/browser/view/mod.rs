@@ -9,8 +9,8 @@ use adlo_protocol::{
     BrowserPointerButton, BrowserPointerInput, BrowserWheelInput,
 };
 use rune::{
-    El, FileDialogOptions, Icon, PointerButton, ScrollSpec, TextStyle, col, el, icon, row,
-    text_input,
+    El, FileDialogOptions, Icon, PointerButton, ScrollSpec, SurfaceFit, TextStyle, col, el, icon,
+    row, text_input,
 };
 
 use crate::app::state::{AppState, CenterTabKind};

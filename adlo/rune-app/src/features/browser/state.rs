@@ -10,6 +10,7 @@ impl Default for BrowserUiState {
             error: None,
             tabs: Vec::new(),
             active_tab_id: None,
+            favicons: BrowserFaviconCache::default(),
             address: TextEdit::new(""),
             address_tab_id: None,
             address_synced_url: String::new(),
@@ -177,6 +178,7 @@ impl BrowserUiState {
         };
         let previous_active = self.active_tab_id.take();
         self.tabs = next.tabs;
+        self.ingest_favicons();
         self.active_tab_id = next
             .active_tab_id
             .filter(|id| self.tabs.iter().any(|tab| &tab.id == id))
@@ -232,6 +234,19 @@ impl BrowserUiState {
             self.resize_pending.remove(&tab.id);
         }
         self.upsert_tab(tab);
+        self.ingest_favicons();
+    }
+
+    /// Decode real favicon data URLs from current tab metadata into the
+    /// per-origin cache. Invalid/absent payloads are ignored.
+    pub fn ingest_favicons(&mut self) {
+        for tab in &self.tabs {
+            self.favicons.ingest(&tab.url, tab.favicon.as_deref());
+        }
+    }
+
+    pub fn favicon_for_url(&self, url: &str) -> Option<&rune::Pixels> {
+        self.favicons.for_url(url)
     }
 
     pub fn next_frame_generation(&mut self) -> u64 {
