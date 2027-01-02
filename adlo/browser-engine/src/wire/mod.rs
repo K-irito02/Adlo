@@ -673,6 +673,26 @@ mod tests {
     }
 
     #[test]
+    fn host_download_control_messages_decode_file_id() {
+        for (kind, expected) in [
+            ("pause_download", "pause"),
+            ("resume_download", "resume"),
+            ("cancel_download", "cancel"),
+        ] {
+            let msg = HostMsg::from_json_str(&format!(r#"{{"type":"{kind}","file_id":"file_7"}}"#))
+                .expect("download control wire message");
+            let file_id = match (expected, msg) {
+                ("pause", HostMsg::PauseDownload { file_id }) => file_id,
+                ("resume", HostMsg::ResumeDownload { file_id }) => file_id,
+                ("cancel", HostMsg::CancelDownload { file_id }) => file_id,
+                _ => panic!("unexpected variant"),
+            };
+            assert_eq!(file_id, "file_7");
+        }
+        assert!(HostMsg::from_json_str(r#"{"type":"pause_download"}"#).is_err());
+    }
+
+    #[test]
     fn engine_ready_serializes_type_tag_and_capabilities() {
         let msg = EngineMsg::Ready {
             chromium_major: 158,

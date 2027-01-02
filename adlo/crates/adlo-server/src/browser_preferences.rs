@@ -3,15 +3,18 @@
 
 use adlo_adapters::browser::BrowserRuntime;
 use adlo_adapters::logging::LogLevel;
-use adlo_protocol::{
-    BrowserDownloadMode, BrowserDownloadSettingsRequest, Preferences, PreferencesPatch,
-};
+use adlo_protocol::{BrowserDownloadSettingsRequest, Preferences, PreferencesPatch};
 
 use crate::ServerState;
 
-/// Apply persisted download preferences when the server starts.
+/// Apply persisted browser runtime preferences when the server starts.
 pub(crate) fn apply_loaded(browser: &BrowserRuntime, preferences: &Preferences) {
-    if preferences.download_mode != BrowserDownloadMode::Auto
+    browser.set_suspend_policy(
+        preferences.browser_inactive_tab_suspend_ms,
+        preferences.browser_suspend_whitelist_enabled,
+        preferences.browser_suspend_whitelist.clone(),
+    );
+    if preferences.download_mode != adlo_protocol::BrowserDownloadMode::Auto
         || preferences.download_default_dir.is_some()
         || preferences.migrate_tracked_on_change
     {
@@ -24,8 +27,40 @@ pub(crate) fn apply_loaded(browser: &BrowserRuntime, preferences: &Preferences) 
     }
 }
 
-/// Mirror a `PATCH /api/v1/preferences` download change into the runtime.
+/// Apply reset preferences back to the browser runtime (suspend default + Auto
+/// download mode + platform default download directory).
+pub(crate) fn reset_runtime(browser: &BrowserRuntime, preferences: &Preferences) {
+    browser.set_suspend_policy(
+        preferences.browser_inactive_tab_suspend_ms,
+        preferences.browser_suspend_whitelist_enabled,
+        preferences.browser_suspend_whitelist.clone(),
+    );
+    let request = BrowserDownloadSettingsRequest {
+        mode: Some(preferences.download_mode),
+        default_dir: Some(
+            adlo_adapters::browser::system_download_dir()
+                .to_string_lossy()
+                .into_owned(),
+        ),
+        migrate_tracked_on_change: Some(preferences.migrate_tracked_on_change),
+    };
+    let _ = browser.update_download_settings(&request);
+}
+
+/// Mirror a `PATCH /api/v1/preferences` browser runtime change into the runtime.
 pub(crate) fn sync_patch(state: &ServerState, patch: &PreferencesPatch) {
+    if patch.browser_inactive_tab_suspend_ms.is_some()
+        || patch.browser_suspend_whitelist_enabled.is_some()
+        || patch.browser_suspend_whitelist.is_some()
+    {
+        if let Ok(prefs) = state.preferences.lock() {
+            state.browser.set_suspend_policy(
+                prefs.browser_inactive_tab_suspend_ms,
+                prefs.browser_suspend_whitelist_enabled,
+                prefs.browser_suspend_whitelist.clone(),
+            );
+        }
+    }
     if patch.download_mode.is_none()
         && patch.download_default_dir.is_none()
         && patch.migrate_tracked_on_change.is_none()

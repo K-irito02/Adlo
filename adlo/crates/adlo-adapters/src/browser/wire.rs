@@ -156,6 +156,18 @@ pub fn close_tab_message(tab_id: u64) -> Value {
     json!({ "type": "close_tab", "tab_id": tab_id })
 }
 
+pub fn pause_download_message(file_id: &str) -> Value {
+    json!({ "type": "pause_download", "file_id": file_id })
+}
+
+pub fn resume_download_message(file_id: &str) -> Value {
+    json!({ "type": "resume_download", "file_id": file_id })
+}
+
+pub fn cancel_download_message(file_id: &str) -> Value {
+    json!({ "type": "cancel_download", "file_id": file_id })
+}
+
 pub fn resize_message(tab_id: u64, width_pt: f32, height_pt: f32, scale: f32) -> Value {
     json!({
         "type": "resize",

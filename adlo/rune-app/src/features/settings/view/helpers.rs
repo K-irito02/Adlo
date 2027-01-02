@@ -186,9 +186,16 @@ pub(super) fn link_button(tokens: AdloTokens, key: &str, label: &str, url: &'sta
         .radius(2.0)
         .hover_fill(tokens.hover)
         .child(txt(label.to_string(), tokens.accent, 11.0, 500.0))
-        .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+        .on_press(move |s: &mut AppState, _tx: &mut rune::Tx| {
             s.settings_ui.last_opened_url = Some(url.to_string());
-            let _ = tx.open_url(url);
+            let mode = crate::app::update::link_open_mode(s.preferences.link_open_method);
+            dispatch(
+                s,
+                Action::BrowserOpenUrl {
+                    url: url.to_string(),
+                    mode,
+                },
+            );
         })
 }
 

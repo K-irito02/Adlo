@@ -80,10 +80,10 @@ fn verified_extension_dirs_slot() -> &'static std::sync::Mutex<Vec<String>> {
 
 /// Add one verified unpacked extension directory to the CEF command line list.
 pub fn register_verified_extension_dir(dir: String) {
-    if let Ok(mut slot) = verified_extension_dirs_slot().lock() {
-        if !slot.iter().any(|existing| existing == &dir) {
-            slot.push(dir);
-        }
+    if let Ok(mut slot) = verified_extension_dirs_slot().lock()
+        && !slot.iter().any(|existing| existing == &dir)
+    {
+        slot.push(dir);
     }
 }
 
@@ -101,7 +101,8 @@ fn normalize_extension_dir(path: &Path) -> String {
 }
 
 use crate::browser_data::CdpCallEntry;
-use crate::downloads::{DownloadLedger, DownloadProgress};
+use crate::cef_download::{DownloadControls, new_download_handler};
+use crate::downloads::DownloadLedger;
 use crate::engine_state::{EngineState, TabEvent};
 use crate::input::*;
 use crate::server::EngineInfo;
@@ -109,19 +110,16 @@ use crate::wire::{DownloadFile, HostMsg, PointerBtn};
 
 use cef::rc::Rc as _;
 use cef::{
-    App, BeforeDownloadCallback, Browser, BrowserHost, BrowserProcessHandler, BrowserSettings,
-    CefString, CefStringList, Client, CommandLine, DevToolsMessageObserver, DisplayHandler,
-    DownloadHandler, DownloadInterruptReason, DownloadItem, DownloadItemCallback, ImplApp,
-    ImplBeforeDownloadCallback, ImplBrowser, ImplBrowserHost, ImplBrowserProcessHandler,
-    ImplClient, ImplCommandLine, ImplDevToolsMessageObserver, ImplDisplayHandler,
-    ImplDownloadHandler, ImplDownloadItem, ImplDownloadItemCallback, ImplFrame,
-    ImplLifeSpanHandler, ImplLoadHandler, ImplRenderHandler, LifeSpanHandler, LoadHandler,
-    PaintElementType, Rect, Registration, RenderHandler, Settings, WindowInfo, WrapApp,
-    WrapBrowserProcessHandler, WrapClient, WrapDevToolsMessageObserver, WrapDisplayHandler,
-    WrapDownloadHandler, WrapLifeSpanHandler, WrapLoadHandler, WrapRenderHandler, sys, wrap_app,
-    wrap_browser_process_handler, wrap_client, wrap_dev_tools_message_observer,
-    wrap_display_handler, wrap_download_handler, wrap_life_span_handler, wrap_load_handler,
-    wrap_render_handler,
+    App, Browser, BrowserHost, BrowserProcessHandler, BrowserSettings, CefString, CefStringList,
+    Client, CommandLine, DevToolsMessageObserver, DisplayHandler, DownloadHandler, ImplApp,
+    ImplBrowser, ImplBrowserHost, ImplBrowserProcessHandler, ImplClient, ImplCommandLine,
+    ImplDevToolsMessageObserver, ImplDisplayHandler, ImplFrame, ImplLifeSpanHandler,
+    ImplLoadHandler, ImplRenderHandler, LifeSpanHandler, LoadHandler, PaintElementType, Rect,
+    Registration, RenderHandler, Settings, WindowInfo, WrapApp, WrapBrowserProcessHandler,
+    WrapClient, WrapDevToolsMessageObserver, WrapDisplayHandler, WrapLifeSpanHandler,
+    WrapLoadHandler, WrapRenderHandler, sys, wrap_app, wrap_browser_process_handler, wrap_client,
+    wrap_dev_tools_message_observer, wrap_display_handler, wrap_life_span_handler,
+    wrap_load_handler, wrap_render_handler,
 };
 
 /// Host-loop wake-ups / CEF callback events (tab-scoped callbacks carry `tab_id`).
@@ -446,116 +444,6 @@ wrap_life_span_handler! {
     }
 }
 
-fn interrupt_reason_label(reason: &DownloadInterruptReason) -> String {
-    use DownloadInterruptReason as R;
-    if *reason == R::USER_CANCELED {
-        "canceled".to_string()
-    } else if *reason == R::NETWORK_FAILED {
-        "network_failed".to_string()
-    } else if *reason == R::NETWORK_TIMEOUT {
-        "network_timeout".to_string()
-    } else if *reason == R::NETWORK_DISCONNECTED {
-        "network_disconnected".to_string()
-    } else if *reason == R::FILE_NO_SPACE {
-        "file_no_space".to_string()
-    } else if *reason == R::FILE_TOO_LARGE {
-        "too_large".to_string()
-    } else if *reason == R::FILE_ACCESS_DENIED {
-        "file_access_denied".to_string()
-    } else if *reason == R::CRASH {
-        "crash".to_string()
-    } else {
-        format!("interrupt_{}", reason.get_raw())
-    }
-}
-
-wrap_download_handler! {
-    struct AdloDownload {
-        pump: Sender<Event>,
-        tab_id: u64,
-        generation: u64,
-        download_dir: std::path::PathBuf,
-        ledger: Arc<std::sync::Mutex<DownloadLedger>>,
-    }
-
-    impl DownloadHandler {
-        fn can_download(
-            &self,
-            _browser: Option<&mut Browser>,
-            _url: Option<&CefString>,
-            _request_method: Option<&CefString>,
-        ) -> ::std::os::raw::c_int {
-            1
-        }
-
-        fn on_before_download(
-            &self,
-            _browser: Option<&mut Browser>,
-            download_item: Option<&mut DownloadItem>,
-            suggested_name: Option<&CefString>,
-            callback: Option<&mut BeforeDownloadCallback>,
-        ) -> ::std::os::raw::c_int {
-            let Some(item) = download_item else { return 0 };
-            let cef_id = item.id();
-            let suggested = suggested_name.map(|name| name.to_string()).unwrap_or_default();
-            let mime = CefString::from(&item.mime_type()).to_string();
-            let url = CefString::from(&item.url()).to_string();
-            let source_url = if url.is_empty() { None } else { Some(url) };
-            let file = {
-                let Ok(mut ledger) = self.ledger.lock() else { return 0 };
-                match ledger.begin(cef_id, &suggested, &mime, source_url, &self.download_dir) {
-                    Ok(file) => file,
-                    Err(_) => return 0,
-                }
-            };
-            let Some(callback) = callback else { return 0 };
-            callback.cont(Some(&CefString::from(file.path.as_str())), 0);
-            let _ = self.pump.send(Event::Download {
-                tab_id: self.tab_id,
-                generation: self.generation,
-                file,
-            });
-            1
-        }
-
-        fn on_download_updated(
-            &self,
-            _browser: Option<&mut Browser>,
-            download_item: Option<&mut DownloadItem>,
-            callback: Option<&mut DownloadItemCallback>,
-        ) {
-            let Some(item) = download_item else { return };
-            let cef_id = item.id();
-            let interrupted = item.is_interrupted() != 0;
-            let progress = DownloadProgress {
-                received: u64::try_from(item.received_bytes()).unwrap_or(0),
-                total: u64::try_from(item.total_bytes()).unwrap_or(0),
-                complete: item.is_complete() != 0,
-                canceled: item.is_canceled() != 0,
-                interrupted,
-                interrupt_reason: interrupted
-                    .then(|| interrupt_reason_label(&item.interrupt_reason())),
-                full_path: Some(CefString::from(&item.full_path()).to_string()),
-                mime: Some(CefString::from(&item.mime_type()).to_string()),
-            };
-            let updated = {
-                let Ok(mut ledger) = self.ledger.lock() else { return };
-                ledger.update(cef_id, progress)
-            };
-            if let Some((file, cancel)) = updated {
-                if cancel && let Some(callback) = callback {
-                    callback.cancel();
-                }
-                let _ = self.pump.send(Event::Download {
-                    tab_id: self.tab_id,
-                    generation: self.generation,
-                    file,
-                });
-            }
-        }
-    }
-}
-
 wrap_dev_tools_message_observer! {
     struct AdloDevTools {
         pump: Sender<Event>,
@@ -642,6 +530,7 @@ wrap_client! {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn create_offscreen_browser_with_downloads(
     url: &str,
     pump: Option<Sender<Event>>,
@@ -650,6 +539,7 @@ fn create_offscreen_browser_with_downloads(
     software_frames: bool,
     download_dir: &Path,
     downloads: Arc<std::sync::Mutex<DownloadLedger>>,
+    download_controls: Arc<std::sync::Mutex<DownloadControls>>,
     viewports: ViewportMap,
 ) -> Option<Browser> {
     if !CEF_ACTIVE.load(Ordering::SeqCst) {
@@ -680,12 +570,13 @@ fn create_offscreen_browser_with_downloads(
         AdloLoad::new(pump.clone(), tab_id, generation),
         AdloLife::new(pump.clone(), tab_id, generation),
         AdloDisplay::new(pump.clone(), tab_id, generation),
-        AdloDownload::new(
+        new_download_handler(
             pump,
             tab_id,
             generation,
             download_dir.to_path_buf(),
             downloads,
+            download_controls,
         ),
     );
     cef::browser_host_create_browser_sync(
@@ -841,6 +732,7 @@ pub struct CefTabManager {
     devtools_registrations: HashMap<u64, Registration>,
     download_dir: std::path::PathBuf,
     downloads: Arc<std::sync::Mutex<DownloadLedger>>,
+    download_controls: Arc<std::sync::Mutex<DownloadControls>>,
     viewports: ViewportMap,
     next_generation: u64,
     tab_generations: HashMap<u64, u64>,
@@ -856,6 +748,7 @@ impl Default for CefTabManager {
             devtools_registrations: HashMap::new(),
             download_dir: std::env::temp_dir().join("adlo-browser-engine-downloads"),
             downloads: Arc::new(std::sync::Mutex::new(DownloadLedger::new())),
+            download_controls: Arc::new(std::sync::Mutex::new(DownloadControls::new())),
             viewports: Arc::new(std::sync::Mutex::new(HashMap::new())),
             next_generation: 0,
             tab_generations: HashMap::new(),
@@ -899,6 +792,7 @@ impl CefTabManager {
             self.software_frames,
             &self.download_dir,
             Arc::clone(&self.downloads),
+            Arc::clone(&self.download_controls),
             Arc::clone(&self.viewports),
         )?;
         self.tab_generations.insert(tab_id, generation);
@@ -1048,9 +942,33 @@ impl CefTabManager {
             .and_then(|guard| guard.get(&tab_id).map(|v| (v.width, v.height, v.scale)))
     }
 
+    pub fn pause_download(&self, file_id: &str) -> bool {
+        self.download_controls
+            .lock()
+            .map(|mut controls| controls.pause(file_id))
+            .unwrap_or(false)
+    }
+
+    pub fn resume_download(&self, file_id: &str) -> bool {
+        self.download_controls
+            .lock()
+            .map(|mut controls| controls.resume(file_id))
+            .unwrap_or(false)
+    }
+
+    pub fn cancel_download(&self, file_id: &str) -> bool {
+        self.download_controls
+            .lock()
+            .map(|mut controls| controls.cancel(file_id))
+            .unwrap_or(false)
+    }
+
     pub fn close_tab(&mut self, tab_id: u64) -> bool {
         self.close_tab_calls = self.close_tab_calls.saturating_add(1);
         self.tab_generations.remove(&tab_id);
+        if let Ok(mut controls) = self.download_controls.lock() {
+            controls.remove_tab(tab_id);
+        }
         if let Ok(mut guard) = self.viewports.lock() {
             guard.remove(&tab_id);
         }
@@ -1078,6 +996,7 @@ impl CefTabManager {
         true
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn send_mouse_click(
         &self,
         tab_id: u64,
@@ -1451,6 +1370,15 @@ impl CefSession {
             }
             HostMsg::CloseTab { tab_id } => {
                 self.tabs.close_tab(*tab_id);
+            }
+            HostMsg::PauseDownload { file_id } => {
+                self.tabs.pause_download(file_id);
+            }
+            HostMsg::ResumeDownload { file_id } => {
+                self.tabs.resume_download(file_id);
+            }
+            HostMsg::CancelDownload { file_id } => {
+                self.tabs.cancel_download(file_id);
             }
             HostMsg::MouseMove {
                 tab_id,

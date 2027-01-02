@@ -281,7 +281,15 @@ fn browser_page_renders_default_profile_suspend_download_and_open_method() {
         BrowserDefaultOpenLocation::Panel
     );
     click(&mut rt, "settings-browser-share-profile");
-    assert!(!rt.state.preferences.browser_share_profile);
+    assert!(
+        rt.state.preferences.browser_share_profile,
+        "shared/isolated profile toggle is disabled while the CEF engine has one shared profile"
+    );
+    let tree = rt.accessibility_tree();
+    assert!(
+        a11y_node(&tree, "settings-browser-share-profile").is_disabled(),
+        "shared profile toggle must advertise disabled state"
+    );
     click(&mut rt, "settings-browser-suspend-30m");
     assert_eq!(
         rt.state.preferences.browser_inactive_tab_suspend_ms,

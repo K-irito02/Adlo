@@ -130,6 +130,15 @@ pub(super) fn reader_loop(
             wire::EngineInbound::TabClosed { tab_id } => {
                 let (removed, snapshot) = match shared.core.lock() {
                     Ok(mut core) => {
+                        if core
+                            .engine_to_logical
+                            .get(&tab_id)
+                            .is_some_and(|logical| core.suspended.contains(logical))
+                        {
+                            // Hibernated tabs closed their CEF browser on
+                            // purpose; keep their logical metadata.
+                            continue;
+                        }
                         let removed = core.remove_engine_tab(tab_id);
                         (removed, core.snapshot())
                     }

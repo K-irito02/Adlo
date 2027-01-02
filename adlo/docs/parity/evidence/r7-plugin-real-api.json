@@ -1,0 +1,57 @@
+{
+  "generatedAt": "2027-01-02T01:31:38.100Z",
+  "plugin": {
+    "import": {
+      "status": 200,
+      "id": "dev.example.sample",
+      "statusValue": "disabled",
+      "grants": [],
+      "origins": [
+        "https://example.com/*"
+      ]
+    },
+    "enabled": {
+      "status": 200,
+      "value": "enabled"
+    },
+    "grants": [
+      "panel.ui",
+      "plugin.storage",
+      "browser.contentScript"
+    ],
+    "panel": {
+      "ungrantedStatus": 400,
+      "hostStatus": 200,
+      "hostContentType": "text/html; charset=utf-8",
+      "hostHasSandbox": true,
+      "hostHasStorageBridge": true,
+      "assetStatus": 200,
+      "assetHasHtml": true
+    },
+    "contentScripts": {
+      "ungrantedSkipped": "NOT_GRANTED",
+      "matching": 1,
+      "wrappedMatch": true,
+      "mismatchReason": "ORIGIN_MISMATCH",
+      "injectDispatched": false,
+      "injectSkipped": "NO_ACTIVE_TAB"
+    },
+    "storage": {
+      "setStatus": 200,
+      "getValue": "dark",
+      "clearDeleted": 1,
+      "afterClear": null,
+      "persistedPath": "C:\\Users\\31432\\AppData\\Local\\Temp\\adlo-plugin-real-PJ2ytI\\data\\plugins\\dev.example.sample"
+    }
+  },
+  "checks": {
+    "importedDisabledWithNoGrants": true,
+    "enabled": true,
+    "ungrantedBlocked": true,
+    "grantedPanelServed": true,
+    "contentScriptMatchAndMismatch": true,
+    "injectWithoutActiveTabTruthful": true,
+    "storageRoundTrip": true
+  },
+  "ok": true
+}

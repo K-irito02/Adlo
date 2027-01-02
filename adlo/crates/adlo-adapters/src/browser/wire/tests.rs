@@ -68,6 +68,14 @@ fn host_messages_are_newline_framed_snake_case_json() {
     assert_eq!(copy["tab_id"], 5);
     assert_eq!(copy["cut"], false);
     assert_eq!(close_tab_message(3)["type"], "close_tab");
+    for (message, kind) in [
+        (pause_download_message("file_1"), "pause_download"),
+        (resume_download_message("file_1"), "resume_download"),
+        (cancel_download_message("file_1"), "cancel_download"),
+    ] {
+        assert_eq!(message["type"], kind);
+        assert_eq!(message["file_id"], "file_1");
+    }
     let resize = resize_message(3, 640.0, 480.0, 2.0);
     assert_eq!(resize["type"], "resize");
     assert_eq!(resize["width_pt"], 640.0);
