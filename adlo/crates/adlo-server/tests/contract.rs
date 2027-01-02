@@ -102,6 +102,13 @@ async fn connect_ws(port: u16) -> Ws {
     }
 }
 
+async fn connect_ws_ready(port: u16) -> (Ws, Value) {
+    let mut ws = connect_ws(port).await;
+    let initial = next_event(&mut ws, 3000).await;
+    assert_eq!(initial["type"], "server.status");
+    (ws, initial)
+}
+
 async fn next_event(ws: &mut Ws, timeout_ms: u64) -> Value {
     let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
     loop {
@@ -271,8 +278,7 @@ async fn health_errors_websocket_envelope_and_ping_work_against_real_process() {
     assert_eq!(status, 400);
     assert_eq!(error["code"], "invalid_path");
 
-    let mut ws = connect_ws(server.port).await;
-    let initial = next_event(&mut ws, 3000).await;
+    let (mut ws, initial) = connect_ws_ready(server.port).await;
     assert_eq!(initial["protocolVersion"], 1);
     assert_eq!(initial["type"], "server.status");
     assert_eq!(initial["payload"]["port"], server.port);
@@ -452,7 +458,7 @@ async fn clipboard_search_assets_edit_events_and_clear_work_against_real_process
     {
         let server = spawn_server(&data, vec![]);
         let base = format!("{}/api/v1/clipboard", server.base);
-        let mut ws = connect_ws(server.port).await;
+        let (mut ws, _initial) = connect_ws_ready(server.port).await;
         let (status, list) = get_json(&client, &format!("{base}/list?limit=500")).await;
         assert_eq!(status, 200);
         assert_eq!(list["total"], 2);
@@ -1389,7 +1395,7 @@ async fn workspace_file_ops_search_outline_conflict_and_events_work() {
     )
     .await;
     assert_eq!(status, 200);
-    let mut ws = connect_ws(server.port).await;
+    let (mut ws, _initial) = connect_ws_ready(server.port).await;
 
     let (status, created) = post_json(
         &client,
@@ -1617,7 +1623,7 @@ async fn external_workspace_file_changes_emit_external_event() {
     )
     .await;
     assert_eq!(status, 200);
-    let mut ws = connect_ws(server.port).await;
+    let (mut ws, _initial) = connect_ws_ready(server.port).await;
 
     fs::write(workspace.join("external.txt"), "changed outside server").unwrap();
     let event = wait_for_type(&mut ws, "workspace.file.changed", 5000).await;
@@ -1842,8 +1848,7 @@ async fn install_uninstall_tasks_emit_progress_conflict_cancel_and_failure() {
     );
     let client = Client::new();
     let base = server.base.clone();
-    let mut ws = connect_ws(server.port).await;
-    let _initial = next_event(&mut ws, 3000).await;
+    let (mut ws, _initial) = connect_ws_ready(server.port).await;
 
     eprintln!("connect ok");
     let (status, task) = post_json(
@@ -2201,8 +2206,7 @@ async fn browser_routes_frames_and_events_work_with_fake_engine_socket() {
     );
     let base = server.base.clone();
     let client = Client::new();
-    let mut ws = connect_ws(server.port).await;
-    let _ = next_event(&mut ws, 3000).await;
+    let (mut ws, _initial) = connect_ws_ready(server.port).await;
 
     let (status, state) = get_json(&client, &format!("{base}/api/v1/browser/state")).await;
     assert_eq!(status, 200);
@@ -3738,8 +3742,7 @@ async fn browser_download_events_and_controls_follow_real_fake_engine_stream() {
     );
     let base = server.base.clone();
     let client = Client::new();
-    let mut ws = connect_ws(server.port).await;
-    let _ = next_event(&mut ws, 3000).await;
+    let (mut ws, _initial) = connect_ws_ready(server.port).await;
 
     let (status, state) = get_json(&client, &format!("{base}/api/v1/browser/state")).await;
     assert_eq!(status, 200, "state: {state}");
