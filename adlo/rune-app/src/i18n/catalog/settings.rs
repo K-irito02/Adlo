@@ -341,4 +341,9 @@ pub(super) const ENTRIES: &[(&str, &str, &str)] = &[
         "不可用：当前 CEF 构建未提供代理站点链接拦截钩子",
         "Unavailable: this CEF build has no agent site-link interception hook",
     ),
+    (
+        "browserShareProfileUnavailable",
+        "不可用：当前 CEF 引擎固定使用单一共享 profile，未支持每标签独立 profile",
+        "Unavailable: the current CEF engine uses one shared profile; per-tab profiles are not supported",
+    ),
 ];

@@ -136,6 +136,8 @@ impl BrowserRuntime {
                 core.engine_to_logical.remove(&engine_id);
             }
             core.frames.remove(&removed.id);
+            core.suspended.remove(&removed.id);
+            core.last_active.remove(&removed.id);
             if core.active_tab_id.as_deref() == Some(removed.id.as_str()) {
                 core.active_tab_id = core.tabs.last().map(|tab| tab.id.clone());
             }
@@ -174,8 +176,16 @@ impl BrowserRuntime {
         });
         validate_scale(scale)?;
         let engine_id = self.engine_id_for(&request.tab_id)?;
-        self.shared
-            .send_host(&wire::resize_message(engine_id, width_pt, height_pt, scale))?;
+        let suspended = self
+            .shared
+            .core
+            .lock()
+            .map(|core| core.suspended.contains(&request.tab_id))
+            .unwrap_or(false);
+        if !suspended {
+            self.shared
+                .send_host(&wire::resize_message(engine_id, width_pt, height_pt, scale))?;
+        }
         let tab = {
             let mut core = self
                 .shared

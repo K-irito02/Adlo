@@ -30,6 +30,7 @@ use crate::app::update::{Action, dispatch};
 struct LaunchOptions {
     server_url: Option<String>,
     theme_override: Option<ThemeMode>,
+    external_open: Option<String>,
 }
 
 static LAUNCH: OnceLock<LaunchOptions> = OnceLock::new();
@@ -58,7 +59,9 @@ fn resolve_server_url() -> Option<String> {
 
 fn init_state() -> AppState {
     let options = LAUNCH.get().cloned().unwrap_or_default();
-    AppState::new(options.server_url, options.theme_override)
+    let mut state = AppState::new(options.server_url, options.theme_override);
+    state.pending_external_open = options.external_open;
+    state
 }
 
 /// Root view: one root state, tokens resolved from theme preference and the
@@ -409,9 +412,11 @@ pub fn start() {
         rune_args.push(arg.clone());
         index += 1;
     }
+    let (external_open, rune_args) = app::external_open::parse_external_open_args(&rune_args);
     let _ = LAUNCH.set(LaunchOptions {
         server_url: resolve_server_url(),
         theme_override,
+        external_open,
     });
     let mut spec = AppSpec::new("Adlo", (1280.0, 800.0), init_state, view);
     spec.min_size = Some((640.0, 480.0));

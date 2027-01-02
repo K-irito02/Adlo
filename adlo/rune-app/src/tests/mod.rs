@@ -13,6 +13,7 @@ mod leftbar;
 mod notifications;
 mod plugin_tree;
 mod plugins;
+mod round29;
 mod settings_ext;
 mod settings_r8b;
 mod shell;

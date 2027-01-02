@@ -1,5 +1,6 @@
 //! Application top level: root state, pure update, effects and scenes.
 
+pub mod external_open;
 pub mod gallery;
 pub mod ops;
 pub mod scenes;

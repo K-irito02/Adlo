@@ -43,8 +43,15 @@ pub(super) fn link_button(
         .radius(2.0)
         .hover_fill(tokens.hover)
         .child(txt(label, tokens.accent, 12.0, 500.0))
-        .on_press(move |_s: &mut AppState, tx: &mut rune::Tx| {
-            let _ = tx.open_url(url);
+        .on_press(move |s: &mut AppState, _tx: &mut rune::Tx| {
+            let mode = crate::app::update::link_open_mode(s.preferences.link_open_method);
+            dispatch(
+                s,
+                Action::BrowserOpenUrl {
+                    url: url.to_string(),
+                    mode,
+                },
+            );
         })
 }
 

@@ -115,6 +115,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite",
+ "url",
  "wasm-bindgen",
  "web-sys",
 ]

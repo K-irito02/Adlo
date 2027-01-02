@@ -28,6 +28,7 @@ mod terminal;
 mod workspace;
 
 pub use action::Action;
+pub(crate) use browser::link_open_mode;
 pub use effect::Effect;
 
 use crate::app::ops;
