@@ -58,6 +58,9 @@ if (!skipTests) {
 if (!skipWasm) {
   step('cargo check -p adlo-rune --target wasm32-unknown-unknown', 'cargo', ['check', '-p', 'adlo-rune', '--target', 'wasm32-unknown-unknown']);
 }
+if (!skipSmoke || !skipGolden) {
+  step('cargo build -p adlo-rune --bin adlo', 'cargo', ['build', '-p', 'adlo-rune', '--bin', 'adlo']);
+}
 if (!skipSmoke) step('headless scene smoke', process.execPath, ['scripts/scene-smoke.mjs']);
 if (!skipGolden) step('screenshot golden regression', process.execPath, ['scripts/golden.mjs']);
 console.log('\ncheck: all steps passed');

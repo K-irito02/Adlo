@@ -200,6 +200,12 @@ fn idle_inactive_tab_hibernates_closes_cef_and_resumes_on_focus() {
         2,
         "initial open plus one resume open recreate the real engine browser"
     );
+    wait_until(|| {
+        engine
+            .received("focus_tab")
+            .iter()
+            .any(|value| value["tab_id"].as_u64() == Some(1) && value["focused"] == true)
+    });
     let focus_ids: BTreeSet<u64> = engine
         .received("focus_tab")
         .iter()

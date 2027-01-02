@@ -6,7 +6,7 @@
 - `golden.mjs`：用无头 `--scene/--theme/--size/--scale/--snap` 生成场景截图并与 `rune-app/tests/golden` 的 golden 比较；`--update` 显式更新 golden，视觉变化需在功能对等账本说明。支持 `--only SCENE[,CASE...]`（逗号分隔子串，兼容完整场景名）、`--domain NAME`、`--jobs N`（默认 `min(4, availableParallelism())`，`--jobs 1` 串行）与 `--list`；并行时输出仍按清单顺序打印，失败信息与退出码不变。
 - `scene-smoke.mjs`：无头场景树与 accessibility 断言。支持 `--only`、`--domain`、`--jobs N`（同上）与 `--list`；输出按场景清单顺序打印。
 - `visual-parity.mjs`：生成旧 Oracle / 新版 / 差异图与 `report.json`。旧 Oracle 不可自动运行时显式输出 `degraded` 报告；可用 `--manual-old DIR`、`--oracle-url BASE` 或 `--oracle-cmd CMD` 提供旧截图。像素差异仅报告不阻断，`--strict` 可让降级失败。
-- `check.mjs`：依次运行源码文件大小 guard、格式检查、clippy、workspace 测试、脚本测试、wasm32 check、场景 smoke 与 golden 回归。`--skip-wasm` / `--skip-tests` / `--skip-smoke` / `--skip-golden` 用于跳过对应步骤；`--fast` 是快速 Rust 回路（file-size guard + fmt + clippy + `cargo test -p adlo-rune --lib`，跳过 workspace 测试、脚本测试、wasm、smoke、golden），默认全量门禁步骤不变。
+- `check.mjs`：依次运行源码文件大小 guard、格式检查、clippy、workspace 测试、脚本测试、wasm32 check、`cargo build -p adlo-rune --bin adlo`（为 smoke/golden 生成最新 `target/debug/adlo`）、场景 smoke 与 golden 回归。`--skip-wasm` / `--skip-tests` / `--skip-smoke` / `--skip-golden` 用于跳过对应步骤；`--fast` 是快速 Rust 回路（file-size guard + fmt + clippy + `cargo test -p adlo-rune --lib`，跳过 workspace 测试、脚本测试、wasm、smoke、golden），默认全量门禁步骤不变。
 - `check-file-size.mjs` + `file-size-baseline.json`：执行 module-layout 的 ≤800 行规则；新建生产 `.rs` 文件超限失败，现有超限文件 frozen in baseline 只能减小不能增长；`--list` 列出超限文件，`--max N` 调整阈值。
 - `run-logged.mjs`：长命令落盘包装；完整 stdout/stderr 写到 `adlo/target/logs/<name>.log`，终端只回显最后 `--tail` 行，支持 `--timeout`/`--log-file`/`--shell`。
 - `retro-export.mjs` + `retro-summary.mjs` + `dsh-retro.mjs`：会话脱敏导出与摘要（`pnpm --dir adlo run retro:export` / `retro:summary`；见 `adlo/docs/agents/session-evidence.md`）。

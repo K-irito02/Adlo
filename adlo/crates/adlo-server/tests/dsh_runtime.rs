@@ -88,9 +88,10 @@ async fn post_json(client: &Client, url: &str, body: Value) -> (u16, Value) {
     (status, response.json().await.unwrap_or(Value::Null))
 }
 
-fn free_port() -> u16 {
+fn reserve_port() -> (std::net::TcpListener, u16) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral");
-    listener.local_addr().expect("addr").port()
+    let port = listener.local_addr().expect("addr").port();
+    (listener, port)
 }
 
 #[tokio::test]
@@ -98,8 +99,10 @@ async fn dsh_running_route_is_truthful_when_stopped_and_offline_source_fails_cle
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");
     // Force resolution to host-managed with an empty root and a binary that
-    // cannot spawn; no system DSH is ever touched.
+    // cannot spawn; no system DSH is ever touched. Keep the DSH port reserved
+    // while the server binds its own ephemeral API port so they cannot collide.
     let missing = temp.path().join("missing-dsh-binary");
+    let (dsh_port_guard, dsh_port) = reserve_port();
     let server = spawn_server(
         &data,
         vec![
@@ -109,10 +112,11 @@ async fn dsh_running_route_is_truthful_when_stopped_and_offline_source_fails_cle
             ),
             (
                 "ADLO_DSH_PORT".to_string(),
-                OsString::from(free_port().to_string()),
+                OsString::from(dsh_port.to_string()),
             ),
         ],
     );
+    drop(dsh_port_guard);
     let client = Client::builder().no_proxy().build().unwrap();
     let base = &server.base;
 
@@ -171,7 +175,7 @@ async fn dsh_runtime_routes_open_poll_restart_and_port_conflict_contract() {
     let data = temp.path().join("data");
     let marker = temp.path().join("alive.flag");
     let script = write_fake_script(&temp.path().join("fixture"), &marker);
-    let dsh_port = free_port();
+    let (dsh_port_guard, dsh_port) = reserve_port();
     let args = serde_json::to_string(&vec![
         "-NoProfile".to_string(),
         "-ExecutionPolicy".to_string(),
@@ -201,6 +205,7 @@ async fn dsh_runtime_routes_open_poll_restart_and_port_conflict_contract() {
             ),
         ],
     );
+    drop(dsh_port_guard);
     let client = Client::builder().no_proxy().build().unwrap();
     let base = &server.base;
     let expected_url = format!("http://127.0.0.1:{dsh_port}/?token=contract-token");
