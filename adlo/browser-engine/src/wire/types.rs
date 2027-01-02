@@ -29,6 +29,7 @@ pub struct DownloadFile {
 #[serde(rename_all = "snake_case")]
 pub enum DownloadState {
     Pending,
+    Paused,
     Completed,
     Failed,
 }

@@ -622,21 +622,16 @@ fn runtime_tracks_engine_downloads_persists_migrates_and_opens_files() {
         )));
     }
 
-    // Unsupported transfer controls fail truthfully instead of faking state.
-    assert!(matches!(
-        runtime.pause_download("file_4"),
-        Err(BrowserError {
-            kind: BrowserErrorKind::Unavailable,
-            ..
-        })
-    ));
-    assert!(matches!(
-        runtime.cancel_download("file_4"),
-        Err(BrowserError {
-            kind: BrowserErrorKind::Unavailable,
-            ..
-        })
-    ));
+    // Transfer commands are forwarded to the engine; state only changes when
+    // the engine reports a real download update.
+    let paused_request = runtime.pause_download("file_4").unwrap();
+    assert_eq!(paused_request.id, "file_4");
+    let canceled_request = runtime.cancel_download("file_4").unwrap();
+    assert_eq!(canceled_request.id, "file_4");
+    assert_eq!(
+        runtime.pause_download("file_4").unwrap().state,
+        BrowserDownloadState::InProgress
+    );
     assert!(matches!(
         runtime.resume_download("file_4"),
         Err(BrowserError {
@@ -644,13 +639,11 @@ fn runtime_tracks_engine_downloads_persists_migrates_and_opens_files() {
             ..
         })
     ));
-    assert!(matches!(
-        runtime.redownload_download("file_1", Some("browser-1")),
-        Err(BrowserError {
-            kind: BrowserErrorKind::Unavailable,
-            ..
-        })
-    ));
+    let redownload = runtime
+        .redownload_download("file_1", Some("browser-1"))
+        .unwrap();
+    assert_eq!(redownload.id, "file_1");
+    assert_eq!(redownload.state, BrowserDownloadState::Completed);
     assert!(matches!(
         runtime.pause_download("missing"),
         Err(BrowserError {
@@ -1371,4 +1364,374 @@ fn resolve_launch_uses_env_overrides_and_cef_distribution() {
         resolve_browser_launch_with_env(&data_dir, &prefs, &custom, &ctx, |_| None).unwrap();
     let expected = dist.join("Adlo Browser Engine").join(engine_binary_name());
     assert_eq!(launch, BrowserLaunch::Spawn { binary: expected });
+}
+
+#[test]
+fn runtime_controls_downloads_and_redownloads_over_wire() {
+    use adlo_protocol::BrowserDownloadState;
+
+    let temp = tempfile::tempdir().unwrap();
+    let socket = unique_socket_path("controls");
+    let dl_dir = temp.path().join("dl");
+    fs::create_dir_all(&dl_dir).unwrap();
+    let path_for = |name: &str| dl_dir.join(name).to_string_lossy().to_string();
+    let active_path = path_for("active.bin");
+    let done_path = path_for("done.txt");
+    let retry_path = path_for("retry.txt");
+    let retry2_path = path_for("retry2.txt");
+    let ftp_path = path_for("ftp.bin");
+    let active2_path = path_for("active2.bin");
+    let _ = fs::remove_file(&socket);
+    let listener = UnixListener::bind(&socket).expect("bind control fake socket");
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let received_thread = Arc::clone(&received);
+    let engine = thread::spawn(move || {
+        let Ok((stream, _)) = listener.accept() else {
+            return;
+        };
+        let mut writer = stream.try_clone().unwrap();
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        let mut opened = 0u32;
+        loop {
+            line.clear();
+            match reader.read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+            if line.trim().is_empty() {
+                continue;
+            }
+            let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
+                continue;
+            };
+            received_thread.lock().unwrap().push(value.clone());
+            match value.get("type").and_then(Value::as_str) {
+                Some("hello") => send_line(
+                    &mut writer,
+                    &json!({
+                        "type": "ready",
+                        "chromium_major": 158,
+                        "pid": 9,
+                        "downloads": true,
+                        "extensions": false,
+                        "software_frames": true
+                    }),
+                ),
+                Some("open_tab") => {
+                    opened += 1;
+                    let tab_id = value["tab_id"].as_u64().unwrap_or(0);
+                    let url = value["url"].as_str().unwrap_or("");
+                    send_line(
+                        &mut writer,
+                        &json!({
+                            "type": "tab_update",
+                            "tab": {
+                                "tab_id": tab_id,
+                                "url": url,
+                                "title": "Tab",
+                                "loading": false,
+                                "can_go_back": false,
+                                "can_go_forward": false,
+                                "zoom": 1.0,
+                                "cursor": "default"
+                            }
+                        }),
+                    );
+                    if opened == 1 {
+                        let files = [
+                            json!({"id":"file_1","name":"active.bin","mime":"application/octet-stream","bytes":5,"total_bytes":100,"state":"pending","path":active_path,"source_url":"https://example.test/active.bin"}),
+                            json!({"id":"file_2","name":"done.txt","mime":"text/plain","bytes":4,"total_bytes":4,"state":"completed","path":done_path,"source_url":"https://example.test/done.txt"}),
+                            json!({"id":"file_3","name":"retry.txt","mime":"text/plain","bytes":1,"total_bytes":10,"state":"failed","path":retry_path,"error":"interrupted","source_url":"https://example.test/retry.txt"}),
+                            json!({"id":"file_4","name":"ftp.bin","mime":"application/octet-stream","bytes":2,"state":"completed","path":ftp_path,"source_url":"ftp://example.test/file.bin"}),
+                            json!({"id":"file_5","name":"active2.bin","mime":"application/octet-stream","bytes":3,"total_bytes":20,"state":"pending","path":active2_path,"source_url":"https://example.test/active2.bin"}),
+                            json!({"id":"file_6","name":"retry2.txt","mime":"text/plain","bytes":1,"total_bytes":10,"state":"failed","path":retry2_path,"error":"interrupted","source_url":"https://example.test/retry2.txt"}),
+                        ];
+                        for file in files {
+                            send_line(
+                                &mut writer,
+                                &json!({"type": "download", "tab_id": tab_id, "file": file}),
+                            );
+                        }
+                    } else if url.contains("retry") {
+                        let file_id = format!("engine_retry_{tab_id}");
+                        send_line(
+                            &mut writer,
+                            &json!({
+                                "type": "download",
+                                "tab_id": tab_id,
+                                "file": {
+                                    "id": file_id,
+                                    "name": "retry.bin",
+                                    "mime": "application/octet-stream",
+                                    "bytes": 0,
+                                    "total_bytes": 10,
+                                    "state": "pending",
+                                    "path": retry_path,
+                                    "source_url": url
+                                }
+                            }),
+                        );
+                    }
+                }
+                Some("navigate") => {
+                    let tab_id = value["tab_id"].as_u64().unwrap_or(0);
+                    let url = value["url"].as_str().unwrap_or("");
+                    if url.contains("done.txt") {
+                        send_line(
+                            &mut writer,
+                            &json!({
+                                "type": "download",
+                                "tab_id": tab_id,
+                                "file": {
+                                    "id": "engine_redownload_done",
+                                    "name": "done.txt",
+                                    "mime": "text/plain",
+                                    "bytes": 0,
+                                    "total_bytes": 4,
+                                    "state": "pending",
+                                    "path": done_path,
+                                    "source_url": url
+                                }
+                            }),
+                        );
+                    }
+                }
+                Some("pause_download") => {
+                    let file_id = value["file_id"].as_str().unwrap_or("");
+                    send_line(
+                        &mut writer,
+                        &json!({
+                            "type": "download",
+                            "tab_id": 1,
+                            "file": {
+                                "id": file_id,
+                                "name": "active.bin",
+                                "mime": "application/octet-stream",
+                                "bytes": 10,
+                                "total_bytes": 100,
+                                "state": "paused",
+                                "path": active_path,
+                                "source_url": "https://example.test/active.bin"
+                            }
+                        }),
+                    );
+                }
+                Some("resume_download") => {
+                    let file_id = value["file_id"].as_str().unwrap_or("");
+                    send_line(
+                        &mut writer,
+                        &json!({
+                            "type": "download",
+                            "tab_id": 1,
+                            "file": {
+                                "id": file_id,
+                                "name": "active.bin",
+                                "mime": "application/octet-stream",
+                                "bytes": 20,
+                                "total_bytes": 100,
+                                "state": "pending",
+                                "path": active_path,
+                                "source_url": "https://example.test/active.bin"
+                            }
+                        }),
+                    );
+                }
+                Some("cancel_download") => {
+                    let file_id = value["file_id"].as_str().unwrap_or("");
+                    send_line(
+                        &mut writer,
+                        &json!({
+                            "type": "download",
+                            "tab_id": 1,
+                            "file": {
+                                "id": file_id,
+                                "name": "active.bin",
+                                "mime": "application/octet-stream",
+                                "bytes": 20,
+                                "total_bytes": 100,
+                                "state": "failed",
+                                "path": active_path,
+                                "error": "canceled",
+                                "source_url": "https://example.test/active.bin"
+                            }
+                        }),
+                    );
+                }
+                Some("shutdown") => break,
+                _ => {}
+            }
+        }
+    });
+
+    let runtime = BrowserRuntime::new(runtime_config(&temp, &socket));
+    let state = runtime.ensure_started(|| {
+        Ok(BrowserLaunch::Connect {
+            socket_path: socket.clone(),
+        })
+    });
+    assert!(state.connected, "state: {state:?}");
+    let tab = runtime
+        .create_tab(&BrowserCreateTabRequest::default())
+        .unwrap();
+    assert_eq!(tab.id, "browser-1");
+    wait_until(|| runtime.downloads().len() >= 6);
+
+    let saw = |kind: &str, field: &str, expected: &str| {
+        received.lock().unwrap().iter().any(|value| {
+            value.get("type").and_then(Value::as_str) == Some(kind)
+                && value.get(field).and_then(Value::as_str) == Some(expected)
+        })
+    };
+    let record = |id: &str| {
+        runtime
+            .downloads()
+            .into_iter()
+            .find(|record| record.id == id)
+    };
+
+    runtime.pause_download("file_1").unwrap();
+    wait_until(|| {
+        record("file_1")
+            .is_some_and(|record| record.state == BrowserDownloadState::Paused && record.paused)
+    });
+    assert!(saw("pause_download", "file_id", "file_1"));
+    assert!(matches!(
+        runtime.pause_download("file_1"),
+        Err(BrowserError {
+            kind: BrowserErrorKind::InvalidRequest,
+            ..
+        })
+    ));
+
+    runtime.resume_download("file_1").unwrap();
+    wait_until(|| {
+        record("file_1").is_some_and(|record| {
+            record.state == BrowserDownloadState::InProgress && !record.paused
+        })
+    });
+    assert!(saw("resume_download", "file_id", "file_1"));
+    assert!(matches!(
+        runtime.resume_download("file_1"),
+        Err(BrowserError {
+            kind: BrowserErrorKind::InvalidRequest,
+            ..
+        })
+    ));
+
+    runtime.cancel_download("file_1").unwrap();
+    wait_until(|| {
+        record("file_1").is_some_and(|record| {
+            record.state == BrowserDownloadState::Canceled
+                && record.error.as_deref() == Some("canceled")
+        })
+    });
+    assert!(saw("cancel_download", "file_id", "file_1"));
+    assert!(matches!(
+        runtime.cancel_download("file_1"),
+        Err(BrowserError {
+            kind: BrowserErrorKind::InvalidRequest,
+            ..
+        })
+    ));
+    assert!(matches!(
+        runtime.pause_download("file_2"),
+        Err(BrowserError {
+            kind: BrowserErrorKind::InvalidRequest,
+            ..
+        })
+    ));
+    assert!(matches!(
+        runtime.cancel_download("file_2"),
+        Err(BrowserError {
+            kind: BrowserErrorKind::InvalidRequest,
+            ..
+        })
+    ));
+    assert!(matches!(
+        runtime.resume_download("file_2"),
+        Err(BrowserError {
+            kind: BrowserErrorKind::InvalidRequest,
+            ..
+        })
+    ));
+    assert!(matches!(
+        runtime.pause_download("missing"),
+        Err(BrowserError {
+            kind: BrowserErrorKind::NotFound,
+            ..
+        })
+    ));
+
+    assert!(matches!(
+        runtime.redownload_download("file_4", None),
+        Err(BrowserError {
+            kind: BrowserErrorKind::InvalidRequest,
+            ..
+        })
+    ));
+    assert!(matches!(
+        runtime.redownload_download("file_5", None),
+        Err(BrowserError {
+            kind: BrowserErrorKind::InvalidRequest,
+            ..
+        })
+    ));
+    assert!(matches!(
+        runtime.redownload_download("missing", None),
+        Err(BrowserError {
+            kind: BrowserErrorKind::NotFound,
+            ..
+        })
+    ));
+
+    // Completed record: reuse the valid existing tab and navigate it.
+    let reused = runtime
+        .redownload_download("file_2", Some("browser-1"))
+        .unwrap();
+    assert_eq!(reused.id, "file_2");
+    wait_until(|| {
+        record("file_2").is_some_and(|record| {
+            record.state == BrowserDownloadState::InProgress
+                && record.tab_id.as_deref() == Some("browser-1")
+        })
+    });
+    assert!(saw("navigate", "url", "https://example.test/done.txt"));
+
+    // Failed record without tab: create a new engine tab with the URL and map
+    // the real engine download event back onto the same ledger record.
+    let recreated = runtime.redownload_download("file_3", None).unwrap();
+    assert_eq!(recreated.id, "file_3");
+    wait_until(|| {
+        record("file_3").is_some_and(|record| {
+            record.state == BrowserDownloadState::InProgress
+                && record.tab_id.as_deref() == Some("browser-2")
+        })
+    });
+    assert!(saw("open_tab", "url", "https://example.test/retry.txt"));
+
+    // Unknown tab id falls back to a new engine tab.
+    let fallback = runtime
+        .redownload_download("file_6", Some("browser-999"))
+        .unwrap();
+    assert_eq!(fallback.id, "file_6");
+    wait_until(|| {
+        record("file_6").is_some_and(|record| {
+            record.state == BrowserDownloadState::InProgress
+                && record.tab_id.as_deref() == Some("browser-3")
+        })
+    });
+    assert!(saw("open_tab", "url", "https://example.test/retry2.txt"));
+    let open_tabs = received
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|value| value["type"] == "open_tab")
+        .count();
+    assert_eq!(open_tabs, 3, "initial tab plus two redownload tabs");
+
+    runtime.shutdown();
+    drop(runtime);
+    engine.join().unwrap();
+    let _ = fs::remove_file(&socket);
 }
