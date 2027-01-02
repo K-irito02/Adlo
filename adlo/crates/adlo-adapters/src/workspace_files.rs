@@ -505,6 +505,15 @@ mod tests {
         assert_eq!(created.path, "nested/note.md");
         assert!(create_file(root, "nested/note.md", "x").is_err());
         assert!(create_file(root, "../outside", "x").is_err());
+        // Force a past mtime so the update below always gets a distinct
+        // timestamp even on filesystems or CI runners with coarse clock ticks.
+        let note_path = root.join("nested/note.md");
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&note_path)
+            .unwrap()
+            .set_modified(UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000))
+            .unwrap();
         let read = read_text_file(root, "nested/note.md").unwrap();
         assert_eq!(read.content, "# Heading\nbody\n");
         let updated = update_text_file(
@@ -515,6 +524,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(updated.content, "changed");
+        assert!(updated.last_modified_at > read.last_modified_at);
         assert!(
             update_text_file(root, "nested/note.md", "stale", Some(read.last_modified_at)).is_err()
         );
