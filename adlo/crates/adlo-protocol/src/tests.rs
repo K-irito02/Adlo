@@ -511,6 +511,7 @@ fn browser_dtos_round_trip_camel_case_with_defaults() {
         width_pt: 800.0,
         height_pt: 600.0,
         scale: 1.25,
+        favicon: None,
     })
     .unwrap();
     assert_eq!(value["id"], "browser-1");
@@ -520,6 +521,23 @@ fn browser_dtos_round_trip_camel_case_with_defaults() {
     assert_eq!(value["widthPt"], 800.0);
     assert_eq!(value["heightPt"], 600.0);
     assert_eq!(value["scale"], 1.25);
+    assert!(value.get("favicon").is_none());
+
+    let with_favicon = serde_json::to_value(BrowserTab {
+        favicon: Some("data:image/png;base64,AAAA".into()),
+        ..BrowserTab::default()
+    })
+    .unwrap();
+    assert_eq!(with_favicon["favicon"], "data:image/png;base64,AAAA");
+    let parsed: BrowserTab = serde_json::from_value(serde_json::json!({
+        "id": "browser-2",
+        "favicon": "data:image/png;base64,BBBB"
+    }))
+    .unwrap();
+    assert_eq!(
+        parsed.favicon.as_deref(),
+        Some("data:image/png;base64,BBBB")
+    );
 
     let state: BrowserState = serde_json::from_value(serde_json::json!({
         "connected": false,

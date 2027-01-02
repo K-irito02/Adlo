@@ -24,12 +24,12 @@ reqwest.workspace = true
 tracing.workspace = true
 flate2.workspace = true
 tar.workspace = true
+image.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 uds_windows = "1.1"
 uuid.workspace = true
 notify.workspace = true
-image.workspace = true
 clipboard-win.workspace = true
 windows-registry = "0.6"
 windows = { version = "0.62", features = [

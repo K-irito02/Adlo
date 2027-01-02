@@ -614,70 +614,77 @@ pub(super) fn browser_tab_strip(state: &AppState, tokens: AdloTokens, prefix: &s
         };
         let select_id = tab.id.clone();
         let close_id = tab.id.clone();
-        strip = strip.child(
-            row()
-                .key(format!("{prefix}-tab-{index}"))
-                .role("tab")
-                .label(title.clone())
-                .a11y_selected(selected)
-                .focusable(true)
-                .focus_group_item(true)
-                .h(22.0)
-                .max_w(160.0)
-                .px(6.0)
-                .gap(4.0)
-                .items_center()
-                .radius(4.0)
-                .fill(if selected {
-                    tokens.pressed
-                } else {
-                    rune::Color::TRANSPARENT
-                })
-                .hover_fill(if selected {
-                    tokens.pressed
-                } else {
-                    tokens.hover
-                })
-                .child(
-                    txt(
-                        title,
-                        if selected {
-                            tokens.text
-                        } else {
-                            tokens.text_secondary
-                        },
-                        11.0,
-                        400.0,
-                    )
-                    .grow(1.0)
-                    .shrink()
-                    .truncate(),
+        let mut tab_el = row()
+            .key(format!("{prefix}-tab-{index}"))
+            .role("tab")
+            .label(title.clone())
+            .a11y_selected(selected)
+            .focusable(true)
+            .focus_group_item(true)
+            .h(22.0)
+            .max_w(160.0)
+            .px(6.0)
+            .gap(4.0)
+            .items_center()
+            .radius(4.0)
+            .fill(if selected {
+                tokens.pressed
+            } else {
+                rune::Color::TRANSPARENT
+            })
+            .hover_fill(if selected {
+                tokens.pressed
+            } else {
+                tokens.hover
+            });
+        if let Some(pixels) = state.browser.favicon_for_url(&tab.url) {
+            tab_el = tab_el.child(favicon_image(
+                format!("{prefix}-tab-favicon-{index}"),
+                pixels,
+                12.0,
+            ));
+        }
+        tab_el = tab_el
+            .child(
+                txt(
+                    title,
+                    if selected {
+                        tokens.text
+                    } else {
+                        tokens.text_secondary
+                    },
+                    11.0,
+                    400.0,
                 )
-                .child(
-                    row()
-                        .key(format!("{prefix}-tab-close-{index}"))
-                        .role("button")
-                        .label(t(language, "browser.closeTab").to_string())
-                        .focusable(true)
-                        .size(16.0, 16.0)
-                        .items_center()
-                        .justify_center()
-                        .radius(2.0)
-                        .hover_fill(tokens.hover)
-                        .child(icon(&icons::CLOSE, 10.0).color(tokens.text_secondary))
-                        .on_press(move |s: &mut AppState| {
-                            dispatch(
-                                s,
-                                Action::BrowserClose {
-                                    tab_id: close_id.clone(),
-                                },
-                            );
-                        }),
-                )
-                .on_press(move |s: &mut AppState| {
-                    dispatch(s, Action::BrowserSelectTab(select_id.clone()));
-                }),
-        );
+                .grow(1.0)
+                .shrink()
+                .truncate(),
+            )
+            .child(
+                row()
+                    .key(format!("{prefix}-tab-close-{index}"))
+                    .role("button")
+                    .label(t(language, "browser.closeTab").to_string())
+                    .focusable(true)
+                    .size(16.0, 16.0)
+                    .items_center()
+                    .justify_center()
+                    .radius(2.0)
+                    .hover_fill(tokens.hover)
+                    .child(icon(&icons::CLOSE, 10.0).color(tokens.text_secondary))
+                    .on_press(move |s: &mut AppState| {
+                        dispatch(
+                            s,
+                            Action::BrowserClose {
+                                tab_id: close_id.clone(),
+                            },
+                        );
+                    }),
+            )
+            .on_press(move |s: &mut AppState| {
+                dispatch(s, Action::BrowserSelectTab(select_id.clone()));
+            });
+        strip = strip.child(tab_el);
     }
     strip
 }

@@ -29,6 +29,7 @@ fn browser_tab(id: &str, url: &str, title: &str) -> BrowserTab {
         width_pt: 800.0,
         height_pt: 600.0,
         scale: 1.0,
+        favicon: None,
     }
 }
 

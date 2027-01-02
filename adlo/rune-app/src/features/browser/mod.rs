@@ -3,7 +3,11 @@
 //! explicit loading/unavailable states and viewport tracking. No page pixels or
 //! metadata are ever fabricated here.
 
+mod favicon;
 mod state;
+
+pub use favicon::decode_favicon_data_url;
+pub use favicon::{BrowserFaviconCache, FAVICON_DATA_PREFIX};
 
 pub mod downloads;
 pub mod downloads_view;
@@ -287,6 +291,8 @@ pub struct BrowserUiState {
     pub error: Option<String>,
     pub tabs: Vec<BrowserTab>,
     pub active_tab_id: Option<String>,
+    /// Real favicons decoded from current tab metadata, keyed by origin.
+    pub favicons: BrowserFaviconCache,
     /// Shared address bar draft, synced to the focused browser tab.
     pub address: TextEdit,
     pub address_tab_id: Option<String>,

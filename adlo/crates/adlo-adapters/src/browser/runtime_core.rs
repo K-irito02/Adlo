@@ -4,6 +4,8 @@ impl BrowserRuntime {
     pub fn new(config: BrowserRuntimeConfig) -> Self {
         let downloads_path = config.data_dir.join("browser").join("downloads.json");
         let downloads = DownloadStore::load(downloads_path);
+        let favicons =
+            favicon::FaviconStore::new(config.data_dir.join("browser").join("favicon-cache"));
         let opener = std::env::var_os("ADLO_BROWSER_DOWNLOAD_OPENER_LOG")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
@@ -37,6 +39,7 @@ impl BrowserRuntime {
                 }),
                 downloads: Mutex::new(downloads),
                 opener: Mutex::new(opener),
+                favicons: Mutex::new(favicons),
             }),
         }
     }
@@ -317,6 +320,7 @@ impl BrowserRuntime {
                 width_pt,
                 height_pt,
                 scale,
+                favicon: None,
             };
             core.tabs.push(tab.clone());
             core.engine_to_logical.insert(engine_id, logical.clone());

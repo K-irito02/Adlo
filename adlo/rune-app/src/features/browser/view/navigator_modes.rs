@@ -26,7 +26,7 @@ pub(super) fn tabs_mode(state: &AppState, tokens: AdloTokens) -> El {
         let bookmark_url = tab.url.clone();
         let bookmark_title = title.clone();
         let bookmarked = is_url_bookmarked(&state.browser.bookmarks, &tab.url);
-        let tab_row = row()
+        let mut tab_row = row()
             .key(format!("browser-tab-nav-{index}"))
             .role("tab")
             .label(title.clone())
@@ -44,7 +44,15 @@ pub(super) fn tabs_mode(state: &AppState, tokens: AdloTokens) -> El {
             } else {
                 rune::Color::TRANSPARENT
             })
-            .hover_fill(tokens.hover)
+            .hover_fill(tokens.hover);
+        if let Some(pixels) = state.browser.favicon_for_url(&tab.url) {
+            tab_row = tab_row.child(favicon_image(
+                format!("browser-tab-nav-favicon-{index}"),
+                pixels,
+                12.0,
+            ));
+        }
+        let tab_row = tab_row
             .child(
                 txt(
                     title,
@@ -238,6 +246,14 @@ pub(super) fn bookmarks_mode(state: &AppState, tokens: AdloTokens) -> El {
             } else {
                 entry.title.clone()
             };
+            let leading = match state.browser.favicon_for_url(&entry.url) {
+                Some(pixels) => favicon_image(
+                    format!("browser-bookmark-index-favicon-{index}"),
+                    pixels,
+                    12.0,
+                ),
+                None => icon(&icons::BOOKMARK, 12.0).color(tokens.accent),
+            };
             content = content.child(
                 row()
                     .key(format!("browser-bookmark-index-{index}"))
@@ -252,7 +268,7 @@ pub(super) fn bookmarks_mode(state: &AppState, tokens: AdloTokens) -> El {
                     .items_center()
                     .radius(3.0)
                     .hover_fill(tokens.hover)
-                    .child(icon(&icons::BOOKMARK, 12.0).color(tokens.accent))
+                    .child(leading)
                     .child(txt(title, tokens.text, 11.0, 400.0).grow(1.0).truncate())
                     .child(small_icon_button(
                         tokens,
