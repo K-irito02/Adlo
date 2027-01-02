@@ -405,7 +405,7 @@ async fn patch_preferences(
     // R8 Browser settings share download mode/directory with the browser
     // download runtime so changing the preference takes effect immediately.
     if patch.reset == Some(true) {
-        browser_preferences::apply_loaded(&state.browser, &next);
+        browser_preferences::reset_runtime(&state.browser, &next);
     } else {
         browser_preferences::sync_patch(&state, &patch);
     }

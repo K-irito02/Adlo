@@ -14,18 +14,34 @@ pub(crate) fn apply_loaded(browser: &BrowserRuntime, preferences: &Preferences) 
         preferences.browser_suspend_whitelist_enabled,
         preferences.browser_suspend_whitelist.clone(),
     );
-    let default_dir = preferences
-        .download_default_dir
-        .clone()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| {
-            adlo_adapters::browser::system_download_dir()
-                .to_string_lossy()
-                .into_owned()
-        });
+    if preferences.download_mode != adlo_protocol::BrowserDownloadMode::Auto
+        || preferences.download_default_dir.is_some()
+        || preferences.migrate_tracked_on_change
+    {
+        let request = BrowserDownloadSettingsRequest {
+            mode: Some(preferences.download_mode),
+            default_dir: preferences.download_default_dir.clone(),
+            migrate_tracked_on_change: Some(preferences.migrate_tracked_on_change),
+        };
+        let _ = browser.update_download_settings(&request);
+    }
+}
+
+/// Apply reset preferences back to the browser runtime (suspend default + Auto
+/// download mode + platform default download directory).
+pub(crate) fn reset_runtime(browser: &BrowserRuntime, preferences: &Preferences) {
+    browser.set_suspend_policy(
+        preferences.browser_inactive_tab_suspend_ms,
+        preferences.browser_suspend_whitelist_enabled,
+        preferences.browser_suspend_whitelist.clone(),
+    );
     let request = BrowserDownloadSettingsRequest {
         mode: Some(preferences.download_mode),
-        default_dir: Some(default_dir),
+        default_dir: Some(
+            adlo_adapters::browser::system_download_dir()
+                .to_string_lossy()
+                .into_owned(),
+        ),
         migrate_tracked_on_change: Some(preferences.migrate_tracked_on_change),
     };
     let _ = browser.update_download_settings(&request);
