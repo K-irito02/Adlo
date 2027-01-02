@@ -17,5 +17,9 @@ jobs:
           toolchain: "1.99.1"
           components: clippy, rustfmt
           targets: wasm32-unknown-unknown
-      - name: Full gate
-        run: node adlo/scripts/check.mjs
+      # Screenshot golden compares GPU-rendered pixels. GitHub's Windows runner
+      # has no matching GPU (WARP software output drifts and is very slow), so
+      # golden stays in the local full gate; CI still runs file-size, fmt,
+      # clippy, all tests, script tests, wasm check, adlo build and scene smoke.
+      - name: Full gate (skip GPU-dependent screenshot golden)
+        run: node adlo/scripts/check.mjs --skip-golden
