@@ -363,6 +363,29 @@ impl BrowserRuntime {
             .ok_or_else(|| BrowserError::not_found(format!("download not found: {id}")))
     }
 
+    fn live_download_engine_id(&self, id: &str) -> Result<String, BrowserError> {
+        let store = self
+            .shared
+            .downloads
+            .lock()
+            .map_err(|_| BrowserError::internal("download store lock poisoned"))?;
+        store.engine_id_for_record(id).ok_or_else(|| {
+            BrowserError::unavailable(format!(
+                "download is not tracked by the running browser engine: {id}"
+            ))
+        })
+    }
+
+    fn send_download_control(
+        &self,
+        id: &str,
+        build: fn(&str) -> Value,
+    ) -> Result<BrowserDownloadRecord, BrowserError> {
+        let engine_id = self.live_download_engine_id(id)?;
+        self.shared.send_host(&build(&engine_id))?;
+        self.require_download_record(id)
+    }
+
     pub fn pause_download(&self, id: &str) -> Result<BrowserDownloadRecord, BrowserError> {
         let record = self.require_download_record(id)?;
         if record.state != BrowserDownloadState::InProgress {
@@ -370,7 +393,7 @@ impl BrowserRuntime {
                 "download is not active: {id}"
             )));
         }
-        Err(unsupported_control_error("pause"))
+        self.send_download_control(id, wire::pause_download_message)
     }
 
     pub fn resume_download(&self, id: &str) -> Result<BrowserDownloadRecord, BrowserError> {
@@ -380,7 +403,7 @@ impl BrowserRuntime {
                 "download is not paused: {id}"
             )));
         }
-        Err(unsupported_control_error("resume"))
+        self.send_download_control(id, wire::resume_download_message)
     }
 
     pub fn cancel_download(&self, id: &str) -> Result<BrowserDownloadRecord, BrowserError> {
@@ -390,13 +413,13 @@ impl BrowserRuntime {
                 "download is not active: {id}"
             )));
         }
-        Err(unsupported_control_error("cancel"))
+        self.send_download_control(id, wire::cancel_download_message)
     }
 
     pub fn redownload_download(
         &self,
         id: &str,
-        _tab_id: Option<&str>,
+        tab_id: Option<&str>,
     ) -> Result<BrowserDownloadRecord, BrowserError> {
         let record = self.require_download_record(id)?;
         if record.state == BrowserDownloadState::InProgress {
@@ -411,7 +434,40 @@ impl BrowserRuntime {
                 record.url
             )));
         }
-        Err(unsupported_control_error("redownload"))
+        let reusable_tab = tab_id
+            .filter(|candidate| {
+                self.shared.core.lock().ok().is_some_and(|core| {
+                    core.connected
+                        && core
+                            .find(candidate)
+                            .is_some_and(|tab| tab.engine_id.is_some())
+                })
+            })
+            .map(str::to_string);
+        {
+            let mut store = self
+                .shared
+                .downloads
+                .lock()
+                .map_err(|_| BrowserError::internal("download store lock poisoned"))?;
+            store.register_pending_redownload(id, reusable_tab.as_deref(), url)?;
+        }
+        let trigger = match reusable_tab.as_deref() {
+            Some(tab) => self.navigate(tab, url).map(|_| ()),
+            None => self
+                .create_tab(&BrowserCreateTabRequest {
+                    url: Some(url.to_string()),
+                    ..BrowserCreateTabRequest::default()
+                })
+                .map(|_| ()),
+        };
+        if let Err(error) = trigger {
+            if let Ok(mut store) = self.shared.downloads.lock() {
+                store.clear_pending_redownload(id);
+            }
+            return Err(error);
+        }
+        self.require_download_record(id)
     }
 
     /// Host-bridged page clipboard copy/paste. The engine receives only the

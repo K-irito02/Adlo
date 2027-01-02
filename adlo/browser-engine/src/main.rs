@@ -8,6 +8,8 @@
 
 mod browser_data;
 #[cfg(feature = "cef")]
+mod cef_download;
+#[cfg(feature = "cef")]
 mod cef_runtime;
 mod downloads;
 mod engine_state;

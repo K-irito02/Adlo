@@ -12,8 +12,8 @@ use adlo_protocol::{
 };
 use serde::{Deserialize, Serialize};
 
+use super::BrowserError;
 use super::wire::EngineDownloadFile;
-use super::{BrowserError, BrowserErrorKind};
 
 /// Bound persisted download history so the ledger file stays small.
 pub const MAX_DOWNLOAD_HISTORY: usize = 200;
@@ -55,6 +55,13 @@ fn default_version() -> u32 {
     1
 }
 
+#[derive(Clone, Debug)]
+struct PendingRedownload {
+    record_id: String,
+    tab_id: Option<String>,
+    url: String,
+}
+
 /// Mutable download store guarded by the runtime; all mutations persist
 /// atomically to `downloads.json`.
 pub struct DownloadStore {
@@ -62,6 +69,7 @@ pub struct DownloadStore {
     settings: BrowserDownloadSettings,
     records: Vec<BrowserDownloadRecord>,
     engine_to_record: HashMap<String, String>,
+    pending_redownload: Option<PendingRedownload>,
 }
 
 impl DownloadStore {
@@ -71,6 +79,7 @@ impl DownloadStore {
             settings: default_settings(),
             records: Vec::new(),
             engine_to_record: HashMap::new(),
+            pending_redownload: None,
         };
         let Ok(text) = fs::read_to_string(&store.file_path) else {
             return store;
@@ -93,6 +102,43 @@ impl DownloadStore {
 
     pub fn clear_live_mappings(&mut self) {
         self.engine_to_record.clear();
+        self.pending_redownload = None;
+    }
+
+    pub fn engine_id_for_record(&self, id: &str) -> Option<String> {
+        self.engine_to_record
+            .iter()
+            .find(|(_, record_id)| record_id.as_str() == id)
+            .map(|(engine_id, _)| engine_id.clone())
+    }
+
+    pub fn register_pending_redownload(
+        &mut self,
+        record_id: &str,
+        tab_id: Option<&str>,
+        url: &str,
+    ) -> Result<(), BrowserError> {
+        if self.find(record_id).is_none() {
+            return Err(BrowserError::not_found(format!(
+                "download not found: {record_id}"
+            )));
+        }
+        self.pending_redownload = Some(PendingRedownload {
+            record_id: record_id.to_string(),
+            tab_id: tab_id.map(str::to_string),
+            url: url.trim().to_string(),
+        });
+        Ok(())
+    }
+
+    pub fn clear_pending_redownload(&mut self, record_id: &str) {
+        if self
+            .pending_redownload
+            .as_ref()
+            .is_some_and(|pending| pending.record_id == record_id)
+        {
+            self.pending_redownload = None;
+        }
     }
 
     pub fn record(&self, id: &str) -> Option<BrowserDownloadRecord> {
@@ -218,6 +264,7 @@ impl DownloadStore {
         let removed = self.records.len();
         self.records.clear();
         self.engine_to_record.clear();
+        self.pending_redownload = None;
         self.persist().map_err(BrowserError::internal)?;
         Ok(removed)
     }
@@ -228,6 +275,7 @@ impl DownloadStore {
         };
         self.records.remove(index);
         self.engine_to_record.retain(|_, value| value != id);
+        self.clear_pending_redownload(id);
         self.persist().map_err(BrowserError::internal)?;
         Ok(true)
     }
@@ -264,6 +312,7 @@ impl DownloadStore {
         }
         self.records.remove(index);
         self.engine_to_record.retain(|_, value| value != id);
+        self.clear_pending_redownload(id);
         self.persist().map_err(BrowserError::internal)?;
         Ok(true)
     }
@@ -320,6 +369,22 @@ impl DownloadStore {
         file: EngineDownloadFile,
     ) -> Result<BrowserDownloadRecord, BrowserError> {
         let now = unix_now();
+        let engine_key = file.id.trim().to_string();
+        let source_url = file
+            .source_url
+            .as_deref()
+            .map(str::trim)
+            .map(str::to_string);
+        let redownload_match = !engine_key.is_empty()
+            && !self.engine_to_record.contains_key(&engine_key)
+            && self.pending_redownload.as_ref().is_some_and(|pending| {
+                source_url.as_deref() == Some(pending.url.as_str())
+                    && (pending.tab_id.is_none() || pending.tab_id == tab_id)
+            });
+        if redownload_match && let Some(pending) = self.pending_redownload.take() {
+            self.engine_to_record
+                .insert(engine_key.clone(), pending.record_id);
+        }
         let record_id = self.resolve_record_id(&file.id);
         let position = self.find(&record_id);
         let mut record = match position {
@@ -331,6 +396,11 @@ impl DownloadStore {
                 ..BrowserDownloadRecord::default()
             },
         };
+        if redownload_match {
+            record.started_at = now;
+            record.completed_at = None;
+            record.error = None;
+        }
         if tab_id.is_some() {
             record.tab_id = tab_id;
         }
@@ -360,10 +430,10 @@ impl DownloadStore {
         if !file.mime.trim().is_empty() {
             record.mime_type = Some(file.mime);
         }
-        record.paused = false;
         match file.state.trim().to_ascii_lowercase().as_str() {
             "completed" | "complete" => {
                 record.state = BrowserDownloadState::Completed;
+                record.paused = false;
                 record.error = None;
                 record.completed_at = Some(now);
             }
@@ -377,11 +447,19 @@ impl DownloadStore {
                 } else {
                     BrowserDownloadState::Failed
                 };
+                record.paused = false;
                 record.error = file.error.or_else(|| Some("interrupted".to_string()));
+                record.completed_at = None;
+            }
+            "paused" => {
+                record.state = BrowserDownloadState::Paused;
+                record.paused = true;
+                record.error = None;
                 record.completed_at = None;
             }
             _ => {
                 record.state = BrowserDownloadState::InProgress;
+                record.paused = false;
                 record.error = None;
                 record.completed_at = None;
             }
@@ -439,6 +517,7 @@ impl DownloadStore {
             let removed = self.records.remove(remove_index);
             self.engine_to_record
                 .retain(|_, value| value != &removed.id);
+            self.clear_pending_redownload(&removed.id);
         }
     }
 
@@ -574,13 +653,4 @@ fn unique_destination_path(dir: &Path, filename: &str, current: &str) -> PathBuf
         }
     }
     dir.join(format!("{stem}-new{}", extension.as_deref().unwrap_or("")))
-}
-
-pub fn unsupported_control_error(action: &str) -> BrowserError {
-    BrowserError {
-        kind: BrowserErrorKind::Unavailable,
-        message: format!(
-            "browser engine does not support download {action}; no transfer control wire is available"
-        ),
-    }
 }

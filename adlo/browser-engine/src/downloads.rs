@@ -41,6 +41,7 @@ pub struct DownloadProgress {
     pub complete: bool,
     pub canceled: bool,
     pub interrupted: bool,
+    pub paused: bool,
     pub interrupt_reason: Option<String>,
     pub full_path: Option<String>,
     pub mime: Option<String>,
@@ -126,6 +127,9 @@ impl DownloadLedger {
             cancel = true;
         } else if progress.complete {
             existing.state = DownloadState::Completed;
+            existing.error = None;
+        } else if progress.paused {
+            existing.state = DownloadState::Paused;
             existing.error = None;
         } else {
             existing.state = DownloadState::Pending;
@@ -275,6 +279,58 @@ mod tests {
         assert_eq!(second.name, "small.txt");
         assert_eq!(ledger.len(), 2);
         assert!(ledger.update(99, DownloadProgress::default()).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ledger_tracks_paused_and_resumed_state() {
+        let dir = temp_dir("paused");
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut ledger = DownloadLedger::new();
+        ledger
+            .begin(3, "stream.bin", "", Some("https://a.test/s".into()), &dir)
+            .unwrap();
+        let (paused, cancel) = ledger
+            .update(
+                3,
+                DownloadProgress {
+                    received: 10,
+                    total: 100,
+                    paused: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(!cancel);
+        assert_eq!(paused.state, DownloadState::Paused);
+        assert_eq!(paused.error, None);
+        let (resumed, cancel) = ledger
+            .update(
+                3,
+                DownloadProgress {
+                    received: 20,
+                    total: 100,
+                    paused: false,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(!cancel);
+        assert_eq!(resumed.state, DownloadState::Pending);
+        assert_eq!(resumed.bytes, 20);
+        let (canceled, cancel) = ledger
+            .update(
+                3,
+                DownloadProgress {
+                    received: 20,
+                    canceled: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(!cancel);
+        assert_eq!(canceled.state, DownloadState::Failed);
+        assert_eq!(canceled.error.as_deref(), Some("canceled"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

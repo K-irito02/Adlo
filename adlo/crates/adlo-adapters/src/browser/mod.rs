@@ -42,7 +42,7 @@ use adlo_protocol::{
 };
 use serde_json::Value;
 
-use downloads::{DownloadStore, unsupported_control_error};
+use downloads::DownloadStore;
 
 use crate::environment::EnvContext;
 

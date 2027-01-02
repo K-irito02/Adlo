@@ -179,6 +179,10 @@ define_type_tagged_enum! {
             file_roots: Vec<String>,
         },
         "close_tab" => CloseTab { tab_id: u64 },
+        /// Transfer controls invoke the retained CEF `DownloadItemCallback` for `file_id`.
+        "pause_download" => PauseDownload { file_id: String },
+        "resume_download" => ResumeDownload { file_id: String },
+        "cancel_download" => CancelDownload { file_id: String },
         "focus_tab" => FocusTab {
             tab_id: u64,
             /// `false` blurs the page (`CefBrowserHost::SetFocus(0)`) without switching tabs.
