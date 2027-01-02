@@ -3519,13 +3519,15 @@ async fn browser_download_routes_persist_settings_and_manage_files_without_launc
         json!({"id": "dl-1", "tabId": "browser-1"}),
     )
     .await;
-    assert_eq!(status, 503, "redownload: {error}");
+    assert_eq!(status, 503, "redownload without engine: {error}");
     assert_eq!(error["code"], "unavailable");
     assert!(
         error["message"]
             .as_str()
             .unwrap_or_default()
-            .contains("redownload")
+            .to_ascii_lowercase()
+            .contains("browser engine"),
+        "{error}"
     );
     let (status, error) = post_json(
         &client,
@@ -3794,27 +3796,24 @@ async fn browser_download_events_and_controls_follow_real_fake_engine_stream() {
     }
     assert!(saw_updated, "expected browser.download.updated event");
 
-    for (route, expected_status, expected_code) in [
-        ("pause", 503, "unavailable"),
-        ("cancel", 503, "unavailable"),
-    ] {
-        let (status, error) = post_json(
+    for route in ["pause", "cancel"] {
+        let (status, record) = post_json(
             &client,
             &format!("{base}/api/v1/browser/downloads/{route}"),
             json!({"id": "file_2"}),
         )
         .await;
-        assert_eq!(status, expected_status, "{route}: {error}");
-        assert_eq!(error["code"], expected_code);
+        assert_eq!(status, 200, "{route}: {record}");
+        assert_eq!(record["id"], "file_2");
     }
-    let (status, error) = post_json(
+    let (status, record) = post_json(
         &client,
         &format!("{base}/api/v1/browser/downloads/redownload"),
         json!({"id": "file_1", "tabId": "browser-1"}),
     )
     .await;
-    assert_eq!(status, 503, "redownload: {error}");
-    assert_eq!(error["code"], "unavailable");
+    assert_eq!(status, 200, "redownload: {record}");
+    assert_eq!(record["id"], "file_1");
     let (status, error) = post_json(
         &client,
         &format!("{base}/api/v1/browser/downloads/redownload"),

@@ -1930,7 +1930,7 @@
       "rect": [
         48.0,
         761.25,
-        6.58,
+        8.27,
         4.0
       ],
       "opacity": 1.0,
@@ -1950,9 +1950,9 @@
       "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-cpu/#1/#1",
       "role": "group",
       "rect": [
-        54.58,
+        56.27,
         761.25,
-        81.42,
+        79.73,
         4.0
       ],
       "opacity": 1.0,
@@ -1989,7 +1989,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "text": "7%",
+      "text": "9%",
       "color": "#9a9a9aff",
       "textStyle": {
         "size": 10.0,
@@ -2000,14 +2000,14 @@
         "family": "Inter"
       },
       "textSize": [
-        15.48,
+        16.03,
         12.5
       ],
       "baseline": 767.0,
       "inkBounds": [
-        156.52,
+        155.98,
         757.0,
-        15.48,
+        16.02,
         12.5
       ]
     },
@@ -2107,7 +2107,7 @@
       "rect": [
         48.0,
         777.75,
-        34.88,
+        33.48,
         4.0
       ],
       "opacity": 1.0,
@@ -2127,9 +2127,9 @@
       "path": "rune-frame/shell-root/shell-body/leftbar/leftbar-sysmon/leftbar-sysmon-mini/leftbar-memory/#1/#1",
       "role": "group",
       "rect": [
-        82.88,
+        81.48,
         777.75,
-        53.13,
+        54.52,
         4.0
       ],
       "opacity": 1.0,
@@ -2166,7 +2166,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "text": "40%",
+      "text": "38%",
       "color": "#9a9a9aff",
       "textStyle": {
         "size": 10.0,
@@ -2177,14 +2177,14 @@
         "family": "Inter"
       },
       "textSize": [
-        22.59,
+        22.19,
         12.5
       ],
       "baseline": 783.5,
       "inkBounds": [
-        149.41,
+        149.82,
         773.5,
-        22.59,
+        22.18,
         12.5
       ]
     },
@@ -5417,7 +5417,7 @@
         "italic": false,
         "family": "Microsoft YaHei"
       },
-      "help": "C:\\Users\\31432\\AppData\\Local\\Temp\\o\\live-browser-r5e-download-c38117fe1e62ea3b\\data\\browser\\profile\\adlo-page-downloads\\file_1_adlo-live-download.txt",
+      "help": "C:\\Users\\31432\\AppData\\Local\\Temp\\o\\live-browser-r5e-download-47e285918fd48bfc\\data\\browser\\profile\\adlo-page-downloads\\file_1_adlo-live-download.txt",
       "textSize": [
         50.0,
         12.5
@@ -5503,7 +5503,7 @@
       "rect": [
         576.17,
         155.06,
-        84.59,
+        84.63,
         12.5
       ],
       "opacity": 1.0,
@@ -5519,7 +5519,7 @@
       "loopPhase": null,
       "fill": "#00000000",
       "key": "browser-download-date-file_1",
-      "text": "2027-01-01 20:36",
+      "text": "2027-01-02 02:10",
       "color": "#707070ff",
       "textStyle": {
         "size": 10.0,
@@ -5530,14 +5530,14 @@
         "family": "Inter"
       },
       "textSize": [
-        84.59,
+        84.63,
         12.5
       ],
       "baseline": 165.06,
       "inkBounds": [
         576.17,
         155.06,
-        84.59,
+        84.62,
         12.5
       ]
     },
@@ -6579,7 +6579,7 @@
                                       30.0,
                                       12.5
                                     ],
-                                    "name": "7%",
+                                    "name": "9%",
                                     "role": "label"
                                   }
                                 ],
@@ -6611,7 +6611,7 @@
                                       30.0,
                                       12.5
                                     ],
-                                    "name": "40%",
+                                    "name": "38%",
                                     "role": "label"
                                   }
                                 ],
@@ -7681,7 +7681,7 @@
                                   50.0,
                                   12.5
                                 ],
-                                "description": "C:\\Users\\31432\\AppData\\Local\\Temp\\o\\live-browser-r5e-download-c38117fe1e62ea3b\\data\\browser\\profile\\adlo-page-downloads\\file_1_adlo-live-download.txt",
+                                "description": "C:\\Users\\31432\\AppData\\Local\\Temp\\o\\live-browser-r5e-download-47e285918fd48bfc\\data\\browser\\profile\\adlo-page-downloads\\file_1_adlo-live-download.txt",
                                 "key": "browser-download-nondefault-file_1",
                                 "name": "非默认位置",
                                 "role": "label"
@@ -7711,7 +7711,7 @@
                                   12.5
                                 ],
                                 "key": "browser-download-date-file_1",
-                                "name": "2027-01-01 20:36",
+                                "name": "2027-01-02 02:10",
                                 "role": "label"
                               },
                               {

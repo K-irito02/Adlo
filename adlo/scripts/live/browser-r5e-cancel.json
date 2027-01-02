@@ -1,0 +1,138 @@
+{
+  "name": "r5e-cancel",
+  "prefix": "r5e-browser-download-cancel",
+  "description": "R5e real CEF download cancel through download controls over a slow local HTTP stream",
+  "scene": "shell",
+  "size": "1280x800",
+  "variants": [
+    {
+      "theme": "dark",
+      "suffix": "-live"
+    },
+    {
+      "theme": "light",
+      "suffix": "-light-live"
+    }
+  ],
+  "httpFixture": {
+    "port": 38921,
+    "files": {
+      "/slow-cancel.bin": {
+        "contentType": "application/octet-stream",
+        "status": 200,
+        "headers": {
+          "content-disposition": "attachment; filename=\"adlo-cancel.bin\""
+        },
+        "stream": {
+          "chunk": "B",
+          "chunkSize": 1024,
+          "count": 80,
+          "delayMs": 100
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "t": 0.2,
+      "type": "tap",
+      "key": "entry-open-browser"
+    },
+    {
+      "t": 0.6,
+      "type": "wait",
+      "key": "center-browser-panel",
+      "wait_s": 10
+    },
+    {
+      "t": 1,
+      "type": "wait",
+      "key": "center-browser-address",
+      "wait_s": 10
+    },
+    {
+      "t": 1.2,
+      "type": "tap",
+      "key": "center-browser-address"
+    },
+    {
+      "t": 1.35,
+      "type": "key",
+      "name": "a",
+      "cmd": true
+    },
+    {
+      "t": 1.5,
+      "type": "type",
+      "text": "http://127.0.0.1:38921/slow-cancel.bin",
+      "every": 0.003
+    },
+    {
+      "t": 2.1,
+      "type": "key",
+      "name": "Enter"
+    },
+    {
+      "t": 2.3,
+      "type": "wait",
+      "key": "center-browser-frame",
+      "wait_s": 20
+    },
+    {
+      "t": 3.6,
+      "type": "tap",
+      "key": "center-browser-downloads-button"
+    },
+    {
+      "t": 4.1,
+      "type": "wait",
+      "key": "browser-download-cancel-file_1",
+      "wait_s": 8
+    },
+    {
+      "t": 4.4,
+      "type": "tap",
+      "key": "browser-download-cancel-file_1"
+    },
+    {
+      "t": 5.2,
+      "type": "wait",
+      "key": "browser-download-redownload-file_1",
+      "wait_s": 8
+    },
+    {
+      "t": 5.6,
+      "type": "mark",
+      "name": "canceled"
+    }
+  ],
+  "artifacts": [
+    "png",
+    "tree",
+    "ui-state",
+    "sessions",
+    "workspaces",
+    "current",
+    "log"
+  ],
+  "assertions": {
+    "tree": {
+      "has": [
+        "browser-downloads-overlay",
+        "browser-download-file_1",
+        "browser-download-name-file_1",
+        "browser-download-redownload-file_1",
+        "browser-download-remove-file_1"
+      ],
+      "absent": [
+        "browser-download-cancel-file_1"
+      ],
+      "labels": {
+        "browser-download-name-file_1": "adlo-cancel.bin"
+      }
+    },
+    "marks": [
+      "canceled"
+    ]
+  }
+}

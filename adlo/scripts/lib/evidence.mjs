@@ -1050,15 +1050,40 @@ export function validateSpec(raw, fallbackName) {
         for (const [route, value] of Object.entries(raw.httpFixture.files)) {
           if (typeof value === 'string') {
             files[route] = { body: value, contentType: route.endsWith('.html') ? 'text/html; charset=utf-8' : 'application/octet-stream' };
-          } else if (isPlainObject(value) && typeof value.body === 'string') {
+          } else if (isPlainObject(value) && (typeof value.body === 'string' || isPlainObject(value.stream))) {
+            let stream = undefined;
+            if (value.stream !== undefined) {
+              if (!isPlainObject(value.stream)) {
+                fail('httpFixture.files[' + JSON.stringify(route) + '].stream must be an object');
+              } else {
+                const chunkSize = Number(value.stream.chunkSize);
+                const count = Number(value.stream.count);
+                const delayMs = Number(value.stream.delayMs ?? 40);
+                if (!Number.isInteger(chunkSize) || chunkSize < 1 || chunkSize > 1024 * 1024) {
+                  fail('httpFixture stream chunkSize must be an integer between 1 and 1048576');
+                } else if (!Number.isInteger(count) || count < 1 || count > 100000) {
+                  fail('httpFixture stream count must be an integer between 1 and 100000');
+                } else if (!Number.isFinite(delayMs) || delayMs < 0 || delayMs > 60000) {
+                  fail('httpFixture stream delayMs must be between 0 and 60000');
+                } else {
+                  stream = {
+                    chunk: typeof value.stream.chunk === 'string' && value.stream.chunk.length > 0 ? value.stream.chunk : 'x',
+                    chunkSize,
+                    count,
+                    delayMs,
+                  };
+                }
+              }
+            }
             files[route] = {
-              body: value.body,
+              body: typeof value.body === 'string' ? value.body : '',
               contentType: typeof value.contentType === 'string' ? value.contentType : 'text/html; charset=utf-8',
               status: Number.isInteger(value.status) ? value.status : 200,
               headers: isPlainObject(value.headers) ? value.headers : undefined,
+              ...(stream ? { stream } : {}),
             };
           } else {
-            fail('httpFixture.files[' + JSON.stringify(route) + '] must be a string or {body, contentType}');
+            fail('httpFixture.files[' + JSON.stringify(route) + '] must be a string or {body, contentType, stream}');
           }
         }
         httpFixture = { port, files };

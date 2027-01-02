@@ -618,6 +618,30 @@ async function runVariant(task, context) {
           return;
         }
         const headers = { 'content-type': file.contentType, ...(file.headers || {}) };
+        if (file.stream) {
+          const stream = file.stream;
+          headers['content-length'] = String(stream.chunkSize * stream.count);
+          res.writeHead(file.status ?? 200, headers);
+          let written = 0;
+          let closed = false;
+          let timer = null;
+          const pump = () => {
+            if (closed) return;
+            if (written >= stream.count) {
+              res.end();
+              return;
+            }
+            res.write(Buffer.alloc(stream.chunkSize, stream.chunk));
+            written += 1;
+            timer = setTimeout(pump, stream.delayMs);
+          };
+          res.on('close', () => {
+            closed = true;
+            if (timer) clearTimeout(timer);
+          });
+          pump();
+          return;
+        }
         res.writeHead(file.status ?? 200, headers);
         res.end(file.body);
       });
