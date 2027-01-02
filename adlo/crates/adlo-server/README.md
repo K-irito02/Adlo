@@ -9,3 +9,5 @@
 允许依赖：`adlo-protocol`、`adlo-domain`、`adlo-adapters`、`axum`、`tokio`、`serde`、`serde_json`、`dirs`。
 
 测试：`cargo test -p adlo-server`（真实二进制、临时数据根、随机端口）。
+
+测试确定性：`tests/support/mod.rs` 提供 `reserve_port`（端口占用期间启动 server，避免临时端口碰撞）、`connect_ws_ready`（等待 `server.status` 完成 WebSocket 订阅后再触发外部事件）、`wait_until`（异步/后台条件轮询）与 `next_event`/`wait_for_type`。新增契约测试优先复用这些助手；避免在未确认订阅/消息处理完成前立即断言，避免依赖 `free_port()` 释放后再启动进程，避免文件冲突断言依赖同毫秒 mtime。

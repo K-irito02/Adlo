@@ -28,7 +28,7 @@
 ## 规划状态
 
 - 已拍板：平台优先级、重写形态、分层 crate 与 UI 模块、状态与异步模型、设计系统基线、命名前缀、协议与移动端连接、数据策略、旧源码归档策略、M1 范围，以及 [旧版 UI/UX 硬基线 ADR 0011](./adr/0011-legacy-ui-ux-hard-baseline.md) 与 R0–R8 顺序。
-- 工作树现状（2027-01-02）：M0/M1 已完成；M2 R0–R4 已收口，R5–R8 主路径与 Round 29 运行期残差收口已落地（真实 CEF 下载控制/favicon/挂起与链接路由、R6 Harness、R7 插件确定性 live、R8 设置与壳）。逐切片实现、验证计数（Rune 295、golden 120、scene 55、协议 24、domain 31、适配器 281、插件 127、browser-engine 49、cef feature 52、服务端 7 单测 + 36 contract + 1 download_controls + 2 dsh_runtime + 3 harness + 6 plugin、脚本测试 57）、视觉刷新原因与已知残差统一见 [feature-ledger.md](./parity/feature-ledger.md) Round 26–29 与 [issues/](./features/m2-legacy-ui-parity/issues/)；门禁日志见 `parity/evidence/r29-full-check.log`。Agent 证据与 worktree 规则见 `agents/`。R2 平台残差延后到 `issues/12`，R3 patch review/高级 Git 延后到 `issues/16`。
+- 工作树现状（2027-01-02）：M0/M1 已完成；M2 R0–R4 已收口，R5–R8 主路径与 Round 29 运行期残差收口已落地。实现落点、验证计数、live/门禁证据与已知残差统一见 [feature-ledger.md](./parity/feature-ledger.md) Round 26–29 与 [issues/](./features/m2-legacy-ui-parity/issues/)；门禁日志见 `parity/evidence/r29-full-check.log`。Agent 证据与 worktree 规则见 `agents/`。R2 平台残差延后到 `issues/12`，R3 patch review/高级 Git 延后到 `issues/16`。
 
 ## Agent 技能与迁移调研
 

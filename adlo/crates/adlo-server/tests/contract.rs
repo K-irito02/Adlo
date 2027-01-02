@@ -13,14 +13,14 @@ use std::os::unix::net::UnixListener as ContractUnixListener;
 #[cfg(windows)]
 use uds_windows::UnixListener as ContractUnixListener;
 
+mod support;
+
 use adlo_domain::environment::CEF_REQUIRED_FILES;
-use futures::{SinkExt, StreamExt};
+use futures::SinkExt;
 use reqwest::Client;
 use serde_json::{Value, json};
+use support::{Ws, connect_ws_ready, next_event, wait_for_type};
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
-
-type Ws = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
 struct ServerProcess {
     child: Child,
@@ -85,57 +85,6 @@ fn spawn_server(data_dir: &Path, envs: Vec<(String, OsString)>) -> ServerProcess
         child,
         base: format!("http://127.0.0.1:{port}"),
         port,
-    }
-}
-
-async fn connect_ws(port: u16) -> Ws {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        match connect_async(format!("ws://127.0.0.1:{port}/api/v1/events")).await {
-            Ok((ws, _)) => return ws,
-            Err(error) if Instant::now() < deadline => {
-                let _ = error;
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-            Err(error) => panic!("websocket connect failed: {error}"),
-        }
-    }
-}
-
-async fn connect_ws_ready(port: u16) -> (Ws, Value) {
-    let mut ws = connect_ws(port).await;
-    let initial = next_event(&mut ws, 3000).await;
-    assert_eq!(initial["type"], "server.status");
-    (ws, initial)
-}
-
-async fn next_event(ws: &mut Ws, timeout_ms: u64) -> Value {
-    let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
-    loop {
-        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-        let message = tokio::time::timeout(left, ws.next())
-            .await
-            .expect("timed out waiting for websocket event")
-            .expect("websocket closed")
-            .expect("websocket error");
-        match message {
-            Message::Text(text) => return serde_json::from_str(text.as_str()).expect("json event"),
-            Message::Ping(payload) => {
-                ws.send(Message::Pong(payload)).await.unwrap();
-            }
-            _ => {}
-        }
-    }
-}
-
-async fn wait_for_type(ws: &mut Ws, event_type: &str, timeout_ms: u64) -> Value {
-    let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
-    loop {
-        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-        let event = next_event(ws, left.as_millis().max(1) as u64).await;
-        if event.get("type").and_then(Value::as_str) == Some(event_type) {
-            return event;
-        }
     }
 }
 

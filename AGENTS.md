@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-- **阶段：M2 R0–R4 已收口；R5–R8 主路径与 Round 29 运行期残差收口已落地**：R5a–R5f 浏览器 CEF OSR/新标签页/页面输入与剪贴板/书签历史导航器与拖拽/真实下载控制（暂停/恢复/取消/重下）/真实 favicon 缓存/非活动标签挂起与默认链接路由/共享 profile 如实禁用，R6a/R6c Harness 网络与版本管理/DSH 运行时与 launcher/OpenCode 终端环境注入，R7a/R7b/R7c 插件内核与分类树、CEF 沙箱面板与内容脚本/确定性插件 live，R8a/R8b/R8c 设置搜索/重置/General/Workspace/Shortcuts/About/Storage/Browser/Open-Method/DSH/OpenCode/Network/Environment/通知中心/更新检查。逐项实现落点、验证计数（Rune 295、golden 120、scene 55、协议 24、domain 31、适配器 281、插件 127、browser-engine 49、服务端 7+36+1+2+3+6、cef feature 52、脚本测试 57）、视觉刷新与已知残差唯一见 [feature-ledger.md](adlo/docs/parity/feature-ledger.md) Round 26–29 与 [issues/](adlo/docs/features/m2-legacy-ui-parity/issues/)；门禁日志 `adlo/docs/parity/evidence/r29-full-check.log`。真实 CEF 页面输入/复制/粘贴/下载/暂停恢复取消重下/favicon、系统 DSH open/restart/port-conflict、OpenCode env 与确定性插件 live 证据在 `adlo/docs/parity/evidence/`。未实现能力如实禁用或登记残差，不伪造会话/数据。
+- **阶段：M2 R0–R4 已收口；R5–R8 主路径与 Round 29 运行期残差收口已落地**：当前实现落点、验证计数、live/门禁证据与已知残差统一见 [feature-ledger.md](adlo/docs/parity/feature-ledger.md) Round 26–29 与 [issues/](adlo/docs/features/m2-legacy-ui-parity/issues/)；最近全量门禁 `adlo/docs/parity/evidence/r29-full-check.log`，真实 CEF/DSH/OpenCode/插件 live 证据在 `adlo/docs/parity/evidence/`。未实现能力如实禁用或登记残差，不伪造会话/数据。
 - 后续 UI 切片按 [M2 规格](adlo/docs/features/m2-legacy-ui-parity/spec.md) 的 R1–R8 顺序推进；R0a/R0b 的收口工单在 `adlo/docs/features/m2-legacy-ui-parity/issues/`。每个切片先读对应 `features/<slug>/spec.md` 与逐票 `issues/`，旧版 `slot-2` 用 dev + CDP 作为活 Oracle。
 - 旧 Rune/后端源码在备份目录（600 个文件，关键路径已核对）；新实现位于 `adlo/crates/` 与 `adlo/rune-app/`。逐票证据见各工单与对等账本，视觉证据见 `adlo/rune-app/tests/golden/` 与 `adlo/docs/parity/visual-parity/`。
 
@@ -54,6 +54,8 @@
 本机已安装 Rune 官方技能 `.agents/skills/rune/SKILL.md`（来自 anomalyco/rune `skills/rune`，记录于 `.agents/.skill-lock.json`；`skills/` 与 lock 按仓库约定不入库）。
 
 ## 常用命令（新骨架建立后生效）
+
+长命令/大输出/大文档：先按 [parallel-worktrees.md](adlo/docs/agents/parallel-worktrees.md) §3 使用 `run-logged --tail` 或 `read` 的 offset/limit（不要整文件/整行打印）。
 
 ```powershell
 cd adlo

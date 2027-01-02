@@ -17,7 +17,7 @@
 - `plugin-real-live.mjs`：真实确定性样例插件 live 证据脚本（通过真实 server 导入样例插件、启用/授权、校验 panel-host/资产、storage 往返、内容脚本匹配/不匹配与无活动标签注入的真实跳过），输出 `docs/parity/evidence/r7-plugin-real-api.json`。
 - `favicon-real-live.mjs`：真实 CEF favicon 元数据 live 证据脚本（本地 HTTP fixture 提供真实 PNG 图标页、同源缓存页与独立源坏图标页；经真实 server + CEF OSR 打开标签并校验 adapter 返回 `data:image/png;base64,...`、同源缓存复用与坏图标保持 fallback 而不伪造），输出 `docs/parity/evidence/r5c-browser-favicon-real-api.json`。
 - `worktree-gc.mjs`：并行 worktree 磁盘回收。默认 dry-run 列出 `slot-1-*` 中分支已合并进 `slot-1` 且工作树干净的临时 worktree 及其 `adlo/target` 占用；`--apply` 删除 worktree（含 target）与已合并分支，`--keep=name1,name2` 保留，`--force` 丢弃未提交改动；`--max-workers N`（默认 2）超出时在 stderr 警告。策略：最多保留 2 个可复用 worker worktree（复用其 `adlo/target` 避免全量重编译），不再使用的切片 worktree 合并后立即清理。
-- 护栏：`.github/workflows/check.yml` 在 push/PR 运行全量 `node adlo/scripts/check.mjs`；`.githooks/pre-commit` 运行 `check --fast` + 脚本测试，执行 `git config core.hooksPath .githooks` 启用。并行/多代理/输出与文档编辑约定见 `adlo/docs/agents/parallel-worktrees.md`。
+- 护栏：`.github/workflows/check.yml` 在 push（`slot-1`）/PR 运行 `node adlo/scripts/check.mjs --skip-golden`（无匹配 GPU 的 hosted runner 跳过截图 golden；测试/wasm/构建/场景 smoke 照跑），带 30 分钟超时、Rust target 缓存与同分支并发取消；截图 golden 仍由本地全量门禁执行。`.githooks/pre-commit` 运行 `check --fast` + 脚本测试，执行 `git config core.hooksPath .githooks` 启用。并行/多代理/输出与文档编辑约定见 `adlo/docs/agents/parallel-worktrees.md`。
 
 常用命令：
 

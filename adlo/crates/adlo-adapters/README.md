@@ -9,3 +9,5 @@
 允许依赖：`adlo-domain`、`adlo-protocol`、`dirs`、`serde`、`serde_json`、`thiserror`。
 
 测试：`cargo test -p adlo-adapters`（使用临时目录与本地 fixture，不访问网络）。
+
+测试确定性：假引擎/本地 socket 测试用 `wait_until` 等条件轮询等待后台线程记录或状态变化，不要在写入 socket 后立刻断言接收端已处理；文件冲突 fixture 显式设置旧 mtime（不要依赖同毫秒写入产生新时间戳）；后台调度测试使用唯一临时 socket 与明确超时。

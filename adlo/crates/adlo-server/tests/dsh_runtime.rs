@@ -9,8 +9,11 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+mod support;
+
 use reqwest::Client;
 use serde_json::{Value, json};
+use support::reserve_port;
 
 struct ServerProcess {
     child: Child,
@@ -86,12 +89,6 @@ async fn post_json(client: &Client, url: &str, body: Value) -> (u16, Value) {
     let response = client.post(url).json(&body).send().await.unwrap();
     let status = response.status().as_u16();
     (status, response.json().await.unwrap_or(Value::Null))
-}
-
-fn reserve_port() -> (std::net::TcpListener, u16) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral");
-    let port = listener.local_addr().expect("addr").port();
-    (listener, port)
 }
 
 #[tokio::test]
