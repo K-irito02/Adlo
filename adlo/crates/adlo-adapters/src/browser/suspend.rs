@@ -179,6 +179,13 @@ impl BrowserRuntime {
                 .core
                 .lock()
                 .map_err(|_| BrowserError::internal("browser runtime lock poisoned"))?;
+            if !core.connected {
+                let message = core
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "browser engine is not connected".into());
+                return Err(BrowserError::unavailable(message));
+            }
             let engine_id = core
                 .find(tab_id)
                 .and_then(|tab| tab.engine_id)
