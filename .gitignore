@@ -20,6 +20,7 @@ target/
 
 # Dev instance state (per worktree; outside target/ so cargo clean keeps local dev state)
 .adl-instance/
+.adlo-instance/
 
 # Logs
 # *.log

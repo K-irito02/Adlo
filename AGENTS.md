@@ -62,6 +62,7 @@ cd adlo
 cargo check -p adlo-rune
 cargo test -p adlo-rune --lib
 cargo clippy -p adlo-rune --all-targets -- -D warnings
+pnpm run dev -- --help   # 隔离 dev 实例：一条命令构建并启动 adlo-server + 桌面（--help 查参数/status/stop）
 node scripts/scene-smoke.mjs     # 无头场景树与 accessibility smoke
 node scripts/golden.mjs          # 截图 golden 回归（--update 需在账本说明）
 node scripts/visual-parity.mjs   # 旧/新/差分报告；旧 Oracle 不可用时明确降级

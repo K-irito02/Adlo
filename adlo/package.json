@@ -8,6 +8,9 @@
     "check": "node ./scripts/check.mjs",
     "check:fast": "node ./scripts/check.mjs --fast",
     "check:file-size": "node ./scripts/check-file-size.mjs",
+    "dev": "node ./scripts/dev.mjs",
+    "dev:status": "node ./scripts/dev.mjs status",
+    "dev:stop": "node ./scripts/dev.mjs stop",
     "worktree:gc": "node ./scripts/worktree-gc.mjs"
   }
 }

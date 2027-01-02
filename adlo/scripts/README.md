@@ -9,6 +9,7 @@
 - `check.mjs`：依次运行源码文件大小 guard、格式检查、clippy、workspace 测试、脚本测试、wasm32 check、`cargo build -p adlo-rune --bin adlo`（为 smoke/golden 生成最新 `target/debug/adlo`）、场景 smoke 与 golden 回归。`--skip-wasm` / `--skip-tests` / `--skip-smoke` / `--skip-golden` 用于跳过对应步骤；`--fast` 是快速 Rust 回路（file-size guard + fmt + clippy + `cargo test -p adlo-rune --lib`，跳过 workspace 测试、脚本测试、wasm、smoke、golden），默认全量门禁步骤不变。
 - `check-file-size.mjs` + `file-size-baseline.json`：执行 module-layout 的 ≤800 行规则；新建生产 `.rs` 文件超限失败，现有超限文件 frozen in baseline 只能减小不能增长；`--list` 列出超限文件，`--max N` 调整阈值。
 - `run-logged.mjs`：长命令落盘包装；完整 stdout/stderr 写到 `adlo/target/logs/<name>.log`，终端只回显最后 `--tail` 行，支持 `--timeout`/`--log-file`/`--shell`。
+- `dev.mjs`：隔离 dev 实例启动器（`pnpm --dir adlo run dev` / `dev:status` / `dev:stop`）：默认构建并同时启动 `adlo-server` + `adlo` 桌面，桌面退出或 Ctrl+C 时回收后端；每实例状态、数据根与日志在 `adlo/.adlo-instance/<instance>/`（gitignored，按 worktree 天然隔离），默认 `--port 0` 由系统分配空闲 loopback 端口并通过 `ADLO_SERVER_URL` 注入桌面，不继承外部 `ADLO_SERVER_URL/PORT/DATA_DIR/LOG_DIR`，避免多分支并行冲突；支持 `--instance`、`--port`、`--data-dir`、`--log-dir`、`--theme`、`--lang`、`--size`、`--scale`、`--env KEY=VALUE`、`--fresh`、`--no-build`、`-- <app args>`、`--help`、`status [--json]`、`stop [--all]`（`--help` 为唯一参数清单）。
 - `retro-export.mjs` + `retro-summary.mjs` + `dsh-retro.mjs`：会话脱敏导出与摘要（`pnpm --dir adlo run retro:export` / `retro:summary`；见 `adlo/docs/agents/session-evidence.md`）。
 - `lib/process.mjs`：异步子进程封装与并发 promise 池（默认 4 路以内），供 golden/smoke 并行执行。
 - `lib/png.mjs`：零依赖的 8 位 PNG 编解码/像素差分，供视觉脚本与脚本测试共用。
@@ -31,6 +32,11 @@ node scripts/check.mjs
 node scripts/check.mjs --fast
 node scripts/check-file-size.mjs --list
 node scripts/run-logged.mjs --name check -- node scripts/check.mjs
+node scripts/dev.mjs --help
+node scripts/dev.mjs --theme dark
+node scripts/dev.mjs --instance r29 --fresh --no-build -- --scene base --tree out.json
+node scripts/dev.mjs status --instance r29 --json
+node scripts/dev.mjs stop --all
 node scripts/worktree-gc.mjs --apply
 pnpm run retro:export
 pnpm run retro:summary -- "$env:TEMP\opencode\retro-session-$env:OPENCODE_SESSION_ID.json"
